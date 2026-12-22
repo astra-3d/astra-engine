@@ -1,12 +1,14 @@
 //! Which components travel, and how.
 
-use ae_gem_net::Protocol;
+use ae_gem_net::{ClientLink, Protocol, ServerLink};
 use astra_engine::ecs::component::ComponentId;
 use astra_engine::ecs::world::EntityRef;
 use astra_engine::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::ReplicationSet;
+use crate::drive::{self, Drive, DriveKind, Driven, Pilot};
 use crate::message::{self, Channel, FromPlayer, FromServer, ToPlayers, ToServer};
 use crate::track::{ClientSettings, Track};
 use crate::wire::{Damaged, Read, Reader, read_place, write_place};
@@ -14,8 +16,10 @@ use crate::wire::{Damaged, Read, Reader, read_place, write_place};
 /// The most kinds of components, so that a number with a bit for each is enough.
 const MAX_KINDS: usize = 64;
 
+const PLACE: &str = "astra/place";
+
 /// Raised when this gem writes something in another way.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 /// Who gets to know a component. To the others not even its existence is told.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,6 +87,7 @@ pub struct Registry {
     pub kinds: Vec<Kind>,
     pub commands: Vec<Channel>,
     pub events: Vec<Channel>,
+    pub drives: Vec<DriveKind>,
 }
 
 impl Registry {
@@ -106,6 +111,12 @@ impl Registry {
             panic!("two commands or two events are called `{}`", channel.name);
         };
         channels.insert(place, channel);
+    }
+
+    /// Where in `kinds` the place is.
+    pub fn place(&self) -> usize {
+        let place = self.kinds.binary_search_by(|kind| kind.name.cmp(PLACE));
+        place.expect("the gem adds it")
     }
 
     /// For each [`Circle`](crate::viewer::Circle), bits of the kinds that it gets.
@@ -135,7 +146,8 @@ impl Registry {
         let kinds = self.kinds.iter().map(|kind| (0, kind.name, kind.version));
         let commands = self.commands.iter().map(|c| (1, c.name, c.version));
         let events = self.events.iter().map(|e| (2, e.name, e.version));
-        for (what, name, version) in kinds.chain(commands).chain(events) {
+        let drives = self.drives.iter().map(|d| (3, d.name, d.version));
+        for (what, name, version) in kinds.chain(commands).chain(events).chain(drives) {
             add(&[what]);
             add(&(name.len() as u32).to_le_bytes());
             add(name.as_bytes());
@@ -152,7 +164,7 @@ pub fn set_up(world: &mut World) {
     ];
     let mut registry = world.get_resource_or_init::<Registry>();
     registry.add(Kind {
-        name: "astra/place",
+        name: PLACE,
         version: 1,
         watched,
         rules: Rules::default(),
@@ -165,6 +177,8 @@ pub fn set_up(world: &mut World) {
         },
         apply: |entity, from, tick| {
             let (sector, transform) = read_place(from)?;
+            // The server only sends the place if this client does not move it (any more).
+            entity.remove::<Driven>();
             if let Some(mut track) = entity.get_mut::<Track>() {
                 track.push(tick, sector, &transform);
                 return Ok(());
@@ -224,6 +238,17 @@ pub trait Replicate {
     fn event<T>(&mut self, name: &'static str, version: u32) -> &mut Self
     where
         T: Serialize + DeserializeOwned + Send + Sync + 'static;
+
+    /// Lets players move entities with this component directly, without waiting for the
+    /// server. See [`Drive`], [`DrivenBy`](crate::DrivenBy) and [`Pilot`].
+    ///
+    /// Only the player who moves it gets the component. Name it with
+    /// [`replicate`](Self::replicate) as well if others need it, for example to show a jump.
+    ///
+    /// # Panics
+    ///
+    /// If the name is taken.
+    fn drive<D: Drive>(&mut self, name: &'static str, version: u32) -> &mut Self;
 
     /// What both sides have to agree on. Call it when the gems are built and everything that
     /// travels has its name. `version` is that of the game.
@@ -291,6 +316,28 @@ impl Replicate for App {
         let mut registry = world.get_resource_or_init::<Registry>();
         Registry::add_channel(&mut registry.events, channel);
         self
+    }
+
+    fn drive<D: Drive>(&mut self, name: &'static str, version: u32) -> &mut Self {
+        let world = self.world_mut();
+        let component = world.register_component::<D>();
+        world.init_resource::<Pilot<D>>();
+        let mut registry = world.get_resource_or_init::<Registry>();
+        let place = registry.drives.binary_search_by(|d| d.name.cmp(name));
+        let Err(place) = place else {
+            panic!("two things that drive are called `{name}`");
+        };
+        let kind = drive::kind::<D>(name, version, component);
+        registry.drives.insert(place, kind);
+        self.add_systems(
+            FixedUpdate,
+            (
+                drive::drive::<D>.run_if(resource_exists::<ServerLink>),
+                drive::predict::<D>.run_if(resource_exists::<ClientLink>),
+            )
+                .in_set(ReplicationSet::Drive)
+                .after(ReplicationSet::Receive),
+        )
     }
 
     fn protocol(&self, version: u32) -> Protocol {

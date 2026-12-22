@@ -4,13 +4,15 @@ use ae_gem_net::{ClientId, PlayerId, ServerEvent, ServerLink};
 use astra_engine::ecs::change_detection::Tick;
 use astra_engine::ecs::system::SystemParam;
 use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
+use astra_engine::ecs::world::EntityRef;
 use astra_engine::prelude::*;
 use astra_engine::world::Position;
 
+use crate::drive::DrivenBy;
 use crate::grid::{Grid, Point, Spot};
 use crate::message::{Outgoing, ToPlayers};
 use crate::registry::Registry;
-use crate::viewer::{Scene, Viewer};
+use crate::viewer::{Moved, Scene, Viewer};
 use crate::wire::write_number;
 use crate::{NetId, Replicated};
 
@@ -222,6 +224,7 @@ fn send_all(world: &mut World, registry: &Registry, events: &[Outgoing]) {
         server.collect(world, registry, time.tick as u32, time.delta.as_secs_f32());
         let server = &mut *server;
         server.grid.build(&server.spots);
+        server.find_driven(world, registry);
         for viewer in &mut server.viewers {
             viewer.eye = world.get::<Viewpoint>(viewer.entity).copied();
             viewer.groups = world
@@ -234,6 +237,7 @@ fn send_all(world: &mut World, registry: &Registry, events: &[Outgoing]) {
             grid: &server.grid,
             born: &server.born,
             circles: registry.circles(),
+            place: 1 << registry.place(),
             link: world.resource::<ServerLink>(),
             events,
             tick: time.tick as u32,
@@ -264,6 +268,40 @@ impl Server {
         self.viewers.binary_search_by_key(&client, |v| v.client)
     }
 
+    /// Finds what each client moves, and writes down its state.
+    fn find_driven(&mut self, world: &mut World, registry: &Registry) {
+        for viewer in &mut self.viewers {
+            viewer.driven = None;
+        }
+        if registry.drives.is_empty() {
+            return;
+        }
+        let mut driven = world.query::<(EntityRef, &DrivenBy, &NetId)>();
+        for (entity, by, id) in driven.iter(world) {
+            let mut kinds = registry.drives.iter();
+            let kind = kinds.position(|kind| entity.contains_id(kind.component));
+            let (Some(kind), Ok(i)) = (kind, self.find(by.0)) else {
+                continue;
+            };
+            let viewer = &mut self.viewers[i];
+            // The oldest, if there are several, so that it does not alternate.
+            if viewer.driven.is_some_and(|driven| driven.id < id.0) {
+                continue;
+            }
+            viewer.driven = Some(Moved {
+                entity: entity.id(),
+                id: id.0,
+                kind,
+            });
+            viewer.own_state.clear();
+            // No entity has the name 0.
+            viewer.own_state.push(0);
+            write_number(&mut viewer.own_state, id.0.into());
+            viewer.own_state.push(kind as u8);
+            (registry.drives[kind].write_state)(entity, &mut viewer.own_state);
+        }
+    }
+
     fn take(&mut self, world: &mut World, registry: &Registry, event: ServerEvent) {
         match event {
             ServerEvent::Joined(client, id) => {
@@ -285,7 +323,9 @@ impl Server {
             }
             ServerEvent::Datagram(client, bytes) => {
                 if let Ok(i) = self.find(client)
-                    && self.viewers[i].confirm(&bytes).is_err()
+                    && self.viewers[i]
+                        .take_datagram(world, registry, &bytes)
+                        .is_err()
                 {
                     disconnect(world, client);
                 }
@@ -353,7 +393,8 @@ impl Server {
             spot.importance = entity.get::<Importance>().map_or(1.0, |it| it.0.max(0.0));
             shown.owner = entity.get::<Owner>().map(|owner| owner.0);
             shown.allies = entity.get::<Allies>().map_or(0, |allies| allies.0);
-            spot.has_circle = shown.owner.is_some() || shown.allies != 0;
+            let is_driven = entity.contains::<DrivenBy>();
+            spot.has_circle = is_driven || shown.owner.is_some() || shown.allies != 0;
             let mut has = 0;
             let mut is_changed = shown.newest == 0 || shown.is_pending;
             for (i, kind) in registry.kinds.iter().enumerate() {

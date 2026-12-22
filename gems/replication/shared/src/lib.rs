@@ -76,6 +76,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! A player moves a character directly with a [`Drive`]: it reacts at once, and the server
+//! still decides.
+//!
 //! A [`Preset`] sets the tick rate and the budget for a type of game.
 //!
 //! # Network
@@ -91,6 +94,7 @@
 //! waited long goes first.
 
 mod client;
+mod drive;
 mod grid;
 mod message;
 mod preset;
@@ -103,6 +107,7 @@ mod wire;
 use ae_gem_net::{ClientLink, ServerLink};
 use astra_engine::prelude::*;
 pub use client::Known;
+pub use drive::{Body, Drive, Driven, DrivenBy, Pilot};
 pub use message::{FromPlayer, FromServer, ToPlayers, ToServer};
 pub use preset::{Preset, Presets};
 pub use registry::{Replicate, Rules, To};
@@ -121,6 +126,8 @@ pub struct ReplicationGem;
 pub enum ReplicationSet {
     /// In [`FixedUpdate`]: takes in what has arrived. Rules run after it.
     Receive,
+    /// In [`FixedUpdate`], after it: moves what players [`Drive`].
+    Drive,
     /// In [`FixedLast`]: sends what has changed. It sees what ran before it.
     Send,
 }
@@ -160,6 +167,7 @@ impl Gem for ReplicationGem {
                         .run_if(resource_exists::<ServerLink>)
                         .after(astra_engine::world::Settle),
                     message::send_commands,
+                    client::confirm.run_if(resource_exists::<ClientLink>),
                 )
                     .in_set(ReplicationSet::Send),
             );

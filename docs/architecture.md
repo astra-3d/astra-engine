@@ -186,6 +186,17 @@ A tick still allocates: one buffer per datagram and message, and the tasks for t
 - **Targets.** A command names an entity by its `NetId`. `Sight` only finds it if the player sees it, so guessing names reveals nothing. Whether they may give it orders is a rule of the game.
 - **Events** arrive with or after the entities that appeared in the same tick, and count towards the budget.
 
+**Prediction.** A game that lets players move a character directly names a component with `app.drive::<Walker>("game/walker", 1)`. The server gives an entity to a client with `DrivenBy`, and the game puts what the player does into `Pilot<Walker>`. A game without this sends not one byte more.
+
+- **One step for both.** `Drive::step` moves the character for one tick. Server and client run the same code, and the client runs it again for ticks that have passed. It gets the world to read only, so repeating it cannot fire a shot twice: that would not compile.
+- **Ahead.** The client is as far ahead of the server that its inputs arrive about two ticks before they are needed. The server says how early they were, and the client's clock runs up to 5% faster or slower (`TickPace`).
+- **Inputs** go in the datagram that confirms what has arrived, each four times, so that single losses do not matter. When none comes, the server repeats the last one for a quarter of a second, without what counts once, such as a jump.
+- **Corrections.** With every tick the server sends the exact state of the character. The client starts again from there and repeats its inputs since then. What it shows glides to the new place within about 0.1 s, or jumps if that is more than 5 m away.
+- **Cheating.** Each input is for one tick, and the server takes one step per tick, whatever arrives. So sending more, sending faster or holding inputs back makes nobody faster. `Drive::check` makes an input safe before it is used. The server never uses a place that a client names.
+- **Not included:** other characters are shown a little in the past and cannot be predicted, so two of them can seem to overlap. Vehicles with several parts, and rewinding the server to check a hit, are not there yet.
+
+In tests with 80 to 100 ms each way and 2% loss, a character moves in the tick of the key press and needs no correction in ten seconds. The client repeats 9 steps per tick at 20 ticks per second, and 18 at 60. A clock that is 2% too slow is made up for.
+
 **Smooth movement.** A client shows an entity between the last two places that it got, a little behind the server. This runs once per tick; `Smooth` of the renderer adds the frames between ticks.
 
 - **A delay for each entity,** one tick more than the longest gap between its updates lately. Things nearby are shown sooner than those far away, which get fewer updates.
@@ -193,7 +204,7 @@ A tick still allocates: one buffer per datagram and message, and the tasks for t
 - **Standing and jumping.** One that stood still starts at once when it moves. A way of more than 256 m between two updates is a jump.
 - **Simulated clients** switch it off with `ClientSettings`.
 
-With 2% loss, 100 to 200 ms each way and a quarter of the usual budget, a walking unit stops in fewer than 1% of the ticks, and is shown 9 ticks behind the server, of which 3 are the network. A player's own commands take effect as late as that too: nothing is predicted.
+With 2% loss, 100 to 200 ms each way and a quarter of the usual budget, a walking unit stops in fewer than 1% of the ticks, and is shown 9 ticks behind the server, of which 3 are the network. Commands take effect as late as that too; what a player moves directly is predicted.
 
 **The sample `samples/skirmish`** has a server, a client and simulated players around shared rules. Each player has five units and sends them around, between others that wander.
 

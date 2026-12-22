@@ -59,6 +59,18 @@ pub struct TickTime {
     pub delta: Duration,
 }
 
+/// How fast real time goes on for this application, for clients that have to stay in step
+/// with a server. 1 is as usual, and it stays between 0.95 and 1.05. The length of a tick for
+/// the simulation does not change.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct TickPace(pub f32);
+
+impl Default for TickPace {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
 /// How well the application keeps up.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct TickStats {
@@ -108,6 +120,7 @@ impl App {
         world.init_resource::<Schedules>();
         world.init_resource::<ExitRequest>();
         world.init_resource::<TickStats>();
+        world.init_resource::<TickPace>();
         world.init_resource::<FrameTime>();
         let rate = TickRate::default();
         world.insert_resource(TickTime {
@@ -343,6 +356,13 @@ impl App {
 
     /// Runs the ticks that are due.
     fn advance(&mut self, elapsed: Duration) -> Option<AppExit> {
+        let pace = self.world.resource::<TickPace>().0;
+        // The usual case stays exact.
+        let elapsed = if pace == 1.0 {
+            elapsed
+        } else {
+            elapsed.mul_f32(pace.clamp(0.95, 1.05))
+        };
         let due = self.clock.advance(elapsed);
         let dropped = self.clock.dropped();
         let mut stats = self.world.resource_mut::<TickStats>();

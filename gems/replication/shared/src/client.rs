@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use ae_gem_net::{Bytes, ClientEvent, ClientLink};
 use astra_engine::prelude::*;
 
+use crate::drive::write_all_inputs;
 use crate::registry::{Registry, check_kinds};
 use crate::viewer::{DESPAWN, EVENT, SPAWN, UPDATE};
 use crate::wire::{Damaged, Read, Reader, write_number};
@@ -107,6 +108,12 @@ fn receive_all(world: &mut World, registry: &Registry) {
                 }
             }
         });
+    });
+}
+
+/// Tells the server what has arrived, and what the player does.
+pub fn confirm(world: &mut World) {
+    world.resource_scope(|world, mut client: Mut<Client>| {
         let Client {
             messages,
             newest,
@@ -117,6 +124,8 @@ fn receive_all(world: &mut World, registry: &Registry) {
         write_number(confirmation, u64::from(messages));
         write_number(confirmation, u64::from(newest));
         confirmation.extend(before.to_le_bytes());
+        let drives = &world.resource::<Registry>().drives;
+        write_all_inputs(drives, world, confirmation);
         // Every tick, so that it does not matter when one gets lost.
         let confirmation = Bytes::copy_from_slice(confirmation);
         let _ = world.resource::<ClientLink>().send_datagram(confirmation);
@@ -203,6 +212,9 @@ fn record(
     tick: u32,
 ) -> Read<()> {
     let id = from.small()?;
+    if id == 0 {
+        return own_state(world, registry, known, from, tick);
+    }
     let kinds = from.number()?;
     let mut has = from.number()?;
     check_kinds(registry, kinds)?;
@@ -231,4 +243,26 @@ fn record(
         }
     }
     Ok(())
+}
+
+/// Reads the exact state of the entity that this client moves.
+fn own_state(
+    world: &mut World,
+    registry: &Registry,
+    known: &mut Known,
+    from: &mut Reader,
+    tick: u32,
+) -> Read<()> {
+    let id = from.small()?;
+    let kind = registry.drives.get(from.byte()? as usize).ok_or(Damaged)?;
+    let place = registry.place();
+    let remote = known.entities.get_mut(&id);
+    let remote = remote.filter(|remote| tick > remote.ticks[place]);
+    let entity = remote.and_then(|remote| {
+        world.get_entity(remote.entity).ok()?;
+        // Older places of it do not count any more.
+        remote.ticks[place] = tick;
+        Some(remote.entity)
+    });
+    (kind.read_state)(world, entity, tick, from)
 }

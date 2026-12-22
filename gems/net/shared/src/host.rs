@@ -29,7 +29,8 @@ pub struct Limits {
     pub message_bytes: usize,
     /// Messages from one client per second, on average over a few seconds.
     pub messages_per_second: u32,
-    /// Datagrams from one client per second. Any more are ignored.
+    /// Datagrams from one client per second. Any more are ignored, so it has to be more than
+    /// the ticks per second, for each of which replication sends one.
     pub datagrams_per_second: u32,
     /// The time to say who they are.
     pub greeting: Duration,
@@ -41,7 +42,7 @@ impl Default for Limits {
             clients: 1_000,
             message_bytes: 16 * 1024,
             messages_per_second: 100,
-            datagrams_per_second: 100,
+            datagrams_per_second: 250,
             greeting: Duration::from_secs(5),
         }
     }

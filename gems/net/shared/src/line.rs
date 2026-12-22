@@ -57,7 +57,7 @@ impl Line {
     pub fn round_trip(&self) -> Duration {
         match self {
             Self::Quic(connection) => connection.rtt(),
-            Self::Pretended(_) => Pretended::ROUND_TRIP,
+            Self::Pretended(connection) => connection.round_trip(),
         }
     }
 }

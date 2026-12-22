@@ -46,6 +46,8 @@ pub struct Scene<'a> {
     pub born: &'a [u32],
     /// For each [`Circle`], bits of the kinds of components that it gets.
     pub circles: [u64; 3],
+    /// The bit of the place.
+    pub place: u64,
     pub link: &'a ServerLink,
     /// Sorted by client.
     pub events: &'a [Outgoing],
@@ -78,6 +80,29 @@ struct Known {
     /// The last tick in which it was sent.
     sent: u32,
     circle: Circle,
+    /// The client moves it, and gets its state in another way.
+    is_driven: bool,
+}
+
+impl Known {
+    /// The kinds of components that travel as usual.
+    fn kinds(&self, scene: &Scene) -> u64 {
+        let kinds = scene.circles[self.circle as usize];
+        if self.is_driven {
+            kinds & !scene.place
+        } else {
+            kinds
+        }
+    }
+}
+
+/// The entity that a client moves.
+#[derive(Clone, Copy, Debug)]
+pub struct Moved {
+    pub entity: Entity,
+    pub id: u32,
+    /// Which of the types that drive it has.
+    pub kind: usize,
 }
 
 /// Ticks from one look for entities that have come near to the next. New ones are found at
@@ -103,6 +128,9 @@ pub struct Viewer {
     pub entity: Entity,
     pub eye: Option<Viewpoint>,
     pub groups: u64,
+    pub driven: Option<Moved>,
+    /// The state of that, as it is sent.
+    pub own_state: Vec<u8>,
     /// How many more it may send of each command.
     allowed: Vec<f32>,
     /// Entities that it knows, close together, because all are looked at in every tick.
@@ -138,6 +166,8 @@ impl Viewer {
             entity,
             eye: None,
             groups: 0,
+            driven: None,
+            own_state: Vec::new(),
             allowed: Vec::new(),
             known: Vec::new(),
             slots: Vec::new(),
@@ -191,9 +221,29 @@ impl Viewer {
         Some(known.place)
     }
 
-    /// Takes in which messages and datagrams have arrived.
-    pub fn confirm(&mut self, bytes: &[u8]) -> Read<()> {
+    /// Takes in what has arrived at the client, and what its player does.
+    pub fn take_datagram(
+        &mut self,
+        world: &mut World,
+        registry: &Registry,
+        bytes: &[u8],
+    ) -> Read<()> {
         let mut from = Reader(bytes);
+        self.confirm(&mut from)?;
+        if from.is_empty() {
+            return Ok(());
+        }
+        let kind = (from.number()? as usize).checked_sub(1).ok_or(Damaged)?;
+        let reads = registry.drives.get(kind).ok_or(Damaged)?.read_inputs;
+        match self.driven.filter(|driven| driven.kind == kind) {
+            Some(driven) => reads(world, driven.entity, self.client, &mut from),
+            // It moved this until a moment ago.
+            None => Ok(()),
+        }
+    }
+
+    /// Takes in which messages and datagrams have arrived.
+    fn confirm(&mut self, from: &mut Reader) -> Read<()> {
         let messages = from.small()?;
         let newest = from.small()?;
         let before = u64::from_le_bytes(from.bytes()?);
@@ -306,14 +356,17 @@ impl Viewer {
                 continue;
             };
             let mut newest = spot.newest;
-            if spot.has_circle || known.circle != Circle::Everyone {
+            if spot.has_circle || known.is_driven || known.circle != Circle::Everyone {
                 let shown = &scene.shown[place];
-                let circle = self.circle(spot, shown);
-                let kinds = scene.circles[circle as usize];
-                if circle != known.circle {
-                    self.change_circle(scene, i, circle);
+                let now = Known {
+                    circle: self.circle(spot, shown),
+                    is_driven: self.driven.is_some_and(|driven| driven.id == spot.id),
+                    ..known
+                };
+                if (now.circle, now.is_driven) != (known.circle, known.is_driven) {
+                    self.change_circle(scene, i, now);
                 }
-                newest = shown.newest_of(kinds);
+                newest = shown.newest_of(now.kinds(scene));
             }
             let known = self.known[i];
             let is_there = known.spawned_by <= self.messages_confirmed;
@@ -330,20 +383,23 @@ impl Viewer {
     }
 
     /// Tells the client what it may know now, and takes away what it may not know any more.
-    fn change_circle(&mut self, scene: &Scene, i: usize, circle: Circle) {
+    fn change_circle(&mut self, scene: &Scene, i: usize, now: Known) {
         let known = self.known[i];
         let shown = &scene.shown[known.place as usize];
-        let (before, now) = (
-            scene.circles[known.circle as usize],
-            scene.circles[circle as usize],
-        );
+        let kinds = now.kinds(scene);
+        let mut named = known.kinds(scene) | kinds;
+        if now.is_driven {
+            // Without a word about its place, or it would seem to have none.
+            named &= !scene.place;
+        }
         self.add_to_message(UPDATE, |message| {
-            shown.write_record(0, before | now, now, message);
+            shown.write_record(0, named, kinds, message);
         });
-        let known = &mut self.known[i];
-        known.circle = circle;
-        known.confirmed = scene.tick;
-        known.sent = scene.tick;
+        self.known[i] = Known {
+            confirmed: scene.tick,
+            sent: scene.tick,
+            ..now
+        };
     }
 
     /// Shows entities that have come near, the nearest first.
@@ -400,6 +456,8 @@ impl Viewer {
                 confirmed: scene.tick,
                 sent: scene.tick,
                 circle,
+                // The next tick finds out. It appears with its place in any case.
+                is_driven: false,
             });
             self.slots[place as usize] = self.known.len() as u32;
         }
@@ -437,13 +495,14 @@ impl Viewer {
         }
         due.sort_unstable_by(by_urgency);
         self.begin(scene.tick);
+        self.add_own_state();
         for &(_, i) in &due {
             if self.budget <= 0.0 {
                 break;
             }
             let known = self.known[i as usize];
             let shown = &scene.shown[known.place as usize];
-            let kinds = scene.circles[known.circle as usize];
+            let kinds = known.kinds(scene);
             self.record.clear();
             shown.write_record(known.confirmed, kinds, kinds, &mut self.record);
             self.known[i as usize].sent = scene.tick;
@@ -467,6 +526,18 @@ impl Viewer {
         self.due = due;
         // Also without records: the client learns the tick.
         self.finish(scene);
+    }
+
+    /// First of all and in every tick, because the client counts on it.
+    fn add_own_state(&mut self) {
+        let Some(driven) = self.driven else { return };
+        let mut known = self.known.iter();
+        // Not before the client knows the entity, and not when it may not see it.
+        let known = known.find(|known| known.id == driven.id && known.is_driven);
+        if known.is_some_and(|known| known.spawned_by <= self.messages_confirmed) {
+            self.budget -= self.own_state.len() as f32;
+            self.datagram.extend_from_slice(&self.own_state);
+        }
     }
 
     fn begin(&mut self, tick: u32) {

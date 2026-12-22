@@ -1,6 +1,7 @@
 //! A network that is only pretended.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,6 +33,7 @@ pub struct Rehearsal {
     now: u32,
     dice: u64,
     next: u64,
+    step: Duration,
     to_clients: Traffic,
 }
 
@@ -48,11 +50,16 @@ pub struct Traffic {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pretended {
     closed: Arc<Mutex<Option<String>>>,
+    /// In nanoseconds.
+    round_trip: Arc<AtomicU64>,
 }
 
 impl Pretended {
     pub const MAX_DATAGRAM: usize = 1_162;
-    pub const ROUND_TRIP: Duration = Duration::from_millis(100);
+
+    pub fn round_trip(&self) -> Duration {
+        Duration::from_nanos(self.round_trip.load(Ordering::Relaxed))
+    }
 
     pub fn close(&self, reason: &str) {
         let mut closed = self.closed.lock().expect("no panic while held");
@@ -100,6 +107,7 @@ impl Rehearsal {
             now: 0,
             dice: 1,
             next: 1,
+            step: Duration::from_millis(50),
             to_clients: Traffic::default(),
         };
         (rehearsal, ServerLink::new(events))
@@ -130,6 +138,11 @@ impl Rehearsal {
         ClientLink::pretended(client_events, up, up_fast, state)
     }
 
+    /// Sets how long a step is, which is 50 ms otherwise. Links tell their round trip with it.
+    pub fn set_step(&mut self, step: Duration) {
+        self.step = step;
+    }
+
     /// Changes how bad the network is.
     pub fn set_conditions(&mut self, conditions: Conditions) {
         self.conditions = conditions;
@@ -145,10 +158,14 @@ impl Rehearsal {
         self.now += 1;
         let (now, conditions, dice) = (self.now, self.conditions, &mut self.dice);
         let events = &self.events;
+        // One more, because what is sent in a step arrives after it.
+        let trip = self.step * (2 * conditions.delay + conditions.jitter + 1);
         let mut from_client = Traffic::default();
         let to_clients = &mut self.to_clients;
         self.lines.retain_mut(|line| {
             let client = line.client;
+            let nanos = trip.as_nanos() as u64;
+            line.state.round_trip.store(nanos, Ordering::Relaxed);
             let is_left = go(
                 &mut line.to_server,
                 now,
