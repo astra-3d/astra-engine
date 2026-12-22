@@ -1,0 +1,18 @@
+[package]
+name = "stroll-bots"
+description = "Simulated players who go from world to world."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-gem-net.workspace = true
+ae-gem-replication.workspace = true
+astra-engine.workspace = true
+stroll-shared.workspace = true

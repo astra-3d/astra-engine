@@ -11,6 +11,9 @@ on:
       wanderers:
         description: Units that wander by themselves
         default: "10000"
+      moving:
+        description: Simulated players who go from world to world
+        default: "150"
 
 permissions:
   contents: read
@@ -48,6 +51,37 @@ jobs:
           target/release/skirmish-bots --players "$PLAYERS" --seconds 60 ${{ matrix.congestion }}
           kill $server
           tc -s qdisc show dev lo
+
+  # Players who go through doors and over a border, at 60 ticks per second.
+  moving:
+    name: Moving between worlds, ${{ matrix.each_way }} ms each way
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        each_way: [50, 100]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p stroll-server -p stroll-bots
+      - name: Make the network bad
+        run: sudo tc qdisc add dev lo root netem delay ${{ matrix.each_way }}ms loss 2% limit 200000
+      - name: Play
+        run: |
+          target/release/stroll-server > server.log &
+          server=$!
+          sleep 2
+          target/release/stroll-bots --players "$MOVING" --seconds 60 || result=$?
+          kill $server
+          wait $server || true
+          grep ticks server.log | tail -n 8
+          grep -E "WARN|ERROR" server.log | head -n 20 || true
+          exit ${result:-0}
+    env:
+      MOVING: ${{ inputs.moving }}
 
   # The same work without players and packets beside it.
   tick:

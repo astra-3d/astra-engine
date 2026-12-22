@@ -238,6 +238,8 @@ cargo run --release -p stroll-client -- --delay 100 --loss 2
 
 Every five seconds it says how many ticks it is ahead and how large the largest correction was. There, it was 17 ticks ahead and needed none. With `stroll-server` and `--player` it works like the other sample. Characters walk through each other. The town consists of two regions, with a red line on the ground where they meet, and villagers who walk over it.
 
+`stroll-bots` are simulated players who go from world to world over real connections: a third to and fro over the border, a third through the gate for gold, and the others walk around. Measured on an Apple M4, on 2026-12-22, with 500 players on the same machine for 40 s at 60 ticks per second: 3,421 times through the gate and 356 times over the border, with up to 39 worlds. Nobody lost the connection, the character or any gold, and no tick was skipped. A region with 310 players took 1.5 ms in the median, and up to 6.2 ms in the 99th percentile, of 16.7 ms. At a gate, a player had no character for up to 150 ms. 99% of the ticks needed no correction, and the largest was 45 cm. The workflow `Load` does the same with a bad network.
+
 **Stopping.** `StopGem` ends a server after the current tick on Ctrl+C or `SIGTERM`, and its clients are told. With several worlds, `StopSignal` and `Worlds::close_all` do that. Asked a second time, the process ends at once.
 
 ### Many worlds

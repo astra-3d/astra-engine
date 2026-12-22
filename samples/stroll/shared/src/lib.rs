@@ -215,8 +215,8 @@ pub fn worlds(link: ServerLink) -> Worlds {
     let (west, east) = Area::EVERYWHERE.cut_x(border);
     let mut worlds = Worlds::new(link);
     worlds
-        .kind("town", 100, build(Place::Town, Some((map.clone(), west))))
-        .kind("town, east", 100, build(Place::Town, Some((map, east))))
+        .kind("town", 1_000, build(Place::Town, Some((map.clone(), west))))
+        .kind("town, east", 1_000, build(Place::Town, Some((map, east))))
         .kind("room", 4, build(Place::Room, None));
     let town = worlds.open("town").expect("the gems fit together");
     worlds.open("town, east").expect("the gems fit together");
@@ -275,6 +275,8 @@ impl Gem for RulesGem {
                 app.world_mut().spawn((Gold, Transform::at(at)));
             }
             app.add_systems(FixedUpdate, close_when_empty);
+        } else {
+            app.add_systems(FixedUpdate, report);
         }
     }
 }
@@ -360,8 +362,10 @@ fn go(
     mut refused: MessageReader<Refused>,
 ) {
     for refused in refused.read() {
-        // Tries again.
-        commands.entity(refused.player).remove::<Going>();
+        // Tries again, if they are still there.
+        if let Ok(mut player) = commands.get_entity(refused.player) {
+            player.try_remove::<Going>();
+        }
     }
     let place = place.iter().next().copied().unwrap_or_default();
     let gate = Position::default() + place.gate();
@@ -388,6 +392,35 @@ fn go(
             commands.entity(player).insert(Going);
         }
     }
+}
+
+/// Says how a region of the town is doing, while someone is there.
+fn report(
+    time: Res<TickTime>,
+    stats: Res<TickStats>,
+    link: Res<ServerLink>,
+    players: Query<&Player>,
+    mut times: Local<Vec<f32>>,
+) {
+    times.push(stats.last.as_secs_f32() * 1_000.0);
+    let every = (10.0 / time.delta.as_secs_f32()) as usize;
+    let players = players.iter().count();
+    if times.len() < every || players == 0 {
+        return;
+    }
+    times.sort_unstable_by(f32::total_cmp);
+    let ms = |part: usize| format!("{:.2}", times[(times.len() - 1) * part / 100]);
+    let (median_ms, p99_ms) = (ms(50), ms(99));
+    let worlds = link.worlds().len();
+    log::info!(
+        players,
+        median_ms,
+        p99_ms,
+        dropped = stats.dropped,
+        worlds,
+        "ticks"
+    );
+    times.clear();
 }
 
 /// Rooms that nobody has a place in for five seconds are closed. The places of those whose
