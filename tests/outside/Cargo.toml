@@ -1,0 +1,16 @@
+# Stands for projects and gems that are maintained elsewhere: it is not part of the engine's
+# workspace and uses only what the engine makes public. `crates/astra-engine/tests/outside.rs`
+# builds and runs it.
+[workspace]
+resolver = "3"
+members = ["gem", "with", "without"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+ae-gem-diagnostics = { path = "../../gems/diagnostics/shared" }
+astra-engine = { path = "../../crates/astra-engine" }
+outside-gem = { path = "gem" }

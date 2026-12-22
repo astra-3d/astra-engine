@@ -1,0 +1,11 @@
+[package]
+name = "outside-with"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ae-gem-diagnostics.workspace = true
+astra-engine.workspace = true
+outside-gem.workspace = true

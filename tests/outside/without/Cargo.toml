@@ -1,0 +1,10 @@
+[package]
+name = "outside-without"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+astra-engine.workspace = true
+outside-gem.workspace = true
