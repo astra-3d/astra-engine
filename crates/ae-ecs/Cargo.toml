@@ -1,0 +1,18 @@
+[package]
+name = "ae-ecs"
+description = "The entity component system of Astra Engine: bevy_ecs, re-exported in one place."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Pinned: Bevy breaks its API between releases. `std` has to be named, because
+# `multi_threaded` does not imply it. Without `debug`, errors show no system names.
+bevy_ecs = { version = "=0.20.1", default-features = false, features = ["debug", "multi_threaded", "std"] }
+bevy_tasks = { version = "=0.20.1", default-features = false, features = ["multi_threaded"] }

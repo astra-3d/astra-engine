@@ -4,3 +4,5 @@
 .idea/
 .vscode/
 .claude/settings.local.json
+# Copied from the root by the test that builds this.
+/tests/outside/Cargo.lock

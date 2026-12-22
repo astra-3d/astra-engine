@@ -1,0 +1,23 @@
+[package]
+name = "ae-app"
+description = "The application, gems, schedules and headless runner of Astra Engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-core.workspace = true
+ae-ecs.workspace = true
+
+[dev-dependencies]
+stats_alloc = "0.1.10"
+
+[[bench]]
+name = "tick"
+harness = false

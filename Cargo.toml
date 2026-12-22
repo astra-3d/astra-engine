@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "gems/*/*"]
+# The editor pulls in the Astra GUI and wgpu. Leaving it out keeps `cargo run`, `cargo build`
+# and `cargo test` quick; the gate passes `--workspace` and covers it.
+default-members = [
+  "crates/ae-core",
+  "crates/ae-ecs",
+  "crates/ae-app",
+  "crates/astra-engine",
+  "gems/*/*",
+]
+# Stands for a gem and a game maintained elsewhere, so it must not be a member.
+exclude = ["tests/outside"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+# The same as Astra, which the editor builds with.
+rust-version = "1.96"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/astra-3d/astra-engine"
+# Nothing is published until the crates.io name question in PROJECT.md is settled.
+publish = false
+
+[workspace.lints.rust]
+# A module that needs unsafe code opts in and explains each block.
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Internal crates only. External dependencies are added with `cargo add` in the milestone
+# that first needs them.
+[workspace.dependencies]
+ae-app = { path = "crates/ae-app", version = "0.0.0" }
+ae-core = { path = "crates/ae-core", version = "0.0.0" }
+ae-ecs = { path = "crates/ae-ecs", version = "0.0.0" }
+astra-engine = { path = "crates/astra-engine", version = "0.0.0" }
