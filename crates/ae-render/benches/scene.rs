@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use ae_app::{App, Render};
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Gpu, MaterialId, Mesh, MeshInstance, Picture, RenderGraph, Scene, SceneBuffers,
+    Camera, Gpu, MaterialId, Mesh, MeshInstance, Picker, Picture, RenderGraph, Scene, SceneBuffers,
     SceneGem, wgpu,
 };
 use ae_world::Transform;
@@ -136,6 +136,21 @@ fn main() {
                 median(&mut done),
                 median(&mut whole),
             );
+            if moving == 0 {
+                let pick = |picker: Picker| {
+                    let pixels = (1..200_u32).map(|i| [i * 37 % SIZE[0], i * 71 % SIZE[1]]);
+                    let times = pixels.map(|pixel| {
+                        let start = Instant::now();
+                        let ray = picker.ray(SIZE, pixel.map(|p| p as f32));
+                        let (from, direction) = ray.expect("there is a camera");
+                        std::hint::black_box(picker.cast(from, direction, 1e5));
+                        start.elapsed()
+                    });
+                    times.collect::<Vec<Duration>>()
+                };
+                let mut picks = app.world_mut().run_system_cached(pick).expect("it runs");
+                println!("  what is under the pointer: {:.2} ms", median(&mut picks));
+            }
         }
     }
 }

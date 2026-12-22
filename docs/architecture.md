@@ -1,6 +1,6 @@
 # Architecture
 
-How the engine is built today. `PROJECT.md` has the goals and what is planned; this file describes what exists. M0 is done; M1 is built and waits for checks on real Windows and Linux machines. M2 has begun.
+How the engine is built today. `PROJECT.md` has the goals and what is planned; this file describes what exists. M0 is done; M1 is built and waits for checks on real Windows and Linux machines. M2 is built and measured on an M4 only.
 
 ## Crates
 
@@ -139,9 +139,13 @@ On the GPU an instance names its sector in a list, and each frame gets the way f
 
 No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because the driver finishes its shaders then; it is not in the table. The files had just been written, so they came from memory and not from the disk. The run draws land alone, without a window.
 
+## Picking
+
+`Picker` gives the ray through a pixel and the first entity on it. It uses the places that the last frame showed, tests the spheres of all instances and then the triangles of those that the ray meets. A test draws 124 boxes and compares every pixel with the picker. In the bench of the scene it takes 0.33 ms with 100,000 instances, which is fine for a few rays per frame. Rules on a server have no such question yet; they need a spatial index in `ae-world`.
+
 ## Strategic camera
 
-`gems/strategic-camera` is the first gem with only a client side. Its camera has a pose: a focus on the ground, a distance and a direction. Input changes the goal, and what is shown moves towards it at a speed that does not depend on the frame rate. Zooming and dragging keep the ground under the pointer. It looks down more steeply from higher up. The ground is level at the height of the focus until there is terrain.
+`gems/strategic-camera` is the first gem with only a client side. Its camera has a pose: a focus on the ground, a distance and a direction. Input changes the goal, and what is shown moves towards it at a speed that does not depend on the frame rate. Zooming and dragging keep the ground under the pointer. It looks down more steeply from higher up. `follow_ground` keeps the focus on terrain and the camera above it. Between two frames the ground counts as level at the height of the focus, so on steep land dragging is close but not exact.
 
 ## Scene
 

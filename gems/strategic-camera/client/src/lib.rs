@@ -72,6 +72,8 @@ pub struct StrategicCamera {
     /// Where it is.
     shown: Pose,
     pointer: Option<[f32; 2]>,
+    /// It does not go below this height, in metres.
+    floor: f32,
 }
 
 impl Default for StrategicCamera {
@@ -94,6 +96,7 @@ impl StrategicCamera {
             goal: pose,
             shown: pose,
             pointer: None,
+            floor: f32::MIN,
         }
     }
 
@@ -105,6 +108,16 @@ impl StrategicCamera {
     /// Goes to a place smoothly. For a jump, insert a new component.
     pub fn go_to(&mut self, focus: Position) {
         self.goal.focus = focus;
+    }
+
+    /// Follows land that is not level. `height` gives the height of the ground at a place, or
+    /// none where it is not known. Call it every frame, before [`MoveCamera`].
+    pub fn follow_ground(&mut self, height: impl Fn(Position) -> Option<f32>) {
+        if let Some(height) = height(self.goal.focus) {
+            self.goal.focus.local.y = height;
+        }
+        let near = *self.distances.start();
+        self.floor = height(self.place().0).map_or(f32::MIN, |height| height + near / 4.0);
     }
 
     /// Moves over the ground: `right` and `forward` in metres, as seen by the camera.
@@ -183,7 +196,9 @@ impl StrategicCamera {
     fn place(&self) -> (Position, Quat) {
         let rotation = self.rotation(self.shown);
         let way = rotation * Vec3::Z * self.shown.distance;
-        (self.shown.focus + way, rotation)
+        let mut place = self.shown.focus + way;
+        place.local.y = place.local.y.max(self.floor);
+        (place, rotation)
     }
 }
 
@@ -324,6 +339,23 @@ mod tests {
             assert!((rotation * Vec3::NEG_Z).dot(to_focus) > 0.999_99);
             assert!(place.local.y > 0.0);
         }
+    }
+
+    #[test]
+    fn it_follows_the_ground_and_stays_above_it() {
+        let mut camera = StrategicCamera::at(Position::default(), 15.0);
+        // A step of 40 metres right behind the focus.
+        let ground = |place: Position| Some(if place.local.z > 5.0 { 140.0 } else { 100.0 });
+        for _ in 0..300 {
+            camera.follow_ground(ground);
+            camera.advance(1.0 / 60.0);
+        }
+        assert_eq!(camera.pose().focus.local.y, 100.0);
+        assert!(camera.place().0.local.z > 5.0);
+        assert!(camera.place().0.local.y > 140.0);
+        // Where nothing is known it stays as high as it was.
+        camera.follow_ground(|_| None);
+        assert_eq!(camera.goal.focus.local.y, 100.0);
     }
 
     #[test]

@@ -6,6 +6,7 @@
 mod buffers;
 mod draw;
 mod model;
+mod pick;
 mod smooth;
 mod sync;
 mod texture;
@@ -21,6 +22,7 @@ use bytemuck::{Pod, Zeroable};
 pub use buffers::SceneBuffers;
 pub use draw::{DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup};
 pub use model::{Model, ModelError};
+pub use pick::{Hit, Picker};
 pub use smooth::Smooth;
 pub use sync::MeshInstance;
 pub(crate) use texture::MAX_TEXTURES;

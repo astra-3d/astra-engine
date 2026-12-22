@@ -204,6 +204,7 @@ dependencies = [
 name = "ae-gem-terrain-client"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-strategic-camera-client",
  "ae-gem-terrain",
  "astra-engine-client",
  "bytemuck",

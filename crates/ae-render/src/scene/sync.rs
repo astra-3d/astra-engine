@@ -13,14 +13,22 @@ pub struct MeshInstance(pub MeshId);
 
 /// Which entity is which instance, and what has disappeared since the last frame.
 #[derive(Resource, Default)]
-pub(super) struct Instances {
+pub struct Instances {
     of: EntityHashMap<(MeshId, InstanceId)>,
+    /// By the slot of the instance. Free slots keep the last one.
+    entities: Vec<Entity>,
     gone: Vec<Entity>,
 }
 
 impl Instances {
     pub(super) fn id(&self, entity: Entity) -> Option<InstanceId> {
         self.of.get(&entity).map(|&(_, id)| id)
+    }
+
+    /// None for instances that were added without an entity.
+    pub(super) fn entity(&self, id: InstanceId) -> Option<Entity> {
+        let entity = *self.entities.get(id.0 as usize)?;
+        (self.id(entity) == Some(id)).then_some(entity)
     }
 }
 
@@ -43,7 +51,7 @@ pub(super) fn sync(
     mut instances: ResMut<Instances>,
     changed: Query<Drawn, Moved>,
 ) {
-    let Instances { of, gone } = &mut *instances;
+    let Instances { of, entities, gone } = &mut *instances;
     for entity in gone.drain(..) {
         if let Some((_, id)) = of.remove(&entity) {
             scene.remove_instance(id);
@@ -60,6 +68,11 @@ pub(super) fn sync(
                 }
                 let id = scene.add_instance(mesh, sector, transform.matrix());
                 of.insert(entity, (mesh, id));
+                let slot = id.0 as usize;
+                if entities.len() <= slot {
+                    entities.resize(slot + 1, Entity::PLACEHOLDER);
+                }
+                entities[slot] = entity;
             }
         }
     }

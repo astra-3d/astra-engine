@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use ae_app::{App, FixedUpdate, FrameTime};
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Gpu, Image, ImageKind, Material, Mesh, MeshInstance, Picture, Primitive, SCENE_WGSL,
-    Scene, SceneBuffers, SceneGem, Smooth, Sun, Vertex, View, Wgsl, wgpu,
+    Camera, Gpu, Image, ImageKind, Material, Mesh, MeshInstance, Picker, Picture, Primitive,
+    SCENE_WGSL, Scene, SceneBuffers, SceneGem, Smooth, Sun, Vertex, View, Wgsl, wgpu,
 };
 use ae_world::glam::{Quat, Vec3};
 use ae_world::{Sector, Transform};
@@ -579,4 +579,108 @@ fn a_scene_is_the_same_a_million_kilometres_away() {
         let different = different.filter(|(a, b)| a != b).count();
         assert_eq!(different, 0, "{middle:?}");
     }
+}
+
+#[test]
+fn the_picker_names_what_is_drawn_in_every_pixel() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    const SIZE: [u32; 2] = [320, 180];
+    let far = Sector::new(976_563, -976_563);
+    let mut app = App::new();
+    app.add_gem(SceneGem).add_systems(
+        FixedUpdate,
+        |mut boxes: Query<&mut Transform, With<Smooth>>| {
+            for mut transform in &mut boxes {
+                transform.translation.x += 3.0;
+            }
+        },
+    );
+    Picture::set_up(&mut app, &gpu);
+    // Only the light from everywhere, so that a colour says which box it is.
+    app.insert_resource(Sun {
+        color: [0.0; 3],
+        ambient: [1.0; 3],
+        ..Sun::default()
+    });
+    let levels = [0.0, 0.1, 0.3, 0.6, 1.0];
+    let mut boxes = std::collections::HashMap::new();
+    for i in 0..124_usize {
+        let color = [i % 5, i / 5 % 5, i / 25];
+        let [r, g, b] = color.map(|c| levels[c]);
+        let mut scene = app.world_mut().resource_mut::<Scene>();
+        let material = scene.add_material(Material {
+            base_color: [r, g, b, 1.0],
+            ..Material::default()
+        });
+        let mesh = scene
+            .add_mesh(&Mesh::cuboid(Vec3::new(1.0, 2.0, 3.0), material))
+            .unwrap();
+        let spread = |step: usize| ((i * step) % 101) as f32 / 101.0 - 0.5;
+        let transform = Transform {
+            translation: Vec3::new(
+                500.0 + spread(37) * 90.0,
+                spread(59) * 50.0,
+                spread(83) * 60.0,
+            ),
+            rotation: Quat::from_rotation_y(i as f32) * Quat::from_rotation_x(i as f32 * 0.7),
+            scale: Vec3::new(3.0, 1.0 + (i % 4) as f32, 2.0),
+        };
+        let entity = app
+            .world_mut()
+            .spawn((MeshInstance(mesh), far, transform))
+            .id();
+        if i % 3 == 0 {
+            app.world_mut().entity_mut(entity).insert(Smooth::default());
+        }
+        let shown = color.map(|c| {
+            let linear = levels[c];
+            let curve = |v: f32| {
+                if v < 0.003_130_8 {
+                    v * 12.92
+                } else {
+                    1.055 * v.powf(1.0 / 2.4) - 0.055
+                }
+            };
+            (curve(linear) * 255.0).round() as u8
+        });
+        boxes.insert(shown, entity);
+    }
+    let camera = Transform::at(Vec3::new(500.0, 20.0, 90.0)).looking_at(Vec3::X * 500.0);
+    app.world_mut().spawn((far, camera, Camera::default()));
+    app.run_ticks(3).unwrap();
+    app.world_mut().resource_mut::<FrameTime>().fraction = 0.4;
+    let picture = Picture::take(&mut app, SIZE);
+
+    let pick = move |picker: Picker| -> Vec<Option<Entity>> {
+        let pixels = (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| [x, y]));
+        let picked = pixels.map(|pixel| {
+            let (from, direction) = picker.ray(SIZE, pixel.map(|p| p as f32 + 0.5))?;
+            picker.cast(from, direction, 1e4).map(|hit| hit.entity)
+        });
+        picked.collect()
+    };
+    let picked = app.world_mut().run_system_cached(pick).unwrap();
+    let mut wrong = 0;
+    for (pixel, picked) in picture.pixels.iter().zip(&picked) {
+        let [r, g, b, a] = *pixel;
+        let near = |(color, _): &(&[u8; 3], &Entity)| {
+            color
+                .iter()
+                .zip([r, g, b])
+                .all(|(&one, two)| one.abs_diff(two) <= 2)
+        };
+        let drawn = (a > 0).then(|| *boxes.iter().find(near).expect("the colour of a box").1);
+        wrong += usize::from(drawn != *picked);
+    }
+    let hits = picked.iter().flatten().count();
+    assert!(hits > picked.len() / 5, "{hits}");
+    // The middle of a pixel can lie on an edge, where rounding decides.
+    assert!(wrong <= picked.len() / 2_000, "{wrong} of {}", picked.len());
+
+    // What is gone cannot be picked, and its slot can be used again.
+    let gone = picked[picked.len() / 2 + 160].or(picked.iter().flatten().next().copied());
+    app.world_mut().despawn(gone.unwrap());
+    Picture::take(&mut app, SIZE);
+    let picked = app.world_mut().run_system_cached(pick).unwrap();
+    assert!(!picked.contains(&gone));
 }
