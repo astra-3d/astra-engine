@@ -1,0 +1,227 @@
+//! The main window and the event loop.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ae_app::{App, AppExit, Gem, GemInfo, gem_info};
+use ae_core::log;
+use ae_ecs::prelude::*;
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::PhysicalKey;
+use winit::window::{Window, WindowId};
+
+use crate::Input;
+
+/// Opens the main window, collects [`Input`], and runs frames.
+///
+/// The environment variable `AE_EXIT_AFTER_FRAMES` ends the application after that many
+/// frames, for smoke tests and measurements.
+#[derive(Clone, Debug)]
+pub struct WindowGem {
+    /// The title of the window.
+    pub title: String,
+    /// Width and height in logical pixels.
+    pub size: [u32; 2],
+}
+
+impl Default for WindowGem {
+    fn default() -> Self {
+        Self {
+            title: "Astra Engine".into(),
+            size: [1280, 720],
+        }
+    }
+}
+
+impl Gem for WindowGem {
+    fn info(&self) -> GemInfo {
+        gem_info!()
+    }
+
+    fn build(&self, app: &mut App) {
+        let options = self.clone();
+        app.init_resource::<Input>()
+            .set_runner(move |app| run(app, options));
+    }
+}
+
+/// The main window. Present once it is open, which is before the first frame.
+#[derive(Resource, Debug)]
+pub struct MainWindow {
+    window: Arc<Window>,
+    size: [u32; 2],
+    presented: bool,
+}
+
+impl MainWindow {
+    /// The window itself, to create a surface for it.
+    pub fn handle(&self) -> &Arc<Window> {
+        &self.window
+    }
+
+    /// Width and height in physical pixels. Both are 0 while it is minimised.
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    /// Tells that this frame was handed to the screen, which paces the loop. In frames
+    /// without it, such as when the window is hidden, the loop waits by itself.
+    pub fn mark_presented(&mut self) {
+        self.presented = true;
+    }
+}
+
+/// Time per frame while nothing is presented.
+const UNPACED_FRAME: Duration = Duration::from_millis(16);
+
+struct Handler<'a> {
+    app: &'a mut App,
+    options: WindowGem,
+    before: Option<Instant>,
+    frames_left: u64,
+    exit: AppExit,
+}
+
+fn run(app: &mut App, options: WindowGem) -> AppExit {
+    let frames_left = match std::env::var("AE_EXIT_AFTER_FRAMES").map(|v| v.parse()) {
+        Err(_) => u64::MAX,
+        Ok(Ok(frames)) => frames,
+        Ok(Err(_)) => {
+            eprintln!("AE_EXIT_AFTER_FRAMES is not a number");
+            return AppExit::ERROR;
+        }
+    };
+    let event_loop = match EventLoop::new() {
+        Ok(event_loop) => event_loop,
+        Err(error) => {
+            eprintln!("error: no window system: {error}");
+            return AppExit::ERROR;
+        }
+    };
+    let mut handler = Handler {
+        app,
+        options,
+        before: None,
+        frames_left,
+        exit: AppExit::Success,
+    };
+    if let Err(error) = event_loop.run_app(&mut handler) {
+        eprintln!("error: the event loop failed: {error}");
+        return AppExit::ERROR;
+    }
+    handler.exit
+}
+
+impl Handler<'_> {
+    fn end(&mut self, event_loop: &ActiveEventLoop, exit: AppExit) {
+        self.exit = exit;
+        event_loop.exit();
+    }
+
+    fn input(&mut self) -> Mut<'_, Input> {
+        self.app.world_mut().resource_mut::<Input>()
+    }
+
+    fn frame(&mut self, event_loop: &ActiveEventLoop) {
+        if self.frames_left == 0 {
+            return self.end(event_loop, AppExit::Success);
+        }
+        self.frames_left -= 1;
+        let now = Instant::now();
+        let elapsed = self.before.replace(now).map_or(Duration::ZERO, |b| now - b);
+        let exit = self.app.frame(elapsed);
+        self.input().end_frame();
+        if let Some(exit) = exit {
+            return self.end(event_loop, exit);
+        }
+        let mut window = self.app.world_mut().resource_mut::<MainWindow>();
+        if std::mem::take(&mut window.presented) {
+            event_loop.set_control_flow(ControlFlow::Poll);
+        } else {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(now + UNPACED_FRAME));
+        }
+    }
+}
+
+impl ApplicationHandler for Handler<'_> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.app.world().contains_resource::<MainWindow>() {
+            return;
+        }
+        let [width, height] = self.options.size;
+        let attributes = Window::default_attributes()
+            .with_title(&self.options.title)
+            .with_inner_size(LogicalSize::new(width, height));
+        match event_loop.create_window(attributes) {
+            Ok(window) => {
+                let size = window.inner_size().into();
+                log::info!(?size, scale = window.scale_factor(), "window opened");
+                self.app.insert_resource(MainWindow {
+                    window: Arc::new(window),
+                    size,
+                    presented: false,
+                });
+            }
+            Err(error) => {
+                eprintln!("error: could not open a window: {error}");
+                self.end(event_loop, AppExit::ERROR);
+            }
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => self.end(event_loop, AppExit::Success),
+            WindowEvent::Resized(size) => {
+                let world = self.app.world_mut();
+                world.resource_mut::<MainWindow>().size = size.into();
+            }
+            WindowEvent::Focused(false) => self.input().release_all(),
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    self.input()
+                        .set_key(key, event.state == ElementState::Pressed);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.input()
+                    .set_button(button, state == ElementState::Pressed);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.input()
+                    .set_pointer(Some([position.x as f32, position.y as f32]));
+            }
+            WindowEvent::CursorLeft { .. } => self.input().set_pointer(None),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let lines = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => [x, y],
+                    // About the height of a line of text, as browsers assume.
+                    MouseScrollDelta::PixelDelta(p) => [p.x as f32 / 16.0, p.y as f32 / 16.0],
+                };
+                self.input().add_scroll(lines);
+            }
+            _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event {
+            self.input().add_motion([x as f32, y as f32]);
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // An event can wake the loop before an unpaced frame is due.
+        if let ControlFlow::WaitUntil(due) = event_loop.control_flow()
+            && Instant::now() < due
+        {
+            return;
+        }
+        if !event_loop.exiting() && self.app.world().contains_resource::<MainWindow>() {
+            self.frame(event_loop);
+        }
+    }
+}

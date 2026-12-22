@@ -1,6 +1,6 @@
 # Architecture
 
-How the engine is built today. `PROJECT.md` has the goals and what is planned; this file describes what exists, as of M0.
+How the engine is built today. `PROJECT.md` has the goals and what is planned; this file describes what exists. M0 is done and M1 is in progress.
 
 ## Crates
 
@@ -9,12 +9,13 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 | 1 | `ae-core` | Tick clock, logging | yes |
 | 2 | `ae-ecs` | The choice and version of `bevy_ecs`, re-exported | yes |
 | 3 | `ae-app` | `App`, the `Gem` contract, schedules, headless runner, time per gem | yes |
+| 5 | `ae-platform` | The main window, keyboard and mouse, the event loop | no |
 | 6 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
 | 7 | `astra-engine` | Facade: what games and gems depend on | yes |
 | 8 | `ae-cli` | The `ae` command | no |
 | 8 | `ae-editor` | The editor library, built with Astra | no |
 
-Layers 4 and 5 are planned and have no crates yet. `crates/astra-engine/tests/layering.rs` enforces the table:
+Layer 4 and the renderer of layer 5 are planned and have no crates yet. `crates/astra-engine/tests/layering.rs` enforces the table:
 
 - A crate depends only on lower layers, and never on a gem.
 - A gem depends on the facade and on other gems, like a gem from outside. This is why the facade cannot re-export gems.
@@ -30,6 +31,9 @@ An `App` is one ECS world, its schedules and the gems both came from.
 2. `build` sorts them, requirements first and otherwise by type path, so the order of adding never matters. Everything wrong is reported at once: missing, duplicate and circular requirements.
 3. Each gem's `build` adds systems and resources.
 4. `Startup` runs once, then `FixedUpdate` every tick.
+5. With a window, `Update` and then `Render` run every frame, after the ticks that were due. `FrameTime::fraction` says how far to blend between the last two ticks.
+
+A gem can replace the loop with `set_runner`; `ae-platform` does, because the system's event loop has to be in charge. A hidden window is not paced by the screen, so the loop then waits about 16 ms per frame by itself.
 
 `run` follows real time and `run_ticks` goes as fast as possible, for tests. After a stall, `run` catches up at most 5 ticks and counts the rest as dropped; otherwise a slow server would fall further behind with each step.
 

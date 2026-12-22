@@ -12,6 +12,7 @@ const CRATES: &[(&str, u32, bool)] = &[
     ("ae-core", 1, true),
     ("ae-ecs", 2, true),
     ("ae-app", 3, true),
+    ("ae-platform", 5, false),
     // Gems are layer 6.
     ("astra-engine", 7, true),
     ("ae-cli", 8, false),

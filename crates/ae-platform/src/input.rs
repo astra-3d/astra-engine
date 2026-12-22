@@ -1,0 +1,147 @@
+//! What the keyboard and mouse are doing.
+
+use std::collections::HashSet;
+
+use ae_ecs::prelude::*;
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+/// The keyboard and mouse in this frame.
+///
+/// "Just" means since the previous frame, so read those in
+/// [`Update`](ae_app::Update): a tick can miss a frame or run several times in one.
+#[derive(Resource, Debug, Default)]
+pub struct Input {
+    keys: HashSet<KeyCode>,
+    keys_pressed: HashSet<KeyCode>,
+    buttons: HashSet<MouseButton>,
+    buttons_pressed: HashSet<MouseButton>,
+    pointer: Option<[f32; 2]>,
+    motion: [f32; 2],
+    scroll: [f32; 2],
+}
+
+impl Input {
+    /// Whether a key is held. Keys are named by their place on a US keyboard, so controls
+    /// such as WASD stay in place on every layout.
+    pub fn key(&self, key: KeyCode) -> bool {
+        self.keys.contains(&key)
+    }
+
+    /// Whether a key was just pressed. Holding it does not repeat.
+    pub fn key_just_pressed(&self, key: KeyCode) -> bool {
+        self.keys_pressed.contains(&key)
+    }
+
+    /// Whether a mouse button is held.
+    pub fn button(&self, button: MouseButton) -> bool {
+        self.buttons.contains(&button)
+    }
+
+    /// Whether a mouse button was just pressed.
+    pub fn button_just_pressed(&self, button: MouseButton) -> bool {
+        self.buttons_pressed.contains(&button)
+    }
+
+    /// Where the pointer is, in physical pixels from the top left, if it is in the window.
+    pub fn pointer(&self) -> Option<[f32; 2]> {
+        self.pointer
+    }
+
+    /// How far the mouse has just moved. Not limited by the edge of the screen.
+    pub fn motion(&self) -> [f32; 2] {
+        self.motion
+    }
+
+    /// How far the wheel or touchpad has just scrolled, in lines.
+    pub fn scroll(&self) -> [f32; 2] {
+        self.scroll
+    }
+
+    pub(crate) fn set_key(&mut self, key: KeyCode, pressed: bool) {
+        set(&mut self.keys, &mut self.keys_pressed, key, pressed);
+    }
+
+    pub(crate) fn set_button(&mut self, button: MouseButton, pressed: bool) {
+        set(
+            &mut self.buttons,
+            &mut self.buttons_pressed,
+            button,
+            pressed,
+        );
+    }
+
+    pub(crate) fn set_pointer(&mut self, pointer: Option<[f32; 2]>) {
+        self.pointer = pointer;
+    }
+
+    pub(crate) fn add_motion(&mut self, [x, y]: [f32; 2]) {
+        self.motion[0] += x;
+        self.motion[1] += y;
+    }
+
+    pub(crate) fn add_scroll(&mut self, [x, y]: [f32; 2]) {
+        self.scroll[0] += x;
+        self.scroll[1] += y;
+    }
+
+    /// Lets go of everything. A window without focus is not told about released keys.
+    pub(crate) fn release_all(&mut self) {
+        self.keys.clear();
+        self.buttons.clear();
+    }
+
+    /// Forgets what has "just" happened.
+    pub(crate) fn end_frame(&mut self) {
+        self.keys_pressed.clear();
+        self.buttons_pressed.clear();
+        self.motion = [0.0; 2];
+        self.scroll = [0.0; 2];
+    }
+}
+
+fn set<T: Copy + Eq + std::hash::Hash>(
+    held: &mut HashSet<T>,
+    just: &mut HashSet<T>,
+    what: T,
+    pressed: bool,
+) {
+    if !pressed {
+        held.remove(&what);
+    } else if held.insert(what) {
+        just.insert(what);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn holding_a_key_is_one_press() {
+        let mut input = Input::default();
+        input.set_key(KeyCode::KeyW, true);
+        assert!(input.key(KeyCode::KeyW) && input.key_just_pressed(KeyCode::KeyW));
+        input.end_frame();
+        // The system repeats a held key.
+        input.set_key(KeyCode::KeyW, true);
+        assert!(input.key(KeyCode::KeyW) && !input.key_just_pressed(KeyCode::KeyW));
+    }
+
+    #[test]
+    fn a_click_within_one_frame_is_not_lost() {
+        let mut input = Input::default();
+        input.set_button(MouseButton::Left, true);
+        input.set_button(MouseButton::Left, false);
+        assert!(!input.button(MouseButton::Left));
+        assert!(input.button_just_pressed(MouseButton::Left));
+    }
+
+    #[test]
+    fn losing_focus_releases_keys() {
+        let mut input = Input::default();
+        input.set_key(KeyCode::KeyW, true);
+        input.release_all();
+        assert!(!input.key(KeyCode::KeyW));
+    }
+}

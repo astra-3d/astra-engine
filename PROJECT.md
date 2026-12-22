@@ -104,7 +104,7 @@ A dependency is added in the milestone that needs it, with `cargo add`, and its 
 | Need | Candidate | Note |
 |---|---|---|
 | GPU | `wgpu` 31 | Metal, Direct3D 12, Vulkan. Must match Astra's version, see [Tools](#editor) |
-| Windowing | `winit` | Astra uses 0.30; 0.31 is in beta |
+| Windowing | `winit` 0.30 | In use, the same version as Astra; 0.31 is in beta |
 | Math | `glam` | |
 | ECS | `bevy_ecs` 0.20 | See above |
 | Transport | `quinn` | QUIC |

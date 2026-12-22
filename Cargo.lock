@@ -175,6 +175,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-platform"
+version = "0.0.0"
+dependencies = [
+ "ae-app",
+ "ae-core",
+ "ae-ecs",
+ "winit",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
