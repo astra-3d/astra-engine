@@ -41,6 +41,7 @@ all = { level = "warn", priority = -1 }
 [workspace.dependencies]
 ae-gem-net = { path = "gems/net/shared", version = "0.0.0" }
 ae-gem-replication = { path = "gems/replication/shared", version = "0.0.0" }
+stroll-shared = { path = "samples/stroll/shared", version = "0.0.0" }
 skirmish-shared = { path = "samples/skirmish/shared", version = "0.0.0" }
 ae-gem-strategic-camera-client = { path = "gems/strategic-camera/client", version = "0.0.0" }
 ae-gem-terrain = { path = "gems/terrain/shared", version = "0.0.0" }

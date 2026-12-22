@@ -1,0 +1,17 @@
+[package]
+name = "stroll-server"
+description = "The server of a sample in which players walk around."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-gem-net.workspace = true
+astra-engine.workspace = true
+stroll-shared.workspace = true

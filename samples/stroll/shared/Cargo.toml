@@ -1,0 +1,18 @@
+[package]
+name = "stroll-shared"
+description = "The rules of a sample in which players walk around."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-gem-net.workspace = true
+ae-gem-replication.workspace = true
+astra-engine.workspace = true
+serde = { version = "1", features = ["derive"] }

@@ -221,12 +221,20 @@ The workflow `Load` does the same on Linux, with 2% loss each way, on a shared m
 
 | Delay each way | Congestion | Lost connections | Received by each | Longest silence, 99% | Tick, median |
 |---|---|---|---|---|---|
-| 50 ms | Cubic | 0 | 28.4 KB/s | 200 ms | 57 ms |
-| 50 ms | BBR | 0 | 27.7 KB/s | 200 ms | 58 ms |
-| 100 ms | Cubic | 0 | 31.1 KB/s | 350 ms | 45 ms |
-| 100 ms | BBR | 0 | 23.4 KB/s | 250 ms | 67 ms |
+| 50 ms | Cubic | 0 | 31.9 KB/s | 200 ms | 16 ms |
+| 50 ms | BBR | 0 | 31.8 KB/s | 150 ms | 24 ms |
+| 100 ms | Cubic | 0 | 31.5 KB/s | 400 ms | 31 ms |
+| 100 ms | BBR | 0 | 31.5 KB/s | 150 ms | 25 ms |
 
-The connections hold, but this machine is too small for the server and 500 players at once: in three of four runs it skipped ticks, which is also why less arrived. The target for `server-tick` needs a server with 8 cores of its own, which has not been measured.
+No tick was skipped. The slowest ticks took longer: the 99th percentile was 20 to 68 ms, and a tick has 50 ms. Before the server tick was made faster on the same day, the median was 45 to 70 ms and three of the four runs skipped ticks. The benchmark `server-tick` alone, without real connections, takes 6.3 ms in the median and 7.6 ms in the 99th percentile there; before, it took 21 and 26 ms. The runs get different machines, so small differences mean nothing. The target for `server-tick` needs a server with 8 cores of its own, which has not been measured.
+
+**The sample `samples/stroll`** is about prediction: characters that walk, jump and run into pillars at 60 ticks per second. The client can run a server of its own behind a pretended network, here with 100 ms each way and 2% loss:
+
+```sh
+cargo run --release -p stroll-client -- --delay 100 --loss 2
+```
+
+Every five seconds it says how many ticks it is ahead and how large the largest correction was. There, it was 17 ticks ahead and needed none. With `stroll-server` and `--player` it works like the other sample. Characters walk through each other.
 
 One `Host` serves one world for now. Moving clients between regions follows.
 
