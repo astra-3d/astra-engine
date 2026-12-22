@@ -1,0 +1,16 @@
+[package]
+name = "ae-world"
+description = "Places in the worlds of Astra Engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-ecs.workspace = true
+glam = { version = "0.33.12", features = ["bytemuck"] }

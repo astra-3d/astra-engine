@@ -15,6 +15,7 @@ workspace = true
 ae-app.workspace = true
 ae-core.workspace = true
 ae-ecs.workspace = true
+ae-world.workspace = true
 
 [dev-dependencies]
 serde_json = "1"

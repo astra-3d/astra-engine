@@ -1,0 +1,55 @@
+//! Keeps the [`Scene`] in step with the entities of the world.
+
+use ae_ecs::entity::EntityHashMap;
+use ae_ecs::prelude::*;
+use ae_world::Transform;
+
+use super::{InstanceId, MeshId, Scene};
+
+/// Draws a mesh at the entity's [`Transform`].
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(Transform)]
+pub struct MeshInstance(pub MeshId);
+
+/// Which entity is which instance, and what has disappeared since the last frame.
+#[derive(Resource, Default)]
+pub(super) struct Instances {
+    of: EntityHashMap<(MeshId, InstanceId)>,
+    gone: Vec<Entity>,
+}
+
+/// Remembers entities that are no longer drawn. Bevy's own record only reaches back two
+/// ticks, and a slow frame can span more.
+pub(super) fn forget(removed: On<Remove<MeshInstance>>, mut instances: ResMut<Instances>) {
+    instances.gone.push(removed.entity);
+}
+
+type Drawn = (Entity, &'static MeshInstance, &'static Transform);
+type Moved = Or<(Changed<MeshInstance>, Changed<Transform>)>;
+
+pub(super) fn sync(
+    mut scene: ResMut<Scene>,
+    mut instances: ResMut<Instances>,
+    changed: Query<Drawn, Moved>,
+) {
+    let Instances { of, gone } = &mut *instances;
+    for entity in gone.drain(..) {
+        if let Some((_, id)) = of.remove(&entity) {
+            scene.remove_instance(id);
+        }
+    }
+    for (entity, &MeshInstance(mesh), transform) in &changed {
+        match of.get(&entity) {
+            Some(&(before, id)) if before == mesh => {
+                scene.move_instance(id, transform.matrix());
+            }
+            before => {
+                if let Some(&(_, id)) = before {
+                    scene.remove_instance(id);
+                }
+                let id = scene.add_instance(mesh, transform.matrix());
+                of.insert(entity, (mesh, id));
+            }
+        }
+    }
+}

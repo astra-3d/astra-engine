@@ -4,7 +4,7 @@ Astra Engine is a 3D game engine in pure Rust for large, persistent, online worl
 
 It is a separate project from the games made with it. Nothing in this repository may know about a particular game.
 
-**Status:** M0, headless foundations. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
+**Status:** M0 is done, M1 is in progress. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
 
 ## Contents
 
@@ -106,7 +106,7 @@ A dependency is added in the milestone that needs it, with `cargo add`, and its 
 |---|---|---|
 | GPU | `wgpu` 31 | Metal, Direct3D 12, Vulkan. Must match Astra's version, see [Tools](#editor) |
 | Windowing | `winit` 0.30 | In use, the same version as Astra; 0.31 is in beta |
-| Math | `glam` | |
+| Math | `glam` 0.33 | In use |
 | ECS | `bevy_ecs` 0.20 | See above |
 | Transport | `quinn` | QUIC |
 | Physics | `rapier3d` | Only inside the physics gem |
@@ -452,7 +452,7 @@ All of these are targets. None has been measured.
 
 1. **A benchmark comes with the feature**, in the same milestone.
 2. **Regressions fail.** `ae bench` compares with a stored baseline on a fixed machine. Shared CI runners are too variable for timing, so they check counts instead: draws, uploads, allocations and bytes sent.
-3. **No allocation in a steady frame or tick.** After warm-up, a tick of one world allocates and reallocates nothing, and a test counts it. Handing work to threads may allocate per task, never per entity.
+3. **No allocation in a steady frame or tick.** After warm-up, a tick of one world allocates and reallocates nothing, and a test counts it. Handing work to threads may allocate per task, never per entity. In frames this covers the engine's own code: `wgpu` allocates when it records and submits.
 4. **Profiling is always available** in development builds, on the CPU and GPU, per gem.
 5. **Optimise what the profiler shows.** A change made for speed records the before and after figures.
 
@@ -548,6 +548,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Time per gem by wrapping its systems with Bevy's `AdapterSystem` | No unsafe code and nothing for the author to do; 0.2 µs per tick for eight systems, nothing when off |
 | 2026-12-22 | Proposed | A small window in `ae-editor` from M0, editing still in M8 | Finds out early if the engine and Astra stop fitting together |
 | 2026-12-22 | Proposed | Two facades: `astra-engine`, and `astra-engine-client` with window and renderer | The same reason as for the sides of a gem: a feature would be merged into the server |
+| 2026-12-22 | Proposed | The GPU appends visible instances to one range per mesh primitive, with an atomic counter | One draw per primitive on every system. A draw per instance would cost the CPU time for each, and a prefix sum needs more passes. Memory grows with instances × primitives × views, which is the reason to review it in M4 |
+| 2026-12-22 | Proposed | M1 culls by view only, not by what hides what | No dense scene to measure yet; the layout leaves room for it |
+| 2026-12-22 | Proposed | `glam` 0.33 and not the newest | The version that Bevy's reflection uses, so there will be one set of vector types |
 | 2026-12-22 | Proposed | `tracing` and `tracing-subscriber` for logs, `bevy_tasks` for the thread pool, `serde_json`, `tempfile` and `stats_alloc` in tests | Structured logs are part of the headless runner; Bevy's `par_iter` needs its own pool |
 
 ## Open items

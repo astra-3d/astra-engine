@@ -1,0 +1,390 @@
+//! The GPU's copy of a [`Scene`].
+
+use ae_ecs::prelude::*;
+use bytemuck::Pod;
+use wgpu::util::DrawIndexedIndirectArgs;
+
+use super::{InstanceRecord, Scene, Vertex};
+use crate::Gpu;
+use crate::view::View;
+
+/// A buffer that is replaced by a larger one when needed.
+struct Growing {
+    buffer: wgpu::Buffer,
+}
+
+impl Growing {
+    fn new(gpu: &Gpu, label: &'static str, usage: wgpu::BufferUsages) -> Self {
+        Self {
+            buffer: Self::create(gpu, label, usage, 256),
+        }
+    }
+
+    fn create(gpu: &Gpu, label: &str, usage: wgpu::BufferUsages, size: u64) -> wgpu::Buffer {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage,
+            mapped_at_creation: false,
+        })
+    }
+
+    /// Makes room for `size` bytes. Returns whether the buffer is new, and so empty.
+    fn reserve(&mut self, gpu: &Gpu, label: &str, size: u64) -> bool {
+        if size <= self.buffer.size() {
+            return false;
+        }
+        let size = size.next_power_of_two();
+        self.buffer = Self::create(gpu, label, self.buffer.usage(), size);
+        true
+    }
+
+    /// Replaces the content. Returns whether the buffer is new.
+    fn fill<T: Pod>(&mut self, gpu: &Gpu, label: &str, data: &[T], sent: &mut u64) -> bool {
+        let bytes: &[u8] = bytemuck::cast_slice(data);
+        let new = self.reserve(gpu, label, bytes.len() as u64);
+        gpu.queue.write_buffer(&self.buffer, 0, bytes);
+        *sent += bytes.len() as u64;
+        new
+    }
+}
+
+/// Words per entry in the list of changes: the slot and the record.
+const CHANGE_WORDS: usize = 1 + size_of::<InstanceRecord>() / 4;
+
+/// The GPU's copy of a [`Scene`], and the lists that culling writes.
+#[derive(Resource)]
+pub struct SceneBuffers {
+    view: wgpu::Buffer,
+    vertices: Growing,
+    indices: Growing,
+    materials: Growing,
+    meshes: Growing,
+    bucket_materials: Growing,
+    instances: Growing,
+    /// The draws with no instances, to start each culling from.
+    empty_draws: Growing,
+    draws: Growing,
+    visible: Growing,
+    changes: Growing,
+    draw_count: u32,
+    instance_count: u32,
+    /// Kept to reuse its memory.
+    change_words: Vec<u32>,
+    sent: u64,
+    cull: wgpu::ComputePipeline,
+    scatter: wgpu::ComputePipeline,
+    cull_group: Option<wgpu::BindGroup>,
+    draw_layout: wgpu::BindGroupLayout,
+    draw_group: Option<wgpu::BindGroup>,
+}
+
+impl SceneBuffers {
+    /// Empty buffers and the pipelines that fill them.
+    pub fn new(gpu: &Gpu) -> Self {
+        use wgpu::BufferUsages as Usage;
+        let storage = Usage::STORAGE | Usage::COPY_DST;
+        let compute = |label: &str, entry: &str, source: &str| {
+            let module = gpu.shader(label, source);
+            gpu.device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(label),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+        };
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let read = wgpu::BufferBindingType::Storage { read_only: true };
+        Self {
+            view: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("view"),
+                size: size_of::<View>() as u64,
+                usage: Usage::UNIFORM | Usage::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            vertices: Growing::new(gpu, "vertices", Usage::VERTEX | Usage::COPY_DST),
+            indices: Growing::new(gpu, "indices", Usage::INDEX | Usage::COPY_DST),
+            materials: Growing::new(gpu, "materials", storage),
+            meshes: Growing::new(gpu, "meshes", storage),
+            bucket_materials: Growing::new(gpu, "bucket materials", storage),
+            instances: Growing::new(gpu, "instances", storage),
+            empty_draws: Growing::new(gpu, "empty draws", Usage::COPY_SRC | Usage::COPY_DST),
+            draws: Growing::new(gpu, "draws", storage | Usage::INDIRECT | Usage::COPY_SRC),
+            visible: Growing::new(gpu, "visible", storage | Usage::VERTEX | Usage::COPY_SRC),
+            changes: Growing::new(gpu, "changes", storage),
+            draw_count: 0,
+            instance_count: 0,
+            change_words: Vec::new(),
+            sent: 0,
+            cull: compute(
+                "cull",
+                "cull",
+                concat!(include_str!("scene.wgsl"), include_str!("cull.wgsl")),
+            ),
+            scatter: compute("scatter", "scatter", include_str!("scatter.wgsl")),
+            cull_group: None,
+            draw_layout: gpu
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("scene"),
+                    entries: &[
+                        entry(0, wgpu::BufferBindingType::Uniform),
+                        entry(1, read),
+                        entry(2, read),
+                    ],
+                }),
+            draw_group: None,
+        }
+    }
+
+    /// Sends what has changed in the scene since the last call. Sends nothing if nothing
+    /// has.
+    pub fn update(&mut self, gpu: &Gpu, scene: &mut Scene) {
+        let mut new = false;
+        let sent = &mut self.sent;
+        if scene.changes.geometry {
+            self.vertices.fill(gpu, "vertices", &scene.vertices, sent);
+            self.indices.fill(gpu, "indices", &scene.indices, sent);
+            new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
+            let materials: Vec<u32> = scene.buckets.iter().map(|b| b.material).collect();
+            let buffer = &mut self.bucket_materials;
+            new |= buffer.fill(gpu, "bucket materials", &materials, sent);
+        }
+        if scene.changes.materials {
+            let colors: Vec<_> = scene.materials.iter().map(|m| m.base_color).collect();
+            new |= self.materials.fill(gpu, "materials", &colors, sent);
+        }
+        if scene.changes.counts {
+            let mut room = 0;
+            let mut draws = Vec::with_capacity(scene.buckets.len() * 5);
+            for bucket in &scene.buckets {
+                let args = DrawIndexedIndirectArgs {
+                    index_count: bucket.indices.len() as u32,
+                    instance_count: 0,
+                    first_index: bucket.indices.start,
+                    base_vertex: 0,
+                    first_instance: room,
+                };
+                draws.extend_from_slice(args.as_bytes());
+                room += scene.counts[bucket.mesh as usize];
+            }
+            self.empty_draws.fill(gpu, "empty draws", &draws, sent);
+            new |= self.draws.reserve(gpu, "draws", draws.len() as u64);
+            new |= self.visible.reserve(gpu, "visible", u64::from(room) * 8);
+            self.draw_count = scene.buckets.len() as u32;
+        }
+        new |= self.update_instances(gpu, scene);
+        scene.changes.geometry = false;
+        scene.changes.materials = false;
+        scene.changes.counts = false;
+        if new || self.cull_group.is_none() {
+            self.bind(gpu);
+        }
+    }
+
+    fn update_instances(&mut self, gpu: &Gpu, scene: &mut Scene) -> bool {
+        let changed = &mut scene.changes.instances;
+        if changed.is_empty() {
+            return false;
+        }
+        for &slot in changed.iter() {
+            scene.changes.is_listed[slot as usize] = false;
+        }
+        self.instance_count = scene.instances.len() as u32;
+        let size = size_of_val(scene.instances.as_slice()) as u64;
+        let new = self.instances.reserve(gpu, "instances", size);
+        if new || changed.len() * 2 > scene.instances.len() {
+            // Most of it changed, or the new buffer is empty: send all in one piece.
+            let sent = &mut self.sent;
+            self.instances
+                .fill(gpu, "instances", &scene.instances, sent);
+        } else {
+            self.change_words.clear();
+            for &slot in changed.iter() {
+                self.change_words.push(slot);
+                let record = &scene.instances[slot as usize];
+                self.change_words
+                    .extend_from_slice(bytemuck::cast_slice(std::slice::from_ref(record)));
+            }
+            self.changes
+                .fill(gpu, "changes", &self.change_words, &mut self.sent);
+            self.scatter(gpu, changed.len());
+        }
+        changed.clear();
+        new
+    }
+
+    /// Distributes the changes at once and not with the frame, because the frame may be
+    /// skipped when the window is hidden.
+    fn scatter(&self, gpu: &Gpu, count: usize) {
+        let size = (count * CHANGE_WORDS * 4) as u64;
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scatter"),
+            layout: &self.scatter.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.changes.buffer,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(size),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.instances.buffer.as_entire_binding(),
+                },
+            ],
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("scatter"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.scatter);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups((count as u32).div_ceil(64), 1, 1);
+        drop(pass);
+        gpu.queue.submit([encoder.finish()]);
+    }
+
+    fn bind(&mut self, gpu: &Gpu) {
+        let group = |layout: &wgpu::BindGroupLayout, buffers: &[&wgpu::Buffer]| {
+            let entries: Vec<_> = buffers
+                .iter()
+                .enumerate()
+                .map(|(i, buffer)| wgpu::BindGroupEntry {
+                    binding: i as u32,
+                    resource: buffer.as_entire_binding(),
+                })
+                .collect();
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("scene"),
+                layout,
+                entries: &entries,
+            })
+        };
+        self.cull_group = Some(group(
+            &self.cull.get_bind_group_layout(0),
+            &[
+                &self.view,
+                &self.instances.buffer,
+                &self.meshes.buffer,
+                &self.bucket_materials.buffer,
+                &self.draws.buffer,
+                &self.visible.buffer,
+            ],
+        ));
+        self.draw_group = Some(group(
+            &self.draw_layout,
+            &[&self.view, &self.instances.buffer, &self.materials.buffer],
+        ));
+    }
+
+    /// Sets the view that the next [`cull`](Self::cull) and [`draw`](Self::draw) use.
+    pub fn set_view(&self, gpu: &Gpu, view: &View) {
+        let mut view = *view;
+        view.instance_count = self.instance_count;
+        gpu.queue
+            .write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
+    }
+
+    /// Records the culling: the GPU finds the visible instances and prepares the draws.
+    pub fn cull(&self, encoder: &mut wgpu::CommandEncoder) {
+        let Some(group) = &self.cull_group else {
+            return;
+        };
+        if self.draw_count == 0 {
+            return;
+        }
+        let size = u64::from(self.draw_count) * size_of::<DrawIndexedIndirectArgs>() as u64;
+        encoder.copy_buffer_to_buffer(
+            &self.empty_draws.buffer,
+            0,
+            &self.draws.buffer,
+            0,
+            Some(size),
+        );
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("cull"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.cull);
+        pass.set_bind_group(0, group, &[]);
+        pass.dispatch_workgroups(self.instance_count.div_ceil(64), 1, 1);
+    }
+
+    /// Records the draws that culling prepared. The pass has a pipeline made with
+    /// [`draw_layout`](Self::draw_layout) and [`VERTEX_BUFFERS`](Self::VERTEX_BUFFERS).
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(group) = &self.draw_group else {
+            return;
+        };
+        if self.draw_count == 0 {
+            return;
+        }
+        pass.set_bind_group(0, group, &[]);
+        pass.set_vertex_buffer(0, self.vertices.buffer.slice(..));
+        pass.set_vertex_buffer(1, self.visible.buffer.slice(..));
+        pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        pass.multi_draw_indexed_indirect(&self.draws.buffer, 0, self.draw_count);
+    }
+
+    /// The vertices, and for each instance its slot and material.
+    pub const VERTEX_BUFFERS: [wgpu::VertexBufferLayout<'static>; 2] = [
+        wgpu::VertexBufferLayout {
+            array_stride: size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+        },
+        wgpu::VertexBufferLayout {
+            array_stride: 8,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![3 => Uint32x2],
+        },
+    ];
+
+    /// Group 0 of pipelines that draw the scene: the view, the instances, the materials.
+    pub fn draw_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.draw_layout
+    }
+
+    /// Bytes of scene data sent to the GPU so far. The view is not included.
+    pub fn bytes_sent(&self) -> u64 {
+        self.sent
+    }
+
+    /// Waits for the GPU and returns how many instances each draw had. For tests and
+    /// tools.
+    pub fn read_instance_counts(&self, gpu: &Gpu) -> Vec<u32> {
+        let size = u64::from(self.draw_count) * size_of::<DrawIndexedIndirectArgs>() as u64;
+        if size == 0 {
+            return Vec::new();
+        }
+        let copy = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("counts"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&self.draws.buffer, 0, &copy, 0, Some(size));
+        gpu.queue.submit([encoder.finish()]);
+        let words = gpu.read(&copy);
+        let (words, _) = words.as_chunks::<4>();
+        let counts = words.iter().skip(1).step_by(5);
+        counts.map(|w| u32::from_le_bytes(*w)).collect()
+    }
+}

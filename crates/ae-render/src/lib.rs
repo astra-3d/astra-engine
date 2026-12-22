@@ -2,7 +2,7 @@
 //!
 //! # Owns
 //!
-//! The GPU device and the render graph.
+//! The GPU device, the render graph, and the scene of meshes that the GPU culls and draws.
 //!
 //! # Does not own
 //!
@@ -12,12 +12,19 @@
 mod gpu;
 mod graph;
 mod picture;
+mod scene;
 mod schedule;
 mod surface;
+mod view;
 
 pub use gpu::{Gpu, GpuError};
 pub use graph::{GraphError, Pass, PassContext, RenderGraph, TextureDescription, TextureId};
 pub use picture::Picture;
+pub use scene::{
+    InstanceId, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, OPAQUE_PASS,
+    Primitive, Scene, SceneBuffers, SceneGem, Vertex,
+};
 pub use schedule::{RenderSet, RenderStartup, configure};
 pub use surface::{Frame, WindowSurface};
+pub use view::{Camera, Sun, View};
 pub use wgpu;

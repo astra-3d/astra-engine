@@ -103,6 +103,32 @@ impl Gpu {
         })
     }
 
+    /// Compiles a WGSL shader.
+    ///
+    /// # Panics
+    ///
+    /// If it has mistakes, naming the lines. wgpu's own message leaves those out.
+    pub fn shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
+        let errors = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let module = self
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            });
+        if let Some(error) = pollster::block_on(errors.pop()) {
+            let info = pollster::block_on(module.get_compilation_info());
+            let mut text = format!("the shader `{label}` has mistakes");
+            for message in info.messages {
+                let line = message.location.map_or(0, |l| l.line_number as usize);
+                let code = source.lines().nth(line.saturating_sub(1)).unwrap_or("");
+                text += &format!("\n  line {line}: {}\n    {}", message.message, code.trim());
+            }
+            panic!("{text}\n{error}");
+        }
+        module
+    }
+
     /// Waits for all submitted work and copies a buffer that has the usage `MAP_READ`. It
     /// stalls, so it is for tests and tools and not for frames.
     ///

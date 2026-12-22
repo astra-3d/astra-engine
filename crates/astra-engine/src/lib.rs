@@ -8,6 +8,8 @@
 //! | [`app`] | `ae-app` | `App`, gems, schedules, the headless runner |
 //! | [`core`] | `ae-core` | Time and logging |
 //! | [`ecs`] | `ae-ecs` | Entities, components, systems |
+//! | [`world`] | `ae-world` | Places in the world |
+//! | [`math`] | `glam` | Vectors, matrices, rotations |
 //!
 //! ```
 //! use astra_engine::prelude::*;
@@ -34,6 +36,8 @@
 pub use ae_app as app;
 pub use ae_core as core;
 pub use ae_ecs as ecs;
+pub use ae_world as world;
+pub use ae_world::glam as math;
 
 /// What games and gems usually need.
 pub mod prelude {
@@ -44,4 +48,6 @@ pub mod prelude {
     pub use ae_core::log;
     pub use ae_core::time::TickRate;
     pub use ae_ecs::prelude::*;
+    pub use ae_world::Transform;
+    pub use ae_world::glam::{Quat, Vec2, Vec3};
 }

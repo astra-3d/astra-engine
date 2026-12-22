@@ -1,8 +1,9 @@
 //! Drawing into memory instead of a window, for tests and tools.
 
+use ae_app::{App, Render};
 use ae_ecs::prelude::*;
 
-use crate::{Gpu, RenderGraph};
+use crate::{Gpu, RenderGraph, RenderStartup};
 
 /// A finished picture, four bytes per pixel, row by row from the top left.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +17,34 @@ pub struct Picture {
 impl Picture {
     /// The screen format of a graph that draws pictures.
     pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+    /// Makes an application draw pictures instead of to a window, with `gpu`. Does what
+    /// the gem for a window does when that opens.
+    ///
+    /// # Panics
+    ///
+    /// If the gems of the application do not fit together.
+    pub fn set_up(app: &mut App, gpu: &Gpu) {
+        crate::configure(app);
+        app.build().expect("the gems fit together");
+        app.insert_resource(gpu.clone())
+            .insert_resource(RenderGraph::new(Self::FORMAT));
+        app.world_mut().run_schedule(RenderStartup);
+    }
+
+    /// Draws a frame of an application that was [set up](Self::set_up) for it.
+    ///
+    /// # Panics
+    ///
+    /// Like [`draw`](Self::draw).
+    pub fn take(app: &mut App, size: [u32; 2]) -> Self {
+        let world = app.world_mut();
+        world.run_schedule(Render);
+        let gpu = world.resource::<Gpu>().clone();
+        world.resource_scope(|world, mut graph: Mut<RenderGraph>| {
+            Self::draw(&mut graph, world, &gpu, size)
+        })
+    }
 
     /// Draws one frame of `graph`, waits for the GPU and reads the result.
     ///

@@ -2,7 +2,7 @@
 
 A 3D game engine in pure Rust for large, persistent, online worlds. It has a small core and optional packages called **gems**, such as water, terrain, multiplayer and audio. A project adds only the gems it needs, and anyone can write one.
 
-**Status: early.** The headless foundations (M0) work: an application made of gems with a fixed tick. There is no window or drawing yet. [PROJECT.md](PROJECT.md) has the goals, roadmap, decisions and open items, and [docs/architecture.md](docs/architecture.md) describes what is built.
+**Status: early.** Applications are made of gems, run at a fixed tick without a window, and can open one in which the GPU culls and draws large numbers of simple meshes. Loading models comes next. [PROJECT.md](PROJECT.md) has the goals, roadmap, decisions and open items, and [docs/architecture.md](docs/architecture.md) describes what is built.
 
 ## Try it
 
@@ -14,6 +14,8 @@ cargo run --manifest-path astra-engine/crates/ae-cli/Cargo.toml -- new my-game -
 cd my-game
 cargo run -p my-game-server                     # stop it with Ctrl+C
 ```
+
+To see 100,000 boxes: `cargo run --release -p astra-engine-client --example field`.
 
 The editor is only a window that lists gems for now: `cargo run -p ae-editor --example editor`. On Linux it needs `pkg-config` and the development files of fontconfig.
 

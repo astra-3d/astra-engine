@@ -1,0 +1,156 @@
+//! The passes that cull and draw the scene.
+
+use ae_app::{App, Gem, GemInfo, Render, gem_info};
+use ae_ecs::prelude::*;
+use ae_world::Transform;
+
+use super::sync::{self, Instances};
+use super::{Scene, SceneBuffers};
+use crate::{
+    Camera, Gpu, Pass, RenderGraph, RenderSet, RenderStartup, Sun, TextureDescription, View,
+};
+
+/// The name of the pass that draws solid surfaces.
+pub const OPAQUE_PASS: &str = "opaque";
+
+/// The name of the pass in which the GPU finds what is visible.
+const CULL_PASS: &str = "cull";
+
+/// Draws entities that have a [`MeshInstance`](super::MeshInstance), seen by the entity
+/// with a [`Camera`], in the light of the [`Sun`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SceneGem;
+
+impl Gem for SceneGem {
+    fn info(&self) -> GemInfo {
+        gem_info!()
+    }
+
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Scene>()
+            .init_resource::<Sun>()
+            .init_resource::<Instances>()
+            .add_systems(RenderStartup, add_passes)
+            .add_systems(
+                Render,
+                (sync::sync, send).chain().in_set(RenderSet::Prepare),
+            );
+        app.world_mut().add_observer(sync::forget);
+    }
+}
+
+fn send(gpu: Res<Gpu>, mut scene: ResMut<Scene>, mut buffers: ResMut<SceneBuffers>) {
+    buffers.update(&gpu, &mut scene);
+}
+
+/// The view of the frame, or none without a camera.
+fn view(world: &World, size: [u32; 2]) -> Option<View> {
+    let mut cameras = world.try_query::<(&Camera, &Transform)>()?;
+    let (camera, transform) = cameras.iter(world).next()?;
+    Some(View::new(camera, transform, world.resource::<Sun>(), size))
+}
+
+fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
+    let buffers = SceneBuffers::new(&gpu);
+    let screen = graph.screen();
+    let depth = graph.texture(
+        "depth",
+        TextureDescription {
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        },
+    );
+    let pipeline = pipeline(&gpu, &buffers, graph.screen_format());
+    graph.add(
+        Pass::new(CULL_PASS)
+            .before(OPAQUE_PASS)
+            .always()
+            .run(|world, cx| {
+                if let Some(view) = view(world, cx.size) {
+                    let buffers = world.resource::<SceneBuffers>();
+                    buffers.set_view(cx.gpu, &view);
+                    buffers.cull(cx.encoder);
+                }
+            }),
+    );
+    graph.add(
+        Pass::new(OPAQUE_PASS)
+            .writes(screen)
+            .writes(depth)
+            .after("clear")
+            .run(move |world, cx| {
+                let (color, depth) = (cx.view(screen).clone(), cx.view(depth).clone());
+                let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(OPAQUE_PASS),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &color,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                pass.set_pipeline(&pipeline);
+                world.resource::<SceneBuffers>().draw(&mut pass);
+            }),
+    );
+    commands.insert_resource(buffers);
+}
+
+fn pipeline(
+    gpu: &Gpu,
+    buffers: &SceneBuffers,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let source = concat!(include_str!("scene.wgsl"), include_str!("opaque.wgsl"));
+    let module = gpu.shader(OPAQUE_PASS, source);
+    let layout = gpu
+        .device
+        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(OPAQUE_PASS),
+            bind_group_layouts: &[Some(buffers.draw_layout())],
+            immediate_size: 0,
+        });
+    gpu.device
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(OPAQUE_PASS),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vertex"),
+                compilation_options: Default::default(),
+                buffers: &SceneBuffers::VERTEX_BUFFERS.map(Some),
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Greater),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fragment"),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+}

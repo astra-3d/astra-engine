@@ -1,0 +1,126 @@
+//! What a frame of a large scene costs.
+//!
+//! ```sh
+//! cargo bench -p ae-render
+//! ```
+//!
+//! Draws to a texture of 2560 x 1440. "CPU" is the time to bring the scene up to date,
+//! record the frame and submit it. "until done" is from there until the GPU has finished,
+//! which includes waking up the waiting thread. Medians, in milliseconds.
+
+use std::time::{Duration, Instant};
+
+use ae_app::{App, Render};
+use ae_ecs::prelude::*;
+use ae_render::{
+    Camera, Gpu, MaterialId, Mesh, MeshInstance, Picture, RenderGraph, Scene, SceneBuffers,
+    SceneGem, wgpu,
+};
+use ae_world::Transform;
+use ae_world::glam::Vec3;
+
+const SIZE: [u32; 2] = [2560, 1440];
+
+fn app(gpu: &Gpu, instances: u32) -> (App, Vec<Entity>) {
+    let mut app = App::new();
+    app.add_gem(SceneGem);
+    Picture::set_up(&mut app, gpu);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let meshes = [Vec3::new(1.5, 5.0, 1.5), Vec3::splat(2.0)].map(|size| {
+        let mesh = Mesh::cuboid(size, MaterialId::default());
+        scene.add_mesh(&mesh).expect("a box is a valid mesh")
+    });
+    let side = f64::from(instances).sqrt() as u32;
+    let world = app.world_mut();
+    let entities = (0..instances)
+        .map(|i| {
+            let place = Vec3::new((i % side) as f32, 0.0, (i / side) as f32) * 5.0;
+            let mesh = MeshInstance(meshes[i as usize % 2]);
+            world.spawn((mesh, Transform::at(place))).id()
+        })
+        .collect();
+    // From a corner of the field across it, so that a part is outside.
+    let far = side as f32 * 5.0;
+    world.spawn((
+        Camera::default(),
+        Transform::at(Vec3::new(0.0, 80.0, 0.0)).looking_at(Vec3::new(far, 0.0, far * 0.8)),
+    ));
+    (app, entities)
+}
+
+fn main() {
+    let gpu = Gpu::headless().expect("a GPU to measure");
+    println!("{}", gpu.summary());
+    println!("  instances   visible   moving   CPU   until done   sent per frame");
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: Picture::FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let view = target.create_view(&Default::default());
+    for instances in [1_000, 10_000, 100_000, 200_000] {
+        let (mut app, entities) = app(&gpu, instances);
+        for moving in [0, instances as usize / 40] {
+            let (mut cpu, mut done) = (Vec::new(), Vec::new());
+            let mut sent = 0;
+            let end = Instant::now() + Duration::from_secs(2);
+            for frame in 0.. {
+                for &entity in entities.iter().step_by(40).take(moving) {
+                    let mut transform = app
+                        .world_mut()
+                        .get_mut::<Transform>(entity)
+                        .expect("nothing is despawned");
+                    transform.translation.y = (frame % 60) as f32 * 0.05;
+                }
+                let before = app.world().resource::<SceneBuffers>().bytes_sent();
+                let start = Instant::now();
+                app.world_mut().run_schedule(Render);
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                app.world_mut()
+                    .resource_scope(|world, mut graph: Mut<RenderGraph>| {
+                        graph
+                            .record(world, &gpu, &mut encoder, &view, SIZE)
+                            .expect("the passes fit together");
+                    });
+                gpu.queue.submit([encoder.finish()]);
+                let submitted = Instant::now();
+                gpu.device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .expect("the GPU finishes");
+                // The first frames fill the buffers.
+                if frame >= 10 {
+                    cpu.push(submitted - start);
+                    done.push(submitted.elapsed());
+                    sent = app.world().resource::<SceneBuffers>().bytes_sent() - before;
+                }
+                if Instant::now() > end {
+                    break;
+                }
+            }
+            let counts = app
+                .world()
+                .resource::<SceneBuffers>()
+                .read_instance_counts(&gpu);
+            let median = |times: &mut Vec<Duration>| {
+                times.sort_unstable();
+                times[times.len() / 2].as_secs_f64() * 1e3
+            };
+            println!(
+                "  {instances:>9}   {:>7}   {moving:>6}   {:>5.2}   {:>8.2}   {sent:>9}",
+                counts.iter().sum::<u32>(),
+                median(&mut cpu),
+                median(&mut done),
+            );
+        }
+    }
+}

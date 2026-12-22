@@ -15,5 +15,11 @@ workspace = true
 ae-app.workspace = true
 ae-core.workspace = true
 ae-ecs.workspace = true
+ae-world.workspace = true
+bytemuck = { version = "1.25.2", features = ["derive"] }
 pollster = "1.0.3"
 wgpu = "31.0.1"
+
+[[bench]]
+name = "scene"
+harness = false

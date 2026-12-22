@@ -9,15 +9,16 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 | 1 | `ae-core` | Tick clock, logging | yes |
 | 2 | `ae-ecs` | The choice and version of `bevy_ecs`, re-exported | yes |
 | 3 | `ae-app` | `App`, the `Gem` contract, schedules, headless runner, time per gem | yes |
+| 4 | `ae-world` | `Transform`; sectors follow in M2 | yes |
 | 5 | `ae-platform` | The main window, keyboard and mouse, the event loop | no |
-| 5 | `ae-render` | GPU device, render graph | no |
+| 5 | `ae-render` | GPU device, render graph, scene | no |
 | 6 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
 | 7 | `astra-engine` | Facade: what games and gems depend on | yes |
 | 8 | `astra-engine-client` | Facade for programs with a window; connects window and renderer | no |
 | 9 | `ae-cli` | The `ae` command | no |
 | 9 | `ae-editor` | The editor library, built with Astra | no |
 
-Layer 4 is planned and has no crates yet. `crates/astra-engine/tests/layering.rs` enforces the table:
+`ae-asset` of layer 4 is planned and does not exist yet. `crates/astra-engine/tests/layering.rs` enforces the table:
 
 - A crate depends only on lower layers, and never on a gem.
 - A gem depends on a facade and on other gems, like a gem from outside. This is why the facades cannot re-export gems. There are two, `astra-engine` for servers and shared crates and `astra-engine-client` for the rest, because a Cargo feature could bring the renderer into a server.
@@ -98,6 +99,36 @@ Passes say which textures they read and write, and `RenderGraph` works out the r
 The planning in `graph/plan.rs` knows nothing of the GPU and is tested without one. It runs when passes or the size of the screen change, not every frame.
 
 `Picture::draw` renders a frame into memory, which is how tests look at the result. They are skipped with a message on a machine without a GPU; `AE_REQUIRE_GPU=1` turns that into a failure, and CI sets it on Linux.
+
+## Scene
+
+`Scene` describes what there is to draw: meshes, materials and instances. It lives on the CPU, exists before there is a device and records what has changed. `SceneBuffers` keeps the GPU's copy. Entities with a `MeshInstance` and a `Transform` are carried over to it in `RenderSet::Prepare`, by change detection.
+
+Each frame:
+
+1. **Update.** Changed instances are collected, each once, sent in one piece and put in their slots by a compute shader. If more than half changed, all are sent. Nothing is sent when nothing changed.
+2. **Cull.** A compute shader tests the bounding sphere of every instance against the view, and appends the visible ones to a list. Each primitive of a mesh has its own range of that list, with room for all instances of the mesh.
+3. **Draw.** One indirect draw per primitive. The number of draw calls depends on the meshes and not on the instances.
+
+Things to know before changing it:
+
+- **The vertex shader gets the instance from a vertex buffer, never from `instance_index`.** On Direct3D 12 that value includes the first instance of an indirect draw only while wgpu's indirect validation is on. This was read in the source of wgpu 31.0.1.
+- An instance is 64 bytes: three matrix rows, the mesh, flags, and two reserved words for the sector and for material changes.
+- Places are made relative to the camera in the shader, translation first. Depth is reversed, 1 close by and 0 at infinity.
+- Culling is by view only. Hidden objects are still drawn. Slots are stable, so that culling against the depth of earlier frames can be added.
+- Matrices that mirror are not supported yet.
+- `Gpu::shader` names the line of a mistake in a shader, which wgpu's own message does not.
+
+`crates/ae-render/tests/scene.rs` proves it with 100,000 instances: the GPU counts the same ones as the CPU, and each visible one reaches the picture. Measured with `cargo bench -p ae-render` on an Apple M4 on 2026-12-22, boxes of 12 triangles at 2560 × 1440, medians:
+
+| Instances | Visible | Moving | CPU | GPU done after | Sent per frame |
+|---|---|---|---|---|---|
+| 10,000 | 8,014 | 250 | 0.09 ms | 0.61 ms | 17 KB |
+| 100,000 | 83,888 | 0 | 0.12 ms | 1.61 ms | 0 |
+| 100,000 | 83,888 | 2,500 | 0.19 ms | 1.68 ms | 170 KB |
+| 200,000 | 168,443 | 5,000 | 0.32 ms | 2.66 ms | 340 KB |
+
+Real models have many more triangles, so this says little about the `overland` target.
 
 ## Editor and Astra
 

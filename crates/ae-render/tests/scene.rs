@@ -1,0 +1,359 @@
+//! The proof that the GPU culls and draws: every visible instance reaches the picture, and
+//! the GPU counts the same instances as the CPU does.
+
+use std::collections::HashSet;
+
+use ae_app::App;
+use ae_ecs::prelude::*;
+use ae_render::{
+    Camera, Gpu, Material, Mesh, MeshInstance, Picture, Primitive, Scene, SceneBuffers, SceneGem,
+    Sun, Vertex, View, wgpu,
+};
+use ae_world::Transform;
+use ae_world::glam::{Quat, Vec3};
+
+/// A box from -0.5 to 0.5. Its sides have the first material, top and bottom the second.
+fn cube(sides: Material, ends: Material, scene: &mut Scene) -> Mesh {
+    let materials = [scene.add_material(sides), scene.add_material(ends)];
+    let mut vertices = Vec::new();
+    let mut indices = [Vec::new(), Vec::new()];
+    for axis in 0..3 {
+        for sign in [-1.0, 1.0] {
+            let axes = [Vec3::X, Vec3::Y, Vec3::Z];
+            let normal = axes[axis] * sign;
+            let u = axes[(axis + 1) % 3];
+            let v = normal.cross(u);
+            let first = vertices.len() as u32;
+            for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                vertices.push(Vertex {
+                    position: (normal * 0.5 + u * a + v * b).into(),
+                    normal: normal.into(),
+                    uv: [a, b],
+                });
+            }
+            let part = &mut indices[usize::from(axis == 1)];
+            part.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+        }
+    }
+    let [sides, ends] = indices;
+    Mesh {
+        vertices,
+        primitives: vec![
+            Primitive {
+                indices: sides,
+                material: materials[0],
+            },
+            Primitive {
+                indices: ends,
+                material: materials[1],
+            },
+        ],
+    }
+}
+
+fn color(r: f32, g: f32, b: f32) -> Material {
+    Material {
+        base_color: [r, g, b, 1.0],
+    }
+}
+
+fn app(gpu: &Gpu) -> App {
+    let mut app = App::new();
+    app.add_gem(SceneGem);
+    Picture::set_up(&mut app, gpu);
+    app
+}
+
+const SIZE: [u32; 2] = [1024, 1024];
+
+/// 100,000 cubes of two kinds on a grid, seen from above so that none hides another.
+fn field(app: &mut App) -> Vec<Entity> {
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let one = cube(color(1.0, 0.0, 0.0), color(0.0, 1.0, 0.0), &mut scene);
+    let one = scene.add_mesh(&one).unwrap();
+    let two = cube(color(0.0, 0.0, 1.0), color(1.0, 1.0, 0.0), &mut scene);
+    let two = scene.add_mesh(&two).unwrap();
+    let world = app.world_mut();
+    world.spawn((
+        Camera::default(),
+        Transform::at(Vec3::new(400.0, 500.0, 500.0)).looking_at(Vec3::new(400.0, 0.0, 499.0)),
+    ));
+    (0..100_000)
+        .map(|i| {
+            let mesh = if i % 3 == 0 { one } else { two };
+            let place = Vec3::new((i % 400) as f32 * 4.0, 0.0, (i / 400) as f32 * 4.0);
+            let turn = Quat::from_rotation_y(i as f32);
+            let transform = Transform {
+                translation: place,
+                rotation: turn,
+                scale: Vec3::new(2.0, 1.0 + (i % 7) as f32, 2.0),
+            };
+            world.spawn((MeshInstance(mesh), transform)).id()
+        })
+        .collect()
+}
+
+fn current_view(app: &mut App) -> View {
+    let mut cameras = app.world_mut().query::<(&Camera, &Transform)>();
+    let (camera, transform) = cameras.single(app.world()).unwrap();
+    View::new(camera, transform, app.world().resource::<Sun>(), SIZE)
+}
+
+/// How many instances the CPU finds in the picture.
+fn visible_on_cpu(app: &mut App) -> u32 {
+    let view = current_view(app);
+    let mut instances = app
+        .world_mut()
+        .query_filtered::<&Transform, With<MeshInstance>>();
+    let radius = |t: &Transform| Vec3::splat(0.5).length() * t.scale.max_element();
+    let visible = instances
+        .iter(app.world())
+        .filter(|t| view.sees(t.translation, radius(t)));
+    visible.count() as u32
+}
+
+/// Each cube has two primitives, so each instance is counted in two draws.
+fn visible_on_gpu(app: &App, gpu: &Gpu) -> u32 {
+    let counts = app
+        .world()
+        .resource::<SceneBuffers>()
+        .read_instance_counts(gpu);
+    assert_eq!(counts.len(), 4);
+    assert_eq!((counts[0], counts[2]), (counts[1], counts[3]));
+    counts[0] + counts[2]
+}
+
+#[test]
+fn the_gpu_finds_the_same_instances_as_the_cpu() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu);
+    let entities = field(&mut app);
+    let camera = app
+        .world_mut()
+        .query_filtered::<Entity, With<Camera>>()
+        .single(app.world())
+        .unwrap();
+
+    // Spheres that touch a plane may go either way, as the two round differently.
+    let compare = |app: &mut App| {
+        Picture::take(app, SIZE);
+        let (cpu, gpu) = (visible_on_cpu(app), visible_on_gpu(app, &gpu));
+        assert!(cpu.abs_diff(gpu) <= 2, "CPU {cpu}, GPU {gpu}");
+        gpu
+    };
+    let some = compare(&mut app);
+    assert!((5_000..50_000).contains(&some), "{some}");
+
+    let look = |app: &mut App, from: Vec3, to: Vec3| {
+        let transform = Transform::at(from).looking_at(to);
+        app.world_mut().entity_mut(camera).insert(transform);
+    };
+    look(&mut app, Vec3::new(-100.0, 5.0, 500.0), Vec3::NEG_X * 1e5);
+    assert_eq!(compare(&mut app), 0);
+    look(
+        &mut app,
+        Vec3::new(800.0, 4_000.0, 500.0),
+        Vec3::new(800.0, 0.0, 499.0),
+    );
+    assert_eq!(compare(&mut app), 100_000);
+
+    // Moving, removing and adding all arrive, a few or most at a time.
+    for few_or_many in [10, 90_000] {
+        for &entity in &entities[..few_or_many] {
+            let mut transform = app.world_mut().get_mut::<Transform>(entity).unwrap();
+            transform.translation.x = -1e6;
+        }
+        assert_eq!(compare(&mut app), 100_000 - few_or_many as u32);
+    }
+    for &entity in &entities[95_000..] {
+        app.world_mut().despawn(entity);
+    }
+    assert_eq!(compare(&mut app), 5_000);
+    let mesh = *app.world().get::<MeshInstance>(entities[0]).unwrap();
+    app.world_mut()
+        .spawn((mesh, Transform::at(Vec3::new(800.0, 0.0, 500.0))));
+    assert_eq!(compare(&mut app), 5_001);
+}
+
+/// Draws the slot of each instance as a number and reads which ones arrive.
+#[test]
+fn every_visible_instance_reaches_the_picture() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu);
+    field(&mut app);
+    Picture::take(&mut app, SIZE);
+
+    let view = current_view(&mut app);
+    // Well inside the picture, so that at least a pixel's centre is covered for certain.
+    let mut inside = HashSet::new();
+    let mut touching = HashSet::new();
+    let mut query = app
+        .world_mut()
+        .query_filtered::<&Transform, With<MeshInstance>>();
+    // The first frame gives out slots in the order of spawning.
+    for (slot, transform) in query.iter(app.world()).enumerate() {
+        if view.sees(transform.translation, -5.0) {
+            inside.insert(slot as u32);
+        }
+        if view.sees(transform.translation, 10.0) {
+            touching.insert(slot as u32);
+        }
+    }
+    let drawn = draw_slots(&gpu, app.world().resource::<SceneBuffers>());
+    assert!(inside.len() > 5_000, "{}", inside.len());
+    let lost = inside.difference(&drawn).count();
+    let invented = drawn.difference(&touching).count();
+    assert_eq!((lost, invented), (0, 0), "of {} inside", inside.len());
+}
+
+fn draw_slots(gpu: &Gpu, buffers: &SceneBuffers) -> HashSet<u32> {
+    let source = concat!(
+        include_str!("../src/scene/scene.wgsl"),
+        "@group(0) @binding(0) var<uniform> view: View;
+        @group(0) @binding(1) var<storage, read> instances: array<Instance>;
+        struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) slot: u32 }
+        @vertex fn vertex(@location(0) position: vec3f, @location(3) visible: vec2u) -> Out {
+            let place = place(instances[visible.x], position, view.camera);
+            return Out(view.view_projection * vec4f(place, 1.0), visible.x + 1u);
+        }
+        @fragment fn fragment(in: Out) -> @location(0) u32 { return in.slot; }"
+    );
+    let device = &gpu.device;
+    let module = gpu.shader("slots", source);
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        bind_group_layouts: &[Some(buffers.draw_layout())],
+        ..Default::default()
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: None,
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &SceneBuffers::VERTEX_BUFFERS.map(Some),
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::TextureFormat::R32Uint.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let size = wgpu::Extent3d {
+        width: SIZE[0],
+        height: SIZE[1],
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Uint,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let copy = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(SIZE[0] * SIZE[1] * 4),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    buffers.cull(&mut encoder);
+    let view = texture.create_view(&Default::default());
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: Default::default(),
+        })],
+        ..Default::default()
+    });
+    pass.set_pipeline(&pipeline);
+    buffers.draw(&mut pass);
+    drop(pass);
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &copy,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(SIZE[0] * 4),
+                rows_per_image: None,
+            },
+        },
+        size,
+    );
+    gpu.queue.submit([encoder.finish()]);
+    let bytes = gpu.read(&copy);
+    let slots = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b));
+    slots
+        .filter(|&slot| slot != 0)
+        .map(|slot| slot - 1)
+        .collect()
+}
+
+#[test]
+fn an_unchanged_scene_sends_nothing_and_draw_calls_do_not_grow() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu);
+    let entities = field(&mut app);
+    Picture::take(&mut app, SIZE);
+    let sent = |app: &App| app.world().resource::<SceneBuffers>().bytes_sent();
+    let first = sent(&app);
+    Picture::take(&mut app, SIZE);
+    assert_eq!(sent(&app), first);
+
+    // Two moved instances: a slot and a record of 64 bytes for each.
+    for &entity in &entities[..2] {
+        let mut transform = app.world_mut().get_mut::<Transform>(entity).unwrap();
+        transform.translation.y += 1.0;
+    }
+    Picture::take(&mut app, SIZE);
+    assert_eq!(sent(&app) - first, 2 * 68);
+    assert_eq!(app.world().resource::<Scene>().draw_count(), 4);
+}
+
+#[test]
+fn surfaces_have_their_material_and_hide_what_is_behind() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu);
+    app.insert_resource(Sun {
+        direction: Vec3::Z,
+        color: [1.0; 3],
+        ambient: [0.0; 3],
+    });
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let [red, blue] = [color(1.0, 0.0, 0.0), color(0.0, 0.0, 1.0)].map(|c| {
+        let mesh = cube(c, c, &mut scene);
+        scene.add_mesh(&mesh).unwrap()
+    });
+    let world = app.world_mut();
+    world.spawn((Camera::default(), Transform::at(Vec3::Z * 5.0)));
+    // The near one first, so that the order of drawing cannot give the right result.
+    world.spawn((MeshInstance(red), Transform::IDENTITY));
+    let behind = Transform {
+        translation: Vec3::Z * -3.0,
+        scale: Vec3::new(8.0, 1.0, 1.0),
+        ..Transform::IDENTITY
+    };
+    world.spawn((MeshInstance(blue), behind));
+    let picture = Picture::take(&mut app, [101, 101]);
+    assert_eq!(picture.at(50, 50), [255, 0, 0, 255]);
+    assert_eq!(picture.at(10, 50), [0, 0, 255, 255]);
+    assert_eq!(picture.at(50, 5), [0, 0, 0, 0]);
+}

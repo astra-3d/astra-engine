@@ -4,9 +4,12 @@ use ae_app::{App, AppExit, ExitRequest, Gem, GemInfo, Render, gem_info};
 use ae_core::log;
 use ae_ecs::prelude::*;
 use ae_platform::{MainWindow, WindowGem};
-use ae_render::{Gpu, Pass, RenderGraph, RenderSet, RenderStartup, WindowSurface, wgpu};
+use ae_render::{Gpu, Pass, RenderGraph, RenderSet, RenderStartup, SceneGem, WindowSurface, wgpu};
 
 /// The window and the renderer of a client.
+///
+/// It draws entities with a [`MeshInstance`](ae_render::MeshInstance), seen by the entity with
+/// a [`Camera`](ae_render::Camera).
 ///
 /// Other gems add their passes in the [`RenderStartup`] schedule.
 #[derive(Clone, Debug, Default)]
@@ -28,6 +31,7 @@ impl Gem for ClientGem {
     fn build(&self, app: &mut App) {
         self.window.build(app);
         ae_render::configure(app);
+        SceneGem.build(app);
         app.add_systems(
             Render,
             (
