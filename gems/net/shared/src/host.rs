@@ -104,8 +104,9 @@ pub enum ServerEvent {
     /// has to [`ServerLink::hand_over`], and gets it back if they return in time.
     Left(ClientId, String),
     /// There is a place for the client in the world that it was sent to. When all that it has
-    /// said until now is dealt with, [`ServerLink::hand_over`] lets it go.
-    Leaving(ClientId),
+    /// said until now is dealt with, [`ServerLink::hand_over`] lets it go. True if it goes
+    /// with [`ServerLink::cross`].
+    Leaving(ClientId, bool),
     /// The client cannot go to this world, which is full or closed, and stays.
     Refused(ClientId, WorldId),
     /// A message, in the order in which the client sent them.
@@ -151,6 +152,8 @@ pub struct ServerLink {
     /// Joined, but the player's old connection had to leave first.
     next: Option<ServerEvent>,
     hub: Option<Hub>,
+    /// The same for all worlds of a hub.
+    pub(crate) time: Duration,
 }
 
 struct Shared {
@@ -430,6 +433,7 @@ impl ServerLink {
             players: HashMap::new(),
             next: None,
             hub: None,
+            time: Duration::ZERO,
         }
     }
 
@@ -481,7 +485,7 @@ impl ServerLink {
                 Event::Other(event) => {
                     let (ServerEvent::Joined(client, ..)
                     | ServerEvent::Left(client, _)
-                    | ServerEvent::Leaving(client)
+                    | ServerEvent::Leaving(client, _)
                     | ServerEvent::Refused(client, _)
                     | ServerEvent::Message(client, _)
                     | ServerEvent::Datagram(client, _)) = event;
@@ -511,11 +515,28 @@ impl ServerLink {
         }
     }
 
+    /// The time until which this world goes on now. All worlds of the same
+    /// [`Worlds`](crate::Worlds) have the same time, while each has ticks of its own.
+    pub fn time(&self) -> Duration {
+        self.time
+    }
+
     /// Sends a client to another world of the same [`Worlds`](crate::Worlds). In a later
     /// tick, [`ServerEvent::Leaving`] or [`ServerEvent::Refused`] says what becomes of it.
     pub fn travel(&self, client: ClientId, to: WorldId) {
         match &self.hub {
-            Some(hub) => hub.ask(Request::Travel(client, to)),
+            Some(hub) => hub.ask(Request::Travel(client, to, false)),
+            None => log::error!("there is no other world to go to"),
+        }
+    }
+
+    /// Like [`travel`](Self::travel), over a border between two regions of one map. The
+    /// client is not told: what is said to it goes on without a mark, and nothing that it
+    /// says is ignored. So the other world has to go on where this one stops, which the
+    /// replication gem does. A region is never full.
+    pub fn cross(&self, client: ClientId, to: WorldId) {
+        match &self.hub {
+            Some(hub) => hub.ask(Request::Travel(client, to, true)),
             None => log::error!("there is no other world to go to"),
         }
     }

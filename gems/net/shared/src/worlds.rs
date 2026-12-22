@@ -76,7 +76,8 @@ impl std::error::Error for OpenError {}
 /// What a world wants from the others.
 pub(crate) enum Request {
     Open(WorldId, &'static str),
-    Travel(ClientId, WorldId),
+    /// True for a border.
+    Travel(ClientId, WorldId, bool),
     /// Everything that a player has. It is not in the world any more.
     Luggage(ClientId, Bytes),
     /// The client and its luggage are in the world.
@@ -155,12 +156,20 @@ struct Open {
     closing: Option<String>,
 }
 
+/// How far a world goes on.
+#[derive(Clone, Copy)]
+enum Beat {
+    /// Until now. The time counts from this moment.
+    Clock(Instant),
+    /// By this much, until this time.
+    Step(Duration, Duration),
+}
+
 /// Something to do with a world, on any thread. The world itself is passed along, so only one
 /// thread can have it.
 enum Job {
     Start(WorldId, Arc<Build>, Box<ServerLink>),
-    /// Without a time, the clock decides.
-    Run(WorldId, Box<Loaded>, Option<Duration>),
+    Run(WorldId, Box<Loaded>, Beat),
     Drop(WorldId, Box<Loaded>),
 }
 
@@ -198,11 +207,18 @@ fn work(job: Job) -> Option<Done> {
             };
             Some(Done { id, world, outcome })
         }
-        Job::Run(id, mut world, elapsed) => {
+        Job::Run(id, mut world, beat) => {
             let tick = |world: &Loaded| world.app.world().resource::<TickTime>().tick;
             let before = tick(&world);
             let now = Instant::now();
-            let elapsed = elapsed.unwrap_or_else(|| now - world.last);
+            let (elapsed, time) = match beat {
+                Beat::Clock(start) => (now - world.last, now - start),
+                Beat::Step(elapsed, time) => (elapsed, time),
+            };
+            // A rule could have removed it.
+            if let Some(mut link) = world.app.world_mut().get_resource_mut::<ServerLink>() {
+                link.time = time;
+            }
             world.last = now;
             let ended = catch_unwind(AssertUnwindSafe(|| world.app.advance(elapsed)));
             let Ok(ended) = ended else {
@@ -245,13 +261,28 @@ struct Session {
 enum Stage {
     Here,
     /// It has a place in the other world, and is still in this one.
-    Leaving(WorldId),
+    Leaving {
+        to: WorldId,
+        /// Over a border, what the client says in the meantime waits for the next world.
+        held: Option<Held>,
+    },
     /// Its world has not taken it in yet. If that never happens, it goes back.
     Coming {
         from: Option<WorldId>,
         luggage: Bytes,
     },
 }
+
+#[derive(Default)]
+struct Held {
+    messages: Vec<ServerEvent>,
+    datagrams: VecDeque<ServerEvent>,
+}
+
+/// More messages than any client of ours says while a world runs a tick or two.
+const HELD_MESSAGES: usize = 1024;
+/// Of the datagrams, only the latest.
+const HELD_DATAGRAMS: usize = 16;
 
 /// The place of a player whose connection has ended.
 struct Seat {
@@ -339,6 +370,9 @@ pub struct Worlds {
     jobs: Option<mpsc::Sender<Job>>,
     /// When each world is due.
     due: BinaryHeap<Reverse<(Instant, WorldId)>>,
+    start: Instant,
+    /// With [`step`](Self::step), the time that has passed.
+    time: Duration,
 }
 
 impl Worlds {
@@ -368,6 +402,8 @@ impl Worlds {
             threads: std::thread::available_parallelism().map_or(4, NonZero::get),
             jobs: None,
             due: BinaryHeap::new(),
+            start: Instant::now(),
+            time: Duration::ZERO,
         }
     }
 
@@ -578,7 +614,7 @@ impl Worlds {
         let taken = self.sessions.values().flat_map(|session| {
             let other = match session.stage {
                 Stage::Here => None,
-                Stage::Leaving(to) => Some(to),
+                Stage::Leaving { to, .. } => Some(to),
                 Stage::Coming { from, .. } => from,
             };
             [Some(session.world), other]
@@ -672,7 +708,9 @@ impl Worlds {
                 && due <= now
             {
                 self.due.pop();
-                if let (Some(job), Some(jobs)) = (self.next_run(id, None), &self.jobs) {
+                if let (Some(job), Some(jobs)) =
+                    (self.next_run(id, Beat::Clock(self.start)), &self.jobs)
+                {
                     let _ = jobs.send(job);
                 }
             }
@@ -690,23 +728,24 @@ impl Worlds {
         }
     }
 
-    fn next_run(&mut self, id: WorldId, elapsed: Option<Duration>) -> Option<Job> {
+    fn next_run(&mut self, id: WorldId, beat: Beat) -> Option<Job> {
         let open = self.open.get_mut(&id)?;
         let world = open.world.take()?;
         open.runs += 1;
         open.is_told = open.owed.is_empty();
-        Some(Job::Run(id, world, elapsed))
+        Some(Job::Run(id, world, beat))
     }
 
     /// Hands out what has arrived and runs the ticks that are due after `elapsed` real time,
     /// one world after the other. For tests and programs with a loop of their own.
     pub fn step(&mut self, elapsed: Duration) {
+        self.time += elapsed;
         self.route();
         // Not those that are opened in this step.
         let end = WorldId(self.shared.next.load(Ordering::Relaxed));
         let mut next = self.open.keys().next().copied();
         while let Some(id) = next.filter(|id| *id < end) {
-            let job = self.next_run(id, Some(elapsed));
+            let job = self.next_run(id, Beat::Step(elapsed, self.time));
             if let Some(done) = job.and_then(work) {
                 self.finish(done);
             }
@@ -781,34 +820,35 @@ impl Worlds {
                 },
                 Err(error) => log::error!(%error, kind, "a world could not be opened"),
             },
-            Request::Travel(client, to) => {
-                let is_free = |world: &WorldStatus| world.id == to && !world.is_full();
+            Request::Travel(client, to, crosses) => {
+                let is_free = |world: &WorldStatus| world.id == to && (crosses || !world.is_full());
                 let is_free = to != id && self.list().iter().any(is_free);
                 let session = self.sessions.get_mut(&client);
                 let Some(session) = session.filter(|session| session.world == id) else {
                     return;
                 };
-                if let Stage::Leaving(_) = session.stage {
+                if let Stage::Leaving { .. } = session.stage {
                     return;
                 }
                 let event = if is_free {
-                    session.stage = Stage::Leaving(to);
-                    ServerEvent::Leaving(client)
+                    let held = crosses.then(Held::default);
+                    session.stage = Stage::Leaving { to, held };
+                    ServerEvent::Leaving(client, crosses)
                 } else {
                     ServerEvent::Refused(client, to)
                 };
                 self.hand_over(client, id, Event::Other(event));
             }
             Request::Luggage(client, luggage) => {
-                if let Some(&Session {
+                if let Some(Session {
                     world,
-                    stage: Stage::Leaving(to),
+                    stage: Stage::Leaving { to, .. },
                     ..
                 }) = self.sessions.get(&client)
-                    && world == id
+                    && *world == id
                 {
                     // If the other has closed in the meantime, it comes back.
-                    let to = if self.open.contains_key(&to) { to } else { id };
+                    let to = if self.open.contains_key(to) { *to } else { id };
                     return self.move_to(client, to, luggage);
                 }
                 let mut seats = self.seats.iter_mut();
@@ -836,22 +876,32 @@ impl Worlds {
         };
         let from = session.world;
         session.world = to;
-        session.epoch = session.epoch.wrapping_add(1);
-        session.unconfirmed += 1;
-        session.stage = Stage::Coming {
+        let coming = Stage::Coming {
             from: Some(from),
             luggage: luggage.clone(),
         };
+        let held = match std::mem::replace(&mut session.stage, coming) {
+            Stage::Leaving { held, .. } => held,
+            _ => None,
+        };
+        if held.is_none() {
+            session.epoch = session.epoch.wrapping_add(1);
+            session.unconfirmed += 1;
+        }
         let outbox = Outbox {
             epoch: session.epoch,
             ..outbox.clone()
         };
         // Behind everything from the last world, and before anything from the next.
-        if outbox.messages.try_send(Bytes::new()).is_err() {
+        if held.is_none() && outbox.messages.try_send(Bytes::new()).is_err() {
             self.link.disconnect(client, "the client does not keep up");
         }
         let joined = Event::Joined(client, session.player, outbox, luggage);
         self.hand_over(client, to, joined);
+        let held = held.unwrap_or_default();
+        for event in held.messages.into_iter().chain(held.datagrams) {
+            self.hand_over(client, to, Event::Other(event));
+        }
     }
 
     fn route(&mut self) {
@@ -871,6 +921,15 @@ impl Worlds {
                     if let Some(session) = self.sessions.get_mut(&client) {
                         if bytes.is_empty() {
                             session.unconfirmed = session.unconfirmed.saturating_sub(1);
+                        } else if let Stage::Leaving {
+                            held: Some(held), ..
+                        } = &mut session.stage
+                            && session.unconfirmed == 0
+                        {
+                            held.messages.push(event);
+                            if held.messages.len() > HELD_MESSAGES {
+                                self.link.disconnect(client, "too many messages");
+                            }
                         } else if session.unconfirmed == 0 {
                             let world = session.world;
                             self.hand_over(client, world, Event::Other(event));
@@ -882,12 +941,24 @@ impl Worlds {
                         }
                     }
                 }
-                ServerEvent::Datagram(client, _) => {
-                    if let Some(world) = self.sessions.get(&client).map(|s| s.world) {
+                ServerEvent::Datagram(client, ref bytes) => {
+                    if let Some(session) = self.sessions.get_mut(&client) {
+                        let world = session.world;
+                        if let Stage::Leaving {
+                            held: Some(held), ..
+                        } = &mut session.stage
+                        {
+                            // It can come twice without harm, so both worlds get it.
+                            if held.datagrams.len() == HELD_DATAGRAMS {
+                                held.datagrams.pop_front();
+                            }
+                            let copy = ServerEvent::Datagram(client, bytes.clone());
+                            held.datagrams.push_back(copy);
+                        }
                         self.hand_over(client, world, Event::Other(event));
                     }
                 }
-                ServerEvent::Leaving(_) | ServerEvent::Refused(..) => {}
+                ServerEvent::Leaving(..) | ServerEvent::Refused(..) => {}
             }
         }
     }

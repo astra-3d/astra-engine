@@ -363,7 +363,7 @@ Authority belongs to regions, and code is written for this from M3, long before 
 
 - Each region is its own ECS world. A process can host many and run them in parallel.
 - Regions communicate only through messages, even in the same process.
-- Entities near a border are mirrored, read-only, in the neighbouring region.
+- The neighbouring region gets read-only records of what is near a border, for its players to see. They are not entities there.
 - An entity crosses a border through a transfer that a crash can neither lose nor duplicate.
 - A directory records which process owns each region. Regions can move, for balance or before maintenance.
 
@@ -565,6 +565,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Channels and rooms first. A border that nobody notices comes after them, as a step of its own | It needs mirrored entities, names that are unique across regions and ticks in step, and none of that is measured |
 | 2026-12-22 | Accepted | Rooms (a match, a dungeon) and channels (copies of a place) are part of M3, on the same code as regions. A lobby and simple matchmaking become optional gems after M3 | They are all worlds that run by themselves on a server. Accounts, payments and chat stay outside |
 | 2026-12-22 | Accepted | Rules per component, presets and prediction are part of M3, before regions. Rewinding the server to check hits comes later, as a gem | MMORPGs and shooters move a character directly, and an order that takes a round trip feels broken there |
+| 2026-12-22 | Proposed | At a border, regions exchange encoded records of what is near it. When a player crosses, all that the server knows about the client goes along, and the client is told nothing | From a brainstorm with four alternatives. Mirrored entities would be found by rules, and a client with two regions at once needs twice the traffic. A test showed first that a client does not notice |
+| 2026-12-22 | Proposed | Each region counts its own ticks. The count that a client sees follows the real time over a border | The brainstorm proposed "the last tick plus one". Tried out, that gave a client one tick too many on each way there and back, which also makes it faster than others |
 | 2026-12-22 | Proposed | Prediction repeats all inputs from each state of the server, and movement is a function that can only read the world | A brainstorm with EGM advised this, but with a schedule of systems for the movement. The function was chosen because the compiler then rules out side effects of repeating |
 | 2026-12-22 | Proposed | Inputs name the tick that they are for, and the server takes one step per tick | Nobody gets faster by sending more, and the state for a tick fits the input for it |
 | 2026-12-22 | Proposed | Players see by distance and by 64 groups per world, not by a function of the game | It is asked half a million times per tick, so it has to be data. Fog of war sets the groups of an entity |

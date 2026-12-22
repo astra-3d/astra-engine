@@ -129,6 +129,7 @@
 //! waited long goes first.
 
 mod client;
+mod crossing;
 mod drive;
 mod grid;
 mod luggage;
@@ -143,6 +144,7 @@ mod wire;
 use ae_gem_net::{ClientLink, ServerLink};
 use astra_engine::prelude::*;
 pub use client::Known;
+pub use crossing::Crossed;
 pub use drive::{Body, Drive, Driven, DrivenBy, Pilot};
 pub use luggage::{Leaving, Refused};
 pub use message::{FromPlayer, FromServer, ToPlayers, ToServer};

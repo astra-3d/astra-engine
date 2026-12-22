@@ -71,6 +71,12 @@ impl Default for TickPace {
     }
 }
 
+/// How long before the end of the real time that has passed the running tick was due. With
+/// the time now, that gives a moment which does not depend on how late a thread wakes up.
+/// It is 0 in [`App::run_ticks`].
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct TickAge(pub Duration);
+
 /// How well the application keeps up.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct TickStats {
@@ -121,6 +127,7 @@ impl App {
         world.init_resource::<ExitRequest>();
         world.init_resource::<TickStats>();
         world.init_resource::<TickPace>();
+        world.init_resource::<TickAge>();
         world.init_resource::<FrameTime>();
         let rate = TickRate::default();
         world.insert_resource(TickTime {
@@ -376,16 +383,21 @@ impl App {
             log::warn!(ticks = dropped - stats.dropped, "too slow, skipped ticks");
             stats.dropped = dropped;
         }
-        for _ in 0..due {
+        let period = self.rate.period();
+        let newest = period.saturating_sub(self.clock.until_next());
+        for i in 0..due {
             if self.tick_limit == 0 {
                 break;
             }
+            let age = newest + period * (due - 1 - i);
+            self.world.resource_mut::<TickAge>().0 = age;
             self.tick_limit -= 1;
             self.tick();
             if self.exit_requested().is_some() {
                 break;
             }
         }
+        self.world.resource_mut::<TickAge>().0 = Duration::ZERO;
         self.exit_requested()
             .or((self.tick_limit == 0).then_some(AppExit::Success))
     }

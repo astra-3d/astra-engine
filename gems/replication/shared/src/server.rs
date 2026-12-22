@@ -1,6 +1,9 @@
 //! What a server knows about its entities and its clients.
 
+use std::time::Duration;
+
 use ae_gem_net::{ClientId, PlayerId, ServerEvent, ServerLink};
+use astra_engine::app::TickAge;
 use astra_engine::ecs::change_detection::Tick;
 use astra_engine::ecs::system::SystemParam;
 use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
@@ -8,9 +11,10 @@ use astra_engine::ecs::world::EntityRef;
 use astra_engine::prelude::*;
 use astra_engine::world::Position;
 
+use crate::crossing::{Crossing, Places, unpack_entity};
 use crate::drive::DrivenBy;
 use crate::grid::{Grid, Point, Spot};
-use crate::luggage::{self, Leaving, Refused};
+use crate::luggage::{self, Leaving, Luggage, Refused};
 use crate::message::{Outgoing, ToPlayers};
 use crate::registry::Registry;
 use crate::viewer::{Moved, Scene, Viewer};
@@ -158,8 +162,10 @@ pub struct Server {
     born: Vec<u32>,
     /// Spreads the work of the viewers over the ticks.
     next_phase: u32,
-    /// They go to another world at the end of this tick.
-    leaving: Vec<ClientId>,
+    /// They go to another world at the end of this tick, and whether it is over a border.
+    leaving: Vec<(ClientId, bool)>,
+    /// What waits for the next tick, for clients whose next tick has not come yet.
+    early: Vec<ServerEvent>,
     /// Not replicated any more.
     hidden: Vec<Entity>,
     /// The components of one entity, before they are compared.
@@ -178,8 +184,13 @@ pub fn receive(world: &mut World) {
             for viewer in &mut server.viewers {
                 viewer.allow_commands(&registry, delta);
             }
-            while let Some(event) = world.resource_mut::<ServerLink>().receive() {
+            for event in std::mem::take(&mut server.early) {
                 server.take(world, &registry, event);
+            }
+            while let Some(event) = world.resource_mut::<ServerLink>().receive() {
+                if let Some(event) = server.wait(world, &registry, event) {
+                    server.take(world, &registry, event);
+                }
             }
         });
     });
@@ -203,6 +214,28 @@ impl Sight<'_> {
     }
 }
 
+/// Whom it is about.
+fn about(event: &ServerEvent) -> ClientId {
+    match *event {
+        ServerEvent::Joined(client, ..)
+        | ServerEvent::Left(client, _)
+        | ServerEvent::Leaving(client, _)
+        | ServerEvent::Refused(client, _)
+        | ServerEvent::Message(client, _)
+        | ServerEvent::Datagram(client, _) => client,
+    }
+}
+
+/// When this tick was due, in the time that all worlds share.
+fn due(world: &World) -> Duration {
+    let age = world.resource::<TickAge>().0;
+    world.resource::<ServerLink>().time().saturating_sub(age)
+}
+
+fn period(world: &World) -> Duration {
+    world.resource::<TickTime>().delta
+}
+
 fn disconnect(world: &World, client: ClientId) {
     let link = world.resource::<ServerLink>();
     link.disconnect(client, "it sent something damaged");
@@ -219,8 +252,8 @@ pub fn send(world: &mut World) {
             events.waiting.clear();
         });
         world.resource_scope(|world, mut server: Mut<Server>| {
-            while let Some(client) = server.leaving.pop() {
-                server.let_go(world, &registry, client);
+            while let Some((client, crosses)) = server.leaving.pop() {
+                server.let_go(world, &registry, client, crosses);
             }
         });
     });
@@ -312,44 +345,154 @@ impl Server {
     }
 
     /// Hands over a player with all that travels. In the same moment it is gone from here.
-    fn let_go(&mut self, world: &mut World, registry: &Registry, client: ClientId) {
+    fn let_go(&mut self, world: &mut World, registry: &Registry, client: ClientId, crosses: bool) {
         let Ok(i) = self.find(client) else { return };
         let viewer = self.viewers.remove(i);
+        let crossing = crosses.then(|| {
+            let tick = world.resource::<TickTime>().tick as u32;
+            let memory = viewer.remember(tick, due(world));
+            Crossing::pack(world, registry, client, viewer.entity, memory)
+        });
         let mut bytes = Vec::new();
         if let Ok(player) = world.get_entity_mut(viewer.entity) {
-            bytes = luggage::pack(EntityRef::from(&player), registry, viewer.allowed());
+            bytes = luggage::pack(
+                EntityRef::from(&player),
+                registry,
+                viewer.allowed(),
+                crossing,
+            );
             player.despawn();
         }
         let mut link = world.resource_mut::<ServerLink>();
         link.hand_over(client, bytes.into());
     }
 
+    fn take_in(
+        &mut self,
+        world: &mut World,
+        registry: &Registry,
+        client: ClientId,
+        id: PlayerId,
+        luggage: Option<Luggage>,
+    ) {
+        let mut player = world.spawn(Player { client, id });
+        let entity = player.id();
+        let mut viewer = Viewer::new(client, id, entity, self.next_phase);
+        self.next_phase = self.next_phase.wrapping_add(1);
+        match luggage {
+            Some(luggage) => {
+                viewer.set_allowed(luggage.allowed);
+                luggage::unpack(&mut player, registry, luggage.pieces);
+                let is_same = |crossing: &Crossing| crossing.client == client.number();
+                if let Some(crossing) = luggage.crossing.filter(is_same) {
+                    crossing.unpack_player(&mut player);
+                    self.go_on(world, registry, &mut viewer, crossing);
+                }
+            }
+            // A second's worth, as for the others.
+            None => viewer.allow_commands(registry, 1.0),
+        }
+        viewer.allow_commands(registry, 0.0);
+        let (Ok(i) | Err(i)) = self.find(client);
+        self.viewers.insert(i, viewer);
+    }
+
+    /// Two worlds do not tick at the same moment. Someone who comes over a border so soon that
+    /// the client's next tick is still to come waits until then, with all that they say.
+    /// Returns what does not have to wait.
+    fn wait(
+        &mut self,
+        world: &mut World,
+        registry: &Registry,
+        event: ServerEvent,
+    ) -> Option<ServerEvent> {
+        let client = about(&event);
+        let is_early = match &event {
+            ServerEvent::Joined(_, _, luggage) => luggage::read(luggage)
+                .and_then(|luggage| luggage.crossing)
+                .is_some_and(|it| it.memory.next(due(world), period(world)).is_early),
+            _ => self.early.iter().any(|early| about(early) == client),
+        };
+        if !is_early {
+            return Some(event);
+        }
+        if let ServerEvent::Left(..) = event {
+            // What they have must be handed over in this tick.
+            let (theirs, others): (Vec<_>, _) = std::mem::take(&mut self.early)
+                .into_iter()
+                .partition(|early| about(early) == client);
+            self.early = others;
+            for event in theirs {
+                self.take(world, registry, event);
+            }
+            return Some(event);
+        }
+        self.early.push(event);
+        None
+    }
+
+    /// Takes in what comes over a border.
+    fn go_on(
+        &mut self,
+        world: &mut World,
+        registry: &Registry,
+        viewer: &mut Viewer,
+        crossing: Crossing,
+    ) {
+        let tick = world.resource::<TickTime>().tick as u32;
+        let next = crossing.memory.next(due(world), period(world));
+        let offset = i64::from(next.tick) - i64::from(tick);
+        let shown = self.shown.iter().enumerate();
+        let shown = shown.filter(|(_, shown)| shown.entity.is_some());
+        let mut places: Places = shown.map(|(i, shown)| (shown.id, i as u32)).collect();
+        for traveller in &crossing.travellers {
+            let mut entity = world.spawn_empty();
+            let driven = Some((viewer.client, crossing.memory.tick));
+            unpack_entity(&mut entity, traveller, registry, offset, driven);
+            if places.contains_key(&traveller.id) {
+                // It gets a new name, and the client sees it go and come.
+                log::error!(id = traveller.id, "two entities have the same name");
+                continue;
+            }
+            entity.insert(NetId(traveller.id));
+            let place = self.place_for(entity.id(), traveller.id, registry);
+            places.insert(traveller.id, place);
+            self.last_id = self.last_id.max(traveller.id);
+        }
+        viewer.go_on(crossing.memory, tick, next, &places);
+    }
+
+    /// A free place in the list of entities, for this one.
+    fn place_for(&mut self, entity: Entity, id: u32, registry: &Registry) -> u32 {
+        let place = self.free.pop().unwrap_or_else(|| {
+            self.shown.push(Shown::default());
+            self.spots.push(Spot::default());
+            self.shown.len() as u32 - 1
+        });
+        let shown = &mut self.shown[place as usize];
+        shown.entity = Some(entity);
+        shown.id = id;
+        shown.bytes.clear();
+        shown.present = 0;
+        shown.ends.clear();
+        shown.ends.resize(registry.kinds.len(), 0);
+        shown.changed.clear();
+        shown.changed.resize(registry.kinds.len(), 0);
+        shown.newest = 0;
+        place
+    }
+
     fn take(&mut self, world: &mut World, registry: &Registry, event: ServerEvent) {
         match event {
             ServerEvent::Joined(client, id, luggage) => {
-                let mut player = world.spawn(Player { client, id });
-                let luggage = luggage::read(&luggage);
-                let allowed = luggage.map(|luggage| {
-                    luggage::unpack(&mut player, registry, luggage.pieces);
-                    luggage.allowed
-                });
-                let entity = player.id();
-                let (Ok(i) | Err(i)) = self.find(client);
-                let mut viewer = Viewer::new(client, id, entity, self.next_phase);
-                self.next_phase = self.next_phase.wrapping_add(1);
-                match allowed {
-                    Some(allowed) => viewer.set_allowed(allowed),
-                    // A second's worth, as for the others.
-                    None => viewer.allow_commands(registry, 1.0),
-                }
-                viewer.allow_commands(registry, 0.0);
-                self.viewers.insert(i, viewer);
+                self.take_in(world, registry, client, id, luggage::read(&luggage));
             }
-            ServerEvent::Left(client, _) => self.let_go(world, registry, client),
-            ServerEvent::Leaving(client) => {
+            ServerEvent::Left(client, _) => self.let_go(world, registry, client, false),
+            ServerEvent::Leaving(client, crosses) => {
                 if let Ok(i) = self.find(client) {
-                    self.leaving.push(client);
-                    if let Ok(mut player) = world.get_entity_mut(self.viewers[i].entity) {
+                    self.leaving.push((client, crosses));
+                    if !crosses && let Ok(mut player) = world.get_entity_mut(self.viewers[i].entity)
+                    {
                         player.insert(Leaving);
                     }
                 }
@@ -386,23 +529,9 @@ impl Server {
         let mut new = world.query_filtered::<Entity, (With<Replicated>, Without<NetId>)>();
         fresh.extend(new.iter(world));
         for entity in fresh.drain(..) {
-            let place = self.free.pop().unwrap_or_else(|| {
-                self.shown.push(Shown::default());
-                self.spots.push(Spot::default());
-                self.shown.len() as u32 - 1
-            });
             self.last_id += 1;
             world.entity_mut(entity).insert(NetId(self.last_id));
-            let shown = &mut self.shown[place as usize];
-            shown.entity = Some(entity);
-            shown.id = self.last_id;
-            shown.bytes.clear();
-            shown.present = 0;
-            shown.ends.clear();
-            shown.ends.resize(registry.kinds.len(), 0);
-            shown.changed.clear();
-            shown.changed.resize(registry.kinds.len(), 0);
-            shown.newest = 0;
+            let place = self.place_for(entity, self.last_id, registry);
             self.born.push(place);
         }
         self.fresh = fresh;

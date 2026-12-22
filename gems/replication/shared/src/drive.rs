@@ -141,8 +141,12 @@ pub struct DriveKind {
     pub name: &'static str,
     pub version: u32,
     pub component: ComponentId,
-    /// On the server: takes in inputs of a client for an entity.
-    pub read_inputs: fn(&mut World, Entity, ClientId, &mut Reader) -> Read<()>,
+    /// On the server: takes in inputs of a client for an entity. The number leads from the
+    /// ticks here to those of the client.
+    pub read_inputs: fn(&mut World, Entity, ClientId, i64, &mut Reader) -> Read<()>,
+    /// For another world: the state and the inputs that wait, with ticks of the client.
+    pub pack: fn(EntityRef, i64) -> Option<Vec<u8>>,
+    pub unpack: Unpack,
     /// On the server: the state after this tick, exactly.
     pub write_state: fn(EntityRef, &mut Vec<u8>),
     /// On a client: takes in a state. Without an entity it is only read.
@@ -157,6 +161,8 @@ pub fn kind<D: Drive>(name: &'static str, version: u32, component: ComponentId) 
         version,
         component,
         read_inputs: read_inputs::<D>,
+        pack: pack::<D>,
+        unpack: unpack::<D>,
         write_state: write_state::<D>,
         read_state: read_state::<D>,
         write_inputs: write_inputs::<D>,
@@ -176,12 +182,41 @@ pub struct Inputs<D: Drive> {
     last_tick: u32,
     /// How many ticks before it was needed the newest one was there.
     margin: i8,
+    /// It has just come over a border, and this was the last tick for which it was moved.
+    /// Those since then are made up for.
+    done: Option<u32>,
 }
 
 /// No input has come yet.
 const UNKNOWN: i8 = i8::MIN;
 
+/// So many ticks at most are made up for after a border.
+pub const MOST_LATE: u32 = 4;
+
 impl<D: Drive> Inputs<D> {
+    /// What the player does in this tick.
+    fn take(&mut self, now: u32, time: &TickTime) -> D::Input {
+        let newest = self.waiting.back();
+        let newest = newest.map_or(self.last_tick, |(tick, _)| *tick);
+        if newest > 0 {
+            let margin = i64::from(newest) - i64::from(now);
+            self.margin = margin.clamp(-100, 100) as i8;
+        }
+        while self.waiting.front().is_some_and(|(tick, _)| *tick < now) {
+            self.waiting.pop_front();
+        }
+        if self.waiting.front().is_some_and(|(tick, _)| *tick == now) {
+            let (tick, input) = self.waiting.pop_front().expect("it is there");
+            self.last_tick = tick;
+            self.last = D::held(&input);
+            return input;
+        }
+        if now - self.last_tick <= ticks(HOLD_SECONDS, time) {
+            return self.last.clone();
+        }
+        D::Input::default()
+    }
+
     fn new(client: ClientId) -> Self {
         Self {
             client,
@@ -189,6 +224,7 @@ impl<D: Drive> Inputs<D> {
             last: D::Input::default(),
             last_tick: 0,
             margin: UNKNOWN,
+            done: None,
         }
     }
 }
@@ -197,6 +233,7 @@ fn read_inputs<D: Drive>(
     world: &mut World,
     entity: Entity,
     client: ClientId,
+    offset: i64,
     from: &mut Reader,
 ) -> Read<()> {
     let time = *world.resource::<TickTime>();
@@ -216,6 +253,7 @@ fn read_inputs<D: Drive>(
     for i in 0..u32::from(count) {
         let input = from.value::<D::Input>()?;
         let tick = newest.checked_sub(i).ok_or(Damaged)?;
+        let tick = shifted(tick, -offset);
         // One for a tick that has passed is of no use, and there is only one step for each
         // tick. So nobody gets faster by sending more, or by holding some back.
         if tick < now || tick > now.saturating_add(ticks(EARLY_SECONDS, &time)) {
@@ -231,6 +269,66 @@ fn read_inputs<D: Drive>(
     }
     if !from.is_empty() {
         return Err(Damaged);
+    }
+    Ok(())
+}
+
+/// The number leads to the ticks of the client. Then by whom it is moved, and the last tick
+/// for which it was.
+type Unpack = fn(&mut EntityWorldMut, &[u8], i64, Option<(ClientId, u32)>) -> Read<()>;
+
+/// The same tick, as another world counts it. Those before its first are all long ago.
+pub fn shifted(tick: u32, offset: i64) -> u32 {
+    (i64::from(tick) + offset).clamp(0, u32::MAX.into()) as u32
+}
+
+type Packed<D> = (
+    D,
+    Vec<(u32, <D as Drive>::Input)>,
+    <D as Drive>::Input,
+    u32,
+    i8,
+);
+
+fn pack<D: Drive>(entity: EntityRef, offset: i64) -> Option<Vec<u8>> {
+    let state = entity.get::<D>()?.clone();
+    let packed: Packed<D> = match entity.get::<Inputs<D>>() {
+        Some(inputs) => (
+            state,
+            inputs
+                .waiting
+                .iter()
+                .map(|(tick, input)| (shifted(*tick, offset), input.clone()))
+                .collect(),
+            inputs.last.clone(),
+            shifted(inputs.last_tick, offset),
+            inputs.margin,
+        ),
+        None => (state, Vec::new(), D::Input::default(), 0, UNKNOWN),
+    };
+    Some(postcard::to_stdvec(&packed).expect("writing to memory does not fail"))
+}
+
+fn unpack<D: Drive>(
+    entity: &mut EntityWorldMut,
+    bytes: &[u8],
+    offset: i64,
+    driven: Option<(ClientId, u32)>,
+) -> Read<()> {
+    let (state, waiting, last, last_tick, margin) = Reader(bytes).value::<Packed<D>>()?;
+    entity.insert(state);
+    if let Some((client, done)) = driven {
+        let waiting = waiting.into_iter();
+        entity.insert(Inputs::<D> {
+            client,
+            waiting: waiting
+                .map(|(tick, input)| (shifted(tick, -offset), input))
+                .collect(),
+            last,
+            last_tick: shifted(last_tick, -offset),
+            margin,
+            done: Some(shifted(done, -offset)),
+        });
     }
     Ok(())
 }
@@ -256,29 +354,7 @@ pub fn drive<D: Drive>(
     let now = time.tick as u32;
     let seconds = time.delta.as_secs_f32();
     for (entity, by, mut state, mut sector, mut transform, inputs) in &mut driven {
-        let mut input = D::Input::default();
-        if let Some(mut inputs) = inputs.filter(|inputs| inputs.client == by.0) {
-            let inputs = &mut *inputs;
-            let newest = inputs
-                .waiting
-                .back()
-                .map_or(inputs.last_tick, |(tick, _)| *tick);
-            if newest > 0 {
-                let margin = i64::from(newest) - i64::from(now);
-                inputs.margin = margin.clamp(-100, 100) as i8;
-            }
-            while inputs.waiting.front().is_some_and(|(tick, _)| *tick < now) {
-                inputs.waiting.pop_front();
-            }
-            if inputs.waiting.front().is_some_and(|(tick, _)| *tick == now) {
-                let (tick, new) = inputs.waiting.pop_front().expect("it is there");
-                input = new;
-                inputs.last_tick = tick;
-                inputs.last = D::held(&input);
-            } else if now - inputs.last_tick <= ticks(HOLD_SECONDS, &time) {
-                input = inputs.last.clone();
-            }
-        }
+        let mut inputs = inputs.filter(|inputs| inputs.client == by.0);
         let before = Body {
             position: Position {
                 sector: *sector,
@@ -288,7 +364,12 @@ pub fn drive<D: Drive>(
         };
         let mut body = before;
         let mut next = state.clone();
-        next.step(&mut body, &input, &world, seconds);
+        let done = inputs.as_mut().and_then(|inputs| inputs.done.take());
+        let first = done.map_or(now, |done| (done + 1).max(now.saturating_sub(MOST_LATE)));
+        for tick in first..=now {
+            let input = inputs.as_mut().map(|inputs| inputs.take(tick, &time));
+            next.step(&mut body, &input.unwrap_or_default(), &world, seconds);
+        }
         if !body.is_finite() {
             log::error!(?entity, "a step led nowhere, and is not taken");
             commands.entity(entity).insert(D::default());

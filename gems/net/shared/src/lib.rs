@@ -75,6 +75,13 @@ pub struct PlayerId(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ClientId(pub(crate) u64);
 
+impl ClientId {
+    /// For logs, and to recognise it later.
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 /// Why something was not sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SendError {

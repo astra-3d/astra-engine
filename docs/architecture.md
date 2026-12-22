@@ -273,7 +273,16 @@ The byte in each datagram is the only cost for a game with one world.
 
 From four threads on, no tick was skipped. All rooms are due at nearly the same time here, which is the worst case. Many rooms with real players and real connections are not measured yet.
 
-Not there yet: a border on a map that nobody notices. `cargo bench -p ae-gem-replication --bench border` shows what one would see at a border today, with 50 ms each way and 2% loss, on 2026-12-22: nothing at all for 50 ms, and then 95% of what is near after 0.1 s with 200 entities, 0.75 s with 1,000 and 2.6 s with 3,000. It is the budget of bytes that takes this time. For the door of a dungeon that is fine.
+**Over a border.** `ServerLink::cross` is for two regions of one map. In contrast to `travel`, the client is told nothing and keeps everything that it has.
+
+- **What goes along** is what the server knows about this client (which entities it has, and the numbers of messages and datagrams), the entity that it moves with the inputs that wait, and what `travels`. Replicated components of that entity go along by themselves. Those that only the server knows need `crosses`, and others are lost.
+- **What the client says** in the meantime is kept for the next region, so nothing is lost or comes twice.
+- **Time.** Each region counts its own ticks, and they do not tick at the same moment. The count that the client sees follows the real time. If its next tick has not come yet, it waits for one tick; if the way took longer, up to four steps are made up for. So nobody gets faster by going back and forth.
+- **Rules.** The new `Player` has `Crossed`, and a rule that makes characters for new players has to leave these out. There is no `Leaving`.
+
+A test walks between two regions for 20 seconds, with 2% loss, at 20 and 60 ticks per second, and with tick numbers up to 5,000 apart. The client keeps every entity, each command arrives once and in order, and the largest correction was 4 mm. Another one crosses 2,900 times at random, mixed with doors, lost connections and second logins, and again with 47 panics: nothing was there twice, and without panics nothing was lost.
+
+Not there yet: seeing over a border. Both regions of that test have the same contents, and names of entities are not unique across regions, so `cross` is of no use for a real map until that is done. For comparison, `cargo bench -p ae-gem-replication --bench border` shows what one sees with `travel`, with 50 ms each way and 2% loss, on 2026-12-22: nothing at all for 50 ms, and then 95% of what is near after 0.1 s with 200 entities, 0.75 s with 1,000 and 2.6 s with 3,000. It is the budget of bytes that takes this time. For the door of a dungeon that is fine.
 
 ## Terrain
 

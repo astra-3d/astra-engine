@@ -68,8 +68,8 @@ impl Rules {
 }
 
 pub struct Kind {
-    name: &'static str,
-    version: u32,
+    pub name: &'static str,
+    pub version: u32,
     /// A change of any of them is a change of this.
     pub watched: Vec<ComponentId>,
     pub rules: Rules,
@@ -90,6 +90,8 @@ pub struct Registry {
     pub events: Vec<Channel>,
     pub drives: Vec<DriveKind>,
     pub luggage: Vec<LuggageKind>,
+    /// Of entities that go over a border.
+    pub crossing: Vec<LuggageKind>,
 }
 
 impl Registry {
@@ -266,6 +268,19 @@ pub trait Replicate {
     where
         C: Component + Serialize + DeserializeOwned;
 
+    /// Lets a component of any entity go along when the entity goes over a border between two
+    /// regions. What is replicated and what [`drive`](Self::drive) names goes along anyway, so
+    /// this is for what only the server knows. Everything else is lost at the border.
+    ///
+    /// It must not name an `Entity` or a tick: both mean something else on the other side.
+    ///
+    /// # Panics
+    ///
+    /// If the name is taken.
+    fn crosses<C>(&mut self, name: &'static str, version: u32) -> &mut Self
+    where
+        C: Component + Serialize + DeserializeOwned;
+
     /// What both sides have to agree on. Call it when the gems are built and everything that
     /// travels has its name. `version` is that of the game.
     fn protocol(&self, version: u32) -> Protocol;
@@ -364,6 +379,17 @@ impl Replicate for App {
         let is_taken = registry.luggage.iter().any(|kind| kind.name == name);
         assert!(!is_taken, "two components travel as `{name}`");
         registry.luggage.push(luggage::kind::<C>(name, version));
+        self
+    }
+
+    fn crosses<C>(&mut self, name: &'static str, version: u32) -> &mut Self
+    where
+        C: Component + Serialize + DeserializeOwned,
+    {
+        let mut registry = self.world_mut().get_resource_or_init::<Registry>();
+        let is_taken = registry.crossing.iter().any(|kind| kind.name == name);
+        assert!(!is_taken, "two components cross borders as `{name}`");
+        registry.crossing.push(luggage::kind::<C>(name, version));
         self
     }
 

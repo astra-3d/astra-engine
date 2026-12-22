@@ -6,12 +6,14 @@ use astra_engine::prelude::*;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::crossing::Crossing;
 use crate::registry::Registry;
 use crate::wire::{Read, Reader};
 
 /// A [`Player`](crate::Player) with this goes to another world at the end of this tick. The
 /// last moment to write into its components what should go along, such as the health of its
-/// character.
+/// character, and to clear away what stays behind: when the other world has closed, the player
+/// is back in the next tick. Over a border nobody gets this, because the character comes along.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Leaving;
 
@@ -27,9 +29,9 @@ pub struct Refused {
 /// One type that travels.
 pub struct LuggageKind {
     pub name: &'static str,
-    version: u32,
-    write: fn(EntityRef) -> Option<Vec<u8>>,
-    read: fn(&mut EntityWorldMut, &[u8]) -> Read<()>,
+    pub version: u32,
+    pub write: fn(EntityRef) -> Option<Vec<u8>>,
+    pub read: fn(&mut EntityWorldMut, &[u8]) -> Read<()>,
 }
 
 pub fn kind<C>(name: &'static str, version: u32) -> LuggageKind
@@ -63,9 +65,15 @@ pub struct Luggage {
     /// How many more commands of each type the player may send.
     pub allowed: Vec<f32>,
     pub pieces: Vec<Piece>,
+    pub crossing: Option<Crossing>,
 }
 
-pub fn pack(player: EntityRef, registry: &Registry, allowed: &[f32]) -> Vec<u8> {
+pub fn pack(
+    player: EntityRef,
+    registry: &Registry,
+    allowed: &[f32],
+    crossing: Option<Crossing>,
+) -> Vec<u8> {
     let kinds = registry.luggage.iter();
     let pieces = kinds.filter_map(|kind| {
         let piece = (kind.write)(player)?;
@@ -76,7 +84,11 @@ pub fn pack(player: EntityRef, registry: &Registry, allowed: &[f32]) -> Vec<u8> 
         pieces.extend(unknown.0.iter().cloned());
     }
     let allowed = allowed.to_vec();
-    let luggage = Luggage { allowed, pieces };
+    let luggage = Luggage {
+        allowed,
+        pieces,
+        crossing,
+    };
     postcard::to_stdvec(&luggage).expect("writing to memory does not fail")
 }
 

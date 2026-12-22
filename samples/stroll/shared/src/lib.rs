@@ -3,8 +3,8 @@
 
 use ae_gem_net::{Protocol, ServerLink, WorldId, Worlds};
 use ae_gem_replication::{
-    Body, Drive, DrivenBy, Player, Preset, Presets, Refused, Replicate, Replicated, ReplicationGem,
-    ReplicationSet, Viewpoint,
+    Body, Drive, DrivenBy, Leaving, Player, Preset, Presets, Refused, Replicate, Replicated,
+    ReplicationGem, ReplicationSet, Viewpoint,
 };
 use astra_engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -351,8 +351,13 @@ fn close_when_empty(
     }
 }
 
-/// Characters go with their player.
-fn clear_up(mut commands: Commands, people: Query<(Entity, &DrivenBy)>, players: Query<&Player>) {
+/// Characters go with their player. Not a tick later: if the other world has just closed, the
+/// player is back by then, and would have two.
+fn clear_up(
+    mut commands: Commands,
+    people: Query<(Entity, &DrivenBy)>,
+    players: Query<&Player, Without<Leaving>>,
+) {
     for (entity, by) in &people {
         if !players.iter().any(|player| player.client == by.0) {
             commands.entity(entity).despawn();

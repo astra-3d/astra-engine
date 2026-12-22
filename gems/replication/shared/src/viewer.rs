@@ -1,8 +1,13 @@
 //! What one client gets to know.
 
+use std::time::Duration;
+
 use ae_gem_net::{Bytes, ClientId, PlayerId, SendError, ServerLink};
 use astra_engine::prelude::*;
+use serde::{Deserialize, Serialize};
 
+use crate::crossing::Places;
+use crate::drive::{MOST_LATE, shifted};
 use crate::grid::{Grid, Point, Spot};
 use crate::message::{Outgoing, Sender};
 use crate::registry::Registry;
@@ -120,6 +125,61 @@ struct Sent {
     entities: Vec<(u32, u32)>,
 }
 
+/// What goes over a border, so that the next world can go on. All ticks are those that the
+/// client counts.
+#[derive(Serialize, Deserialize)]
+pub struct Memory {
+    pub offset: i64,
+    /// The last one that the client was told.
+    pub tick: u32,
+    /// When that was due, in the time that all worlds share.
+    at: Duration,
+    /// How many ticks its count is ahead of the time that has passed.
+    ahead: f32,
+    messages: u32,
+    messages_confirmed: u32,
+    datagrams: u32,
+    budget: f32,
+    known: Vec<Remembered>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Remembered {
+    id: u32,
+    spawned_by: u32,
+    confirmed: u32,
+    circle: u8,
+    is_driven: bool,
+}
+
+/// The first tick of a client in the next world, as the client counts.
+#[derive(Clone, Copy, Debug)]
+pub struct Next {
+    pub tick: u32,
+    ahead: f32,
+    /// The client has had it already. One tick later, it has not.
+    pub is_early: bool,
+}
+
+impl Memory {
+    /// Which tick it is for the client, in one that is due `at` this time.
+    pub fn next(&self, at: Duration, period: Duration) -> Next {
+        let passed = at.as_secs_f64() - self.at.as_secs_f64();
+        let passed = (passed / period.as_secs_f64()) as f32 - self.ahead;
+        let steps = passed.round().clamp(1.0, MOST_LATE as f32);
+        Next {
+            tick: self.tick + steps as u32,
+            ahead: (steps - passed).clamp(-2.0, 2.0),
+            is_early: passed.round() < 1.0,
+        }
+    }
+}
+
+/// What a region knows about its neighbour is older than what the neighbour knows. A client
+/// can have learnt something in this many ticks that the next region counts as told. It is
+/// told again.
+const LAG: i64 = 4;
+
 #[derive(Debug)]
 pub struct Viewer {
     pub client: ClientId,
@@ -135,6 +195,12 @@ pub struct Viewer {
     allowed: Vec<f32>,
     /// Entities that it knows, close together, because all are looked at in every tick.
     known: Vec<Known>,
+    /// From the ticks of this world to those that the client counts.
+    offset: i64,
+    /// How many ticks the client's count is ahead of the time that has passed.
+    ahead: f32,
+    /// Entities that the client got in another world, and that are not here.
+    strangers: Vec<u32>,
     /// By the place in the list of entities, where in `known` it is, counted from 1.
     slots: Vec<u32>,
     /// In which ticks it looks around.
@@ -170,6 +236,9 @@ impl Viewer {
             own_state: Vec::new(),
             allowed: Vec::new(),
             known: Vec::new(),
+            offset: 0,
+            ahead: 0.0,
+            strangers: Vec::new(),
             slots: Vec::new(),
             phase,
             // It sees nothing yet, so it looks at once.
@@ -184,6 +253,69 @@ impl Viewer {
             record: Vec::new(),
             message: Vec::new(),
             datagram: Vec::new(),
+        }
+    }
+
+    /// What the next world has to know. `tick` is the last one that ran here.
+    pub fn remember(&self, tick: u32, at: Duration) -> Memory {
+        let known = self.known.iter().map(|known| Remembered {
+            id: known.id,
+            spawned_by: known.spawned_by,
+            confirmed: shifted(known.confirmed, self.offset),
+            circle: known.circle as u8,
+            is_driven: known.is_driven,
+        });
+        // Nobody has to see them, but they have to go.
+        let strangers = self.strangers.iter().map(|&id| Remembered {
+            id,
+            spawned_by: 0,
+            confirmed: 0,
+            circle: 0,
+            is_driven: false,
+        });
+        Memory {
+            offset: self.offset,
+            tick: shifted(tick, self.offset),
+            at,
+            ahead: self.ahead,
+            messages: self.messages,
+            messages_confirmed: self.messages_confirmed,
+            datagrams: self.datagrams,
+            budget: self.budget,
+            known: known.chain(strangers).collect(),
+        }
+    }
+
+    /// Goes on where another world has stopped.
+    pub fn go_on(&mut self, memory: Memory, tick: u32, next: Next, places: &Places) {
+        self.offset = i64::from(next.tick) - i64::from(tick);
+        self.ahead = next.ahead;
+        self.messages = memory.messages;
+        self.messages_confirmed = memory.messages_confirmed;
+        self.datagrams = memory.datagrams;
+        self.budget = memory.budget;
+        self.slots.resize(places.len(), 0);
+        for old in memory.known {
+            let Some(&place) = places.get(&old.id) else {
+                self.strangers.push(old.id);
+                continue;
+            };
+            self.known.push(Known {
+                place,
+                id: old.id,
+                spawned_by: old.spawned_by,
+                confirmed: shifted(old.confirmed, -self.offset - LAG),
+                sent: tick.saturating_sub(1),
+                circle: match old.circle {
+                    0 => Circle::Everyone,
+                    1 => Circle::Ally,
+                    _ => Circle::Owner,
+                },
+                is_driven: old.is_driven,
+            });
+            let place = place as usize;
+            self.slots.resize(self.slots.len().max(place + 1), 0);
+            self.slots[place] = self.known.len() as u32;
         }
     }
 
@@ -247,7 +379,7 @@ impl Viewer {
         let kind = (from.number()? as usize).checked_sub(1).ok_or(Damaged)?;
         let reads = registry.drives.get(kind).ok_or(Damaged)?.read_inputs;
         match self.driven.filter(|driven| driven.kind == kind) {
-            Some(driven) => reads(world, driven.entity, self.client, &mut from),
+            Some(driven) => reads(world, driven.entity, self.client, self.offset, &mut from),
             // It moved this until a moment ago.
             None => Ok(()),
         }
@@ -287,7 +419,11 @@ impl Viewer {
         self.budget = (self.budget + income).min(most);
         self.slots.resize(scene.spots.len(), 0);
         self.message.clear();
-        self.message.extend(scene.tick.to_le_bytes());
+        self.message
+            .extend(shifted(scene.tick, self.offset).to_le_bytes());
+        while let Some(id) = self.strangers.pop() {
+            self.add_to_message(DESPAWN, |message| write_number(message, id.into()));
+        }
         self.look_at_known(scene);
         self.look_for_fresh(scene);
         self.tell_events(scene);
@@ -560,7 +696,8 @@ impl Viewer {
         sent.entities.clear();
         self.datagram.clear();
         self.datagram.extend(self.datagrams.to_le_bytes());
-        self.datagram.extend(tick.to_le_bytes());
+        self.datagram
+            .extend(shifted(tick, self.offset).to_le_bytes());
     }
 
     fn finish(&mut self, scene: &Scene) {
