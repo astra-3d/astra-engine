@@ -177,34 +177,37 @@ fn heap_size() -> f32 {
 // Bends the rows of heaps. Whole numbers of waves, so that it repeats after `PERIOD`.
 fn bent(place: vec2f) -> vec2f {
     let t = place * (2.0 * PI / PERIOD);
+    // Gentle, or heaps would be drawn out where rows are bent.
     return place + vec2f(
-        900.0 * sin(t.y * 7.0 + 1.0) + 420.0 * sin(t.x * 11.0 + t.y * 5.0),
-        1100.0 * sin(t.x * 5.0 + 2.0) + 520.0 * sin(t.x * 9.0 - t.y * 8.0 + 0.5) + 160.0 * sin(t.x * 31.0 + t.y * 17.0),
+        900.0 * sin(t.y * 3.0 + 1.0) + 260.0 * sin(t.x * 5.0 + t.y * 7.0),
+        1500.0 * sin(t.x * 3.0 + 2.0) + 420.0 * sin(t.x * 8.0 - t.y * 3.0 + 0.5) + 110.0 * sin(t.x * 23.0 + t.y * 6.0),
     );
 }
 
 // How full of heaps the sky is around a place, from 0 to 1.
 fn heaps_around(place: vec2f, wide: f32) -> f32 {
-    let level = max(log2(wide * 1024.0 / PERIOD), 1.0);
-    let group = textureSampleLevel(weathers, repeat_sampler, place * 2.0 / PERIOD, level);
-    return smoothstep(0.0, 0.75, group.g * 0.6 + group.b * 0.5 + clouds.high * 1.3 - 1.05);
+    // Wide fields that thin out slowly, with open sky between them.
+    let level = max(log2(wide * 512.0 / PERIOD), 2.0);
+    let field = textureSampleLevel(weathers, repeat_sampler, place / PERIOD, level);
+    let part = textureSampleLevel(weathers, repeat_sampler, place.yx * 3.0 / PERIOD, level + 1.0).b;
+    return smoothstep(0.0, 1.0, (field.g - 0.5) * 1.5 + (part - 0.5) * 0.8 + clouds.high * 1.7 - 0.65);
 }
 
 // How thick the heap at a bent place is, from 0 to 1.
 fn heap_at(place: vec2f, full: f32, wide: f32, is_fine: bool) -> f32 {
-    let counts = vec2f(clouds.high_count, round(clouds.high_count * 1.45));
+    let counts = vec2f(clouds.high_count, round(clouds.high_count * 1.3));
     let level = max(log2(wide * counts.y * 1024.0 / PERIOD), 0.0);
     let found = textureSampleLevel(sheets, repeat_sampler, place * counts / PERIOD, level).rg;
-    let low = mix(0.80, 0.30, full);
+    let low = mix(0.42, 0.16, full);
     var frayed = (found.g - 0.35) * 0.22;
     if is_fine && level < 2.5 {
         // Turned, with whole numbers, so that it is not the same pattern again.
         let turned = vec2f(3.0 * place.x + 2.0 * place.y, 3.0 * place.y - 2.0 * place.x) * clouds.high_count / PERIOD;
         let finer = textureSampleLevel(sheets, repeat_sampler, turned, level + 1.5).g;
-        frayed += (finer - 0.5) * 0.3 * (1.0 - level / 2.5);
+        frayed += (finer - 0.5) * 0.16 * (1.0 - level / 2.5);
     }
     let left = found.r - frayed - low;
-    return saturate(left / (0.95 - low)) * smoothstep(0.0, 0.6, full);
+    return saturate(left / (0.95 - low)) * smoothstep(0.0, 0.85, full);
 }
 
 // Streaks and veils: how dense they are, from 0 to 1.

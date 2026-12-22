@@ -59,7 +59,7 @@ struct Seen {
 fn heap_part(heap: f32, h: f32) -> f32 {
     let top = 0.25 + 0.75 * sqrt(heap);
     let bottom = 0.3 * (1.0 - heap);
-    return smoothstep(0.0, 0.6, heap) * smoothstep(0.0, 0.45, top - h) * smoothstep(0.0, 0.2, h - bottom + 0.05);
+    return heap * (0.35 + 0.65 * heap) * 1.5 * smoothstep(0.0, 0.45, top - h) * smoothstep(0.0, 0.2, h - bottom + 0.05);
 }
 
 // The high layer. Streaks and veils are a sheet. Small heaps have a height, so rays go through.

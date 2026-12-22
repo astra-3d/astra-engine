@@ -387,7 +387,7 @@ The planet is round for the light and flat for the land. So from 20 km up, one c
 
 ## Clouds
 
-`gems/clouds` draws clouds with a volume, from the ground, from above and from within. `Clouds` is the weather: one layer with a volume, and `HighClouds` over it, small heaps, a veil or streaks. Veils and streaks are a sheet. Small heaps have a height of their own, so rays go through them and take light from the side of the sun. All common types are there by their names, such as `Clouds::STRATOCUMULUS` or `HighClouds::ALTOCUMULUS`; `under` puts one over the other, and `blend` goes from one weather to another. `CloudDrift` is how far the wind has come; a game sends both for the same sky everywhere. `CloudMap` paints clouds at places of a level.
+`gems/clouds` draws clouds with a volume, from the ground, from above and from within. `Clouds` is the weather: one layer with a volume, and `HighClouds` over it, small heaps, a veil or streaks. Veils and streaks are a sheet. Small heaps have a height of their own, so rays go through them and take light from the side of the sun. They stand in uneven rows, as waves in the air make them, steep in front and thin behind, in wide fields that thin out into open sky. All common types are there by their names, such as `Clouds::STRATOCUMULUS` or `HighClouds::ALTOCUMULUS`; `under` puts one over the other, and `blend` goes from one weather to another. `CloudDrift` is how far the wind has come; a game sends both for the same sky everywhere. `CloudMap` paints clouds at places of a level.
 
 The parts that other gems share:
 

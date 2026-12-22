@@ -124,19 +124,41 @@ fn weather(@builtin(global_invocation_id) id: vec3u) {
     textureStore(map_out, id.xy, vec4f(saturate(vec3f(red, green, blue)), alpha));
 }
 
+// Heaps that stand in rows along x, as waves in the air make them. Each is a little out of
+// place and has its own size. 1 in their middle. `count` is even.
+fn rows(p: vec2f, count: i32, seed: u32) -> f32 {
+    let cell = vec2i(floor(p));
+    var sum = 0.0;
+    for (var i = 0; i < 20; i++) {
+        let next = cell + vec2i(i % 5 - 2, i / 5 - 1);
+        let own = hash(vec3i(next, 0), count, seed);
+        // Every second row is moved by half a heap.
+        let odd = f32(((next.y % 2) + 2) % 2) * 0.5;
+        let middle = vec2f(next) + vec2f(0.5 + odd - 0.25, 0.5) + (own.xy - 0.5) * vec2f(0.8, 0.6);
+        var way = (p - middle) / mix(0.65, 1.15, own.z);
+        // Like the crest of a wave: steep in front, and thinning out behind.
+        way *= vec2f(0.95 + 0.2 * way.y, select(0.62, 2.0, way.y > 0.0));
+        let part = saturate(1.0 - dot(way, way));
+        // Neighbours grow together softly.
+        let height = 0.55 + 0.45 * fract(own.z * 7.0 + own.x * 3.0);
+        sum += pow(part * part * height, 3.0);
+    }
+    // Close to the highest one, so that crests stay apart where they meet.
+    return pow(sum, 1.0 / 3.0);
+}
+
 // What the high layer is made of. Red: heaps, 16 along a side. Green: what frays them. Blue:
 // fine streaks along x.
 @compute @workgroup_size(8, 8)
 fn sheet(@builtin(global_invocation_id) id: vec3u) {
     let p = vec3f((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(map_out)), 0.43);
     let bend = vec3f(waves(p * 24.0, 24, 171u), waves(p * 24.0, 24, 172u), 0.0);
-    let q = p + bend * 0.012;
-    // Round heads: they are steep at the edge and flat in the middle.
-    let large = bubbles(vec3f(q.xy * 16.0, 0.5), 16, 173u);
-    let head = sqrt(saturate(large * 1.25));
+    let ruffled = vec3f(waves(p * 53.0, 53, 177u), waves(p * 53.0, 53, 178u), 0.0);
+    let q = p + bend * 0.02 + ruffled * 0.007;
+    let head = rows(q.xy * 16.0, 16, 173u);
     let small = bubbles(vec3f(q.xy * 43.0, 0.5), 43, 174u) * 0.6 + bubbles(vec3f(q.xy * 97.0, 0.5), 97, 175u) * 0.4;
     let soft = many_waves(p, 11, 5, 176u) + 0.5;
-    let red = head * 0.62 + small * 0.16 + soft * 0.22;
+    let red = saturate(head) * 0.68 + small * 0.12 + soft * 0.20;
     let green = many_waves(p + bend * 0.01, 37, 4, 180u) * 0.9 + 0.5;
     let wide = vec3f(waves(p * 5.0, 5, 185u), waves(p * 5.0, 5, 186u), 0.0) * 0.05
         + vec3f(waves(p * 13.0, 13, 187u), waves(p * 13.0, 13, 188u), 0.0) * 0.012;

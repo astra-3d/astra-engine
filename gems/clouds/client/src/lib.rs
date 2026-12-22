@@ -124,7 +124,7 @@ impl HighClouds {
         coverage: 0.6,
         altitude: 7_000.0,
         heaps: 1.0,
-        size: 260.0,
+        size: 210.0,
         density: 0.8,
         ..Self::CIRRUS
     };
@@ -134,8 +134,8 @@ impl HighClouds {
         coverage: 0.65,
         altitude: 4_200.0,
         heaps: 1.0,
-        size: 480.0,
-        density: 1.7,
+        size: 330.0,
+        density: 1.6,
         ..Self::CIRRUS
     };
 
