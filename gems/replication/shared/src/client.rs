@@ -221,7 +221,7 @@ fn record(
             Some((entity, ticks)) if tick > ticks[i] => {
                 ticks[i] = tick;
                 if is_there {
-                    (kind.apply)(entity, from)?;
+                    (kind.apply)(entity, from, tick)?;
                 } else {
                     (kind.remove)(entity);
                 }

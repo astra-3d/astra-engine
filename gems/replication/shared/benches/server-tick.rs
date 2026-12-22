@@ -101,6 +101,8 @@ fn main() {
         .map(|i| {
             let mut client = app();
             client.insert_resource(network.connect(PlayerId(i)));
+            // As they arrive, so that their age can be seen.
+            client.insert_resource(ClientSettings { smooth: false });
             client
         })
         .collect();

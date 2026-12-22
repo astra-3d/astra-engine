@@ -92,6 +92,7 @@ mod grid;
 mod message;
 mod registry;
 mod server;
+mod track;
 mod viewer;
 mod wire;
 
@@ -102,6 +103,7 @@ pub use message::{FromPlayer, FromServer, ToPlayers, ToServer};
 pub use registry::Replicate;
 use serde::{Deserialize, Serialize};
 pub use server::{Audience, Groups, Player, ServerSettings, Sight, Viewpoint};
+pub use track::ClientSettings;
 
 /// Shows entities with [`Replicated`] to clients.
 #[derive(Clone, Copy, Debug, Default)]
@@ -131,13 +133,16 @@ impl Gem for ReplicationGem {
             .init_resource::<ServerSettings>()
             .init_resource::<client::Client>()
             .init_resource::<Known>()
+            .init_resource::<ClientSettings>()
             .init_resource::<ToServer>()
             .init_resource::<ToPlayers>()
             .add_systems(
                 FixedUpdate,
                 (
                     server::receive.run_if(resource_exists::<ServerLink>),
-                    client::receive.run_if(resource_exists::<ClientLink>),
+                    (client::receive, track::follow)
+                        .chain()
+                        .run_if(resource_exists::<ClientLink>),
                 )
                     .in_set(ReplicationSet::Receive),
             )

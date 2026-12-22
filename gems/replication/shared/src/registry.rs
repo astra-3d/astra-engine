@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::message::{self, Channel, FromPlayer, FromServer, ToPlayers, ToServer};
+use crate::track::{ClientSettings, Track};
 use crate::wire::{Damaged, Read, Reader, read_place, write_place};
 
 /// The most kinds of components, so that a number with a bit for each is enough.
@@ -23,8 +24,8 @@ pub struct Kind {
     pub watched: Vec<ComponentId>,
     /// Returns false for an entity without it.
     pub write: fn(EntityRef, &mut Vec<u8>) -> bool,
-    /// Reads it, and gives it to the entity.
-    pub apply: fn(&mut EntityWorldMut, &mut Reader) -> Read<()>,
+    /// Reads it, and gives it to the entity. The number is the tick that it is from.
+    pub apply: fn(&mut EntityWorldMut, &mut Reader, u32) -> Read<()>,
     /// Reads it and forgets it.
     pub skip: fn(&mut Reader) -> Read<()>,
     pub remove: fn(&mut EntityWorldMut),
@@ -101,13 +102,21 @@ pub fn set_up(world: &mut World) {
             write_place(bytes, sector, transform);
             true
         },
-        apply: |entity, from| {
-            entity.insert(read_place(from)?);
+        apply: |entity, from, tick| {
+            let (sector, transform) = read_place(from)?;
+            if let Some(mut track) = entity.get_mut::<Track>() {
+                track.push(tick, sector, &transform);
+                return Ok(());
+            }
+            entity.insert((sector, transform));
+            if entity.world().resource::<ClientSettings>().smooth {
+                entity.insert(Track::new(tick, sector, &transform));
+            }
             Ok(())
         },
         skip: |from| read_place(from).map(drop),
         remove: |entity| {
-            entity.remove::<(Sector, Transform)>();
+            entity.remove::<(Sector, Transform, Track)>();
         },
     });
 }
@@ -169,7 +178,7 @@ impl Replicate for App {
                 postcard::to_io(component, bytes).expect("writing to memory does not fail");
                 true
             },
-            apply: |entity, from| {
+            apply: |entity, from, _| {
                 entity.insert(from.value::<C>()?);
                 Ok(())
             },

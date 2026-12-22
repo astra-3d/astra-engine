@@ -168,6 +168,15 @@ A tick still allocates: one buffer per datagram and message, and the tasks for t
 - **Targets.** A command names an entity by its `NetId`. `Sight` only finds it if the player sees it, so guessing names reveals nothing. Whether they may give it orders is a rule of the game.
 - **Events** arrive with or after the entities that appeared in the same tick, and count towards the budget.
 
+**Smooth movement.** A client shows an entity between the last two places that it got, a little behind the server. This runs once per tick; `Smooth` of the renderer adds the frames between ticks.
+
+- **A delay for each entity,** one tick more than the longest gap between its updates lately. Things nearby are shown sooner than those far away, which get fewer updates.
+- **When an update is lost,** an entity waits and then goes on from where it stands, at most 1.3 times as fast. It is never put ahead at once, and its path is not guessed.
+- **Standing and jumping.** One that stood still starts at once when it moves. A way of more than 256 m between two updates is a jump.
+- **Simulated clients** switch it off with `ClientSettings`.
+
+With 2% loss, 100 to 200 ms each way and a quarter of the usual budget, a walking unit stops in fewer than 1% of the ticks, and is shown 9 ticks behind the server, of which 3 are the network. A player's own commands take effect as late as that too: nothing is predicted.
+
 One `Host` serves one world for now. Moving clients between regions follows.
 
 ## Terrain

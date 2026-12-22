@@ -482,6 +482,8 @@ fn the_budget_holds_and_nothing_waits_forever() {
     game.server.insert_resource(ServerSettings {
         bytes_per_second: 8 * 1024,
     });
+    // The ages below are those of what arrives.
+    game.clients[0].insert_resource(ClientSettings { smooth: false });
     game.step();
     game.change_player(Viewpoint {
         position: at(0.0),
@@ -585,4 +587,114 @@ fn too_many_commands_are_ignored_one_kind_at_a_time() {
         1,
         "still there"
     );
+}
+
+/// How something moved on a client, in every tick, by the way that it really went.
+struct Walked(Vec<f32>);
+
+impl Walked {
+    fn longest(&self) -> f32 {
+        self.0.iter().copied().fold(0.0, f32::max)
+    }
+
+    /// The part of all ticks in which it nearly stood still.
+    fn stops(&self) -> f32 {
+        self.0.iter().filter(|way| **way < 0.5).count() as f32 / self.0.len() as f32
+    }
+}
+
+/// Lets a line of units walk with little room to say so. Returns how the nearest and the
+/// one furthest away moved.
+fn walk(smooth: bool, loss: f32) -> [Walked; 2] {
+    let mut game = Game::new(Conditions { loss, ..BAD }, 1);
+    game.clients[0].insert_resource(ClientSettings { smooth });
+    game.server.insert_resource(ServerSettings {
+        bytes_per_second: 8 * 1024,
+    });
+    game.step();
+    game.change_player(Viewpoint {
+        position: at(0.0),
+        radius: 500.0,
+    });
+    for i in 0..100 {
+        let place = Vec3::new(-100.0, 0.0, i as f32 * 4.0);
+        let walker = (Replicated, Transform::at(place), Health(i));
+        game.world().spawn(walker);
+    }
+    let step = 5.0
+        * game
+            .server
+            .world()
+            .resource::<TickTime>()
+            .delta
+            .as_secs_f32();
+    let mut last = [f32::NAN; 2];
+    let mut walked = [(); 2].map(|()| Walked(Vec::new()));
+    for tick in 0..1_000 {
+        let world = game.world();
+        for mut transform in world.query::<&mut Transform>().iter_mut(world) {
+            transform.translation.x += step;
+        }
+        game.step();
+        let client = game.clients[0].world_mut();
+        for (health, transform) in client.query::<(&Health, &Transform)>().iter(client) {
+            let Some(i) = [0, 99].iter().position(|number| *number == health.0) else {
+                continue;
+            };
+            // It learns the delay first.
+            if tick > 200 {
+                walked[i].0.push((transform.translation.x - last[i]) / step);
+            }
+            last[i] = transform.translation.x;
+        }
+    }
+    let world = game.world();
+    let real = world.query::<&Transform>().iter(world).next().unwrap();
+    let behind = (real.translation.x - last[0]) / step;
+    println!("smooth {smooth}, loss {loss}: near is {behind:.1} ticks behind");
+    assert!(behind < 20.0, "{behind} ticks behind");
+    walked
+}
+
+#[test]
+fn movement_is_even_although_updates_are_not() {
+    let jumps = walk(false, 0.02);
+    assert!(jumps[0].longest() > 1.9 && jumps[1].longest() > 3.0);
+    assert!(jumps[0].stops() > 0.3 && jumps[1].stops() > 0.7);
+    for (loss, most) in [(0.02, 0.02), (0.2, 0.05)] {
+        for walked in walk(true, loss) {
+            let (longest, stops) = (walked.longest(), walked.stops());
+            println!("  longest {longest}, stops {stops}");
+            assert!(longest < 1.5 && stops <= most, "{loss}: {longest}, {stops}");
+        }
+    }
+}
+
+#[test]
+fn what_stands_still_starts_without_creeping_and_what_is_moved_does_not_slide() {
+    let mut game = Game::new(Conditions::default(), 1);
+    let unit = game.world().spawn((Replicated, Transform::IDENTITY)).id();
+    (0..100).for_each(|_| game.step());
+    let mut seen = Vec::new();
+    let mut go = |game: &mut Game, x: f32| {
+        let mut unit = game.world().get_mut::<Transform>(unit).unwrap();
+        unit.translation.x = x;
+        game.step();
+        let client = game.clients[0].world_mut();
+        let place = client.query::<&Transform>().single(client).unwrap();
+        seen.push(place.translation.x);
+    };
+    (1..=20).for_each(|x| go(&mut game, x as f32));
+    (0..10).for_each(|_| go(&mut game, 20.0));
+    (0..10).for_each(|_| go(&mut game, 400.0));
+    let started = seen.iter().position(|x| *x > 0.05).unwrap();
+    assert!((1..6).contains(&started), "after {started} ticks");
+    let ways: Vec<f32> = seen.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let walked = &ways[..29];
+    assert!(
+        walked.iter().all(|way| (-0.02..1.5).contains(way)),
+        "{walked:?}"
+    );
+    assert_eq!(ways.iter().filter(|way| **way > 1.5).count(), 1, "one jump");
+    assert!((seen.last().unwrap() - 400.0).abs() < 0.02);
 }
