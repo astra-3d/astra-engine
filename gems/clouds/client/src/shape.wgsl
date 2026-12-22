@@ -55,6 +55,8 @@ struct Clouds {
     high_count: f32,
     // The level of the light that is made in this frame together with the finest, or 0 for all.
     level: u32,
+    // How much small heaps stand in rows. The others are soft lumps.
+    high_rows: f32,
 }
 
 const PERIOD = 131072.0;
@@ -190,15 +192,15 @@ fn heaps_around(place: vec2f, wide: f32) -> f32 {
     let level = max(log2(wide * 512.0 / PERIOD), 2.0);
     let field = textureSampleLevel(weathers, repeat_sampler, place / PERIOD, level);
     let part = textureSampleLevel(weathers, repeat_sampler, place.yx * 3.0 / PERIOD, level + 1.0).b;
-    return smoothstep(0.0, 1.0, (field.g - 0.5) * 1.5 + (part - 0.5) * 0.8 + clouds.high * 1.7 - 0.65);
+    return smoothstep(0.0, 1.0, (field.g - 0.5) * 1.5 + (part - 0.5) * mix(1.6, 0.8, clouds.high_rows) + clouds.high * 1.7 - mix(0.5, 0.65, clouds.high_rows));
 }
 
 // How thick the heap at a bent place is, from 0 to 1.
 fn heap_at(place: vec2f, full: f32, wide: f32, is_fine: bool) -> f32 {
     let counts = vec2f(clouds.high_count, round(clouds.high_count * 1.3));
     let level = max(log2(wide * counts.y * 1024.0 / PERIOD), 0.0);
-    let found = textureSampleLevel(sheets, repeat_sampler, place * counts / PERIOD, level).rg;
-    let low = mix(0.42, 0.16, full);
+    let found = textureSampleLevel(sheets, repeat_sampler, place * counts / PERIOD, level);
+    let low = mix(mix(0.56, 0.30, full), mix(0.42, 0.16, full), clouds.high_rows);
     var frayed = (found.g - 0.35) * 0.22;
     if is_fine && level < 2.5 {
         // Turned, with whole numbers, so that it is not the same pattern again.
@@ -206,8 +208,8 @@ fn heap_at(place: vec2f, full: f32, wide: f32, is_fine: bool) -> f32 {
         let finer = textureSampleLevel(sheets, repeat_sampler, turned, level + 1.5).g;
         frayed += (finer - 0.5) * 0.16 * (1.0 - level / 2.5);
     }
-    let left = found.r - frayed - low;
-    return saturate(left / (0.95 - low)) * smoothstep(0.0, 0.85, full);
+    let left = mix(found.a, found.r, clouds.high_rows) - frayed - low;
+    return saturate(left / (mix(0.92, 0.95, clouds.high_rows) - low)) * smoothstep(0.0, 0.85, full);
 }
 
 // Streaks and veils: how dense they are, from 0 to 1.

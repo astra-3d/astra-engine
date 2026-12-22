@@ -148,7 +148,7 @@ fn rows(p: vec2f, count: i32, seed: u32) -> f32 {
 }
 
 // What the high layer is made of. Red: heaps, 16 along a side. Green: what frays them. Blue:
-// fine streaks along x.
+// fine streaks along x. Alpha: soft lumps without any order, that run into each other.
 @compute @workgroup_size(8, 8)
 fn sheet(@builtin(global_invocation_id) id: vec3u) {
     let p = vec3f((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(map_out)), 0.43);
@@ -170,7 +170,11 @@ fn sheet(@builtin(global_invocation_id) id: vec3u) {
         blue += wave_streak(r.xy, vec2f(across * 0.2, across), 190u + u32(i)) * part;
         part *= 0.62;
     }
-    textureStore(map_out, id.xy, vec4f(saturate(vec3f(red, green, blue * 0.62 + 0.5)), 1.0));
+    let blown = p + bend * 0.03 + ruffled * 0.012;
+    let lumps = bubbles(vec3f(blown.xy * 15.0, 0.5), 15, 201u) * 0.6 + bubbles(vec3f(blown.xy * 34.0, 0.5), 34, 202u) * 0.4;
+    let groups = many_waves(p + bend * 0.02, 6, 5, 203u) * 0.9 + 0.5;
+    let alpha = lumps * 0.55 + groups * 0.45;
+    textureStore(map_out, id.xy, saturate(vec4f(red, green, blue * 0.62 + 0.5, alpha)));
 }
 
 // Waves with other numbers of cells along x and y.

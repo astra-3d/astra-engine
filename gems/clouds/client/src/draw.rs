@@ -57,7 +57,8 @@ struct Uniform {
     high_dense: f32,
     high_count: f32,
     level: u32,
-    padding: [u32; 3],
+    high_rows: f32,
+    padding: [u32; 2],
 }
 
 /// The textures that a size of the screen needs.
@@ -695,7 +696,8 @@ impl Drawing {
                 .round()
                 .max(1.0),
             level: state.level,
-            padding: [0; 3],
+            high_rows: clouds.high.rows.clamp(0.0, 1.0),
+            padding: [0; 2],
         };
         let bytes = bytemuck::bytes_of(&uniform);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);

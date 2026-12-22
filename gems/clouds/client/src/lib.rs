@@ -87,6 +87,8 @@ pub struct HighClouds {
     pub heaps: f32,
     /// How wide one of these heaps is, in metres.
     pub size: f32,
+    /// How much the heaps stand in rows. With 0 they are soft lumps that run into each other.
+    pub rows: f32,
     /// How much of it is an even veil.
     pub veil: f32,
     /// How much light it takes: 0.5 is thin ice, and with 5 the sun does not show any more.
@@ -106,6 +108,7 @@ impl HighClouds {
         altitude: 8_500.0,
         heaps: 0.0,
         size: 900.0,
+        rows: 1.0,
         veil: 0.0,
         density: 1.0,
     };
@@ -119,23 +122,24 @@ impl HighClouds {
         ..Self::CIRRUS
     };
 
-    /// Many tiny white heaps.
+    /// Many small white heaps in rows, like the scales of a fish.
     pub const CIRROCUMULUS: Self = Self {
         coverage: 0.6,
         altitude: 7_000.0,
         heaps: 1.0,
-        size: 210.0,
+        size: 260.0,
         density: 0.8,
         ..Self::CIRRUS
     };
 
-    /// Rows of small heaps with a gray side.
+    /// Soft lumps in patches, with a gray side.
     pub const ALTOCUMULUS: Self = Self {
-        coverage: 0.65,
+        coverage: 0.6,
         altitude: 4_200.0,
         heaps: 1.0,
-        size: 330.0,
-        density: 1.6,
+        size: 420.0,
+        rows: 0.12,
+        density: 1.0,
         ..Self::CIRRUS
     };
 
@@ -162,6 +166,7 @@ impl HighClouds {
                 altitude: value(self.altitude, other.altitude, form.altitude),
                 heaps: form.heaps,
                 size: form.size,
+                rows: value(self.rows, other.rows, form.rows),
                 veil: value(self.veil, other.veil, form.veil),
                 density: value(self.density, other.density, form.density),
             };

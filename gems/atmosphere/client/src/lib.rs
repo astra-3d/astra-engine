@@ -106,6 +106,10 @@ const BRIGHT: f32 = 1.6;
 /// How much things face the sun at least, on average, for the exposure.
 const LEAST_FACING: f32 = 0.7;
 
+/// The exposure also looks at the sun this high up, in kilometres, and so much.
+const EXPOSED_HEIGHT: f32 = 4.0;
+const HIGH_PART: f32 = 0.6;
+
 /// The direction to the sun, for [`Sun::direction`].
 ///
 /// - `hour` goes from 0 to 24, and at 12 the sun is highest.
@@ -196,7 +200,11 @@ fn light(
     if atmosphere.adapt > 0.0 {
         // Flat ground gets little of a low sun, but clouds and walls get all of it.
         let facing = direction.y.max(LEAST_FACING);
-        let all = color * (facing * (1.0 - overcast)) + ambient;
+        // High clouds still have a strong sun when the ground has hardly any, and must not
+        // turn white.
+        let high = outside * computed.0.sun(EXPOSED_HEIGHT, direction.y);
+        let shining = color.lerp(high, HIGH_PART);
+        let all = shining * (facing * (1.0 - overcast)) + ambient;
         let brightness = all.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-6);
         // A closed gray sky has no bright spots and should stay gray.
         let bright = BRIGHT + (0.95 - BRIGHT) * overcast;

@@ -387,7 +387,7 @@ The planet is round for the light and flat for the land. So from 20 km up, one c
 
 ## Clouds
 
-`gems/clouds` draws clouds with a volume, from the ground, from above and from within. `Clouds` is the weather: one layer with a volume, and `HighClouds` over it, small heaps, a veil or streaks. Veils and streaks are a sheet. Small heaps have a height of their own, so rays go through them and take light from the side of the sun. They stand in uneven rows, as waves in the air make them, steep in front and thin behind, in wide fields that thin out into open sky. All common types are there by their names, such as `Clouds::STRATOCUMULUS` or `HighClouds::ALTOCUMULUS`; `under` puts one over the other, and `blend` goes from one weather to another. `CloudDrift` is how far the wind has come; a game sends both for the same sky everywhere. `CloudMap` paints clouds at places of a level.
+`gems/clouds` draws clouds with a volume, from the ground, from above and from within. `Clouds` is the weather: one layer with a volume, and `HighClouds` over it, small heaps, a veil or streaks. Veils and streaks are a sheet. Small heaps have a height of their own, so rays go through them and take light from the side of the sun. With `HighClouds::rows` at 1 (cirrocumulus) they stand in uneven rows, as waves in the air make them, steep in front and thin behind. Near 0 (altocumulus) they are soft lumps that run into each other. Both come in wide fields that thin out into open sky. The exposure also looks at the sun 4 km up, or high clouds would turn white when the sun is low. All common types are there by their names, such as `Clouds::STRATOCUMULUS` or `HighClouds::ALTOCUMULUS`; `under` puts one over the other, and `blend` goes from one weather to another. `CloudDrift` is how far the wind has come; a game sends both for the same sky everywhere. `CloudMap` paints clouds at places of a level.
 
 The parts that other gems share:
 
@@ -414,7 +414,7 @@ A ray must never run out of steps, or far clouds come and go in flight. With 64 
 | --- | --- | --- | --- |
 | Broken clouds, `High` | 4.3 | 3.4 | 2.8 |
 | Overcast, `High` | 5.1 | 4.2 | 3.6 |
-| Altocumulus, `High` | 2.5 | 1.5 | 0.9 |
+| Altocumulus, `High` | 2.3 | 1.3 | 0.7 |
 | Broken clouds, `Low` | 2.1 | 1.4 | 0.7 |
 
 Earlier numbers here were said to be for 2560 × 1440, but were measured at 1920 × 1080. The goal of 1.0 to 1.5 ms is reached only by `Low` up to 1080p.

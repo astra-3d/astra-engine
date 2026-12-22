@@ -114,11 +114,11 @@ fn high_layer(direction: vec3f, limit: f32, sun: vec3f, along: f32, grained: f32
                 let far = array(0.12, 0.35, 0.8)[k];
                 shaded += heap_part(heap_at(at + to_sun * far, full, wide, false), min(h + far, 0.95)) * array(0.3, 0.4, 0.55)[k];
             }
-            shaded *= dense * 2.0;
+            shaded *= dense * 2.6;
             let once = bright * exp(-shaded);
-            let often = wider * (0.95 * exp(-shaded * 0.4) + 0.2 / (1.0 + shaded * 0.4));
+            let often = wider * (0.9 * exp(-shaded * 0.5) + 0.2 / (1.0 + shaded * 0.4));
             let after = exp(-found * part);
-            light += (sun * (once + often) * 1.45 + mix(clouds.sky, vec3f(dot(clouds.sky, vec3f(0.33))), 0.5) * mix(0.8, 1.2, h)) * through * (1.0 - after);
+            light += (sun * (once + often) * mix(1.1, 1.4, saturate(air.to_sun.y * 3.0)) + mix(clouds.sky, vec3f(dot(clouds.sky, vec3f(0.33))), 0.5) * mix(0.8, 1.2, h)) * through * (1.0 - after);
             through *= after;
         }
     }

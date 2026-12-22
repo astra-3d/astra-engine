@@ -411,13 +411,14 @@ impl Drawing {
                 .to_array(),
             near: rays.near,
             ground: [r, g, b, 0.0],
-            // With a low sun the colours of the air are as they are.
+            // With a low sun only the blue overhead gets brighter, or the horizon would be green.
             tint: wide(
-                Vec3::ONE.lerp(
-                    atmosphere.tint.into(),
-                    ((world.resource::<Sun>().direction.normalize_or(Vec3::Y).y - 0.05) / 0.3)
-                        .clamp(0.0, 1.0),
-                ),
+                (Vec3::ONE + (Vec3::from(atmosphere.tint) - Vec3::ONE) * Vec3::new(0.1, 0.45, 0.6))
+                    .lerp(
+                        atmosphere.tint.into(),
+                        ((world.resource::<Sun>().direction.normalize_or(Vec3::Y).y - 0.05) / 0.3)
+                            .clamp(0.0, 1.0),
+                    ),
             ),
             corner: wide(rays.corner),
             across: wide(rays.across),
