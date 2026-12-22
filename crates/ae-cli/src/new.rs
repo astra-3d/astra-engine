@@ -26,15 +26,24 @@ const FILES: &[(&str, &str)] = &[
         "server/src/main.rs",
         include_str!("../templates/server/src/main.rs.tmpl"),
     ),
+    (
+        "client/Cargo.toml",
+        include_str!("../templates/client/Cargo.toml.tmpl"),
+    ),
+    (
+        "client/src/main.rs",
+        include_str!("../templates/client/src/main.rs.tmpl"),
+    ),
 ];
 
 /// Creates the project `name` inside `parent` and returns its folder.
 pub fn create(parent: &Path, name: &str, engine: Option<&Path>) -> Result<PathBuf, String> {
     check_name(name)?;
-    let engine = match engine {
-        None => format!("git = \"{REPOSITORY}\""),
-        Some(checkout) => local_engine(checkout)?,
+    let source = |package: &str| match engine {
+        None => Ok(format!("git = \"{REPOSITORY}\"")),
+        Some(checkout) => local_package(checkout, package),
     };
+    let (server, client) = (source("astra-engine")?, source("astra-engine-client")?);
     let dir = parent.join(name);
     // Fails if the folder exists, so nothing is ever overwritten.
     fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -43,7 +52,8 @@ pub fn create(parent: &Path, name: &str, engine: Option<&Path>) -> Result<PathBu
         let text = template
             .replace("{{name}}", name)
             .replace("{{ident}}", &name.replace('-', "_"))
-            .replace("{{engine}}", &engine);
+            .replace("{{engine}}", &server)
+            .replace("{{engine-client}}", &client);
         let folder = path.parent().expect("every file is inside the project");
         fs::create_dir_all(folder)
             .and_then(|()| fs::write(&path, text))
@@ -52,8 +62,8 @@ pub fn create(parent: &Path, name: &str, engine: Option<&Path>) -> Result<PathBu
     Ok(dir)
 }
 
-fn local_engine(checkout: &Path) -> Result<String, String> {
-    let path = checkout.join("crates").join("astra-engine");
+fn local_package(checkout: &Path, package: &str) -> Result<String, String> {
+    let path = checkout.join("crates").join(package);
     let path = std::path::absolute(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !path.join("Cargo.toml").is_file() {
         return Err(format!(

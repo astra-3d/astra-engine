@@ -46,7 +46,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, String> {
     let parent = std::env::current_dir().map_err(|e| format!("current folder: {e}"))?;
     let dir = new::create(&parent, &name, engine.as_deref())?;
     Ok(format!(
-        "created {}\n\n  cd {name}\n  cargo run -p {name}-server",
+        "created {}\n\n  cd {name}\n  cargo run -p {name}-client",
         dir.display()
     ))
 }

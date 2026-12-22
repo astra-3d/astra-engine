@@ -2,10 +2,12 @@
 
 Made with [Astra Engine](https://github.com/astra-3d/astra-engine).
 
-- `shared/` holds the rules of the game as a gem. It runs on the server and, later, on the client, so it must not use graphics.
+- `shared/` holds the rules of the game as a gem. It runs on the server and on the client, so it must not use graphics.
 - `server/` is the headless server. It lists the gems the project uses.
+- `client/` opens a window and shows the game. It runs the rules itself; playing over a network comes later.
 
 ```sh
+cargo run -p {{name}}-client
 cargo run -p {{name}}-server
 cargo test
 ```

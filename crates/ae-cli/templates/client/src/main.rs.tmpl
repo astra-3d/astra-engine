@@ -1,0 +1,62 @@
+//! The client of {{name}}: a window onto the game.
+
+use astra_engine_client::prelude::*;
+use {{ident}}_shared::{GameGem, Unit};
+
+/// Shows what the rules in `shared` do.
+struct ViewGem;
+
+impl Gem for ViewGem {
+    fn info(&self) -> GemInfo {
+        gem_info!()
+    }
+
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, set_the_scene)
+            .add_systems(Update, dress_units);
+    }
+}
+
+#[derive(Resource)]
+struct Looks {
+    unit: MeshId,
+}
+
+fn set_the_scene(mut commands: Commands, mut scene: ResMut<Scene>) -> Result {
+    let grass = scene.add_material(Material {
+        base_color: [0.10, 0.18, 0.06, 1.0],
+        ..Material::default()
+    });
+    let red = scene.add_material(Material {
+        base_color: [0.60, 0.08, 0.05, 1.0],
+        ..Material::default()
+    });
+    let ground = scene.add_mesh(&Mesh::cuboid(Vec3::new(40.0, 1.0, 40.0), grass))?;
+    commands.spawn((MeshInstance(ground), Transform::at(Vec3::Y * -1.0)));
+    commands.insert_resource(Looks {
+        unit: scene.add_mesh(&Mesh::cuboid(Vec3::ONE, red))?,
+    });
+    commands.spawn((
+        Camera::default(),
+        Transform::at(Vec3::new(0.0, 8.0, 12.0)).looking_at(Vec3::ZERO),
+    ));
+    Ok(())
+}
+
+/// Gives new units a shape. `Smooth` draws them between ticks.
+fn dress_units(mut commands: Commands, looks: Res<Looks>, new: Query<Entity, Added<Unit>>) {
+    for unit in &new {
+        commands
+            .entity(unit)
+            .insert((MeshInstance(looks.unit), Smooth::default()));
+    }
+}
+
+fn main() -> AppExit {
+    log::init();
+    App::new()
+        .add_gem(ClientGem::default())
+        .add_gem(GameGem)
+        .add_gem(ViewGem)
+        .run()
+}

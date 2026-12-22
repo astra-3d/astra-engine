@@ -13,24 +13,28 @@ impl Gem for GameGem {
 
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_unit)
-            .add_systems(FixedUpdate, regenerate);
+            .add_systems(FixedUpdate, walk);
     }
 }
 
-/// Health points, which grow back to 100.
+/// Walks in a circle.
 #[derive(Component)]
-pub struct Health(pub u32);
-
-fn spawn_unit(mut commands: Commands) {
-    commands.spawn(Health(90));
+#[require(Transform)]
+pub struct Unit {
+    /// Metres per second.
+    pub speed: f32,
 }
 
-fn regenerate(mut query: Query<&mut Health>) {
-    for mut health in &mut query {
-        // Writing only when something changes keeps change detection useful.
-        if health.0 < 100 {
-            health.0 += 1;
-        }
+fn spawn_unit(mut commands: Commands) {
+    commands.spawn((Unit { speed: 3.0 }, Transform::at(Vec3::X * 3.0)));
+}
+
+fn walk(time: Res<TickTime>, mut units: Query<(&Unit, &mut Transform)>) {
+    let seconds = time.delta.as_secs_f32();
+    for (unit, mut transform) in &mut units {
+        let step = transform.rotation * Vec3::NEG_Z * unit.speed * seconds;
+        transform.translation += step;
+        transform.rotation *= Quat::from_rotation_y(seconds);
     }
 }
 
@@ -39,13 +43,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn health_grows_back_and_stops_at_100() {
+    fn units_walk_at_their_speed() {
         let mut app = App::new();
         app.add_gem(GameGem);
-        app.run_ticks(5).unwrap();
-        let mut query = app.world_mut().query::<&Health>();
-        assert_eq!(query.single(app.world()).unwrap().0, 95);
-        app.run_ticks(20).unwrap();
-        assert_eq!(query.single(app.world()).unwrap().0, 100);
+        app.run_ticks(1).unwrap();
+        let seconds = app.world().resource::<TickTime>().delta.as_secs_f32();
+        let mut query = app.world_mut().query::<(&Unit, &Transform)>();
+        let (unit, transform) = query.single(app.world()).unwrap();
+        let walked = transform.translation.distance(Vec3::X * 3.0);
+        assert!((walked - unit.speed * seconds).abs() < 1e-4, "{walked}");
     }
 }

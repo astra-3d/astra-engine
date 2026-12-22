@@ -414,7 +414,7 @@ Astra and the engine share one GPU device, so they must use the same `wgpu` vers
 
 | Command | Purpose |
 |---|---|
-| `ae new` | Create a project with server and shared crates; the client crate joins in M1 |
+| `ae new` | Create a project with server, client and shared crates |
 | `ae run` | Build and run the client, the server or both |
 | `ae cook` | Compile assets |
 | `ae gem` | Create and check gems |
