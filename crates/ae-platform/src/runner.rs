@@ -14,6 +14,7 @@ use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
 use crate::Input;
+use crate::gamepad::Gamepads;
 
 /// Opens the main window, collects [`Input`], and runs frames.
 ///
@@ -80,6 +81,8 @@ const UNPACED_FRAME: Duration = Duration::from_millis(16);
 struct Handler<'a> {
     app: &'a mut App,
     options: WindowGem,
+    gamepads: Gamepads,
+    has_focus: bool,
     before: Option<Instant>,
     frames_left: u64,
     exit: AppExit,
@@ -104,6 +107,8 @@ fn run(app: &mut App, options: WindowGem) -> AppExit {
     let mut handler = Handler {
         app,
         options,
+        gamepads: Gamepads::new(),
+        has_focus: true,
         before: None,
         frames_left,
         exit: AppExit::Success,
@@ -130,6 +135,8 @@ impl Handler<'_> {
             return self.end(event_loop, AppExit::Success);
         }
         self.frames_left -= 1;
+        let mut input = self.app.world_mut().resource_mut::<Input>();
+        self.gamepads.update(&mut input, self.has_focus);
         let now = Instant::now();
         let elapsed = self.before.replace(now).map_or(Duration::ZERO, |b| now - b);
         let exit = self.app.frame(elapsed);
@@ -179,7 +186,12 @@ impl ApplicationHandler for Handler<'_> {
                 let world = self.app.world_mut();
                 world.resource_mut::<MainWindow>().size = size.into();
             }
-            WindowEvent::Focused(false) => self.input().release_all(),
+            WindowEvent::Focused(has_focus) => {
+                self.has_focus = has_focus;
+                if !has_focus {
+                    self.input().release_all();
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(key) = event.physical_key {
                     self.input()

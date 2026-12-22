@@ -100,6 +100,10 @@ The planning in `graph/plan.rs` knows nothing of the GPU and is tested without o
 
 `Picture::draw` renders a frame into memory, which is how tests look at the result. They are skipped with a message on a machine without a GPU; `AE_REQUIRE_GPU=1` turns that into a failure, and CI sets it on Linux.
 
+## Input
+
+`Input` has the state of keyboard, mouse and gamepads in this frame. Each gamepad has a place, counted from 0, and one that is connected again gets the first free place. All input is let go when the window loses focus. The gamepad code comes from `gilrs` and has not been tried with a real gamepad yet.
+
 ## Scene
 
 `Scene` describes what there is to draw: meshes, materials and instances. It lives on the CPU, exists before there is a device and records what has changed. `SceneBuffers` keeps the GPU's copy. Entities with a `MeshInstance` and a `Transform` are carried over to it in `RenderSet::Prepare`, by change detection.

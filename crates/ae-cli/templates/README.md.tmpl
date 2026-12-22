@@ -6,6 +6,8 @@ Made with [Astra Engine](https://github.com/astra-3d/astra-engine).
 - `server/` is the headless server. It lists the gems the project uses.
 - `client/` opens a window and shows the game. It runs the rules itself; playing over a network comes later.
 
+On Linux the client needs `pkg-config` and the development files of libudev (`libudev-dev` on Debian and Ubuntu).
+
 ```sh
 cargo run -p {{name}}-client
 cargo run -p {{name}}-server

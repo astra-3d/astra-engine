@@ -15,4 +15,5 @@ workspace = true
 ae-app.workspace = true
 ae-core.workspace = true
 ae-ecs.workspace = true
+gilrs = "0.11.2"
 winit = "0.30.13"

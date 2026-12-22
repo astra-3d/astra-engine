@@ -22,7 +22,9 @@ pub use present::ClientGem;
 /// What clients usually need.
 pub mod prelude {
     pub use crate::ClientGem;
-    pub use ae_platform::{Input, KeyCode, MainWindow, MouseButton, WindowGem};
+    pub use ae_platform::{
+        Gamepad, GamepadButton, Input, KeyCode, MainWindow, MouseButton, WindowGem,
+    };
     pub use ae_render::{
         Camera, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, RenderGraph, RenderStartup,
         Scene, Smooth, Sun,

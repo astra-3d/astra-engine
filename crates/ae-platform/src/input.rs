@@ -1,4 +1,4 @@
-//! What the keyboard and mouse are doing.
+//! What the input devices are doing.
 
 use std::collections::HashSet;
 
@@ -6,7 +6,9 @@ use ae_ecs::prelude::*;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-/// The keyboard and mouse in this frame.
+use crate::Gamepad;
+
+/// The keyboard, mouse and gamepads in this frame.
 ///
 /// "Just" means since the previous frame, so read those in
 /// [`Update`](ae_app::Update): a tick can miss a frame or run several times in one.
@@ -19,6 +21,8 @@ pub struct Input {
     pointer: Option<[f32; 2]>,
     motion: [f32; 2],
     scroll: [f32; 2],
+    /// By place. A place is empty after its gamepad was disconnected.
+    pub(crate) gamepads: Vec<Option<Gamepad>>,
 }
 
 impl Input {
@@ -58,6 +62,16 @@ impl Input {
         self.scroll
     }
 
+    /// The gamepad at a place, counted from 0. It keeps its place while it is connected.
+    pub fn gamepad(&self, place: usize) -> Option<&Gamepad> {
+        self.gamepads.get(place)?.as_ref()
+    }
+
+    /// All connected gamepads.
+    pub fn gamepads(&self) -> impl Iterator<Item = &Gamepad> {
+        self.gamepads.iter().flatten()
+    }
+
     pub(crate) fn set_key(&mut self, key: KeyCode, pressed: bool) {
         set(&mut self.keys, &mut self.keys_pressed, key, pressed);
     }
@@ -89,6 +103,9 @@ impl Input {
     pub(crate) fn release_all(&mut self) {
         self.keys.clear();
         self.buttons.clear();
+        for pad in self.gamepads.iter_mut().flatten() {
+            *pad = Gamepad::default();
+        }
     }
 
     /// Forgets what has "just" happened.
@@ -97,10 +114,13 @@ impl Input {
         self.buttons_pressed.clear();
         self.motion = [0.0; 2];
         self.scroll = [0.0; 2];
+        for pad in self.gamepads.iter_mut().flatten() {
+            pad.end_frame();
+        }
     }
 }
 
-fn set<T: Copy + Eq + std::hash::Hash>(
+pub(crate) fn set<T: Copy + Eq + std::hash::Hash>(
     held: &mut HashSet<T>,
     just: &mut HashSet<T>,
     what: T,
