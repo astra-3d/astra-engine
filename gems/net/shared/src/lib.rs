@@ -33,6 +33,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`Worlds`] runs several worlds behind one [`Host`]: channels of a town, rooms, dungeons.
+//!
 //! A [`Rehearsal`] connects the same links without a network, for tests.
 //!
 //! # Network
@@ -45,12 +47,14 @@ mod host;
 mod line;
 mod rehearsal;
 mod transport;
+mod worlds;
 
 pub use bytes::Bytes;
 pub use client::{ClientConfig, ClientEvent, ClientLink};
 pub use host::{Host, HostConfig, Limits, ServerEvent, ServerLink};
 pub use rehearsal::{Conditions, Rehearsal, Traffic};
 pub use transport::{Certificate, Congestion};
+pub use worlds::{OpenError, WorldId, WorldStatus, Worlds};
 
 /// What both sides have to agree on. Others are refused, and told why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

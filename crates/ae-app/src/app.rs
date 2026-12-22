@@ -354,8 +354,14 @@ impl App {
         self.exit_requested()
     }
 
-    /// Runs the ticks that are due.
-    fn advance(&mut self, elapsed: Duration) -> Option<AppExit> {
+    /// Runs the ticks that are due after `elapsed` real time, and nothing else. Returns the
+    /// exit once a system has asked for it. For programs that run several applications.
+    ///
+    /// # Panics
+    ///
+    /// If the application has not started, which `run_ticks(0)` does.
+    pub fn advance(&mut self, elapsed: Duration) -> Option<AppExit> {
+        assert!(self.started, "the application has not started");
         let pace = self.world.resource::<TickPace>().0;
         // The usual case stays exact.
         let elapsed = if pace == 1.0 {
@@ -382,6 +388,11 @@ impl App {
         }
         self.exit_requested()
             .or((self.tick_limit == 0).then_some(AppExit::Success))
+    }
+
+    /// Real time until the next tick is due, as of the last [`advance`](Self::advance).
+    pub fn until_next_tick(&self) -> Duration {
+        self.clock.until_next()
     }
 
     fn start(&mut self) -> Result<(), GemErrors> {

@@ -558,6 +558,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Hot patching with `subsecond`, as a feature that is off by default | Works in the trial for all crates of a game, needs no change to systems, and leaves ordinary builds untouched |
 | 2026-12-22 | Proposed | Our own replication, not `bevy_replicon` | That needs the `bevy` crate and with it `bevy_app`, selects its side by Cargo features, and has no budget of bytes per client |
 | 2026-12-22 | Accepted | The network fits strategy games, MMORPGs and shooters through building blocks. Presets only set values, and the engine never asks for the type of a game | Asked for by the owner. Many games are mixtures |
+| 2026-12-22 | Proposed | One object owns all connections and hands them to worlds, each with a `ServerLink` of its own | Advised by a brainstorm with EGM. Worlds stay unaware of each other, and there is one place that knows where a player is |
+| 2026-12-22 | Proposed | A world that panics is thrown away whole, and its players are disconnected | Bevy loses the schedule that panicked, and the rest can be half changed. Saving players out of it could copy or damage items |
+| 2026-12-22 | Proposed | Channels and rooms first. A border that nobody notices comes after them, as a step of its own | It needs mirrored entities, names that are unique across regions and ticks in step, and none of that is measured |
 | 2026-12-22 | Accepted | Rooms (a match, a dungeon) and channels (copies of a place) are part of M3, on the same code as regions. A lobby and simple matchmaking become optional gems after M3 | They are all worlds that run by themselves on a server. Accounts, payments and chat stay outside |
 | 2026-12-22 | Accepted | Rules per component, presets and prediction are part of M3, before regions. Rewinding the server to check hits comes later, as a gem | MMORPGs and shooters move a character directly, and an order that takes a round trip feels broken there |
 | 2026-12-22 | Proposed | Prediction repeats all inputs from each state of the server, and movement is a function that can only read the world | A brainstorm with EGM advised this, but with a schedule of systems for the movement. The function was chosen because the compiler then rules out side effects of repeating |
@@ -583,5 +586,4 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 
 - **Drawing Astra over a game.** Astra's renderer accepts an outside device and target, but its pass always clears the target first. The `ui` gem needs an option to keep the existing picture. This is a small change in Astra, needed by M7.
 - **Astra Terrain as a library.** It is an application today. Using its nodes to generate land on a server would need its evaluation split into a crate without a window. Decide before M6.
-- **Panics in a region.** Many regions in one process mean that a panic in one could stop all. Decide in M3 how a region fails alone.
 - **Hot patching on Windows and Linux.** It was only tried on macOS.

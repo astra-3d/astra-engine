@@ -236,7 +236,18 @@ cargo run --release -p stroll-client -- --delay 100 --loss 2
 
 Every five seconds it says how many ticks it is ahead and how large the largest correction was. There, it was 17 ticks ahead and needed none. With `stroll-server` and `--player` it works like the other sample. Characters walk through each other.
 
-One `Host` serves one world for now. Moving clients between regions follows.
+### Many worlds
+
+`Worlds` in the `net` gem runs several worlds behind one `Host`. It takes all connections and gives each world a `ServerLink` with its own players, so a world and its gems do not know that there are others. A game with one world does not use it, and nothing changes for it.
+
+- **Channels** are several worlds of one kind. The game chooses where a player enters, for example the emptiest.
+- **Rooms** are opened while the server runs, and close themselves with `ExitRequest` or from outside. Each kind has a number of places.
+- **A panic** ends only its world. The world is thrown away and nothing in it is used again, because it can be half changed. Its players are disconnected, and the others do not miss a tick. What was in it is lost until there is durable storage (M6). A stack overflow, a lack of memory or `panic = "abort"` still stops the whole process.
+- **One connection per player.** A second one ends the first, also in a game with one world, and the old one leaves before the new one joins.
+- **A lost connection** keeps its place for a minute, and the player comes back to the same world.
+- All worlds of a `Host` have the same types and tick rate, because one client plays in all of them. The rate is checked, the types are not.
+
+Not there yet: moving a player to another world without a new connection, worlds on several threads (they take turns now, so a slow one delays the others), and a border on a map that nobody notices.
 
 ## Terrain
 

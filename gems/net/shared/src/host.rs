@@ -113,9 +113,9 @@ pub(crate) enum Event {
 const WAITING_MESSAGES: usize = 1024;
 const WAITING_DATAGRAMS: usize = 16;
 /// Events that wait for the next tick.
-const WAITING_EVENTS: usize = 16 * 1024;
+pub(crate) const WAITING_EVENTS: usize = 16 * 1024;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Outbox {
     pub messages: Sender<Bytes>,
     pub datagrams: Sender<Bytes>,
@@ -126,7 +126,10 @@ pub(crate) struct Outbox {
 #[derive(Resource)]
 pub struct ServerLink {
     events: Receiver<Event>,
-    clients: HashMap<ClientId, Outbox>,
+    clients: HashMap<ClientId, (PlayerId, Outbox)>,
+    players: HashMap<PlayerId, ClientId>,
+    /// Joined, but the player's old connection had to leave first.
+    next: Option<ServerEvent>,
 }
 
 struct Shared {
@@ -402,23 +405,54 @@ impl ServerLink {
         Self {
             events,
             clients: HashMap::new(),
+            players: HashMap::new(),
+            next: None,
         }
     }
 
     /// The next thing that happened, or none until the next tick.
+    ///
+    /// A player has one connection at a time. A second one ends the first, and
+    /// [`ServerEvent::Left`] for that comes before [`ServerEvent::Joined`] for the new one.
     pub fn receive(&mut self) -> Option<ServerEvent> {
-        match self.events.try_recv().ok()? {
-            Event::Joined(client, player, outbox) => {
-                self.clients.insert(client, outbox);
-                Some(ServerEvent::Joined(client, player))
-            }
-            Event::Other(event) => {
-                if let ServerEvent::Left(client, _) = event {
-                    self.clients.remove(&client);
+        if let Some(event) = self.next.take() {
+            return Some(event);
+        }
+        loop {
+            match self.events.try_recv().ok()? {
+                Event::Joined(client, player, outbox) => {
+                    self.clients.insert(client, (player, outbox));
+                    let joined = ServerEvent::Joined(client, player);
+                    let Some(old) = self.players.insert(player, client) else {
+                        return Some(joined);
+                    };
+                    let reason = "the player has connected again";
+                    self.disconnect(old, reason);
+                    self.clients.remove(&old);
+                    self.next = Some(joined);
+                    return Some(ServerEvent::Left(old, reason.into()));
                 }
-                Some(event)
+                Event::Other(event) => {
+                    let (ServerEvent::Joined(client, _)
+                    | ServerEvent::Left(client, _)
+                    | ServerEvent::Message(client, _)
+                    | ServerEvent::Datagram(client, _)) = event;
+                    // What is left of a connection that was replaced does not count.
+                    let Some((player, _)) = self.clients.get(&client) else {
+                        continue;
+                    };
+                    if let ServerEvent::Left(..) = event {
+                        self.players.remove(player);
+                        self.clients.remove(&client);
+                    }
+                    return Some(event);
+                }
             }
         }
+    }
+
+    pub(crate) fn outbox(&self, client: ClientId) -> Option<&Outbox> {
+        self.clients.get(&client).map(|(_, outbox)| outbox)
     }
 
     /// Sends a message.
@@ -430,7 +464,7 @@ impl ServerLink {
         if message.len() > MAX_FROM_SERVER {
             return Err(SendError::TooLarge);
         }
-        let outbox = self.clients.get(&client).ok_or(SendError::Closed)?;
+        let outbox = self.outbox(client).ok_or(SendError::Closed)?;
         outbox
             .messages
             .try_send(message)
@@ -454,7 +488,7 @@ impl ServerLink {
         client: ClientId,
         datagram: Bytes,
     ) -> std::result::Result<(), SendError> {
-        let outbox = self.clients.get(&client).ok_or(SendError::Closed)?;
+        let outbox = self.outbox(client).ok_or(SendError::Closed)?;
         if self
             .max_datagram(client)
             .is_none_or(|max| datagram.len() > max)
@@ -472,18 +506,18 @@ impl ServerLink {
 
     /// The largest datagram that a client can get now. It can change while connected.
     pub fn max_datagram(&self, client: ClientId) -> Option<usize> {
-        self.clients.get(&client)?.connection.max_datagram()
+        self.outbox(client)?.connection.max_datagram()
     }
 
     /// The time for a packet to go to a client and back.
     pub fn round_trip(&self, client: ClientId) -> Option<Duration> {
-        Some(self.clients.get(&client)?.connection.round_trip())
+        Some(self.outbox(client)?.connection.round_trip())
     }
 
     /// Disconnects a client at once and tells it why. Messages that are still under way may
     /// not arrive. [`ServerEvent::Left`] follows.
     pub fn disconnect(&self, client: ClientId, reason: &str) {
-        if let Some(outbox) = self.clients.get(&client) {
+        if let Some(outbox) = self.outbox(client) {
             outbox.connection.close(reason);
         }
     }
