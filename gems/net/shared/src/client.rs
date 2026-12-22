@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use astra_engine::prelude::*;
 use bytes::Bytes;
-use quinn::{Connection, Endpoint, VarInt};
+use quinn::{Endpoint, VarInt};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{Receiver, Sender, channel};
@@ -15,6 +15,8 @@ use tokio::time::timeout;
 
 use crate::frame::{self, Hello, MAX_TOKEN};
 use crate::host::{MAX_FROM_SERVER, send_datagrams, send_messages};
+use crate::line::Line;
+use crate::rehearsal::Pretended;
 use crate::transport::{config, reason};
 use crate::{Congestion, PlayerId, Protocol, SendError};
 
@@ -58,7 +60,7 @@ pub struct ClientLink {
     events: Receiver<ClientEvent>,
     messages: Sender<Bytes>,
     datagrams: Sender<Bytes>,
-    connection: Arc<OnceLock<Connection>>,
+    connection: Arc<OnceLock<Line>>,
 }
 
 /// One for all connections of a program, so that a load test does not start hundreds of
@@ -80,6 +82,20 @@ fn runtime() -> Result<&'static Runtime> {
 }
 
 impl ClientLink {
+    pub(crate) fn pretended(
+        events: Receiver<ClientEvent>,
+        messages: Sender<Bytes>,
+        datagrams: Sender<Bytes>,
+        line: Pretended,
+    ) -> Self {
+        Self {
+            events,
+            messages,
+            datagrams,
+            connection: Arc::new(OnceLock::from(Line::from(line))),
+        }
+    }
+
     /// Begins to connect. [`receive`](Self::receive) says how it goes.
     ///
     /// # Errors
@@ -122,9 +138,11 @@ impl ClientLink {
             );
             let ended = match run.await {
                 // What the server said about it is more use than what broke because of it.
-                Err(error) => match known.get().filter(|c| c.close_reason().is_some()) {
-                    Some(connection) => reason(connection),
-                    None => error.to_string(),
+                Err(error) => match known.get() {
+                    Some(Line::Quic(connection)) if connection.close_reason().is_some() => {
+                        reason(connection)
+                    }
+                    _ => error.to_string(),
                 },
                 Ok(()) => "closed".into(),
             };
@@ -157,7 +175,7 @@ impl ClientLink {
                 TrySendError::Closed(_) => SendError::Closed,
                 TrySendError::Full(_) => {
                     if let Some(connection) = self.connection.get() {
-                        connection.close(VarInt::from_u32(1), b"the server does not keep up");
+                        connection.close("the server does not keep up");
                     }
                     SendError::Full
                 }
@@ -173,7 +191,7 @@ impl ClientLink {
     pub fn send_datagram(&self, datagram: Bytes) -> std::result::Result<(), SendError> {
         let connection = self.connection.get().ok_or(SendError::Closed)?;
         if connection
-            .max_datagram_size()
+            .max_datagram()
             .is_none_or(|max| datagram.len() > max)
         {
             return Err(SendError::TooLarge);
@@ -188,7 +206,7 @@ impl ClientLink {
 
     /// The time for a packet to go to the server and back. None before it is connected.
     pub fn round_trip(&self) -> Option<Duration> {
-        self.connection.get().map(Connection::rtt)
+        self.connection.get().map(Line::round_trip)
     }
 }
 
@@ -196,7 +214,7 @@ async fn run(
     endpoint: &Endpoint,
     settings: ClientConfig,
     events: &Sender<ClientEvent>,
-    known: &OnceLock<Connection>,
+    known: &OnceLock<Line>,
     messages: Receiver<Bytes>,
     datagrams: Receiver<Bytes>,
 ) -> Result<()> {
@@ -224,7 +242,7 @@ async fn run(
         }
     };
     let player = answer.map_err(Error::other)?;
-    let _ = known.set(connection.clone());
+    let _ = known.set(connection.clone().into());
     let gone = |_| Error::other("closed");
     events
         .send(ClientEvent::Joined(player))

@@ -33,6 +33,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! A [`Rehearsal`] connects the same links without a network, for tests.
+//!
 //! # Network
 //!
 //! This is the network. It replicates nothing by itself and persists nothing.
@@ -40,11 +42,14 @@
 mod client;
 mod frame;
 mod host;
+mod line;
+mod rehearsal;
 mod transport;
 
 pub use bytes::Bytes;
 pub use client::{ClientConfig, ClientEvent, ClientLink};
 pub use host::{Host, HostConfig, Limits, ServerEvent, ServerLink};
+pub use rehearsal::{Conditions, Rehearsal};
 pub use transport::{Certificate, Congestion};
 
 /// What both sides have to agree on. Others are refused, and told why.

@@ -16,6 +16,7 @@ use tokio::sync::mpsc::{Receiver, Sender, channel};
 use tokio::time::{Instant, timeout};
 
 use crate::frame::{self, Answer, Hello};
+use crate::line::Line;
 use crate::transport::{config, reason};
 use crate::{Certificate, ClientId, Congestion, PlayerId, Protocol, SendError};
 
@@ -102,7 +103,7 @@ pub enum ServerEvent {
     Datagram(ClientId, Bytes),
 }
 
-enum Event {
+pub(crate) enum Event {
     Joined(ClientId, PlayerId, Outbox),
     Other(ServerEvent),
 }
@@ -114,10 +115,10 @@ const WAITING_DATAGRAMS: usize = 16;
 const WAITING_EVENTS: usize = 16 * 1024;
 
 #[derive(Debug)]
-struct Outbox {
-    messages: Sender<Bytes>,
-    datagrams: Sender<Bytes>,
-    connection: Connection,
+pub(crate) struct Outbox {
+    pub messages: Sender<Bytes>,
+    pub datagrams: Sender<Bytes>,
+    pub connection: Line,
 }
 
 /// The clients of a server, as its world sees them.
@@ -169,11 +170,7 @@ impl Host {
             endpoint,
             runtime: Some(runtime),
         };
-        let link = ServerLink {
-            events,
-            clients: HashMap::new(),
-        };
-        Ok((host, link))
+        Ok((host, ServerLink::new(events)))
     }
 
     /// Where it listens.
@@ -241,7 +238,7 @@ async fn serve(incoming: Incoming, shared: Arc<Shared>) {
     let outbox = Outbox {
         messages,
         datagrams,
-        connection: connection.clone(),
+        connection: connection.clone().into(),
     };
     if shared
         .events
@@ -400,6 +397,13 @@ pub(crate) async fn send_datagrams(connection: &Connection, mut queue: Receiver<
 pub(crate) const MAX_FROM_SERVER: usize = 1 << 20;
 
 impl ServerLink {
+    pub(crate) fn new(events: Receiver<Event>) -> Self {
+        Self {
+            events,
+            clients: HashMap::new(),
+        }
+    }
+
     /// The next thing that happened, or none until the next tick.
     pub fn receive(&mut self) -> Option<ServerEvent> {
         match self.events.try_recv().ok()? {
@@ -432,8 +436,7 @@ impl ServerLink {
             .map_err(|error| match error {
                 TrySendError::Closed(_) => SendError::Closed,
                 TrySendError::Full(_) => {
-                    let reason = b"the client does not keep up";
-                    outbox.connection.close(VarInt::from_u32(1), reason);
+                    outbox.connection.close("the client does not keep up");
                     SendError::Full
                 }
             })
@@ -468,16 +471,19 @@ impl ServerLink {
 
     /// The largest datagram that a client can get now. It can change while connected.
     pub fn max_datagram(&self, client: ClientId) -> Option<usize> {
-        self.clients.get(&client)?.connection.max_datagram_size()
+        self.clients.get(&client)?.connection.max_datagram()
+    }
+
+    /// The time for a packet to go to a client and back.
+    pub fn round_trip(&self, client: ClientId) -> Option<Duration> {
+        Some(self.clients.get(&client)?.connection.round_trip())
     }
 
     /// Disconnects a client at once and tells it why. Messages that are still under way may
     /// not arrive. [`ServerEvent::Left`] follows.
     pub fn disconnect(&self, client: ClientId, reason: &str) {
         if let Some(outbox) = self.clients.get(&client) {
-            outbox
-                .connection
-                .close(VarInt::from_u32(0), reason.as_bytes());
+            outbox.connection.close(reason);
         }
     }
 
