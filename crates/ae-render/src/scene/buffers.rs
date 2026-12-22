@@ -380,7 +380,11 @@ impl SceneBuffers {
     }
 
     /// Records the culling: the GPU finds the visible instances and prepares the draws.
-    pub fn cull(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub fn cull(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
         let Some(group) = &self.cull_group else {
             return;
         };
@@ -397,7 +401,7 @@ impl SceneBuffers {
         );
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cull"),
-            timestamp_writes: None,
+            timestamp_writes: timing,
         });
         pass.set_pipeline(&self.cull);
         pass.set_bind_group(0, group, &[]);

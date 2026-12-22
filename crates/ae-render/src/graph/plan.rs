@@ -44,6 +44,13 @@ pub enum GraphError {
         /// The name of the texture.
         texture: &'static str,
     },
+    /// A pass has to run before all passes that write a texture that it reads.
+    ReadTooEarly {
+        /// The pass.
+        pass: &'static str,
+        /// The texture.
+        texture: &'static str,
+    },
 }
 
 impl fmt::Display for GraphError {
@@ -58,6 +65,10 @@ impl fmt::Display for GraphError {
             Self::NeverWritten { pass, texture } => write!(
                 f,
                 "the render pass `{pass}` reads `{texture}`, which no pass writes"
+            ),
+            Self::ReadTooEarly { pass, texture } => write!(
+                f,
+                "the render pass `{pass}` runs before every pass that writes `{texture}`, which it reads"
             ),
         }
     }
@@ -134,6 +145,19 @@ pub(super) fn plan<K: PartialEq + Copy>(
                 if !reach[reader][writer] {
                     connect(&mut reach, writer, reader);
                 }
+            }
+        }
+    }
+
+    // Explicit orders can put a reader before every pass that would fill what it reads.
+    for (reader, pass) in passes.iter().enumerate() {
+        for &id in pass.reads.iter().filter(|id| textures[id.0].key.is_some()) {
+            let is_filled = |w: usize| passes[w].writes.contains(&id) && reach[w][reader];
+            if !pass.writes.contains(&id) && !(0..count).any(is_filled) {
+                return Err(GraphError::ReadTooEarly {
+                    pass: pass.name,
+                    texture: textures[id.0].name,
+                });
             }
         }
     }
@@ -304,6 +328,32 @@ mod tests {
         ];
         let apart = plan(&passes, &textures()).unwrap();
         assert_ne!(apart.slots[A.0], apart.slots[B.0]);
+    }
+
+    #[test]
+    fn nothing_reads_what_is_not_there_yet() {
+        // Shade from the depth, that the pass which makes the depth wants to use.
+        let shade = pass("shade", &[A], &[B]);
+        let opaque = pass("opaque", &[B], &[A, SCREEN]);
+        assert_eq!(
+            plan(&[opaque.clone(), shade.clone()], &textures()).unwrap_err(),
+            GraphError::ReadTooEarly {
+                pass: "opaque",
+                texture: "b"
+            }
+        );
+        // With a pass that makes the depth before, all is well.
+        let depth = PassNode {
+            before: vec!["shade"],
+            ..pass("depth", &[], &[A])
+        };
+        let shade = PassNode {
+            before: vec!["opaque"],
+            ..shade
+        };
+        let passes = [opaque, shade, depth];
+        let plan = plan(&passes, &textures()).unwrap();
+        assert_eq!(names(&passes, &plan), ["depth", "shade", "opaque"]);
     }
 
     #[test]

@@ -100,10 +100,13 @@ Passes say which textures they read and write, and `RenderGraph` works out the r
 
 - `after` and `before` name other passes and always hold. The name of an absent pass is ignored, since its gem may be left out.
 - Passes that write the same texture run in the order they were added, and readers run after all writers, unless a name says otherwise.
+- A pass that reads a texture before anything has filled it is a mistake, and the graph says so.
 - A pass whose output nobody needs is dropped, unless it is marked `always`.
 - Textures of the same description share memory when they are not in use at the same time.
 
 **Light and tone.** Everything in the scene is drawn into the texture `COLOR_TEXTURE`, in which light can be much brighter than a screen. The pass `tone` multiplies it by `Look::exposure` and turns it into colours of the screen, with "PBR Neutral" of the Khronos Group: it leaves ordinary colours nearly as they are and only presses very bright ones together. A little noise hides bands in skies. What lies over the picture, such as an interface, is drawn to the screen after that pass. `Tone::Plain` is for tools and tests that need exact colours.
+
+**Times.** After `RenderGraph::time_passes`, `times` says when each pass began and ended on the GPU, for passes that hand on `PassContext::timing`. On Apple's GPUs the first half of a pass runs beside the pass before it, so passes overlap and their times do not add up; the end of the last one is what counts. `cargo bench -p ae-gem-terrain-client --bench flight -- passes`, two runs on an Apple M4 at 2560 × 1440 on 2026-12-22: land and tone mapping together take 2.4 and 2.7 ms in the median.
 
 The planning in `graph/plan.rs` knows nothing of the GPU and is tested without one. It runs when passes or the size of the screen change, not every frame.
 

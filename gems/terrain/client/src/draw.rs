@@ -179,6 +179,7 @@ pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
                 let mut drawing = drawing.lock().expect("no panic while held");
                 drawing.prepare(world, cx.gpu, &view);
                 let (color, depth) = (cx.view(color).clone(), cx.view(depth).clone());
+                let timing = cx.timing();
                 let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("terrain"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -198,6 +199,7 @@ pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
                         }),
                         stencil_ops: None,
                     }),
+                    timestamp_writes: timing,
                     ..Default::default()
                 });
                 drawing.draw(&mut pass);

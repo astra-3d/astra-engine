@@ -5,10 +5,13 @@
 //! time. A gem adds passes and never edits those of another.
 
 mod plan;
+mod timer;
 
 use ae_ecs::prelude::*;
 pub use plan::{GraphError, TargetId};
 use plan::{PassNode, Plan, TextureNode};
+
+use timer::Timer;
 
 use crate::Gpu;
 
@@ -115,9 +118,31 @@ pub struct PassContext<'a> {
     screen: &'a wgpu::TextureView,
     plan: &'a Plan,
     views: &'a [wgpu::TextureView],
+    timer: Option<(&'a wgpu::QuerySet, u32)>,
 }
 
-impl PassContext<'_> {
+impl<'a> PassContext<'a> {
+    /// For the `timestamp_writes` of the render pass that does the work, so that
+    /// [`RenderGraph::times`] knows this pass. Use it for one render pass or compute pass.
+    pub fn timing(&self) -> Option<wgpu::RenderPassTimestampWrites<'a>> {
+        let (query_set, first) = self.timer?;
+        Some(wgpu::RenderPassTimestampWrites {
+            query_set,
+            beginning_of_pass_write_index: Some(first),
+            end_of_pass_write_index: Some(first + 1),
+        })
+    }
+
+    /// Like [`timing`](Self::timing), for a compute pass.
+    pub fn compute_timing(&self) -> Option<wgpu::ComputePassTimestampWrites<'a>> {
+        let (query_set, first) = self.timer?;
+        Some(wgpu::ComputePassTimestampWrites {
+            query_set,
+            beginning_of_pass_write_index: Some(first),
+            end_of_pass_write_index: Some(first + 1),
+        })
+    }
+
     /// The view of a texture that the pass has declared.
     ///
     /// # Panics
@@ -146,6 +171,7 @@ pub struct RenderGraph {
     passes: Vec<Pass>,
     /// Made when first needed; `None` after a change.
     ready: Option<Ready>,
+    timer: Option<Timer>,
 }
 
 impl RenderGraph {
@@ -161,6 +187,7 @@ impl RenderGraph {
             }],
             passes: Vec::new(),
             ready: None,
+            timer: None,
         }
     }
 
@@ -216,7 +243,10 @@ impl RenderGraph {
             self.ready = Some(self.prepare(gpu, size)?);
         }
         let ready = self.ready.as_ref().expect("prepared above");
-        for &index in &ready.plan.order {
+        if let Some(timer) = &mut self.timer {
+            timer.begin(gpu, ready.plan.order.len());
+        }
+        for (step, &index) in ready.plan.order.iter().enumerate() {
             let pass = &self.passes[index];
             let Some(draw) = &pass.draw else { continue };
             encoder.push_debug_group(pass.node.name);
@@ -229,11 +259,34 @@ impl RenderGraph {
                     screen,
                     plan: &ready.plan,
                     views: &ready.views,
+                    timer: self.timer.as_ref().and_then(|timer| timer.at(step)),
                 },
             );
             encoder.pop_debug_group();
         }
         Ok(())
+    }
+
+    /// Measures from now on how long the GPU needs for each pass. For benchmarks and tools.
+    /// Returns false where the device cannot do that.
+    pub fn time_passes(&mut self, gpu: &Gpu) -> bool {
+        let can = gpu.device.features();
+        let can = can.contains(wgpu::Features::TIMESTAMP_QUERY);
+        self.timer = can.then(Timer::default);
+        can
+    }
+
+    /// When each pass of the last recorded frame began and ended on the GPU, in
+    /// milliseconds after the first one. Passes can overlap. Those that do not use
+    /// [`PassContext::timing`] are missing, and one that does so only now and then can show an
+    /// earlier time. The frame has to be submitted. This waits for
+    /// the GPU, so it is not for play.
+    pub fn times(&self, gpu: &Gpu) -> Vec<(&'static str, [f64; 2])> {
+        let (Some(timer), Some(ready)) = (&self.timer, &self.ready) else {
+            return Vec::new();
+        };
+        let names = ready.plan.order.iter().map(|&i| self.passes[i].node.name);
+        timer.read(gpu, names)
     }
 
     fn prepare(&self, gpu: &Gpu, size: [u32; 2]) -> Result<Ready, GraphError> {

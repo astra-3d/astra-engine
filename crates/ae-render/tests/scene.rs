@@ -280,7 +280,7 @@ fn draw_slots(gpu: &Gpu, buffers: &SceneBuffers) -> HashSet<u32> {
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    buffers.cull(&mut encoder);
+    buffers.cull(&mut encoder, None);
     let view = texture.create_view(&Default::default());
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {

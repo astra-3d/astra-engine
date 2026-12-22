@@ -5,6 +5,8 @@
 //! cargo bench -p ae-gem-terrain-client --bench flight
 //! ```
 //!
+//! With `-- passes` it only says how long the GPU works on each pass, which is quick.
+//!
 //! Frames come at 60 per second, as with a screen, so the threads that load have the time
 //! that they would have in a game. The first run measures. The second reads every picture
 //! and counts the pixels in which there is no ground, which would make frames slower.
@@ -203,6 +205,39 @@ fn measure(gpu: &Gpu, land: &Land) {
     );
 }
 
+/// How long the GPU works on each pass, at a few places of the way.
+fn pass_times(gpu: &Gpu, land: &Land) {
+    let mut app = prepare(gpu, land);
+    settle(&mut app);
+    if !app
+        .world_mut()
+        .resource_mut::<RenderGraph>()
+        .time_passes(gpu)
+    {
+        return println!("this device cannot measure passes");
+    }
+    let mut all: Vec<(&str, Vec<f32>)> = Vec::new();
+    for seconds in frames().step_by(12) {
+        place(&mut app, seconds);
+        Picture::take(&mut app, SIZE);
+        let times = app.world().resource::<RenderGraph>().times(gpu);
+        let end = times.iter().map(|(_, t)| t[1]).fold(0.0, f64::max);
+        let whole = ("all together", [0.0, end]);
+        for (name, [from, to]) in times.into_iter().chain([whole]) {
+            let ms = (to - from) as f32;
+            match all.iter_mut().find(|(known, _)| *known == name) {
+                Some((_, list)) => list.push(ms),
+                None => all.push((name, vec![ms])),
+            }
+        }
+    }
+    println!("GPU time of passes, which can overlap: median, 99%");
+    for (name, times) in &mut all {
+        let [median, most] = [0.5, 0.99].map(|part| share(times, part));
+        println!("  {name:<14} {median:.2} ms, {most:.2} ms");
+    }
+}
+
 fn count_holes(gpu: &Gpu, land: &Land) {
     let mut app = prepare(gpu, land);
     settle(&mut app);
@@ -248,6 +283,12 @@ fn main() {
         "cooked {width} x {depth} sectors in {:.1} s",
         start.elapsed().as_secs_f32()
     );
-    measure(&gpu, &land);
-    count_holes(&gpu, &land);
+    let only_passes = std::env::args().any(|argument| argument == "passes");
+    if !only_passes {
+        measure(&gpu, &land);
+    }
+    pass_times(&gpu, &land);
+    if !only_passes {
+        count_holes(&gpu, &land);
+    }
 }

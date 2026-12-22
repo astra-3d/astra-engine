@@ -107,7 +107,8 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                 if let Some(view) = View::of_frame(world, cx.size) {
                     let buffers = world.resource::<SceneBuffers>();
                     buffers.set_view(cx.gpu, &view);
-                    buffers.cull(cx.encoder);
+                    let timing = cx.compute_timing();
+                    buffers.cull(cx.encoder, timing);
                 }
             }),
     );
@@ -117,6 +118,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             .writes(depth)
             .run(move |world, cx| {
                 let (color, depth) = (cx.view(color).clone(), cx.view(depth).clone());
+                let timing = cx.timing();
                 let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(OPAQUE_PASS),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -136,6 +138,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                         }),
                         stencil_ops: None,
                     }),
+                    timestamp_writes: timing,
                     ..Default::default()
                 });
                 pass.set_pipeline(&pipeline);

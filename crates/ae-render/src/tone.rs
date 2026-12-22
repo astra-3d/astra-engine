@@ -85,6 +85,7 @@ pub(crate) fn add_pass(gpu: &Gpu, graph: &mut RenderGraph) {
             ],
         });
         let view = cx.view(screen).clone();
+        let timing = cx.timing();
         let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(TONE_PASS),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -96,6 +97,7 @@ pub(crate) fn add_pass(gpu: &Gpu, graph: &mut RenderGraph) {
                     store: wgpu::StoreOp::Store,
                 },
             })],
+            timestamp_writes: timing,
             ..Default::default()
         });
         pass.set_pipeline(&pipeline);
