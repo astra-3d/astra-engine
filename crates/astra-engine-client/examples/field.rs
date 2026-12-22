@@ -46,7 +46,7 @@ fn plant(mut commands: Commands, mut scene: ResMut<Scene>) {
         let kind = if noise(5) < 0.9 { i % 2 } else { 2 };
         let mut entity = commands.spawn((MeshInstance(kinds[kind as usize]), transform));
         if i % 100 == 0 {
-            entity.insert(Bobbing(noise(6) * 6.3));
+            entity.insert((Bobbing(noise(6) * 6.3), Smooth::default()));
         }
     }
     let eye = Vec3::new(0.0, 120.0, 260.0);

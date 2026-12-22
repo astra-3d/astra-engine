@@ -33,7 +33,7 @@ An `App` is one ECS world, its schedules and the gems both came from.
 1. `add_gem` collects gems.
 2. `build` sorts them, requirements first and otherwise by type path, so the order of adding never matters. Everything wrong is reported at once: missing, duplicate and circular requirements.
 3. Each gem's `build` adds systems and resources.
-4. `Startup` runs once, then `FixedUpdate` every tick.
+4. `Startup` runs once, then `FixedUpdate` every tick, and `FixedLast` at the end of each for what records the result.
 5. With a window, `Update` and then `Render` run every frame, after the ticks that were due. `FrameTime::fraction` says how far to blend between the last two ticks.
 
 A gem can replace the loop with `set_runner`; `ae-platform` does, because the system's event loop has to be in charge. A hidden window is not paced by the screen, so the loop then waits about 16 ms per frame by itself.
@@ -120,6 +120,7 @@ Things to know before changing it:
 - All textures are in one table of 1,024 places, bound once, and a material names its place. White fills the empty places, because Metal does not allow empty ones. The table has a bind group of its own, because wgpu does not allow one next to a uniform buffer. This needs `TEXTURE_BINDING_ARRAY` and non-uniform indexing; a device without them is refused.
 - Smaller versions of textures are made on the CPU when a texture is added, averaging light and not sRGB numbers. The asset pipeline takes this over later.
 - The sun is the only light, plus the same ambient light from everywhere. Opacity has no effect yet.
+- Rules move things 20 times a second. An entity with `Smooth` is drawn between its places in the last two ticks, so up to one tick late. Inserting a new `Smooth` makes it jump. It works for cameras too.
 - `Model::read` reads glTF 2.0. All nodes of a file become one mesh with a primitive per material, so a copy of a model is one instance. Mirrored nodes are turned the right way round, and missing normals are made flat. Normal maps, light that surfaces give off, transparency, vertex colours, bones and animations are not read yet. The asset pipeline takes this over later.
 - `Gpu::shader` names the line of a mistake in a shader, which wgpu's own message does not.
 

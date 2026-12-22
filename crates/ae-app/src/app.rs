@@ -22,6 +22,11 @@ pub struct Startup;
 #[derive(ScheduleLabel, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FixedUpdate;
 
+/// Runs at the end of every tick, for systems that record what the tick did. Rules belong
+/// in [`FixedUpdate`].
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FixedLast;
+
 /// Runs every frame, after the ticks that were due. Only applications with a window have
 /// frames. Read input and move cameras here; rules belong in [`FixedUpdate`].
 #[derive(ScheduleLabel, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -121,6 +126,7 @@ impl App {
         // These exist from the start, so running them needs no check.
         app.schedule(Startup);
         app.schedule(FixedUpdate);
+        app.schedule(FixedLast);
         app.schedule(Update);
         app.schedule(Render);
         app
@@ -366,6 +372,7 @@ impl App {
         let start = Instant::now();
         self.world.resource_mut::<TickTime>().tick += 1;
         self.world.run_schedule(FixedUpdate);
+        self.world.run_schedule(FixedLast);
         // Without this, the record of removed components grows with every tick.
         self.world.clear_trackers();
         self.world.resource_mut::<TickStats>().last = start.elapsed();

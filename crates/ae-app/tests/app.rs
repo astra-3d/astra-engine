@@ -192,6 +192,7 @@ fn a_frame_runs_the_ticks_that_are_due_and_then_draws() {
         .add_systems(Render, note("render"))
         .add_systems(Update, note("update"))
         .add_systems(FixedUpdate, note("tick"))
+        .add_systems(FixedLast, note("tick end"))
         // A runner that plays three frames of 40 ms at 20 ticks per second.
         .set_runner(|app| {
             for _ in 0..3 {
@@ -200,7 +201,7 @@ fn a_frame_runs_the_ticks_that_are_due_and_then_draws() {
             AppExit::ERROR
         });
     assert_eq!(app.run(), AppExit::ERROR);
-    let expected = ["update", "render", "tick", "update", "render", "tick"];
+    let expected = ["update", "render", "tick", "tick end", "update", "render"];
     assert_eq!(app.world().resource::<Trace>().0[..6], expected);
     let time = app.world().resource::<FrameTime>();
     assert_eq!(time.frame, 3);

@@ -3,11 +3,11 @@
 
 use std::collections::HashSet;
 
-use ae_app::App;
+use ae_app::{App, FixedUpdate, FrameTime};
 use ae_ecs::prelude::*;
 use ae_render::{
     Camera, Gpu, Image, ImageKind, Material, Mesh, MeshInstance, Picture, Primitive, Scene,
-    SceneBuffers, SceneGem, Sun, Vertex, View, wgpu,
+    SceneBuffers, SceneGem, Smooth, Sun, Vertex, View, wgpu,
 };
 use ae_world::Transform;
 use ae_world::glam::{Quat, Vec3};
@@ -431,4 +431,67 @@ fn textures_arrive_the_right_way_up_and_blend_when_small() {
         center[..3].iter().all(|c| c.abs_diff(188) < 3),
         "{center:?}"
     );
+}
+
+#[test]
+fn smooth_things_are_drawn_between_ticks() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = App::new();
+    // 4 metres to the right in the first tick, and then nothing.
+    app.add_gem(SceneGem).add_systems(
+        FixedUpdate,
+        |mut boxes: Query<&mut Transform, With<Smooth>>| {
+            for mut transform in &mut boxes {
+                if transform.translation.x < 2.0 {
+                    transform.translation.x += 4.0;
+                }
+            }
+        },
+    );
+    Picture::set_up(&mut app, &gpu);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let mesh = Mesh::cuboid(Vec3::ONE, Default::default());
+    let mesh = scene.add_mesh(&mesh).unwrap();
+    let world = app.world_mut();
+    let start = Transform::at(Vec3::new(-6.0, 0.0, 0.0));
+    let entity = world
+        .spawn((MeshInstance(mesh), start, Smooth::default()))
+        .id();
+    let camera = Camera {
+        fov_y: 90_f32.to_radians(),
+        ..Camera::default()
+    };
+    // 20 metres across 100 pixels at the box.
+    world.spawn((camera, Transform::at(Vec3::Z * 10.0)));
+
+    // Where the box is, in metres.
+    let place = |app: &mut App, fraction: f32| {
+        app.world_mut().resource_mut::<FrameTime>().fraction = fraction;
+        let picture = Picture::take(app, [100, 100]);
+        let filled: Vec<u32> = (0..100).filter(|&x| picture.at(x, 50)[3] > 0).collect();
+        let (first, last) = (filled[0], filled[filled.len() - 1]);
+        ((first + last + 1) as f32 / 2.0 - 50.0) / 5.0
+    };
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 0.3, "{a} is not {b}");
+    app.run_ticks(1).unwrap();
+    // The first tick only shows it where it is, since it was nowhere before.
+    near(place(&mut app, 0.0), -2.0);
+    app.run_ticks(1).unwrap();
+    near(place(&mut app, 0.0), -2.0);
+    near(place(&mut app, 0.5), 0.0);
+    near(place(&mut app, 0.9), 1.6);
+    // It has arrived, and stays there at any fraction.
+    app.run_ticks(1).unwrap();
+    near(place(&mut app, 0.1), 2.0);
+    near(place(&mut app, 0.6), 2.0);
+    let sent = |app: &App| app.world().resource::<SceneBuffers>().bytes_sent();
+    let before = sent(&app);
+    place(&mut app, 0.7);
+    assert_eq!(sent(&app), before);
+
+    // A new one jumps.
+    let mut entity = app.world_mut().entity_mut(entity);
+    entity.insert((Transform::at(Vec3::X * 6.0), Smooth::default()));
+    app.run_ticks(1).unwrap();
+    near(place(&mut app, 0.1), 6.0);
 }

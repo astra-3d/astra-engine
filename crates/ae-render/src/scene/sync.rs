@@ -18,6 +18,12 @@ pub(super) struct Instances {
     gone: Vec<Entity>,
 }
 
+impl Instances {
+    pub(super) fn id(&self, entity: Entity) -> Option<InstanceId> {
+        self.of.get(&entity).map(|&(_, id)| id)
+    }
+}
+
 /// Remembers entities that are no longer drawn. Bevy's own record only reaches back two
 /// ticks, and a slow frame can span more.
 pub(super) fn forget(removed: On<Remove<MeshInstance>>, mut instances: ResMut<Instances>) {

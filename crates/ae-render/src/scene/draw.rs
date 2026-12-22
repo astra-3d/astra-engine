@@ -1,11 +1,11 @@
 //! The passes that cull and draw the scene.
 
-use ae_app::{App, Gem, GemInfo, Render, gem_info};
+use ae_app::{App, FixedLast, FrameTime, Gem, GemInfo, Render, gem_info};
 use ae_ecs::prelude::*;
 use ae_world::Transform;
 
 use super::sync::{self, Instances};
-use super::{Scene, SceneBuffers};
+use super::{Scene, SceneBuffers, Smooth, smooth};
 use crate::{
     Camera, Gpu, Pass, RenderGraph, RenderSet, RenderStartup, Sun, TextureDescription, View,
 };
@@ -33,9 +33,13 @@ impl Gem for SceneGem {
             .add_systems(RenderStartup, add_passes)
             .add_systems(
                 Render,
-                (sync::sync, send).chain().in_set(RenderSet::Prepare),
+                (sync::sync, smooth::show, send)
+                    .chain()
+                    .in_set(RenderSet::Prepare),
             );
+        app.add_systems(FixedLast, smooth::remember);
         app.world_mut().add_observer(sync::forget);
+        app.world_mut().register_component::<Smooth>();
     }
 }
 
@@ -45,9 +49,11 @@ fn send(gpu: Res<Gpu>, mut scene: ResMut<Scene>, mut buffers: ResMut<SceneBuffer
 
 /// The view of the frame, or none without a camera.
 fn view(world: &World, size: [u32; 2]) -> Option<View> {
-    let mut cameras = world.try_query::<(&Camera, &Transform)>()?;
-    let (camera, transform) = cameras.iter(world).next()?;
-    Some(View::new(camera, transform, world.resource::<Sun>(), size))
+    let mut cameras = world.try_query::<(&Camera, &Transform, Option<&Smooth>)>()?;
+    let (camera, transform, smooth) = cameras.iter(world).next()?;
+    let fraction = world.resource::<FrameTime>().fraction;
+    let seen = smooth.map_or(*transform, |smooth| smooth.seen(transform, fraction));
+    Some(View::new(camera, &seen, world.resource::<Sun>(), size))
 }
 
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {

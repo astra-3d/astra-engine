@@ -22,7 +22,7 @@ pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDes
 pub use picture::Picture;
 pub use scene::{
     Image, ImageError, ImageKind, InstanceId, Material, MaterialId, Mesh, MeshError, MeshId,
-    MeshInstance, Model, ModelError, OPAQUE_PASS, Primitive, Scene, SceneBuffers, SceneGem,
+    MeshInstance, Model, ModelError, OPAQUE_PASS, Primitive, Scene, SceneBuffers, SceneGem, Smooth,
     TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, configure};
