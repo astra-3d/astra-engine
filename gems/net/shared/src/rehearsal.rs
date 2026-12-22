@@ -32,6 +32,16 @@ pub struct Rehearsal {
     now: u32,
     dice: u64,
     next: u64,
+    to_clients: Traffic,
+}
+
+/// What a side has been sent, with what gets lost on the way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traffic {
+    /// Messages and datagrams.
+    pub count: u64,
+    /// Bytes in them, without what the network adds.
+    pub bytes: u64,
 }
 
 /// The state both ends of a pretended connection share.
@@ -90,6 +100,7 @@ impl Rehearsal {
             now: 0,
             dice: 1,
             next: 1,
+            to_clients: Traffic::default(),
         };
         (rehearsal, ServerLink::new(events))
     }
@@ -124,11 +135,18 @@ impl Rehearsal {
         self.conditions = conditions;
     }
 
+    /// Everything that the server has sent to its clients.
+    pub fn traffic_to_clients(&self) -> Traffic {
+        self.to_clients
+    }
+
     /// Goes on by one step, which is usually one tick.
     pub fn step(&mut self) {
         self.now += 1;
         let (now, conditions, dice) = (self.now, self.conditions, &mut self.dice);
         let events = &self.events;
+        let mut from_client = Traffic::default();
+        let to_clients = &mut self.to_clients;
         self.lines.retain_mut(|line| {
             let client = line.client;
             let is_left = go(
@@ -136,6 +154,7 @@ impl Rehearsal {
                 now,
                 conditions,
                 dice,
+                &mut from_client,
                 |bytes, is_message| {
                     let event = if is_message {
                         ServerEvent::Message(client, bytes)
@@ -150,6 +169,7 @@ impl Rehearsal {
                 now,
                 conditions,
                 dice,
+                to_clients,
                 |bytes, is_message| {
                     let event = if is_message {
                         ClientEvent::Message(bytes)
@@ -188,6 +208,7 @@ fn go(
     now: u32,
     conditions: Conditions,
     dice: &mut u64,
+    traffic: &mut Traffic,
     mut arrive: impl FnMut(Bytes, bool),
 ) -> bool {
     let Conditions {
@@ -196,7 +217,12 @@ fn go(
         loss,
     } = conditions;
     let late = |dice: &mut u64| (roll(dice) * (jitter + 1) as f32) as u32;
+    let mut count = |bytes: &Bytes| {
+        traffic.count += 1;
+        traffic.bytes += bytes.len() as u64;
+    };
     while let Ok(message) = way.messages.try_recv() {
+        count(&message);
         let mut at = now + delay + late(dice);
         // Each time it is lost, noticing that and sending it again takes a round trip.
         while roll(dice) < loss {
@@ -206,6 +232,7 @@ fn go(
         way.messages_under_way.push_back((at.max(before), message));
     }
     while let Ok(datagram) = way.datagrams.try_recv() {
+        count(&datagram);
         let at = now + delay + late(dice);
         if roll(dice) >= loss {
             way.datagrams_under_way.push((at, datagram));

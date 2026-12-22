@@ -49,7 +49,7 @@ mod transport;
 pub use bytes::Bytes;
 pub use client::{ClientConfig, ClientEvent, ClientLink};
 pub use host::{Host, HostConfig, Limits, ServerEvent, ServerLink};
-pub use rehearsal::{Conditions, Rehearsal};
+pub use rehearsal::{Conditions, Rehearsal, Traffic};
 pub use transport::{Certificate, Congestion};
 
 /// What both sides have to agree on. Others are refused, and told why.

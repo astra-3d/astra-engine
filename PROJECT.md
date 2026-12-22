@@ -435,7 +435,7 @@ Astra and the engine share one GPU device, so they must use the same `wgpu` vers
 
 ### Targets
 
-All of these are targets. Only `flight` has been measured, on an M4 and with land alone: its longest frame took 7.4 ms, and there were no holes.
+All of these are targets. Three have been measured, on an M4. `flight`, with land alone: the longest frame took 7.4 ms, and there were no holes. `server-tick` and `bandwidth`, with a pretended network: 6.5 ms for the 99th percentile, and 32.0 KB/s.
 
 | Benchmark | Content | Target |
 |---|---|---|
@@ -446,7 +446,7 @@ All of these are targets. Only `flight` has been measured, on an M4 and with lan
 | `client-memory` | `overland` after 30 minutes | At most 3 GB in total, no growth |
 | `server-tick` | 10,000 moving entities, 500 connected clients, 8 cores | 99th percentile at most 25 ms of a 50 ms tick |
 | `server-dormant` | 100,000 stored sectors, 100 live | Cost follows the live sectors, within 10% |
-| `bandwidth` | One client in a busy area | Average at most 32 KB/s |
+| `bandwidth` | One client in a busy area: 1,000 moving entities within 512 m | Average at most 32 KB/s |
 | `empty-app` | Core only, no gems | Size and start time recorded; a new unused gem changes neither |
 
 ### How it stays fast
@@ -556,6 +556,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Direct3D 12 first on Windows, Vulkan if it fails | The system's own API. wgpu would choose Vulkan first |
 | 2026-12-22 | Proposed | Hot patching with `subsecond`, as a feature that is off by default | Works in the trial for all crates of a game, needs no change to systems, and leaves ordinary builds untouched |
 | 2026-12-22 | Proposed | Our own replication, not `bevy_replicon` | That needs the `bevy` crate and with it `bevy_app`, selects its side by Cargo features, and has no budget of bytes per client |
+| 2026-12-22 | Proposed | Players see by distance and by 64 groups per world, not by a function of the game | It is asked half a million times per tick, so it has to be data. Fog of war sets the groups of an entity |
 | 2026-12-22 | Proposed | QUIC with `ring`, on threads of its own; ticks only use queues | A tick must not wait for a lock that sending holds. `ring` needs no other tools than a C compiler |
 | 2026-12-22 | Proposed | Cubic by default, BBR as a setting | Measured with 500 connections at 32 KB/s and 2% loss. At a round trip of 100 ms the slowest 1% of datagrams take 95 ms with Cubic and 67 ms with BBR; at 200 ms it is 428 ms and 117 ms. quinn calls its BBR experimental |
 | 2026-12-22 | Proposed | The CPU chooses which pieces of terrain are drawn, unlike for meshes | There are only a few hundred, and the same walk decides what to load |

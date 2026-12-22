@@ -16,12 +16,31 @@
 //! // What server and client have to agree on.
 //! let protocol = app.protocol(1);
 //!
-//! // On a server, clients see the entities that have this.
+//! // On a server, clients see the entities that have this, if they are near their viewpoint.
 //! app.world_mut().spawn((Replicated, Transform::IDENTITY, Health(100)));
 //! ```
 //!
 //! A world with a [`ServerLink`](ae_gem_net::ServerLink) sends, and one with a
 //! [`ClientLink`](ae_gem_net::ClientLink) receives.
+//!
+//! Each client is an entity with a [`Player`] on the server. The game gives it a
+//! [`Viewpoint`], and moves that with the camera or the character:
+//!
+//! ```
+//! # use ae_gem_replication::{Player, Viewpoint};
+//! # use astra_engine::prelude::*;
+//! # use astra_engine::world::Position;
+//! fn welcome(new: Query<Entity, Added<Player>>, mut commands: Commands) {
+//!     for player in &new {
+//!         commands.entity(player).insert(Viewpoint {
+//!             position: Position::new(Sector::ORIGIN, Vec3::ZERO),
+//!             radius: 500.0,
+//!         });
+//!     }
+//! }
+//! ```
+//!
+//! [`Audience`] hides an entity from players who may not know of it.
 //!
 //! # Network
 //!
@@ -31,17 +50,22 @@
 //! Entities appear and disappear by message. What changes about them goes by datagram, with
 //! the newest values, until the client says that it has them. So a lost datagram delays
 //! something and never breaks anything, and a value that changes again is not sent twice.
+//!
+//! Each client gets a budget of bytes. When there is more to say, what is near and what has
+//! waited long goes first.
 
 mod client;
+mod grid;
 mod registry;
 mod server;
+mod viewer;
 mod wire;
 
 use ae_gem_net::{ClientLink, ServerLink};
 use astra_engine::prelude::*;
 pub use client::Known;
 pub use registry::Replicate;
-pub use server::ServerSettings;
+pub use server::{Audience, Groups, Player, ServerSettings, Viewpoint};
 
 /// Shows entities with [`Replicated`] to clients.
 #[derive(Clone, Copy, Debug, Default)]

@@ -138,7 +138,29 @@ On the GPU an instance names its sector in a list, and each frame gets the way f
 - **Places** are rounded to 8 mm sideways and in height, relative to the sector.
 - **Nobody is trusted.** Reading returns errors. A client that sends something damaged is disconnected.
 
-Every client sees everything for now, up to two datagrams per tick. What each one may see, and what matters most to it, follow.
+**What a client gets to know.** Each client is an entity with a `Player`, and the game gives it a `Viewpoint` with a radius.
+
+- **Near.** A grid with cells of 128 m, made anew in every tick, finds what is within the radius. Things disappear a tenth further away than they appear, so nothing flickers at the edge. An entity without a place is near everyone.
+- **Allowed.** An entity with an `Audience` is only for players in one of its `Groups`, of which a world can have 64. This is checked before anything is written, so nothing about it is sent to others.
+- **Budget.** A client gets 32 KB/s, with 60 bytes for what the network adds to each datagram and message. What waits longest and is nearest goes first. Everything gets its turn, and what waits is sent with the values that it has then. New entities take at most half while others have changed.
+- **Not counted:** confirmations of QUIC, and messages that it sends again.
+
+Measured with `cargo bench -p ae-gem-replication` on an Apple M4 with 8 threads, on 2026-12-22: 10,000 walking entities and 500 clients with about 1,000 of them in view, 50 ms each way and 2% loss. The network is pretended, so the work of QUIC is missing. Of two runs, the slower one:
+
+| Tick, median | 99% | Longest | Sent to a client |
+|---|---|---|---|
+| 4.15 ms | 6.47 ms | 8.03 ms | 32.0 KB/s |
+
+The budget decides how old the things are that a client sees. After joining, 95% of 1,100 entities are there within a second.
+
+| Distance | Entities | Age, median | 95% |
+|---|---|---|---|
+| up to 64 m | 15 | 101 ms | 201 ms |
+| up to 128 m | 47 | 151 ms | 301 ms |
+| up to 256 m | 189 | 250 ms | 501 ms |
+| up to 512 m | 756 | 449 ms | 900 ms |
+
+A tick still allocates: one buffer per datagram and message, and the tasks for the threads.
 
 One `Host` serves one world for now. Moving clients between regions follows.
 

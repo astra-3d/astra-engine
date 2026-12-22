@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use ae_gem_net::{ClientLink, Conditions, PlayerId, Rehearsal, ServerLink};
 use ae_gem_replication::*;
 use astra_engine::prelude::*;
+use astra_engine::world::Position;
 use serde::{Deserialize, Serialize};
 
 #[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -30,11 +31,39 @@ fn app() -> App {
     app
 }
 
+/// Everyone sees everything, unless a test changes that.
+fn welcome(new: Query<Entity, Added<Player>>, mut commands: Commands) {
+    for player in &new {
+        commands.entity(player).insert(Viewpoint {
+            position: at(0.0),
+            radius: f32::INFINITY,
+        });
+    }
+}
+
+fn at(x: f32) -> Position {
+    Position::new(Sector::ORIGIN, Vec3::X * x)
+}
+
 impl Game {
+    /// Changes something about the first player.
+    fn change_player(&mut self, what: impl Bundle) {
+        let world = self.world();
+        let mut players = world.query::<(Entity, &Player)>();
+        let first = players.iter(world).min_by_key(|(_, player)| player.client);
+        let entity = first.unwrap().0;
+        world.entity_mut(entity).insert(what);
+    }
+
+    fn seen_by_first(&mut self) -> usize {
+        view(self.clients[0].world_mut()).len()
+    }
+
     fn new(conditions: Conditions, clients: u64) -> Self {
         let (network, link) = Rehearsal::new(conditions);
         let mut server = app();
         server.insert_resource(link);
+        server.add_systems(FixedUpdate, welcome.after(ReplicationSet::Receive));
         let mut game = Self {
             network,
             server,
@@ -215,9 +244,7 @@ fn only_what_is_marked_is_seen() {
     assert_eq!(client.query::<&Secret>().iter(client).count(), 0);
 
     // It disappears for clients when it is no longer marked, and can come back.
-    game.world()
-        .entity_mut(shown)
-        .remove::<(Replicated, NetId)>();
+    game.world().entity_mut(shown).remove::<Replicated>();
     (0..5).for_each(|_| game.step());
     let client = game.clients[0].world_mut();
     assert_eq!(client.query::<&Health>().iter(client).count(), 0);
@@ -321,4 +348,118 @@ fn nothing_is_left_of_the_last_connection() {
     game.world().despawn(gone);
     (0..5).for_each(|_| game.step());
     game.assert_same();
+}
+
+#[test]
+fn entities_appear_when_near_and_disappear_a_little_later() {
+    let mut game = Game::new(Conditions::default(), 1);
+    game.step();
+    game.change_player(Viewpoint {
+        position: at(0.0),
+        radius: 500.0,
+    });
+    let place = |x| (Sector::ORIGIN, Transform::at(Vec3::new(x, 9_000.0, 0.0)));
+    let walker = game.world().spawn((Replicated, place(5_000.0))).id();
+    for (x, is_seen) in [
+        (5_000.0, false),
+        (540.0, false),
+        (490.0, true),
+        (540.0, true),
+        (560.0, false),
+        (540.0, false),
+        (-499.0, true),
+    ] {
+        game.world().entity_mut(walker).insert(place(x));
+        (0..4).for_each(|_| game.step());
+        assert_eq!(game.seen_by_first() == 1, is_seen, "at {x}");
+    }
+    // The player can go away as well, and something without a place stays.
+    game.world().spawn((Replicated, Health(1)));
+    game.change_player(Viewpoint {
+        position: Position::new(Sector::new(900_000, 0), Vec3::ZERO),
+        radius: 500.0,
+    });
+    (0..4).for_each(|_| game.step());
+    assert_eq!(game.seen_by_first(), 1);
+    let seen = view(game.clients[0].world_mut()).into_values().next();
+    assert_eq!(seen.unwrap().0, Some(Health(1)));
+}
+
+#[test]
+fn nothing_is_sent_about_what_a_player_may_not_know() {
+    let mut game = Game::new(Conditions::default(), 1);
+    game.step();
+    game.change_player(Groups(0b10));
+    let name = Name("SECRET".into());
+    let spy = (Replicated, Audience(0b101), Transform::IDENTITY, name);
+    let spy = game.world().spawn(spy).id();
+    (0..5).for_each(|_| game.step());
+    let before = game.network.traffic_to_clients();
+    for i in 0..10 {
+        game.world().entity_mut(spy).insert(Health(i));
+        game.step();
+    }
+    let after = game.network.traffic_to_clients();
+    assert_eq!(
+        after.bytes - before.bytes,
+        10 * 8,
+        "only the number and the tick"
+    );
+    assert_eq!(game.seen_by_first(), 0);
+    game.change_player(Groups(0b110));
+    (0..3).for_each(|_| game.step());
+    game.assert_same();
+    game.world().entity_mut(spy).insert(Audience(0));
+    (0..3).for_each(|_| game.step());
+    assert_eq!(game.seen_by_first(), 0);
+}
+
+#[test]
+fn the_budget_holds_and_nothing_waits_forever() {
+    let mut game = Game::new(BAD, 1);
+    game.server.insert_resource(ServerSettings {
+        bytes_per_second: 8 * 1024,
+    });
+    game.step();
+    game.change_player(Viewpoint {
+        position: at(0.0),
+        radius: 500.0,
+    });
+    for i in 0..400 {
+        game.world()
+            .spawn((Replicated, Transform::at(Vec3::X * i as f32)));
+    }
+    let rate = game
+        .server
+        .world()
+        .resource::<TickTime>()
+        .delta
+        .as_secs_f32()
+        .recip();
+    let seconds = 20.0;
+    // All of them change in every tick, which is far more than fits.
+    for _ in 0..(rate * seconds) as u32 {
+        let world = game.world();
+        for mut transform in world.query::<&mut Transform>().iter_mut(world) {
+            transform.translation.y += 1.0;
+        }
+        game.step();
+    }
+    let traffic = game.network.traffic_to_clients();
+    let bytes = (traffic.bytes + 60 * traffic.count) as f32 / seconds;
+    assert!(
+        (7_000.0..8_600.0).contains(&bytes),
+        "{bytes} bytes per second"
+    );
+
+    let now = game.server.world().resource::<TickTime>().tick as f32;
+    let client = game.clients[0].world_mut();
+    let mut all = client.query_filtered::<(&Sector, &Transform), With<Replicated>>();
+    let ages = all
+        .iter(client)
+        .map(|(_, transform)| now - transform.translation.y);
+    let ages: Vec<f32> = ages.collect();
+    assert_eq!(ages.len(), 400);
+    let oldest = ages.iter().copied().fold(0.0, f32::max);
+    assert!(oldest < 12.0 * rate, "one is {oldest} ticks old");
 }

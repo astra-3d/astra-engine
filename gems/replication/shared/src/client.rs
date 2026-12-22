@@ -6,7 +6,7 @@ use ae_gem_net::{Bytes, ClientEvent, ClientLink};
 use astra_engine::prelude::*;
 
 use crate::registry::{Registry, check_kinds};
-use crate::server::{DESPAWN, SPAWN, UPDATE};
+use crate::viewer::{DESPAWN, SPAWN, UPDATE};
 use crate::wire::{Damaged, Read, Reader, write_number};
 use crate::{NetId, Replicated};
 
@@ -119,9 +119,22 @@ pub fn receive(world: &mut World) {
 
 fn message(world: &mut World, registry: &Registry, known: &mut Known, bytes: &[u8]) -> Read<()> {
     let mut from = Reader(bytes);
+    let tick = u32::from_le_bytes(from.bytes()?);
+    while !from.is_empty() {
+        entry(world, registry, known, &mut from, tick)?;
+    }
+    Ok(())
+}
+
+fn entry(
+    world: &mut World,
+    registry: &Registry,
+    known: &mut Known,
+    from: &mut Reader,
+    tick: u32,
+) -> Read<()> {
     match from.byte()? {
         SPAWN => {
-            let tick = u32::from_le_bytes(from.bytes()?);
             let id = Reader(from.0).small()?;
             let remote = Remote {
                 entity: world.spawn((Replicated, NetId(id))).id(),
@@ -130,7 +143,7 @@ fn message(world: &mut World, registry: &Registry, known: &mut Known, bytes: &[u
             if let Some(old) = known.entities.insert(id, remote) {
                 remove(world, old.entity);
             }
-            record(world, registry, known, &mut from, tick)
+            record(world, registry, known, from, tick)
         }
         DESPAWN => {
             if let Some(remote) = known.entities.remove(&from.small()?) {
@@ -138,10 +151,7 @@ fn message(world: &mut World, registry: &Registry, known: &mut Known, bytes: &[u
             }
             Ok(())
         }
-        UPDATE => {
-            let tick = u32::from_le_bytes(from.bytes()?);
-            record(world, registry, known, &mut from, tick)
-        }
+        UPDATE => record(world, registry, known, from, tick),
         _ => Err(Damaged),
     }
 }
