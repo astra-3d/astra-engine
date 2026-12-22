@@ -39,4 +39,5 @@ ae-app = { path = "crates/ae-app", version = "0.0.0" }
 ae-core = { path = "crates/ae-core", version = "0.0.0" }
 ae-ecs = { path = "crates/ae-ecs", version = "0.0.0" }
 ae-platform = { path = "crates/ae-platform", version = "0.0.0" }
+ae-render = { path = "crates/ae-render", version = "0.0.0" }
 astra-engine = { path = "crates/astra-engine", version = "0.0.0" }

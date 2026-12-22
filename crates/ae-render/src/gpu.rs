@@ -1,0 +1,146 @@
+//! The GPU device.
+
+use std::fmt;
+
+use ae_ecs::prelude::*;
+
+/// Why there is no GPU to draw with.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum GpuError {
+    /// No adapter is available, not even a software one.
+    NoAdapter(wgpu::RequestAdapterError),
+    /// The adapter lacks something the renderer needs.
+    Unsupported(&'static str),
+    /// The adapter refused to create a device.
+    NoDevice(wgpu::RequestDeviceError),
+    /// The window cannot be drawn to.
+    NoSurface(String),
+}
+
+impl fmt::Display for GpuError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoAdapter(e) => write!(f, "no usable GPU: {e}"),
+            Self::Unsupported(what) => write!(f, "the GPU does not support {what}"),
+            Self::NoDevice(e) => write!(f, "could not create a GPU device: {e}"),
+            Self::NoSurface(e) => write!(f, "could not draw to the window: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for GpuError {}
+
+/// The GPU instance, adapter, device and queue. One per process: everything that draws
+/// shares it, including Astra in the editor.
+#[derive(Resource, Clone, Debug)]
+pub struct Gpu {
+    /// The wgpu instance.
+    pub instance: wgpu::Instance,
+    /// The physical device in use.
+    pub adapter: wgpu::Adapter,
+    /// The logical device.
+    pub device: wgpu::Device,
+    /// The device's queue.
+    pub queue: wgpu::Queue,
+}
+
+impl Gpu {
+    /// A device without a window, for tests and tools. `WGPU_BACKEND` chooses the backend.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no suitable GPU, not even a software one.
+    pub fn headless() -> Result<Self, GpuError> {
+        let descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+        Self::new(wgpu::Instance::new(descriptor), None)
+    }
+
+    pub(crate) fn new(
+        instance: wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<Self, GpuError> {
+        let request = |force_fallback_adapter| {
+            pollster::block_on(
+                instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::from_env()
+                        .unwrap_or(wgpu::PowerPreference::HighPerformance),
+                    force_fallback_adapter,
+                    compatible_surface: surface,
+                    ..Default::default()
+                }),
+            )
+        };
+        let adapter = match request(false) {
+            Ok(adapter) => adapter,
+            Err(first) => request(true).map_err(|_| GpuError::NoAdapter(first))?,
+        };
+        let downlevel = adapter.get_downlevel_capabilities().flags;
+        if !downlevel.contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION) {
+            return Err(GpuError::Unsupported("draws that the GPU prepares itself"));
+        }
+        let device = wgpu::DeviceDescriptor {
+            label: Some("astra-engine"),
+            // Large scenes need larger buffers than the guaranteed minimum.
+            required_limits: adapter.limits(),
+            // Only what is there; passes check before they use one.
+            required_features: adapter.features()
+                & (wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::TIMESTAMP_QUERY),
+            ..Default::default()
+        };
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&device)).map_err(GpuError::NoDevice)?;
+        Ok(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+        })
+    }
+
+    /// Waits for all submitted work and copies a buffer that has the usage `MAP_READ`. It
+    /// stalls, so it is for tests and tools and not for frames.
+    ///
+    /// # Panics
+    ///
+    /// If the buffer cannot be mapped or the device is lost.
+    pub fn read(&self, buffer: &wgpu::Buffer) -> Vec<u8> {
+        let slice = buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |result| {
+            result.expect("the buffer can be read");
+        });
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the GPU finishes its work");
+        let bytes = slice
+            .get_mapped_range()
+            .expect("the buffer is mapped")
+            .to_vec();
+        buffer.unmap();
+        bytes
+    }
+
+    /// The device for a test that draws, or `None` with a message on a machine without a
+    /// GPU.
+    ///
+    /// # Panics
+    ///
+    /// If there is no GPU although `AE_REQUIRE_GPU` is set, so that CI cannot skip unnoticed.
+    pub fn for_test() -> Option<Self> {
+        match Self::headless() {
+            Ok(gpu) => Some(gpu),
+            Err(error) => {
+                let required = std::env::var("AE_REQUIRE_GPU").is_ok_and(|v| !v.is_empty());
+                assert!(!required, "{error}");
+                eprintln!("skipping GPU test: {error}");
+                None
+            }
+        }
+    }
+
+    /// The adapter in words, for logs and benchmark reports.
+    pub fn summary(&self) -> String {
+        let info = self.adapter.get_info();
+        format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
+    }
+}

@@ -10,12 +10,13 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 | 2 | `ae-ecs` | The choice and version of `bevy_ecs`, re-exported | yes |
 | 3 | `ae-app` | `App`, the `Gem` contract, schedules, headless runner, time per gem | yes |
 | 5 | `ae-platform` | The main window, keyboard and mouse, the event loop | no |
+| 5 | `ae-render` | GPU device, render graph | no |
 | 6 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
 | 7 | `astra-engine` | Facade: what games and gems depend on | yes |
 | 8 | `ae-cli` | The `ae` command | no |
 | 8 | `ae-editor` | The editor library, built with Astra | no |
 
-Layer 4 and the renderer of layer 5 are planned and have no crates yet. `crates/astra-engine/tests/layering.rs` enforces the table:
+Layer 4 is planned and has no crates yet. `crates/astra-engine/tests/layering.rs` enforces the table:
 
 - A crate depends only on lower layers, and never on a gem.
 - A gem depends on the facade and on other gems, like a gem from outside. This is why the facade cannot re-export gems.
@@ -79,6 +80,19 @@ After warm-up, a steady tick allocates and reallocates nothing, with or without 
 ## Bevy's derives
 
 `#[derive(Component)]` and its relatives refer to a module named `bevy_ecs`. The preludes bring it into scope, so a crate that depends only on `astra-engine` can use them after `use astra_engine::prelude::*;`. `tests/outside` proves it.
+
+## Render graph
+
+Passes say which textures they read and write, and `RenderGraph` works out the rest:
+
+- `after` and `before` name other passes and always hold. The name of an absent pass is ignored, since its gem may be left out.
+- Passes that write the same texture run in the order they were added, and readers run after all writers, unless a name says otherwise.
+- A pass whose output nobody needs is dropped, unless it is marked `always`.
+- Textures of the same description share memory when they are not in use at the same time.
+
+The planning in `graph/plan.rs` knows nothing of the GPU and is tested without one. It runs when passes or the size of the screen change, not every frame.
+
+`Picture::draw` renders a frame into memory, which is how tests look at the result. They are skipped with a message on a machine without a GPU; `AE_REQUIRE_GPU=1` turns that into a failure, and CI sets it on Linux.
 
 ## Editor and Astra
 

@@ -1,0 +1,268 @@
+//! The render graph: passes that say what they read and write.
+//!
+//! The graph puts passes in order, drops those whose output nobody uses, creates the
+//! textures they need and lets textures share memory when they are not needed at the same
+//! time. A gem adds passes and never edits those of another.
+
+mod plan;
+
+use ae_ecs::prelude::*;
+pub use plan::{GraphError, TextureId};
+use plan::{PassNode, Plan, TextureNode};
+
+use crate::Gpu;
+
+/// A texture that lives for one frame, at the size of the screen.
+///
+/// Its content is undefined until a pass of the same frame clears or fills it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextureDescription {
+    /// The format of a texel.
+    pub format: wgpu::TextureFormat,
+    /// Everything the passes do with it.
+    pub usage: wgpu::TextureUsages,
+}
+
+type Draw = Box<dyn Fn(&World, &mut PassContext<'_>) + Send + Sync>;
+
+/// A step of a frame.
+///
+/// ```
+/// use ae_render::{Pass, RenderGraph, wgpu};
+///
+/// let mut graph = RenderGraph::new(wgpu::TextureFormat::Bgra8UnormSrgb);
+/// let screen = graph.screen();
+/// graph.add(
+///     Pass::new("sky")
+///         .writes(screen)
+///         .after("opaque")
+///         .run(|_world, cx| { /* record commands into cx.encoder */ }),
+/// );
+/// ```
+pub struct Pass {
+    node: PassNode,
+    draw: Option<Draw>,
+}
+
+impl Pass {
+    /// A pass that does nothing yet. Names are unique and serve as points to attach to.
+    pub fn new(name: &'static str) -> Self {
+        Self {
+            node: PassNode {
+                name,
+                ..PassNode::default()
+            },
+            draw: None,
+        }
+    }
+
+    /// Reads a texture, so it runs after the passes that write it.
+    #[must_use]
+    pub fn reads(mut self, texture: TextureId) -> Self {
+        self.node.reads.push(texture);
+        self
+    }
+
+    /// Writes a texture, replacing its content or drawing over it. Passes that write the
+    /// same texture run in the order they were added.
+    #[must_use]
+    pub fn writes(mut self, texture: TextureId) -> Self {
+        self.node.writes.push(texture);
+        self
+    }
+
+    /// Runs after the pass with this name, if there is one.
+    #[must_use]
+    pub fn after(mut self, pass: &'static str) -> Self {
+        self.node.after.push(pass);
+        self
+    }
+
+    /// Runs before the pass with this name, if there is one.
+    #[must_use]
+    pub fn before(mut self, pass: &'static str) -> Self {
+        self.node.before.push(pass);
+        self
+    }
+
+    /// Runs even if nothing uses what it writes. For passes that only fill buffers or read
+    /// pictures back.
+    #[must_use]
+    pub fn always(mut self) -> Self {
+        self.node.always = true;
+        self
+    }
+
+    /// Sets what the pass does.
+    #[must_use]
+    pub fn run(
+        mut self,
+        draw: impl Fn(&World, &mut PassContext<'_>) + Send + Sync + 'static,
+    ) -> Self {
+        self.draw = Some(Box::new(draw));
+        self
+    }
+}
+
+/// What a running pass has at hand.
+pub struct PassContext<'a> {
+    /// The device and queue.
+    pub gpu: &'a Gpu,
+    /// Records the pass's commands.
+    pub encoder: &'a mut wgpu::CommandEncoder,
+    /// Width and height of the screen in pixels.
+    pub size: [u32; 2],
+    screen: &'a wgpu::TextureView,
+    plan: &'a Plan,
+    views: &'a [wgpu::TextureView],
+}
+
+impl PassContext<'_> {
+    /// The view of a texture that the pass has declared.
+    ///
+    /// # Panics
+    ///
+    /// If no pass of this frame has declared it.
+    pub fn view(&self, texture: TextureId) -> &wgpu::TextureView {
+        if texture == RenderGraph::SCREEN {
+            return self.screen;
+        }
+        let slot = self.plan.slots[texture.0].expect("the pass declares the textures it uses");
+        &self.views[slot]
+    }
+}
+
+struct Ready {
+    plan: Plan,
+    size: [u32; 2],
+    views: Vec<wgpu::TextureView>,
+}
+
+/// The passes of a frame.
+#[derive(Resource)]
+pub struct RenderGraph {
+    screen_format: wgpu::TextureFormat,
+    textures: Vec<TextureNode<TextureDescription>>,
+    passes: Vec<Pass>,
+    /// Made when first needed; `None` after a change.
+    ready: Option<Ready>,
+}
+
+impl RenderGraph {
+    const SCREEN: TextureId = TextureId(0);
+
+    /// A graph without passes that draws to a screen of this format.
+    pub fn new(screen_format: wgpu::TextureFormat) -> Self {
+        Self {
+            screen_format,
+            textures: vec![TextureNode {
+                name: "screen",
+                key: None,
+            }],
+            passes: Vec::new(),
+            ready: None,
+        }
+    }
+
+    /// The picture that the frame is for: the window, or a texture in tests and tools.
+    pub fn screen(&self) -> TextureId {
+        Self::SCREEN
+    }
+
+    /// The format of the screen.
+    pub fn screen_format(&self) -> wgpu::TextureFormat {
+        self.screen_format
+    }
+
+    /// Declares a texture that passes can write and read.
+    pub fn texture(&mut self, name: &'static str, description: TextureDescription) -> TextureId {
+        self.ready = None;
+        self.textures.push(TextureNode {
+            name,
+            key: Some(description),
+        });
+        TextureId(self.textures.len() - 1)
+    }
+
+    /// The texture with this name, declared by any gem.
+    pub fn find(&self, name: &str) -> Option<TextureId> {
+        self.textures
+            .iter()
+            .position(|t| t.name == name)
+            .map(TextureId)
+    }
+
+    /// Adds a pass.
+    pub fn add(&mut self, pass: Pass) -> &mut Self {
+        self.ready = None;
+        self.passes.push(pass);
+        self
+    }
+
+    /// Records all passes that are needed. `screen` has the graph's format and `size`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the passes cannot be put in order.
+    pub fn record(
+        &mut self,
+        world: &World,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        screen: &wgpu::TextureView,
+        size: [u32; 2],
+    ) -> Result<(), GraphError> {
+        if self.ready.as_ref().is_none_or(|ready| ready.size != size) {
+            self.ready = Some(self.prepare(gpu, size)?);
+        }
+        let ready = self.ready.as_ref().expect("prepared above");
+        for &index in &ready.plan.order {
+            let pass = &self.passes[index];
+            let Some(draw) = &pass.draw else { continue };
+            encoder.push_debug_group(pass.node.name);
+            draw(
+                world,
+                &mut PassContext {
+                    gpu,
+                    encoder,
+                    size,
+                    screen,
+                    plan: &ready.plan,
+                    views: &ready.views,
+                },
+            );
+            encoder.pop_debug_group();
+        }
+        Ok(())
+    }
+
+    fn prepare(&self, gpu: &Gpu, size: [u32; 2]) -> Result<Ready, GraphError> {
+        let nodes: Vec<_> = self.passes.iter().map(|p| p.node.clone()).collect();
+        let plan = plan::plan(&nodes, &self.textures)?;
+        let views = plan
+            .slot_examples
+            .iter()
+            .map(|id| {
+                let node = &self.textures[id.0];
+                let description = node.key.expect("the screen has no slot");
+                let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(node.name),
+                    size: wgpu::Extent3d {
+                        width: size[0],
+                        height: size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: description.format,
+                    usage: description.usage,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                texture.create_view(&wgpu::TextureViewDescriptor::default())
+            })
+            .collect();
+        Ok(Ready { plan, size, views })
+    }
+}

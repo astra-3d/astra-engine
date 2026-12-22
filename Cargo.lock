@@ -185,6 +185,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-render"
+version = "0.0.0"
+dependencies = [
+ "ae-app",
+ "ae-core",
+ "ae-ecs",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,19 @@
+[package]
+name = "ae-render"
+description = "The renderer of Astra Engine: GPU device, render graph and scene."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-app.workspace = true
+ae-core.workspace = true
+ae-ecs.workspace = true
+pollster = "1.0.3"
+wgpu = "31.0.1"
