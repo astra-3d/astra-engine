@@ -33,6 +33,6 @@ Update `docs/architecture.md` when the structure changes, and `PROJECT.md` when 
 
 ## Commits
 
-- Commit each finished step on a branch, with the gate passing at every commit. Push only when the user asks.
+- Commit each finished step to `main`, with the gate passing at every commit, and push it. The project owner wants no pull requests. Then look at CI: it is the only check on Windows and Linux.
 - Conventional Commits, with the crate's short name as scope: `feat(app): …`, `fix(cli): …`, `perf(ecs): …`, `docs: …`.
 - The subject says what changed, the body why. A `perf` commit states the benchmark and the figures before and after.
