@@ -1,0 +1,21 @@
+[package]
+name = "ae-editor"
+description = "The Astra Engine editor, as a library that projects build with their own gems."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-app.workspace = true
+# Follows the main branch; Cargo.lock holds the exact commit. `cargo update -p astra` moves it.
+# Both projects share a GPU device from M1 on, so their wgpu versions must match.
+astra = { git = "https://github.com/astra-3d/astra-gui", features = ["full"] }
+
+[dev-dependencies]
+astra-engine.workspace = true
