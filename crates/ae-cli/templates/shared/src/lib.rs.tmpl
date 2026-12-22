@@ -1,8 +1,23 @@
 //! The rules of {{name}}, shared by its server and its client.
 
+use ae_gem_net::Protocol;
+use ae_gem_replication::{
+    Body, Drive, DrivenBy, Leaving, Player, Preset, Presets, Replicate, Replicated, ReplicationGem,
+    ReplicationSet, Viewpoint,
+};
 use astra_engine::prelude::*;
+use serde::{Deserialize, Serialize};
 
-/// The game itself, as a gem.
+/// Raise it when old clients can no longer play.
+const VERSION: u32 = 1;
+
+/// Metres per second.
+const SPEED: f32 = 6.0;
+
+/// Half the side of the square in which everyone walks.
+pub const EDGE: f32 = 19.0;
+
+/// What server and clients share. Everything that travels gets its name here.
 #[derive(Default)]
 pub struct GameGem;
 
@@ -11,46 +26,194 @@ impl Gem for GameGem {
         gem_info!()
     }
 
+    fn requires(&self, needs: &mut Requirements) {
+        needs.gem::<ReplicationGem>();
+    }
+
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_unit)
-            .add_systems(FixedUpdate, walk);
+        app.replicate::<Person>("{{name}}/person", 1)
+            .drive::<Walker>("{{name}}/walker", 1);
     }
 }
 
-/// Walks in a circle.
-#[derive(Component)]
-#[require(Transform)]
-pub struct Unit {
-    /// Metres per second.
-    pub speed: f32,
+/// The number of the player. Clients choose a colour with it.
+#[derive(Component, Clone, Copy, Debug, Serialize, Deserialize)]
+#[require(Replicated, Transform)]
+pub struct Person(pub u64);
+
+/// A character that a player moves.
+#[derive(Component, Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Walker;
+
+/// What a player does in a tick. Whole numbers cannot be endless, so all of them are safe.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Keys {
+    way: [i8; 2],
 }
 
-fn spawn_unit(mut commands: Commands) {
-    commands.spawn((Unit { speed: 3.0 }, Transform::at(Vec3::X * 3.0)));
-}
-
-fn walk(time: Res<TickTime>, mut units: Query<(&Unit, &mut Transform)>) {
-    let seconds = time.delta.as_secs_f32();
-    for (unit, mut transform) in &mut units {
-        let step = transform.rotation * Vec3::NEG_Z * unit.speed * seconds;
-        transform.translation += step;
-        transform.rotation *= Quat::from_rotation_y(seconds);
+impl Keys {
+    /// Walks in a direction. At a length of 1 it is at full speed.
+    pub fn walk(&mut self, x: f32, z: f32) {
+        self.way = [x, z].map(|v| (v.clamp(-1.0, 1.0) * 127.0) as i8);
     }
+}
+
+/// Runs on the client at once, and on the server, which decides.
+impl Drive for Walker {
+    type Input = Keys;
+    type World = ();
+
+    /// Anyone can send anything. Refuse here what no player can do.
+    fn check(input: Keys) -> Keys {
+        input
+    }
+
+    /// What goes on if the next input is late.
+    fn held(input: &Keys) -> Keys {
+        *input
+    }
+
+    fn step(&mut self, body: &mut Body, input: &Keys, (): &(), seconds: f32) {
+        let way = Vec3::new(input.way[0].into(), 0.0, input.way[1].into()) / 127.0;
+        let way = way.clamp_length_max(1.0);
+        let mut at = body.position - Position::default();
+        at += way * SPEED * seconds;
+        (at.x, at.z) = (at.x.clamp(-EDGE, EDGE), at.z.clamp(-EDGE, EDGE));
+        body.position = Position::default() + at;
+    }
+}
+
+/// The rules that only the server runs. A client that is changed cannot get around them.
+#[derive(Default)]
+pub struct RulesGem;
+
+impl Gem for RulesGem {
+    fn info(&self) -> GemInfo {
+        gem_info!()
+    }
+
+    fn requires(&self, needs: &mut Requirements) {
+        needs.gem::<GameGem>();
+    }
+
+    fn build(&self, app: &mut App) {
+        let rules = (welcome, say_goodbye)
+            .chain()
+            .after(ReplicationSet::Receive);
+        app.add_systems(FixedUpdate, rules.before(ReplicationSet::Drive));
+    }
+}
+
+/// Gives each new player a character.
+fn welcome(mut commands: Commands, new: Query<(Entity, &Player), Added<Player>>) {
+    for (player, &Player { client, id }) in &new {
+        // What is further away is not sent to this player.
+        commands.entity(player).insert(Viewpoint {
+            position: Position::default(),
+            radius: 100.0,
+        });
+        let turn = id.0 as f32 * 2.4;
+        let at = Vec3::new(turn.cos(), 0.0, turn.sin()) * 3.0;
+        commands.spawn((Person(id.0), Walker, DrivenBy(client), Transform::at(at)));
+    }
+}
+
+/// Characters go with their player.
+fn say_goodbye(
+    mut commands: Commands,
+    characters: Query<(Entity, &DrivenBy)>,
+    players: Query<&Player, Without<Leaving>>,
+) {
+    for (character, by) in &characters {
+        if !players.iter().any(|player| player.client == by.0) {
+            commands.entity(character).despawn();
+        }
+    }
+}
+
+/// An application with everything that server and clients share.
+pub fn app() -> App {
+    let mut app = App::new();
+    app.preset(Preset::shooter())
+        .add_gem(WorldGem)
+        .add_gem(ReplicationGem)
+        .add_gem(GameGem);
+    app
+}
+
+/// What server and clients have to agree on.
+pub fn protocol() -> Protocol {
+    let mut app = app();
+    app.build().expect("the gems fit together");
+    app.protocol(VERSION)
+}
+
+/// The name in the certificate of the server.
+pub const SERVER_NAME: &str = "{{name}}";
+/// Where the server puts its certificate, for clients in the same folder.
+pub const CERTIFICATE: &str = "server-certificate.der";
+
+/// The value after a name such as `--player` on the command line.
+///
+/// # Errors
+///
+/// If it cannot be read.
+pub fn argument<T: std::str::FromStr>(name: &str) -> Result<Option<T>, String> {
+    let Some(value) = std::env::args().skip_while(|a| a != name).nth(1) else {
+        return Ok(None);
+    };
+    let wrong = |_| format!("{name} cannot be `{value}`");
+    value.parse().map(Some).map_err(wrong)
 }
 
 #[cfg(test)]
 mod tests {
+    use ae_gem_net::{Conditions, PlayerId, Rehearsal};
+    use ae_gem_replication::Pilot;
+
     use super::*;
 
+    /// A server and two players, through a pretended network that is not good.
     #[test]
-    fn units_walk_at_their_speed() {
-        let mut app = App::new();
-        app.add_gem(GameGem);
-        app.run_ticks(1).unwrap();
-        let seconds = app.world().resource::<TickTime>().delta.as_secs_f32();
-        let mut query = app.world_mut().query::<(&Unit, &Transform)>();
-        let (unit, transform) = query.single(app.world()).unwrap();
-        let walked = transform.translation.distance(Vec3::X * 3.0);
-        assert!((walked - unit.speed * seconds).abs() < 1e-4, "{walked}");
+    fn players_walk_and_see_each_other() {
+        let (mut network, link) = Rehearsal::new(Conditions {
+            delay: 5,
+            jitter: 1,
+            loss: 0.02,
+        });
+        let mut server = app();
+        server.add_gem(RulesGem).insert_resource(link);
+        network.set_step(server.world().resource::<TickTime>().delta);
+        let mut clients = [1, 2].map(|player| {
+            let mut client = app();
+            client.insert_resource(network.connect(PlayerId(player)));
+            client
+        });
+        for tick in 0..240 {
+            server.run_ticks(1).unwrap();
+            network.step();
+            for client in &mut clients {
+                client.run_ticks(1).unwrap();
+            }
+            // The first one walks for a second.
+            let speed = if (60..120).contains(&tick) { 1.0 } else { 0.0 };
+            let mut pilot = clients[0].world_mut().resource_mut::<Pilot<Walker>>();
+            pilot.input.walk(speed, 0.0);
+        }
+        let place = |app: &mut App| {
+            let world = app.world_mut();
+            let mut people = world.query::<(&Person, &Sector, &Transform)>();
+            assert_eq!(people.iter(world).count(), 2);
+            let mut people = people.iter(world);
+            let (_, sector, transform) = people.find(|(person, ..)| person.0 == 1).unwrap();
+            Position::new(*sector, transform.translation) - Position::default()
+        };
+        let real = place(&mut server);
+        let start = Vec3::new(2.4_f32.cos(), 0.0, 2.4_f32.sin()) * 3.0;
+        assert!((real.distance(start) - SPEED).abs() < 0.2, "{real}");
+        for client in &mut clients {
+            let seen = place(client);
+            assert!(seen.distance(real) < 0.05, "{seen}, but it is at {real}");
+        }
     }
 }

@@ -7,9 +7,12 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
+ae-gem-net = { {{net}} }
+ae-gem-replication = { {{replication}} }
 astra-engine = { {{engine}} }
 astra-engine-client = { {{engine-client}} }
 {{name}}-shared = { path = "shared" }
+serde = { version = "1", features = ["derive"] }
 
 # Fast enough to play in development, while your own crates still compile quickly.
 [profile.dev.package."*"]

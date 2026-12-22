@@ -22,7 +22,16 @@ fn a_new_project_builds_and_runs() {
     let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("projects");
     for args in [
         &["test", "--quiet"][..],
-        &["run", "--quiet", "-p", "my-game-server"],
+        // The client is part of the workspace, so the tests have built it too.
+        &[
+            "run",
+            "--quiet",
+            "-p",
+            "my-game-server",
+            "--",
+            "--address",
+            "127.0.0.1:0",
+        ],
     ] {
         let output = Command::new(env!("CARGO"))
             .args(args)

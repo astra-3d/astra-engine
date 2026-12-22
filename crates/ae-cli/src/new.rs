@@ -39,11 +39,18 @@ const FILES: &[(&str, &str)] = &[
 /// Creates the project `name` inside `parent` and returns its folder.
 pub fn create(parent: &Path, name: &str, engine: Option<&Path>) -> Result<PathBuf, String> {
     check_name(name)?;
-    let source = |package: &str| match engine {
+    let source = |folder: &str| match engine {
         None => Ok(format!("git = \"{REPOSITORY}\"")),
-        Some(checkout) => local_package(checkout, package),
+        Some(checkout) => local_package(checkout, folder),
     };
-    let (server, client) = (source("astra-engine")?, source("astra-engine-client")?);
+    let (server, client) = (
+        source("crates/astra-engine")?,
+        source("crates/astra-engine-client")?,
+    );
+    let (net, replication) = (
+        source("gems/net/shared")?,
+        source("gems/replication/shared")?,
+    );
     let dir = parent.join(name);
     // Fails if the folder exists, so nothing is ever overwritten.
     fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -53,7 +60,9 @@ pub fn create(parent: &Path, name: &str, engine: Option<&Path>) -> Result<PathBu
             .replace("{{name}}", name)
             .replace("{{ident}}", &name.replace('-', "_"))
             .replace("{{engine}}", &server)
-            .replace("{{engine-client}}", &client);
+            .replace("{{engine-client}}", &client)
+            .replace("{{net}}", &net)
+            .replace("{{replication}}", &replication);
         let folder = path.parent().expect("every file is inside the project");
         fs::create_dir_all(folder)
             .and_then(|()| fs::write(&path, text))
@@ -62,8 +71,8 @@ pub fn create(parent: &Path, name: &str, engine: Option<&Path>) -> Result<PathBu
     Ok(dir)
 }
 
-fn local_package(checkout: &Path, package: &str) -> Result<String, String> {
-    let path = checkout.join("crates").join(package);
+fn local_package(checkout: &Path, folder: &str) -> Result<String, String> {
+    let path = checkout.join(folder);
     let path = std::path::absolute(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !path.join("Cargo.toml").is_file() {
         return Err(format!(

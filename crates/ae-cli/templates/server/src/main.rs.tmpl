@@ -1,9 +1,32 @@
 //! The headless server of {{name}}.
 
-use astra_engine::prelude::*;
-use {{ident}}_shared::GameGem;
+use std::net::SocketAddr;
 
-fn main() -> AppExit {
+use ae_gem_net::{Certificate, Host, HostConfig, PlayerId, StopGem};
+use astra_engine::prelude::*;
+use {{ident}}_shared::{CERTIFICATE, RulesGem, SERVER_NAME, app, argument, protocol};
+
+fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     log::init();
-    App::new().add_gem(WorldGem).add_gem(GameGem).run()
+    // Only this computer can reach it. With `--address 0.0.0.0:7777`, others can too.
+    let address = argument("--address")?.unwrap_or(SocketAddr::from(([127, 0, 0, 1], 7777)));
+    // A new one at each start, which clients need as a file. A released game keeps one.
+    let certificate = Certificate::self_signed(SERVER_NAME)?;
+    std::fs::write(CERTIFICATE, certificate.der())?;
+    let mut config = HostConfig::new(address, certificate, protocol());
+    // TODO before others play: anyone can say here that they are anyone. Let players sign in
+    // somewhere, give the client a token from there, and check it here.
+    config.check = Box::new(|token| {
+        let number = token.try_into().map(u64::from_le_bytes);
+        let number = number.map_err(|_| "the token has to be the number of a player")?;
+        Ok(PlayerId(number))
+    });
+    let (host, link) = Host::start(config)?;
+    log::info!(address = %host.address(), "waiting for players");
+    let mut app = app();
+    app.add_gem(RulesGem).add_gem(StopGem).insert_resource(link);
+    let exit = app.run();
+    // Tells the players.
+    drop(host);
+    Ok(exit)
 }

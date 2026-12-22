@@ -3,16 +3,29 @@
 Made with [Astra Engine](https://github.com/astra-3d/astra-engine).
 
 - `shared/` holds the rules of the game as a gem. It runs on the server and on the client, so it must not use graphics.
-- `server/` is the headless server. It lists the gems the project uses.
-- `client/` opens a window and shows the game. It runs the rules itself; playing over a network comes later.
+- `server/` is the headless server. It decides what happens.
+- `client/` opens a window, shows what the server says, and sends what the player does. The own character reacts at once.
 
 On Linux the client needs `pkg-config` and the development files of libudev (`libudev-dev` on Debian and Ubuntu).
 
+Alone, with a server inside of the client:
+
 ```sh
 cargo run -p {{name}}-client
-cargo run -p {{name}}-server
 cargo test
 ```
+
+With others, each line in a terminal of its own:
+
+```sh
+cargo run -p {{name}}-server
+cargo run -p {{name}}-client -- --connect 127.0.0.1:7777 --player 1
+cargo run -p {{name}}-client -- --connect 127.0.0.1:7777 --player 2
+```
+
+W, A, S and D walk.
+
+**Before strangers play:** the server believes everyone who they say they are. The place to change that is marked with `TODO` in `server/src/main.rs`.
 
 To change systems while the game runs, install Dioxus' tool once with `cargo install dioxus-cli --version 0.8.0-alpha.4 --locked`, and start the client with it:
 

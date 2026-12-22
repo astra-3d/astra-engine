@@ -1,9 +1,16 @@
-//! The client of {{name}}: a window onto the game.
+//! The client of {{name}}: a window onto the game. W, A, S and D walk.
 
+use std::net::SocketAddr;
+use std::time::Instant;
+
+use ae_gem_net::{ClientConfig, ClientLink, Conditions, PlayerId, Rehearsal};
+use ae_gem_replication::Pilot;
 use astra_engine_client::prelude::*;
-use {{ident}}_shared::{GameGem, Unit};
+use {{ident}}_shared::{
+    CERTIFICATE, EDGE, Person, RulesGem, SERVER_NAME, Walker, app, argument, protocol,
+};
 
-/// Shows what the rules in `shared` do.
+/// Shows what the server says, and tells it what the player does.
 struct ViewGem;
 
 impl Gem for ViewGem {
@@ -13,13 +20,13 @@ impl Gem for ViewGem {
 
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, set_the_scene)
-            .add_systems(Update, dress_units);
+            .add_systems(Update, (control, dress_people));
     }
 }
 
 #[derive(Resource)]
 struct Looks {
-    unit: MeshId,
+    people: Vec<MeshId>,
 }
 
 fn set_the_scene(mut commands: Commands, mut scene: ResMut<Scene>) -> Result {
@@ -27,36 +34,100 @@ fn set_the_scene(mut commands: Commands, mut scene: ResMut<Scene>) -> Result {
         base_color: [0.10, 0.18, 0.06, 1.0],
         ..Material::default()
     });
-    let red = scene.add_material(Material {
-        base_color: [0.60, 0.08, 0.05, 1.0],
-        ..Material::default()
-    });
-    let ground = scene.add_mesh(&Mesh::cuboid(Vec3::new(40.0, 1.0, 40.0), grass))?;
+    let side = 2.0 * EDGE + 1.0;
+    let ground = scene.add_mesh(&Mesh::cuboid(Vec3::new(side, 1.0, side), grass))?;
     commands.spawn((MeshInstance(ground), Transform::at(Vec3::Y * -1.0)));
-    commands.insert_resource(Looks {
-        unit: scene.add_mesh(&Mesh::cuboid(Vec3::ONE, red))?,
-    });
+    let mut looks = Looks { people: Vec::new() };
+    for [r, g, b] in [
+        [0.6, 0.6, 0.6],
+        [0.6, 0.08, 0.05],
+        [0.05, 0.2, 0.7],
+        [0.7, 0.5, 0.05],
+    ] {
+        let color = scene.add_material(Material {
+            base_color: [r, g, b, 1.0],
+            ..Material::default()
+        });
+        let mesh = scene.add_mesh(&Mesh::cuboid(Vec3::ONE, color))?;
+        looks.people.push(mesh);
+    }
+    commands.insert_resource(looks);
     commands.spawn((
         Camera::default(),
-        Transform::at(Vec3::new(0.0, 8.0, 12.0)).looking_at(Vec3::ZERO),
+        Transform::at(Vec3::new(0.0, 16.0, 20.0)).looking_at(Vec3::ZERO),
     ));
     Ok(())
 }
 
-/// Gives new units a shape. `Smooth` draws them between ticks.
-fn dress_units(mut commands: Commands, looks: Res<Looks>, new: Query<Entity, Added<Unit>>) {
-    for unit in &new {
-        commands
-            .entity(unit)
-            .insert((MeshInstance(looks.unit), Smooth::default()));
+/// Gives new characters a shape. `Smooth` draws them between ticks.
+fn dress_people(
+    mut commands: Commands,
+    looks: Res<Looks>,
+    new: Query<(Entity, &Person), Added<Person>>,
+) {
+    for (entity, person) in &new {
+        let mesh = looks.people[person.0 as usize % looks.people.len()];
+        let look = (MeshInstance(mesh), Smooth::default());
+        commands.entity(entity).insert(look);
     }
 }
 
-fn main() -> AppExit {
+/// The own character reacts at once, and the server corrects it if it has to.
+fn control(input: Res<Input>, mut pilot: ResMut<Pilot<Walker>>) {
+    let held = |key| f32::from(u8::from(input.key(key)));
+    let right = held(KeyCode::KeyD) - held(KeyCode::KeyA);
+    let back = held(KeyCode::KeyS) - held(KeyCode::KeyW);
+    pilot.input.walk(right, back);
+}
+
+/// Runs a server inside of this program, behind a pretended network that is a little slow.
+fn play_alone() -> ClientLink {
+    let (mut network, link) = Rehearsal::new(Conditions {
+        delay: 2,
+        jitter: 1,
+        loss: 0.01,
+    });
+    let tick = app().world().resource::<TickTime>().delta;
+    network.set_step(tick);
+    let client = network.connect(PlayerId(1));
+    std::thread::spawn(move || {
+        let mut server = app();
+        server.add_gem(RulesGem).insert_resource(link);
+        let start = Instant::now();
+        for i in 1..=u32::MAX {
+            if let Err(error) = server.run_ticks(1) {
+                return log::error!(%error, "the server cannot start");
+            }
+            network.step();
+            std::thread::sleep((tick * i).saturating_sub(start.elapsed()));
+        }
+    });
+    client
+}
+
+fn connect(address: SocketAddr) -> Result<ClientLink, Box<dyn std::error::Error>> {
+    let player: u64 = argument("--player")?.unwrap_or(1);
+    let certificate = std::fs::read(CERTIFICATE)
+        .map_err(|error| format!("start the server first, in the same folder: {error}"))?;
+    Ok(ClientLink::connect(ClientConfig {
+        address,
+        name: SERVER_NAME.into(),
+        certificate,
+        protocol: protocol(),
+        token: player.to_le_bytes().to_vec(),
+        congestion: Default::default(),
+    })?)
+}
+
+fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     log::init();
-    App::new()
+    let link = match argument("--connect")? {
+        Some(address) => connect(address)?,
+        None => play_alone(),
+    };
+    let mut app = app();
+    app.insert_resource(link)
         .add_gem(ClientGem::default())
-        .add_gem(GameGem)
-        .add_gem(ViewGem)
-        .run()
+        .add_gem(ViewGem);
+    Ok(app.run())
 }
