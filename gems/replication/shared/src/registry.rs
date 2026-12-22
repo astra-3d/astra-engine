@@ -7,15 +7,15 @@ use astra_engine::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::message::{self, Channel, FromPlayer, FromServer, ToPlayers, ToServer};
 use crate::wire::{Damaged, Read, Reader, read_place, write_place};
 
 /// The most kinds of components, so that a number with a bit for each is enough.
 const MAX_KINDS: usize = 64;
 
 /// Raised when this gem writes something in another way.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
-#[derive(Clone)]
 pub struct Kind {
     name: &'static str,
     version: u32,
@@ -30,10 +30,12 @@ pub struct Kind {
     pub remove: fn(&mut EntityWorldMut),
 }
 
-/// Sorted by name, so that the order in which gems are added does not matter.
-#[derive(Resource, Default, Clone)]
+/// All sorted by name, so that the order in which gems are added does not matter.
+#[derive(Resource, Default)]
 pub struct Registry {
     pub kinds: Vec<Kind>,
+    pub commands: Vec<Channel>,
+    pub events: Vec<Channel>,
 }
 
 impl Registry {
@@ -49,6 +51,16 @@ impl Registry {
         self.kinds.insert(place, kind);
     }
 
+    fn add_channel(channels: &mut Vec<Channel>, channel: Channel) {
+        let is_known = channels.iter().any(|c| c.kind == channel.kind);
+        assert!(!is_known, "`{}` has a name already", channel.name);
+        let place = channels.binary_search_by(|c| c.name.cmp(channel.name));
+        let Err(place) = place else {
+            panic!("two commands or two events are called `{}`", channel.name);
+        };
+        channels.insert(place, channel);
+    }
+
     /// The same for the same names and versions, on every machine and in every build.
     fn hash(&self) -> u64 {
         // FNV-1a.
@@ -59,10 +71,14 @@ impl Registry {
             }
         };
         add(&FORMAT.to_le_bytes());
-        for kind in &self.kinds {
-            add(&(kind.name.len() as u32).to_le_bytes());
-            add(kind.name.as_bytes());
-            add(&kind.version.to_le_bytes());
+        let kinds = self.kinds.iter().map(|kind| (0, kind.name, kind.version));
+        let commands = self.commands.iter().map(|c| (1, c.name, c.version));
+        let events = self.events.iter().map(|e| (2, e.name, e.version));
+        for (what, name, version) in kinds.chain(commands).chain(events) {
+            add(&[what]);
+            add(&(name.len() as u32).to_le_bytes());
+            add(name.as_bytes());
+            add(&version.to_le_bytes());
         }
         hash
     }
@@ -109,8 +125,29 @@ pub trait Replicate {
     where
         C: Component + Serialize + DeserializeOwned;
 
-    /// What both sides have to agree on. Call it when the gems are built and all components
-    /// are named. `version` is that of the game.
+    /// Lets players send a command with [`ToServer`]. The server reads it as [`FromPlayer`].
+    /// Of those above `per_second` from one player, on average over a second, the rest is
+    /// ignored.
+    ///
+    /// # Panics
+    ///
+    /// If the name is taken or the type has one already.
+    fn command<T>(&mut self, name: &'static str, version: u32, per_second: u32) -> &mut Self
+    where
+        T: Serialize + DeserializeOwned + Send + Sync + 'static;
+
+    /// Lets the server tell players something with [`ToPlayers`]. A client reads it as
+    /// [`FromServer`]. What stays true for a while belongs into a component.
+    ///
+    /// # Panics
+    ///
+    /// If the name is taken or the type has one already.
+    fn event<T>(&mut self, name: &'static str, version: u32) -> &mut Self
+    where
+        T: Serialize + DeserializeOwned + Send + Sync + 'static;
+
+    /// What both sides have to agree on. Call it when the gems are built and everything that
+    /// travels has its name. `version` is that of the game.
     fn protocol(&self, version: u32) -> Protocol;
 }
 
@@ -141,6 +178,38 @@ impl Replicate for App {
                 entity.remove::<C>();
             },
         });
+        self
+    }
+
+    fn command<T>(&mut self, name: &'static str, version: u32, per_second: u32) -> &mut Self
+    where
+        T: Serialize + DeserializeOwned + Send + Sync + 'static,
+    {
+        let world = self.world_mut();
+        world.init_resource::<Messages<FromPlayer<T>>>();
+        let channel = message::command::<T>(name, version, per_second);
+        world
+            .get_resource_or_init::<ToServer>()
+            .known
+            .push(channel.kind);
+        let mut registry = world.get_resource_or_init::<Registry>();
+        Registry::add_channel(&mut registry.commands, channel);
+        self
+    }
+
+    fn event<T>(&mut self, name: &'static str, version: u32) -> &mut Self
+    where
+        T: Serialize + DeserializeOwned + Send + Sync + 'static,
+    {
+        let world = self.world_mut();
+        world.init_resource::<Messages<FromServer<T>>>();
+        let channel = message::event::<T>(name, version);
+        world
+            .get_resource_or_init::<ToPlayers>()
+            .known
+            .push(channel.kind);
+        let mut registry = world.get_resource_or_init::<Registry>();
+        Registry::add_channel(&mut registry.events, channel);
         self
     }
 

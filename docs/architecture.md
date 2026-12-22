@@ -162,6 +162,12 @@ The budget decides how old the things are that a client sees. After joining, 95%
 
 A tick still allocates: one buffer per datagram and message, and the tasks for the threads.
 
+**Commands and events.** `app.command::<Move>("game/move", 1, 20)` lets players send one with `ToServer`, and rules read it as `FromPlayer<Move>`. `ToPlayers` sends events the other way. Both arrive once and in order within their type, and travel at the end of the tick.
+
+- **Limits.** Each player has a limit per second for each type. What is above it is ignored, so a burst of clicks does not disconnect anyone. The limits of the `net` gem, which do disconnect, are above that.
+- **Targets.** A command names an entity by its `NetId`. `Sight` only finds it if the player sees it, so guessing names reveals nothing. Whether they may give it orders is a rule of the game.
+- **Events** arrive with or after the entities that appeared in the same tick, and count towards the budget.
+
 One `Host` serves one world for now. Moving clients between regions follows.
 
 ## Terrain

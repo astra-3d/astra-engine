@@ -17,6 +17,42 @@ struct Name(String);
 #[derive(Component)]
 struct Secret;
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Hit(NetId, u32);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Chat(String);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Refused(u32);
+
+/// What the server got: who sent it, whether they see the entity, and the number.
+#[derive(Resource, Default)]
+struct Hits(Vec<(PlayerId, bool, u32)>);
+
+#[derive(Resource, Default)]
+struct Refusals(Vec<u32>);
+
+fn hit(
+    mut orders: MessageReader<FromPlayer<Hit>>,
+    sight: Sight,
+    mut hits: ResMut<Hits>,
+    mut players: ResMut<ToPlayers>,
+) {
+    for order in orders.read() {
+        let Hit(target, number) = order.command;
+        let is_seen = sight.entity(order.client, target).is_some();
+        hits.0.push((order.id, is_seen, number));
+        if !is_seen {
+            players.send(order.client, &Refused(number));
+        }
+    }
+}
+
+fn note_refusals(mut events: MessageReader<FromServer<Refused>>, mut all: ResMut<Refusals>) {
+    all.0.extend(events.read().map(|event| event.0.0));
+}
+
 struct Game {
     network: Rehearsal,
     server: App,
@@ -28,6 +64,12 @@ fn app() -> App {
     app.add_gem(WorldGem).add_gem(ReplicationGem);
     app.replicate::<Name>("test/name", 1);
     app.replicate::<Health>("test/health", 1);
+    app.command::<Hit>("test/hit", 1, 20);
+    app.command::<Chat>("test/chat", 1, 2);
+    app.event::<Refused>("test/refused", 1);
+    app.init_resource::<Hits>().init_resource::<Refusals>();
+    let rules = (hit, note_refusals).after(ReplicationSet::Receive);
+    app.add_systems(FixedUpdate, rules);
     app
 }
 
@@ -281,21 +323,38 @@ fn what_does_not_change_is_not_sent_again() {
 }
 
 #[test]
-fn both_sides_have_to_name_the_same_components() {
-    let mut other_order = App::new();
-    other_order.replicate::<Health>("test/health", 1);
-    other_order.replicate::<Name>("test/name", 1);
-    other_order.add_gem(WorldGem).add_gem(ReplicationGem);
-    other_order.build().unwrap();
-    let mut built = app();
-    built.build().unwrap();
-    assert_eq!(built.protocol(1), other_order.protocol(1));
-    let mut newer = App::new();
-    newer.add_gem(WorldGem).add_gem(ReplicationGem);
-    newer.replicate::<Name>("test/name", 2);
-    newer.replicate::<Health>("test/health", 1);
-    newer.build().unwrap();
-    assert_ne!(built.protocol(1), newer.protocol(1));
+fn both_sides_have_to_name_the_same() {
+    type Naming = fn(&mut App);
+    let protocol = |names: &[Naming]| {
+        let mut app = App::new();
+        app.add_gem(WorldGem).add_gem(ReplicationGem);
+        names.iter().for_each(|name| name(&mut app));
+        app.build().unwrap();
+        app.protocol(1)
+    };
+    let health: Naming = |app| {
+        app.replicate::<Health>("health", 1);
+    };
+    let hit: Naming = |app| {
+        app.command::<Hit>("hit", 1, 10);
+    };
+    let same = protocol(&[health, hit]);
+    assert_eq!(same, protocol(&[hit, health]), "in any order");
+    let others: [&[Naming]; 4] = [
+        &[health],
+        &[hit, |app| {
+            app.replicate::<Health>("health", 2);
+        }],
+        &[health, |app| {
+            app.event::<Hit>("hit", 1);
+        }],
+        &[health, hit, |app| {
+            app.event::<Refused>("refused", 1);
+        }],
+    ];
+    for other in others {
+        assert_ne!(same, protocol(other));
+    }
 }
 
 #[test]
@@ -321,7 +380,10 @@ fn garbage_from_either_side_breaks_nothing() {
         let _ = link.send(first, noise.clone().into());
         let _ = link.send_datagram(first, noise.clone().into());
         let link = game.clients[0].world_mut().resource::<ClientLink>();
-        let _ = link.send_datagram(noise.into());
+        let _ = match i % 4 {
+            0 => link.send(noise.into()),
+            _ => link.send_datagram(noise.into()),
+        };
         game.step();
     }
     let world = game.world();
@@ -462,4 +524,65 @@ fn the_budget_holds_and_nothing_waits_forever() {
     assert_eq!(ages.len(), 400);
     let oldest = ages.iter().copied().fold(0.0, f32::max);
     assert!(oldest < 12.0 * rate, "one is {oldest} ticks old");
+}
+
+#[test]
+fn commands_arrive_in_order_and_only_reach_what_the_player_sees() {
+    let mut game = Game::new(BAD, 2);
+    game.world().spawn((Replicated, Health(1)));
+    game.world().spawn((Replicated, Audience(1), Health(2)));
+    (0..40).for_each(|_| game.step());
+    let world = game.world();
+    let mut ids = world.query::<(&NetId, &Health)>();
+    let mut ids: Vec<_> = ids
+        .iter(world)
+        .map(|(id, health)| (health.0, *id))
+        .collect();
+    ids.sort_unstable();
+    let (open, hidden) = (ids[0].1, ids[1].1);
+    for number in 0..30 {
+        for client in &mut game.clients {
+            let target = if number % 10 == 3 { hidden } else { open };
+            let mut server = client.world_mut().resource_mut::<ToServer>();
+            server.send(&Hit(target, number));
+        }
+        // Slowly enough for the limit.
+        (0..2).for_each(|_| game.step());
+    }
+    (0..60).for_each(|_| game.step());
+    let hits = &game.server.world().resource::<Hits>().0;
+    for player in [PlayerId(0), PlayerId(1)] {
+        let hits = hits.iter().filter(|hit| hit.0 == player);
+        let hits: Vec<_> = hits
+            .map(|&(_, is_seen, number)| (is_seen, number))
+            .collect();
+        let expected: Vec<_> = (0..30).map(|number| (number % 10 != 3, number)).collect();
+        assert_eq!(hits, expected);
+    }
+    for client in &game.clients {
+        assert_eq!(client.world().resource::<Refusals>().0, [3, 13, 23]);
+    }
+}
+
+#[test]
+fn too_many_commands_are_ignored_one_kind_at_a_time() {
+    let mut game = Game::new(Conditions::default(), 1);
+    game.world().spawn((Replicated, Health(1)));
+    (0..3).for_each(|_| game.step());
+    let client = game.clients[0].world_mut();
+    let id = *client.query::<&NetId>().iter(client).next().unwrap();
+    let mut server = client.resource_mut::<ToServer>();
+    for number in 0..100 {
+        server.send(&Chat("spam".into()));
+        server.send(&Hit(id, number));
+    }
+    (0..3).for_each(|_| game.step());
+    let hits = game.server.world().resource::<Hits>().0.len();
+    assert!((20..=24).contains(&hits), "{hits}");
+    let world = game.world();
+    assert_eq!(
+        world.query::<&Player>().iter(world).count(),
+        1,
+        "still there"
+    );
 }

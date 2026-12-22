@@ -1,15 +1,18 @@
 //! What one client gets to know.
 
-use ae_gem_net::{Bytes, ClientId, SendError, ServerLink};
+use ae_gem_net::{Bytes, ClientId, PlayerId, SendError, ServerLink};
 use astra_engine::prelude::*;
 
 use crate::grid::{Grid, Spot};
+use crate::message::{Outgoing, Sender};
+use crate::registry::Registry;
 use crate::server::{Shown, Viewpoint};
-use crate::wire::{Read, Reader, write_number};
+use crate::wire::{Damaged, Read, Reader, write_number};
 
 pub const SPAWN: u8 = 0;
 pub const DESPAWN: u8 = 1;
 pub const UPDATE: u8 = 2;
+pub const EVENT: u8 = 3;
 
 /// Before the records of a datagram: its number and the tick.
 const HEADER: usize = 8;
@@ -40,6 +43,8 @@ pub struct Scene<'a> {
     pub spots: &'a [Spot],
     pub grid: &'a Grid,
     pub link: &'a ServerLink,
+    /// Sorted by client.
+    pub events: &'a [Outgoing],
     pub tick: u32,
     pub delta: f32,
     pub bytes_per_second: f32,
@@ -69,10 +74,13 @@ struct Sent {
 #[derive(Debug)]
 pub struct Viewer {
     pub client: ClientId,
+    id: PlayerId,
     /// The one with its `Player`.
     pub entity: Entity,
     pub eye: Option<Viewpoint>,
     pub groups: u64,
+    /// How many more it may send of each command.
+    allowed: Vec<f32>,
     /// By the place in the list of entities.
     seen: Vec<Seen>,
     /// The places of those that it knows.
@@ -94,12 +102,14 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    pub fn new(client: ClientId, entity: Entity) -> Self {
+    pub fn new(client: ClientId, id: PlayerId, entity: Entity) -> Self {
         Self {
             client,
+            id,
             entity,
             eye: None,
             groups: 0,
+            allowed: Vec::new(),
             seen: Vec::new(),
             known: Vec::new(),
             messages: 0,
@@ -113,6 +123,41 @@ impl Viewer {
             message: Vec::new(),
             datagram: Vec::new(),
         }
+    }
+
+    /// Lets it send as many commands as it may in so many seconds.
+    pub fn allow_commands(&mut self, registry: &Registry, seconds: f32) {
+        self.allowed.resize(registry.commands.len(), 0.0);
+        for (allowed, channel) in self.allowed.iter_mut().zip(&registry.commands) {
+            let per_second = channel.per_second as f32;
+            *allowed = (*allowed + per_second * seconds).min(per_second.max(1.0));
+        }
+    }
+
+    /// Takes in a message with commands.
+    pub fn command(&mut self, world: &mut World, registry: &Registry, bytes: &[u8]) -> Read<()> {
+        let mut from = Reader(bytes);
+        while !from.is_empty() {
+            let index = from.number()? as usize;
+            let channel = registry.commands.get(index).ok_or(Damaged)?;
+            let sender = Sender {
+                player: self.entity,
+                client: self.client,
+                id: self.id,
+            };
+            let is_allowed = self.allowed[index] >= 1.0;
+            if is_allowed {
+                self.allowed[index] -= 1.0;
+            }
+            (channel.read)(world, is_allowed.then_some(sender), &mut from)?;
+        }
+        Ok(())
+    }
+
+    /// Where an entity with this name is in the list of entities, if this client knows it.
+    pub fn place_of(&self, id: u32) -> Option<u32> {
+        let mut known = self.known.iter().copied();
+        known.find(|&place| self.seen[place as usize].id == id)
     }
 
     /// Takes in which messages and datagrams have arrived.
@@ -152,6 +197,7 @@ impl Viewer {
         self.message.extend(scene.tick.to_le_bytes());
         self.look_at_known(scene);
         self.look_for_fresh(scene);
+        self.tell_events(scene);
         self.send_datagrams(scene);
         if self.message.len() > 4 {
             self.messages += 1;
@@ -260,6 +306,22 @@ impl Viewer {
             self.known.push(place);
         }
         self.fresh = fresh;
+    }
+
+    /// After the entities, because events can be about them.
+    fn tell_events(&mut self, scene: &Scene) {
+        let start = scene
+            .events
+            .partition_point(|event| event.client < self.client);
+        for event in &scene.events[start..] {
+            if event.client != self.client {
+                break;
+            }
+            self.add_to_message(EVENT, |message| {
+                write_number(message, event.index);
+                message.extend_from_slice(&event.bytes);
+            });
+        }
     }
 
     /// Sends what has changed, the most urgent first, until the budget is used up.

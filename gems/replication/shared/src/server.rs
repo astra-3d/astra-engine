@@ -2,11 +2,13 @@
 
 use ae_gem_net::{ClientId, PlayerId, ServerEvent, ServerLink};
 use astra_engine::ecs::change_detection::Tick;
+use astra_engine::ecs::system::SystemParam;
 use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
 use astra_engine::prelude::*;
 use astra_engine::world::Position;
 
 use crate::grid::{Grid, Spot};
+use crate::message::{Outgoing, ToPlayers};
 use crate::registry::Registry;
 use crate::viewer::{Scene, Viewer};
 use crate::wire::write_number;
@@ -126,44 +128,64 @@ pub struct Server {
     ends: Vec<u32>,
 }
 
-pub fn receive(mut commands: Commands, mut link: ResMut<ServerLink>, mut server: ResMut<Server>) {
-    while let Some(event) = link.receive() {
-        let find = |client| server.viewers.binary_search_by_key(&client, |v| v.client);
-        match event {
-            ServerEvent::Joined(client, id) => {
-                let entity = commands.spawn(Player { client, id }).id();
-                let (Ok(i) | Err(i)) = find(client);
-                server.viewers.insert(i, Viewer::new(client, entity));
-            }
-            ServerEvent::Left(client, _) => {
-                if let Ok(i) = find(client) {
-                    commands
-                        .entity(server.viewers.remove(i).entity)
-                        .try_despawn();
-                }
-            }
-            ServerEvent::Datagram(client, bytes) => {
-                if let Ok(i) = find(client)
-                    && server.viewers[i].confirm(&bytes).is_err()
-                {
-                    link.disconnect(client, "it sent something damaged");
-                }
-            }
-            // Commands come later.
-            ServerEvent::Message(..) => {}
+pub fn receive(world: &mut World) {
+    let delta = world.resource::<TickTime>().delta.as_secs_f32();
+    world.resource_scope(|world, registry: Mut<Registry>| {
+        for channel in &registry.commands {
+            (channel.update)(world);
         }
+        world.resource_scope(|world, mut server: Mut<Server>| {
+            for viewer in &mut server.viewers {
+                viewer.allow_commands(&registry, delta);
+            }
+            while let Some(event) = world.resource_mut::<ServerLink>().receive() {
+                server.take(world, &registry, event);
+            }
+        });
+    });
+}
+
+/// Finds entities that players name in their commands.
+#[derive(SystemParam)]
+pub struct Sight<'w> {
+    server: Res<'w, Server>,
+}
+
+impl Sight<'_> {
+    /// The entity with this name, if this client sees it. Others can only be guessed, and a
+    /// rule that takes them would tell players about what is hidden.
+    ///
+    /// It can have been despawned since the end of the last tick.
+    pub fn entity(&self, client: ClientId, id: NetId) -> Option<Entity> {
+        let i = self.server.find(client).ok()?;
+        let place = self.server.viewers[i].place_of(id.0)?;
+        self.server.shown[place as usize].entity
     }
+}
+
+fn disconnect(world: &World, client: ClientId) {
+    let link = world.resource::<ServerLink>();
+    link.disconnect(client, "it sent something damaged");
 }
 
 /// Clients that one thread takes at a time. Fewer are not worth waking one.
 const TOGETHER: usize = 8;
 
 pub fn send(world: &mut World) {
-    let registry = world.resource::<Registry>().clone();
+    world.resource_scope(|world, registry: Mut<Registry>| {
+        world.resource_scope(|world, mut events: Mut<ToPlayers>| {
+            events.sort(&registry);
+            send_all(world, &registry, &events.waiting);
+            events.waiting.clear();
+        });
+    });
+}
+
+fn send_all(world: &mut World, registry: &Registry, events: &[Outgoing]) {
     let time = *world.resource::<TickTime>();
     let settings = *world.resource::<ServerSettings>();
     world.resource_scope(|world, mut server: Mut<Server>| {
-        server.collect(world, &registry, time.tick as u32);
+        server.collect(world, registry, time.tick as u32);
         let server = &mut *server;
         server.grid.build(&server.spots);
         for viewer in &mut server.viewers {
@@ -177,6 +199,7 @@ pub fn send(world: &mut World) {
             spots: &server.spots,
             grid: &server.grid,
             link: world.resource::<ServerLink>(),
+            events,
             tick: time.tick as u32,
             delta: time.delta.as_secs_f32(),
             bytes_per_second: settings.bytes_per_second as f32,
@@ -199,6 +222,46 @@ pub fn send(world: &mut World) {
 }
 
 impl Server {
+    /// Where a client is among the viewers, or would be.
+    fn find(&self, client: ClientId) -> Result<usize, usize> {
+        self.viewers.binary_search_by_key(&client, |v| v.client)
+    }
+
+    fn take(&mut self, world: &mut World, registry: &Registry, event: ServerEvent) {
+        match event {
+            ServerEvent::Joined(client, id) => {
+                let entity = world.spawn(Player { client, id }).id();
+                let (Ok(i) | Err(i)) = self.find(client);
+                let mut viewer = Viewer::new(client, id, entity);
+                // A second's worth, as for the others.
+                viewer.allow_commands(registry, 1.0);
+                self.viewers.insert(i, viewer);
+            }
+            ServerEvent::Left(client, _) => {
+                if let Ok(i) = self.find(client) {
+                    let viewer = self.viewers.remove(i);
+                    if let Ok(player) = world.get_entity_mut(viewer.entity) {
+                        player.despawn();
+                    }
+                }
+            }
+            ServerEvent::Datagram(client, bytes) => {
+                if let Ok(i) = self.find(client)
+                    && self.viewers[i].confirm(&bytes).is_err()
+                {
+                    disconnect(world, client);
+                }
+            }
+            ServerEvent::Message(client, bytes) => {
+                if let Ok(i) = self.find(client)
+                    && self.viewers[i].command(world, registry, &bytes).is_err()
+                {
+                    disconnect(world, client);
+                }
+            }
+        }
+    }
+
     /// Brings `shown` up to date with the world.
     fn collect(&mut self, world: &mut World, registry: &Registry, tick: u32) {
         let mut fresh = std::mem::take(&mut self.fresh);

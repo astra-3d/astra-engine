@@ -6,7 +6,7 @@ use ae_gem_net::{Bytes, ClientEvent, ClientLink};
 use astra_engine::prelude::*;
 
 use crate::registry::{Registry, check_kinds};
-use crate::viewer::{DESPAWN, SPAWN, UPDATE};
+use crate::viewer::{DESPAWN, EVENT, SPAWN, UPDATE};
 use crate::wire::{Damaged, Read, Reader, write_number};
 use crate::{NetId, Replicated};
 
@@ -71,7 +71,13 @@ impl Client {
 }
 
 pub fn receive(world: &mut World) {
-    let registry = world.resource::<Registry>().clone();
+    world.resource_scope(|world, registry: Mut<Registry>| receive_all(world, &registry));
+}
+
+fn receive_all(world: &mut World, registry: &Registry) {
+    for channel in &registry.events {
+        (channel.update)(world);
+    }
     world.resource_scope(|world, mut client: Mut<Client>| {
         world.resource_scope(|world, mut known: Mut<Known>| {
             while let Some(event) = world.resource_mut::<ClientLink>().receive() {
@@ -90,10 +96,10 @@ pub fn receive(world: &mut World) {
                     }
                     ClientEvent::Message(bytes) => {
                         client.messages += 1;
-                        message(world, &registry, &mut known, &bytes)
+                        message(world, registry, &mut known, &bytes)
                     }
                     ClientEvent::Datagram(bytes) => {
-                        datagram(world, &registry, &mut client, &mut known, &bytes)
+                        datagram(world, registry, &mut client, &mut known, &bytes)
                     }
                 };
                 if taken.is_err() {
@@ -152,6 +158,11 @@ fn entry(
             Ok(())
         }
         UPDATE => record(world, registry, known, from, tick),
+        EVENT => {
+            let index = from.number()? as usize;
+            let channel = registry.events.get(index).ok_or(Damaged)?;
+            (channel.read)(world, None, from)
+        }
         _ => Err(Damaged),
     }
 }

@@ -42,6 +42,39 @@
 //!
 //! [`Audience`] hides an entity from players who may not know of it.
 //!
+//! Players send commands, and rules on the server decide what becomes of them:
+//!
+//! ```
+//! # use ae_gem_replication::{FromPlayer, NetId, Player, Replicate, ReplicationGem};
+//! # use ae_gem_replication::{ReplicationSet, Sight, ToServer};
+//! # use astra_engine::prelude::*;
+//! # use serde::{Deserialize, Serialize};
+//! #[derive(Serialize, Deserialize)]
+//! struct Stop(NetId);
+//!
+//! #[derive(Component)]
+//! struct Owner(ae_gem_net::PlayerId);
+//!
+//! fn stop(mut orders: MessageReader<FromPlayer<Stop>>, sight: Sight, owners: Query<&Owner>) {
+//!     for order in orders.read() {
+//!         let Some(unit) = sight.entity(order.client, order.command.0) else {
+//!             continue;
+//!         };
+//!         if owners.get(unit).is_ok_and(|owner| owner.0 == order.id) {
+//!             // It is theirs, so it stops.
+//!         }
+//!     }
+//! }
+//!
+//! # let mut app = App::new();
+//! # app.add_gem(WorldGem).add_gem(ReplicationGem);
+//! // At most ten per second from each player.
+//! app.command::<Stop>("game/stop", 1, 10);
+//! app.add_systems(FixedUpdate, stop.after(ReplicationSet::Receive));
+//! # app.run_ticks(1)?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # Network
 //!
 //! This gem replicates [`Transform`] with [`Sector`], and what the game names. It persists
@@ -56,6 +89,7 @@
 
 mod client;
 mod grid;
+mod message;
 mod registry;
 mod server;
 mod viewer;
@@ -64,8 +98,10 @@ mod wire;
 use ae_gem_net::{ClientLink, ServerLink};
 use astra_engine::prelude::*;
 pub use client::Known;
+pub use message::{FromPlayer, FromServer, ToPlayers, ToServer};
 pub use registry::Replicate;
-pub use server::{Audience, Groups, Player, ServerSettings, Viewpoint};
+use serde::{Deserialize, Serialize};
+pub use server::{Audience, Groups, Player, ServerSettings, Sight, Viewpoint};
 
 /// Shows entities with [`Replicated`] to clients.
 #[derive(Clone, Copy, Debug, Default)]
@@ -95,6 +131,8 @@ impl Gem for ReplicationGem {
             .init_resource::<ServerSettings>()
             .init_resource::<client::Client>()
             .init_resource::<Known>()
+            .init_resource::<ToServer>()
+            .init_resource::<ToPlayers>()
             .add_systems(
                 FixedUpdate,
                 (
@@ -105,9 +143,12 @@ impl Gem for ReplicationGem {
             )
             .add_systems(
                 FixedLast,
-                server::send
-                    .run_if(resource_exists::<ServerLink>)
-                    .after(astra_engine::world::Settle)
+                (
+                    server::send
+                        .run_if(resource_exists::<ServerLink>)
+                        .after(astra_engine::world::Settle),
+                    message::send_commands,
+                )
                     .in_set(ReplicationSet::Send),
             );
     }
@@ -118,5 +159,8 @@ impl Gem for ReplicationGem {
 pub struct Replicated;
 
 /// Names an entity in the same way on the server and on its clients. It is never used again.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// Commands and events can contain it: use [`Sight`] on the server and [`Known`] on a client.
+#[derive(
+    Component, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 pub struct NetId(pub(crate) u32);
