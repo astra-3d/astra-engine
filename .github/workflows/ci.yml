@@ -8,10 +8,11 @@ on:
 permissions:
   contents: read
 
+# Work goes straight to main, so every commit gets a run of its own there. In a pull request
+# only the newest matters.
 concurrency:
-  group: ci-${{ github.ref }}
-  # Work goes straight to main, where a cancelled run would hide a failure.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
