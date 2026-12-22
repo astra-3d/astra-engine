@@ -1,0 +1,557 @@
+# Astra Engine
+
+Astra Engine is a 3D game engine in pure Rust for large, persistent, online worlds. It has a small core and a set of **gems**: optional packages such as water, terrain, multiplayer or audio that a project adds only when it needs them. Games are written in Rust, the same language as the engine. It builds natively for Windows, macOS and Linux. It is open source under MIT or Apache-2.0.
+
+It is a separate project from the games made with it. Nothing in this repository may know about a particular game.
+
+**Status:** planning. There is no code yet. Every number in this document is a target until a benchmark in this repository measures it.
+
+## Contents
+
+1. [Goals](#goals) and [non-goals](#non-goals)
+2. [Principles](#principles)
+3. [Architecture](#architecture)
+4. [Gems](#gems)
+5. [Gameplay code in Rust](#gameplay-code-in-rust)
+6. [Large worlds](#large-worlds)
+7. [Rendering](#rendering)
+8. [Multiplayer and servers](#multiplayer-and-servers)
+9. [Assets and tools](#assets-and-tools)
+10. [Performance](#performance)
+11. [Platforms](#platforms)
+12. [Testing](#testing)
+13. [Roadmap](#roadmap)
+14. [Risks](#risks)
+15. [Decision log](#decision-log)
+16. [Open items](#open-items)
+
+## Goals
+
+1. **Worlds without a fixed edge.** A world is a sparse set of sectors. New sectors can be created while the servers are running, and precision is the same at any distance from the origin.
+2. **Online from the start.** The server is authoritative, runs without a GPU or a window, and is built from the same gameplay crates as the client.
+3. **Outdoor scenes seen from above.** Wide views of terrain, forest, towns and sea, from a high camera down to close range, with no loading screen between them.
+4. **Pay only for what you use.** A gem that is not listed is not compiled, not shipped and costs nothing at run time.
+5. **Fast by design and kept fast.** Budgets are written down, measured by benchmarks and guarded against regressions.
+6. **One language.** Engine, gems, gameplay, server and tools are Rust. Shaders are WGSL.
+7. **Others can extend it.** A gem written outside this repository has the same access as one written inside it.
+
+## Non-goals
+
+- A visual scripting language or an embedded scripting language in the core.
+- Consoles and mobile. Nothing should make them impossible, but nothing is built for them.
+- The web, for now. [Platforms](#platforms) gives the reasons and the condition for looking again.
+- Photorealism that needs hardware ray tracing.
+- Ready-made art. Gems supply systems and data formats; trees, buildings, characters and textures belong to the project.
+- Matchmaking, accounts, payments and chat services. The engine provides the points where they connect.
+
+## Principles
+
+1. **The core is what every game needs.** Something belongs in the core only if a headless server and a full client both need it, or if several gems cannot work without sharing it. Everything else is a gem.
+2. **Our gems get no private doors.** Gems in this repository use only public API. If one needs an internal, the API is missing something.
+3. **The server never sees the GPU.** Simulation crates cannot depend on rendering, windowing or audio. A test enforces it.
+4. **Cost follows change.** What does not move, change or become visible should cost next to nothing on the CPU and send nothing over the network.
+5. **The GPU decides what to draw.** The CPU describes the scene once and then sends changes. Culling and level of detail run in compute.
+6. **No hitches.** Loading, decoding, generation and pipeline creation never block a frame. A steady 60 frames per second is worth more than a higher average with spikes.
+7. **Never trust the client.** The server validates every command and sends a client only what that player is allowed to know.
+8. **Data survives code.** Saved worlds and assets carry versions, and there is a tested way forward from every released version.
+9. **Claims need proof.** A performance claim names the benchmark, the machine and the settings.
+
+## Architecture
+
+### Layers
+
+A crate may depend only on layers above it in this table. A test reads the Cargo metadata and enforces it.
+
+| Layer | Crate | Owns | Server |
+|---|---|---|---|
+| 1 | `ae-core` | Ids, world coordinates, time, tasks, configuration, logging, profiling scopes | yes |
+| 2 | `ae-ecs` | Entities, components, systems, type registry, change detection | yes |
+| 3 | `ae-app` | `App`, the `Gem` trait, schedules, fixed tick, run loop, headless runner | yes |
+| 4 | `ae-asset` | Handles, asynchronous loading, packs, hot reload | yes |
+| 4 | `ae-world` | Sectors, streaming, spatial index, hierarchy and transforms | yes |
+| 5 | `ae-platform` | Windows, input devices, gamepads, display settings | no |
+| 5 | `ae-render` | GPU device, render graph, GPU scene, materials, lights, cameras, post-processing | no |
+| 6 | `gems/*` | Optional features, see [Gems](#gems) | per crate |
+| 7 | `astra-engine` | Facade: re-exports and preset gem groups | both |
+| 8 | `ae-pipeline`, `ae-cli`, `ae-editor` | Asset compiler, command line, editor | tools |
+
+The prefix is `ae-` because the Astra GUI framework already uses `astra-core`, `astra-render` and similar names, and both sets can appear in one dependency tree.
+
+### Entity component system
+
+The engine uses `bevy_ecs` on its own, without the rest of Bevy, re-exported through `ae-ecs`.
+
+- It provides fast archetype storage, parallel scheduling, change detection, relationships and reflection. Writing an equivalent would delay everything that makes this engine different.
+- Checked on 2026-12-22: version 0.20.1, MIT or Apache-2.0. With default features off and multithreading on, it resolves to fewer than 70 packages, none of them Bevy's renderer or application layer.
+- The cost is that Bevy makes breaking releases regularly. The version is pinned, upgraded deliberately, and never during a milestone.
+- Gameplay code imports from `ae-ecs`, so most upgrades stay in one crate. This is not a full abstraction: the query and system API is Bevy's.
+
+### Frame and tick
+
+Simulation and rendering are separate.
+
+- **Simulation** runs at a fixed rate, 20 ticks per second by default. A project can choose another rate.
+- **Rendering** runs at the display rate and interpolates between the last two ticks.
+- **Extraction** copies changed render data from the simulation to the render world. Rendering frame *N* overlaps with simulating frame *N + 1*.
+- **Background work** such as decoding, meshing and path finding runs on a task pool with priorities and a time budget per frame.
+
+A server runs the same schedule without the last three render stages: extraction, preparation and drawing.
+
+### External dependencies
+
+A dependency is added in the milestone that needs it, with `cargo add`, and its reason goes in the decision log. Current candidates:
+
+| Need | Candidate | Note |
+|---|---|---|
+| GPU | `wgpu` 31 | Metal, Direct3D 12, Vulkan. Must match Astra's version, see [Tools](#editor) |
+| Windowing | `winit` | Astra uses 0.30; 0.31 is in beta |
+| Math | `glam` | |
+| ECS | `bevy_ecs` 0.20 | See above |
+| Transport | `quinn` | QUIC |
+| Physics | `rapier3d` | Only inside the physics gem |
+| Audio | `kira` | Only inside the audio gem |
+| Mesh processing | `meshopt` | Only in the asset compiler |
+| Embedded storage | `redb` | Development and single-server worlds |
+| Server storage | PostgreSQL through `sqlx` | Production worlds |
+
+## Gems
+
+A gem is a package that adds a feature to a project: systems, components, render passes, asset types, editor panels, or any mix of these. The idea comes from O3DE. The mechanism is different, because Cargo already does most of the work.
+
+| | O3DE | Astra Engine |
+|---|---|---|
+| A gem is | A folder with `gem.json` and CMake targets | One to three Cargo crates in a folder |
+| Enabled by | Project configuration | A line in `Cargo.toml` and a line in the `App` |
+| Dependencies | `gem.json` and `CMakeLists.txt` | `Cargo.toml` |
+| Loaded as | Dynamic libraries, or static in a monolithic build | Always linked statically |
+
+Rust has no stable binary interface, so gems are distributed as source. In return, calls into gems can be inlined and unused code is removed at link time.
+
+### Shape
+
+```
+gems/water/
+├── shared/     ae-gem-water          components, settings, wave function; runs on a server
+├── client/     ae-gem-water-client   render passes, shaders
+└── editor/     ae-gem-water-editor   panels and tools
+```
+
+A gem has only the crates it needs. Sides are separate crates and not Cargo features. Cargo merges features across everything built together, so a feature named `client` could silently pull the renderer into a server.
+
+### Contract
+
+This is the intended shape, not final API:
+
+```rust
+pub struct WaterGem {
+    pub quality: WaterQuality,
+}
+
+impl Gem for WaterGem {
+    fn info(&self) -> GemInfo {
+        gem_info!() // name and version from Cargo.toml
+    }
+
+    fn requires(&self, needs: &mut Requirements) {
+        needs.gem::<TerrainGem>();
+    }
+
+    fn build(&self, app: &mut App) {
+        app.register::<WaterBody>()
+            .add_systems(FixedUpdate, update_waves);
+    }
+}
+```
+
+A project chooses its gems in code. The compiler checks that they exist, and the application checks requirements at start:
+
+```rust
+fn main() -> AppExit {
+    App::new()
+        .add_gems(CoreClient)
+        .add_gem(TerrainGem::default())
+        .add_gem(WaterGem { quality: WaterQuality::High })
+        .add_gem(MyOwnGem)
+        .run()
+}
+```
+
+Rules for every gem:
+
+1. **Missing requirements are reported at start**, all together, with the line to add for each.
+2. **Order does not matter.** The application sorts gems by their requirements before building them.
+3. **Gems share types, not internals.** A gem may use the shared crate of another gem. Optional cooperation sits behind a Cargo feature in the gem that wants it.
+4. **Render passes attach to named points** in the render graph, such as "after opaque". A gem never edits another gem's pass.
+5. **Costs are visible.** The engine wraps each gem's systems and passes in a profiler scope, so the profiler shows time per gem without extra work by its author.
+6. **A gem states its network behaviour.** Components that replicate or persist say so where they are registered.
+
+Gems are native code with the full rights of the program. They are not sandboxed, and the documentation must say so wherever it describes installing one.
+
+### Planned gems
+
+| Gem | Provides | Milestone |
+|---|---|---|
+| `terrain` | Height-field terrain, material layers from masks, holes, import from Astra Terrain | M2 |
+| `net` | QUIC transport, sessions, channels, protocol versions | M3 |
+| `replication` | Entity replication, areas of interest, interpolation, prediction | M3 |
+| `atmosphere` | Sky, sun, fog, clouds and cloud shadows, time of day | M4 |
+| `water` | Open sea, shores, foam, rivers, wakes, buoyancy queries | M4 |
+| `vegetation` | Dense trees and grass, wind, impostors | M5 |
+| `animation` | Skeletal animation, blending, cheap crowds | M5 |
+| `navigation` | Path finding on tiles and in open water, group movement, avoidance | M5 |
+| `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
+| `persistence` | Durable world state, journal, migrations | M6 |
+| `worldgen` | Creating sectors at run time from a project's generator | M6 |
+| `ui` | Game interface drawn with Astra, and labels attached to world positions | M7 |
+| `audio` | Positional sound, music, mixing | M7 |
+| `particles` | GPU particles and decals | M7 |
+| `physics` | Rigid bodies and collision through Rapier | when a project needs it |
+| `cluster` | One world across several server processes | M9 |
+
+Ray casts, overlap tests and picking are in `ae-world`, so a project that needs only these does not need the physics gem.
+
+### Tools for gem authors
+
+- `ae gem new <name>` creates a gem with an example, a test and a benchmark.
+- `ae gem check` verifies the rules above, that the shared crate builds without the renderer, and that the gem builds alone.
+- A template repository shows a gem maintained outside this one.
+
+Gems can come from crates.io, a Git repository or a local folder. A gem states the engine versions it supports through its ordinary Cargo dependency.
+
+## Gameplay code in Rust
+
+Gameplay is ordinary Rust: components are structs and systems are functions.
+
+```rust
+#[derive(Component, Replicate, Persist)]
+struct Health(u32);
+
+fn regenerate(mut query: Query<&mut Health, With<Resting>>) {
+    for mut health in &mut query {
+        health.0 = (health.0 + 1).min(100);
+    }
+}
+```
+
+The known weakness of Rust here is waiting for the compiler. There are three answers, from fastest to slowest:
+
+1. **Data reload.** Numbers, materials, shaders, scenes and tuning tables are assets. Changing one needs no compiler.
+2. **Function hot patching** in development builds. The candidate is `subsecond`, whose documentation lists Windows, macOS and Linux. It has two limits that shape the design: it patches only the crate containing `main.rs`, and it cannot change the layout of a struct. M1 tests whether it is good enough.
+3. **Restart with state.** When a patch is impossible, the engine saves the session, rebuilds, starts again and restores the scene and camera.
+
+Shipped builds contain no patching code. Sandboxed player mods, if a project wants them, would be a WebAssembly gem and not a second official way to write gameplay.
+
+## Large worlds
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| **World** | A sparse map from sector coordinates to sectors. It has no size. |
+| **Region** | A group of sectors owned by one server process at a time. The unit of authority. |
+| **Sector** | A square of the world, 1,024 m by default. The unit of streaming, generation and storage. |
+| **Tile** | A cell of the gameplay grid in a sector, for placement, ownership and path finding. Its size is set by the project. |
+| **Patch** | A piece of terrain mesh. Its size on the ground depends on the distance to the camera. |
+
+Tiles are for rules and patches are for drawing. They are kept apart so that a project can change its grid without touching how the ground looks.
+
+### Position
+
+A position is a sector coordinate, two `i32`, plus an `f32` offset in metres within the sector. The camera's sector is the origin for rendering, so the GPU always works with small numbers.
+
+- With 1,024 m sectors, an offset has a precision better than 0.1 mm everywhere.
+- The range is over four billion kilometres along each axis. A world will run out of storage first.
+- Types keep a world position and a local offset apart, so mixing them does not compile.
+
+### Growing while running
+
+A sector is in one of four states:
+
+```
+absent ──▶ generating ──▶ live ◀──▶ dormant
+```
+
+- **Absent** sectors cost nothing. They do not exist in memory or storage.
+- **Generating** runs in the background on the server. The project supplies the generator and decides where and when the world grows.
+- **Live** sectors are simulated because someone or something is active there.
+- **Dormant** sectors are saved and unloaded. Scheduled events can wake them.
+
+**Generated land is frozen.** The result is stored as an asset and clients download it. Clients do not generate it again from a seed, for two reasons: floating-point results can differ between platforms, and an improved generator must not change land that already exists.
+
+### Simulating a world that is mostly idle
+
+A persistent world has far more content than activity. Three tools keep its cost tied to the activity:
+
+- **Rates by formula.** A stock that grows at a constant rate is stored as amount, rate and time. It is computed when read and needs no tick.
+- **Scheduled events.** Completions and arrivals sit in a durable queue ordered by time.
+- **Simulation tiers.** Sectors that are observed or contested run at the full rate, and others at a lower rate or not at all. Systems declare which tiers they run in.
+
+### Streaming on the client
+
+Sectors load by distance, camera direction and speed, coarse data first. The coarsest level of the visible world is always resident, so a fast zoom or jump never shows a hole. Memory has fixed budgets per category and evicts by priority.
+
+## Rendering
+
+### Approach
+
+- **API:** `wgpu`, with WGSL shaders.
+- **Shading:** clustered forward with a depth prepass. One lighting path serves opaque, transparent and water surfaces, and its bandwidth use suits Apple's tile-based GPUs. M5 compares it with a visibility buffer in the dense scenes before the choice becomes final.
+- **GPU scene:** instances, materials and meshes stay in GPU buffers. The CPU uploads only changes.
+- **Culling:** compute shaders test instances and mesh clusters against the frustum and the previous frame's depth, then select a level of detail and write indirect draws.
+- **Render graph:** passes declare what they read and write. The graph orders them, reuses memory between them and drops those whose output nobody uses.
+
+What `wgpu` 31.0.1 allows, read from its source on 2026-12-22:
+
+| Capability | Vulkan | Direct3D 12 | Metal | Consequence |
+|---|---|---|---|---|
+| Multi-draw with a fixed count | yes | yes | native from 512 draws, a loop below that | The main path. Culled draws get zero instances. |
+| Multi-draw with a GPU count | yes | yes | no | Used only as an optimisation |
+| Texture binding arrays | yes | yes | yes | Materials can use shared texture tables |
+| Partially filled binding arrays | yes | yes | not listed | Fill empty slots with a placeholder |
+| Mesh shaders | experimental | passthrough shaders only | passthrough shaders only | Not used |
+
+### Features
+
+| Area | Planned |
+|---|---|
+| Camera | Perspective, high strategic view and free view; smooth zoom across the whole range; edge and drag panning; following a target; limits set by the project |
+| Level of detail | Continuous terrain detail, automatic mesh levels, impostors for distant objects, no visible popping |
+| Lighting | Sun and moon, many small lights through clusters, sky light, image-based reflections |
+| Shadows | Cascades fitted to a high camera, distant cascades cached and refreshed only when something changes |
+| Atmosphere | Sky scattering, height and distance fog, cloud shadows, time of day |
+| Water | Waves, depth colour, refraction, shore foam, wakes, and a cheap distant version |
+| Post-processing | Exposure, bloom, tone mapping, colour grading, ambient occlusion, temporal anti-aliasing, sharpening; later upscaling and depth of field |
+| Overlays | Outlines, selection rings, paths, range areas and territory colours that follow the ground |
+| Picking | Exact object and ground position under the pointer |
+
+**Quality levels** scale resolution, shadow detail, vegetation density and effects. They never change what a player can see for the purposes of the rules.
+
+**Pipeline creation** can stall a frame. Each project therefore keeps a list of the pipelines it uses, and the engine prepares them during loading. A pipeline created during play is logged as a defect.
+
+## Multiplayer and servers
+
+### Model
+
+The server owns the state. Clients send **commands**, such as "move this unit there", and receive **state**. The engine does not use deterministic lockstep: it would require identical results on every platform, make joining a running world slow, and give every client the entire state.
+
+| Step | What happens |
+|---|---|
+| Command | The client sends an intent with a sequence number |
+| Validate | The server checks rights, limits and rules, and rejects or accepts |
+| Simulate | The command takes effect in a tick |
+| Select | Each client's area of interest and permissions decide which entities it may know |
+| Send | Changes are packed by priority into that client's bandwidth budget |
+| Show | The client interpolates; components marked for it are predicted and corrected |
+
+### Transport
+
+QUIC, through `quinn`. It gives encryption, reliable ordered streams and unreliable datagrams on one connection, and connections can survive a change of network address. Commands and important events use streams. Frequent state uses datagrams.
+
+The handshake compares protocol versions and a hash of the replicated types. Mismatched builds are refused with a clear message.
+
+### Areas of interest
+
+Interest follows sectors, distance and the project's own rules, such as fog of war. An entity a player may not see is never sent, so a modified client cannot reveal it. Distant entities update less often, and large distant groups can be replaced with a summary.
+
+### One world on many machines
+
+Authority belongs to regions, and code is written for this from M3, long before M9 spreads regions over processes:
+
+- Each region is its own ECS world. A process can host many and run them in parallel.
+- Regions communicate only through messages, even in the same process.
+- Entities near a border are mirrored, read-only, in the neighbouring region.
+- An entity crosses a border through a transfer that a crash can neither lose nor duplicate.
+- A directory records which process owns each region. Regions can move, for balance or before maintenance.
+
+### Durability
+
+- Components marked `Persist` are saved. Everything else can be rebuilt.
+- Important changes go to a journal before the client is told they succeeded. Snapshots keep recovery short.
+- Changes that must happen together, such as a trade, are one transaction.
+- Saved types have versions and migrations. Tests load data from every released version.
+- Storage sits behind a trait, with `redb` for development and PostgreSQL for production.
+
+### Security and operation
+
+- Rate limits per connection and per command type.
+- Identity is a token checked by code the project provides.
+- Decoders for network data are fuzzed.
+- Metrics, structured logs, a health check and a clean shutdown that saves are part of the headless runner.
+- Load-test clients are part of the `net` gem, so a project can test its server with many simulated players.
+
+## Assets and tools
+
+### Asset pipeline
+
+Source files are compiled into fast-loading packs and are never read by a shipped game.
+
+| Source | Becomes |
+|---|---|
+| glTF 2.0 | Optimised meshes with levels of detail, skeletons, animations, materials |
+| PNG, TIFF, EXR | GPU-compressed textures with mipmaps |
+| Astra Terrain export | Terrain sectors with height and material data |
+| WGSL | Checked shaders with their variants |
+| WAV, FLAC, OGG | Streamable audio |
+| Text scenes and tables | Binary scenes and tables |
+
+Outputs are addressed by the hash of their content. Unchanged inputs are not compiled again, packs share identical data, and a client can download only what it is missing. The same mechanism delivers sectors created while the game is running.
+
+### Terrain from Astra Terrain
+
+[Astra Terrain](https://github.com/astra-3d/astra-terrain) already exports tiles for other engines: 16-bit heights, 8-bit masks for ground types, objects as CSV, and a JSON manifest that gives each tile's corner. The `terrain` gem will read that format directly. It takes the land and its masks. Materials, trees, walls and buildings remain the project's choice.
+
+### Editor
+
+The editor is an application built with the [Astra](https://github.com/astra-3d/astra) GUI framework. It is a **library that each project builds into its own editor program**, together with that project's gems. The editor therefore knows the project's component types without loading foreign binaries, and gems add panels through the same `Gem` contract.
+
+First version: scene view, entity tree, properties generated from types, asset browser, terrain and object placement, running the game inside the editor, undo for everything, and a profiler view.
+
+Astra and the engine share one GPU device, so they must use the same `wgpu` version. The two projects upgrade together.
+
+### Command line
+
+| Command | Purpose |
+|---|---|
+| `ae new` | Create a project with client, server and shared crates |
+| `ae run` | Build and run the client, the server or both |
+| `ae cook` | Compile assets |
+| `ae gem` | Create and check gems |
+| `ae bench` | Run benchmarks and compare them with a baseline |
+| `ae package` | Produce distributable builds |
+
+## Performance
+
+### Reference machines
+
+| Role | Machine |
+|---|---|
+| Development | Apple M1 Pro, 16 GB, macOS |
+| Typical player | To be chosen: Windows PC with a mid-range GPU |
+| Minimum | To be chosen: six-year-old PC with 8 GB of memory |
+| Server | To be chosen: Linux, 8 cores |
+
+### Targets
+
+All of these are targets. None has been measured.
+
+| Benchmark | Content | Target |
+|---|---|---|
+| `overland` | High view, 200,000 trees, 2,000 buildings, 5,000 animated units, 500 lights | 60 fps at 2560 × 1440 on the M1 Pro; CPU at most 6 ms and GPU at most 12 ms, 99th percentile |
+| `open-water` | Water to the horizon, 200 objects with wakes, broken coastlines | Same as above |
+| `flight` | Crossing sectors at high speed, then a full zoom in and out | No frame over 20 ms, no visible holes |
+| `idle-scene` | A large scene in which nothing changes | CPU at most 1.5 ms per frame |
+| `client-memory` | `overland` after 30 minutes | At most 3 GB in total, no growth |
+| `server-tick` | 10,000 moving entities, 500 connected clients, 8 cores | 99th percentile at most 25 ms of a 50 ms tick |
+| `server-dormant` | 100,000 stored sectors, 100 live | Cost follows the live sectors, within 10% |
+| `bandwidth` | One client in a busy area | Average at most 32 KB/s |
+| `empty-app` | Core only, no gems | Size and start time recorded; a new unused gem changes neither |
+
+### How it stays fast
+
+1. **A benchmark comes with the feature**, in the same milestone.
+2. **Regressions fail.** `ae bench` compares with a stored baseline on a fixed machine. Shared CI runners are too variable for timing, so they check counts instead: draws, uploads, allocations and bytes sent.
+3. **No allocation in a steady frame or tick.** A test counts them.
+4. **Profiling is always available** in development builds, on the CPU and GPU, per gem.
+5. **Optimise what the profiler shows.** A change made for speed records the before and after figures.
+
+## Platforms
+
+| Platform | Graphics | Role |
+|---|---|---|
+| Windows 10 and 11, x86-64 | Direct3D 12, Vulkan | Client, server, editor |
+| macOS on Apple silicon | Metal | Client, server, editor |
+| Linux, x86-64 | Vulkan, on Wayland and X11 | Client, server, editor |
+| Linux, ARM64 | none | Server |
+
+Continuous integration builds and tests all three systems from M0. "Supported" means that someone has also run a windowed build there. Compiling is not enough.
+
+### The web
+
+The web is not a target. The renderer depends on texture binding arrays, which `wgpu` marks as native only. Browsers offer no raw QUIC or UDP sockets, so the transport would need a WebTransport version. Memory limits and threading rules in browsers also work against large streamed worlds. WebGPU support is wide on Windows and macOS, but on Linux it still depends on the browser and GPU.
+
+Supporting it would mean a second, reduced renderer. The question can be reopened after M8 if a project needs it. A small companion page, such as a map or account view, does not need the engine at all.
+
+## Testing
+
+- **Unit tests** for rules, coordinates, codecs and graph ordering, without a GPU.
+- **Headless application tests** that run ticks and inspect the world.
+- **Image tests** that render offscreen and compare with approved pictures, with a tolerance per GPU family.
+- **Network tests** with simulated delay, loss, reordering and reconnection.
+- **Crash tests** that stop a server at random points and check that nothing was lost or duplicated.
+- **Long runs** that watch memory, tick time and storage growth.
+- **Layering tests** for the crate table and for a server build free of GPU, window and audio crates.
+
+Before a commit: `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` must pass. Unsafe code is denied across the workspace; a module that needs it opts in and explains each block.
+
+## Roadmap
+
+Each milestone ends with something that runs, and is done when its proof holds. The riskiest parts, large coordinates and networking, come before visual polish.
+
+| | Milestone | Contents | Done when |
+|---|---|---|---|
+| **M0** | Foundations | Workspace, CI on three systems, core, ECS, `App` and `Gem`, headless runner, layering tests, `ae new` | A headless app runs with one gem from this repository and one from outside it, and leaving a gem out leaves no trace in the binary |
+| **M1** | First light | Window, input, render graph, GPU scene, glTF, materials, sun, GPU culling, hot-patching trial | 100,000 instances of a few meshes are culled and drawn by the GPU on all three systems |
+| **M2** | Large world | Sector coordinates, streaming, terrain gem, Astra Terrain import, strategic camera, picking | `flight` passes, and a scene looks identical at the origin and a million kilometres away |
+| **M3** | Online | Net and replication gems, commands, areas of interest, regions as separate worlds, load-test clients | Two players and 500 simulated clients share a world on a Linux server with 100 ms delay and 2% loss |
+| **M4** | Outdoors | Shadows, atmosphere, water, ambient occlusion, anti-aliasing, post-processing | `open-water` meets its target on the M1 Pro |
+| **M5** | Density | Vegetation, impostors, animation and crowds, navigation, roads | `overland` meets its target, and the shading choice is confirmed or changed |
+| **M6** | Persistence | Persistence and worldgen gems, simulation tiers, scheduled events, migrations | A world grows by 1,000 sectors while running, the server is killed at random, and nothing is lost |
+| **M7** | Complete game layer | UI, audio, particles, overlays, settings, input mapping | A sample project has menus, sound, effects and a playable loop, using public API only |
+| **M8** | Editor | Editor library, scene editing, properties, placement, play in editor | Someone who did not write it builds the sample scene from nothing |
+| **M9** | Cluster | Regions over many processes, transfer, balancing, rolling restart | Regions move between machines during a load test with no lost or duplicated entity |
+| **M10** | First release | Packaging, signing, crash reports, guides, stable gem contract | A project outside this repository ships builds for all three systems |
+
+A game can start on the engine after **M3**, and its needs should then set priorities within the later milestones. The editor comes late on purpose: until M8, scenes are text files with hot reload, and Astra Terrain covers land.
+
+The sample project in M7 is a small neutral demonstration. It is not a real game and shares no code with one.
+
+## Risks
+
+| Risk | Answer |
+|---|---|
+| The scope is very large for a small team | Milestones that each run; gems that can wait; existing crates wherever they are good enough |
+| An engine built with no game shapes itself around guesses | A real project starts after M3, and its needs enter as generic requirements |
+| `bevy_ecs` changes break gameplay code | Pinned version, one re-exporting crate, upgrades between milestones |
+| `wgpu` lacks a feature on one system | The table above is checked again on every upgrade; the design avoids experimental features |
+| Rust compile times slow gameplay work | Data reload, hot patching, small crates; rebuild time is a tracked benchmark |
+| Moving regions between machines comes too late to fix | Regions are separate worlds with messages from M3 |
+| Astra and the engine drift apart on `wgpu` | Joint upgrades, and a CI build of the editor against Astra's main branch |
+| Windows and Linux are found broken late | CI from M0, and windowed checks on real machines in every milestone from M1 |
+
+## Decision log
+
+"Required" entries come from the project brief. "Proposed" entries were chosen while writing this document and wait for confirmation. "Confirmed" entries were proposals that have been accepted.
+
+| Date | Status | Decision | Why |
+|---|---|---|---|
+| 2026-12-22 | Required | Separate repository from any game | The engine has to serve more than one project |
+| 2026-12-22 | Required | Gameplay is written in Rust | One language from engine to rules |
+| 2026-12-22 | Required | Windows, macOS and Linux | The target is PC |
+| 2026-12-22 | Required | Optional features are gems, and others can write them | Light games, and growth outside this repository |
+| 2026-12-22 | Proposed | Gems are statically linked Cargo crates | Rust has no stable binary interface; Cargo already resolves versions; unused gems cost nothing |
+| 2026-12-22 | Proposed | Client, shared and editor parts are separate crates, not features | Cargo merges features, which could bring the renderer into a server |
+| 2026-12-22 | Confirmed | Use `bevy_ecs`, not our own ECS and not all of Bevy | Mature and usable alone; the renderer, world and network model are where this engine differs |
+| 2026-12-22 | Confirmed | Fully open source, under MIT or Apache-2.0 | The same terms as Astra; anyone can use the engine and write gems for it |
+| 2026-12-22 | Proposed | `wgpu` for graphics | One API over three systems, and already used by Astra |
+| 2026-12-22 | Proposed | Clustered forward shading | One path for all surfaces; suits tile-based GPUs; reviewed in M5 |
+| 2026-12-22 | Proposed | Authoritative server with replicated state, not lockstep | Persistent worlds, late joining, hidden information |
+| 2026-12-22 | Proposed | QUIC transport | Encryption, streams and datagrams in one maintained library |
+| 2026-12-22 | Proposed | Integer sectors with `f32` offsets, not `f64` positions | Constant precision, compact on the GPU and the network, matches streaming |
+| 2026-12-22 | Proposed | Generated land is stored, not regenerated on clients | Platforms can differ, and old land must not change |
+| 2026-12-22 | Proposed | The editor is a library built with Astra | It knows the project's types, and it proves Astra |
+| 2026-12-22 | Proposed | No web target | A second renderer and transport would be needed |
+
+## Open items
+
+**To decide**
+
+- **Machines.** Choose the typical, minimum and server machines, and get access to a Windows and a Linux PC for windowed tests.
+- **Names.** Check that `astra-engine` and the `ae-` crate names are free on crates.io before anything is published.
+- **Intel Macs.** They are left out above. Confirm that this is acceptable.
+
+**To find out**
+
+- **Drawing Astra over a game.** Astra's renderer accepts an outside device and target, but its pass always clears the target first. The `ui` gem needs an option to keep the existing picture. This is a small change in Astra, needed by M7.
+- **Astra Terrain as a library.** It is an application today. Using its nodes to generate land on a server would need its evaluation split into a crate without a window. Decide before M6.
+- **Hot patching.** Test `subsecond` with gameplay in separate crates, given that it patches only the main one.
+- **Shader modules.** WGSL has no imports of its own. Choose a way to share code between gems' shaders in M1.
