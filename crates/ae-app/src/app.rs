@@ -22,6 +22,29 @@ pub struct Startup;
 #[derive(ScheduleLabel, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FixedUpdate;
 
+/// Runs every frame, after the ticks that were due. Only applications with a window have
+/// frames. Read input and move cameras here; rules belong in [`FixedUpdate`].
+#[derive(ScheduleLabel, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Update;
+
+/// Runs every frame after [`Update`], and draws. Systems here must not change the
+/// simulation.
+#[derive(ScheduleLabel, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Render;
+
+/// The frame that is running.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct FrameTime {
+    /// The number of the frame, starting with 1.
+    pub frame: u64,
+    /// Real time since the previous frame.
+    pub delta: Duration,
+    /// How far real time is between the last tick and the next, from 0 up to 1.
+    pub fraction: f32,
+}
+
+type Runner = Box<dyn FnOnce(&mut App) -> AppExit + Send + Sync>;
+
 /// The tick that is running.
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct TickTime {
@@ -54,6 +77,10 @@ pub struct App {
     started: bool,
     rate: TickRate,
     time_gems: bool,
+    clock: FixedClock,
+    runner: Option<Runner>,
+    /// Ticks left before [`run`](App::run) ends by itself.
+    tick_limit: u64,
 }
 
 impl Default for App {
@@ -74,6 +101,7 @@ impl App {
         world.init_resource::<Schedules>();
         world.init_resource::<ExitRequest>();
         world.init_resource::<TickStats>();
+        world.init_resource::<FrameTime>();
         let rate = TickRate::default();
         world.insert_resource(TickTime {
             tick: 0,
@@ -86,10 +114,15 @@ impl App {
             started: false,
             rate,
             time_gems: cfg!(debug_assertions),
+            clock: FixedClock::new(rate),
+            runner: None,
+            tick_limit: u64::MAX,
         };
-        // Both exist from the start, so running them needs no check.
+        // These exist from the start, so running them needs no check.
         app.schedule(Startup);
         app.schedule(FixedUpdate);
+        app.schedule(Update);
+        app.schedule(Render);
         app
     }
 
@@ -132,7 +165,19 @@ impl App {
     /// Sets how many ticks run per second.
     pub fn set_tick_rate(&mut self, rate: TickRate) -> &mut Self {
         self.rate = rate;
+        self.clock = FixedClock::new(rate);
         self.world.resource_mut::<TickTime>().delta = rate.period();
+        self
+    }
+
+    /// Replaces the loop that [`run`](Self::run) uses. A gem that opens a window does this,
+    /// because the system's event loop has to be in charge. The runner calls
+    /// [`frame`](Self::frame). The last one set wins.
+    pub fn set_runner(
+        &mut self,
+        runner: impl FnOnce(&mut App) -> AppExit + Send + Sync + 'static,
+    ) -> &mut Self {
+        self.runner = Some(Box::new(runner));
         self
     }
 
@@ -217,8 +262,8 @@ impl App {
         Ok(self.exit_requested())
     }
 
-    /// Runs in real time, without a window, until a system asks to exit through
-    /// [`ExitRequest`].
+    /// Runs in real time until a system asks to exit through [`ExitRequest`]. Without a
+    /// gem that sets a runner there is no window, and only ticks run.
     ///
     /// Problems with the gems are printed and end the application with an error. The
     /// environment variable `AE_EXIT_AFTER_TICKS` ends it after that many ticks, for smoke
@@ -240,41 +285,62 @@ impl App {
             return AppExit::ERROR;
         }
         log::info!(rate = %self.rate, gems = self.gems().len(), "running");
-        self.run_in_real_time(limit)
-    }
-
-    fn run_in_real_time(&mut self, limit: u64) -> AppExit {
-        let mut clock = FixedClock::new(self.rate);
+        self.tick_limit = limit;
+        if let Some(runner) = self.runner.take() {
+            return runner(self);
+        }
         let mut before = Instant::now();
-        let mut done = 0;
         loop {
             let now = Instant::now();
-            let due = clock.advance(now - before);
-            before = now;
-            let dropped = clock.dropped();
-            let mut stats = self.world.resource_mut::<TickStats>();
-            if stats.dropped != dropped {
-                log::warn!(ticks = dropped - stats.dropped, "too slow, skipped ticks");
-                stats.dropped = dropped;
-            }
-            for _ in 0..due {
-                if done == limit {
-                    break;
-                }
-                self.tick();
-                done += 1;
-                if self.exit_requested().is_some() {
-                    break;
-                }
-            }
-            if let Some(exit) = self.exit_requested() {
+            if let Some(exit) = self.advance(now - before) {
                 return exit;
             }
-            if done == limit {
-                return AppExit::Success;
-            }
-            thread::sleep(clock.until_next().saturating_sub(before.elapsed()));
+            before = now;
+            thread::sleep(self.clock.until_next().saturating_sub(before.elapsed()));
         }
+    }
+
+    /// Runs one frame: the ticks that are due after `elapsed` real time, then [`Update`]
+    /// and [`Render`]. Returns the exit once a system has asked for it. For runners.
+    ///
+    /// # Panics
+    ///
+    /// If the application has not started. Runners are only called after that.
+    pub fn frame(&mut self, elapsed: Duration) -> Option<AppExit> {
+        assert!(self.started, "the application has not started");
+        if let Some(exit) = self.advance(elapsed) {
+            return Some(exit);
+        }
+        let mut time = self.world.resource_mut::<FrameTime>();
+        time.frame += 1;
+        time.delta = elapsed;
+        time.fraction = self.clock.fraction();
+        self.world.run_schedule(Update);
+        self.world.run_schedule(Render);
+        self.exit_requested()
+    }
+
+    /// Runs the ticks that are due.
+    fn advance(&mut self, elapsed: Duration) -> Option<AppExit> {
+        let due = self.clock.advance(elapsed);
+        let dropped = self.clock.dropped();
+        let mut stats = self.world.resource_mut::<TickStats>();
+        if stats.dropped != dropped {
+            log::warn!(ticks = dropped - stats.dropped, "too slow, skipped ticks");
+            stats.dropped = dropped;
+        }
+        for _ in 0..due {
+            if self.tick_limit == 0 {
+                break;
+            }
+            self.tick_limit -= 1;
+            self.tick();
+            if self.exit_requested().is_some() {
+                break;
+            }
+        }
+        self.exit_requested()
+            .or((self.tick_limit == 0).then_some(AppExit::Success))
     }
 
     fn start(&mut self) -> Result<(), GemErrors> {

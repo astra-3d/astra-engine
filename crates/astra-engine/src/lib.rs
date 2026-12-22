@@ -38,8 +38,8 @@ pub use ae_ecs as ecs;
 /// What games and gems usually need.
 pub mod prelude {
     pub use ae_app::{
-        App, AppExit, ExitRequest, FixedUpdate, Gem, GemInfo, GemTimes, Requirements, Startup,
-        TickStats, TickTime, gem_info,
+        App, AppExit, ExitRequest, FixedUpdate, FrameTime, Gem, GemInfo, GemTimes, Render,
+        Requirements, Startup, TickStats, TickTime, Update, gem_info,
     };
     pub use ae_core::log;
     pub use ae_core::time::TickRate;

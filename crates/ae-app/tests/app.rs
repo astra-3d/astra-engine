@@ -180,3 +180,29 @@ fn a_system_can_spread_over_threads() {
     let sum: u32 = query.iter(app.world()).map(|n| n.0).sum();
     assert_eq!(sum, (0..10_000).sum::<u32>() + 20_000);
 }
+
+#[test]
+fn a_frame_runs_the_ticks_that_are_due_and_then_draws() {
+    fn note(what: &'static str) -> impl FnMut(ResMut<Trace>) {
+        move |mut trace| trace.0.push(what)
+    }
+
+    let mut app = App::new();
+    app.init_resource::<Trace>()
+        .add_systems(Render, note("render"))
+        .add_systems(Update, note("update"))
+        .add_systems(FixedUpdate, note("tick"))
+        // A runner that plays three frames of 40 ms at 20 ticks per second.
+        .set_runner(|app| {
+            for _ in 0..3 {
+                assert_eq!(app.frame(Duration::from_millis(40)), None);
+            }
+            AppExit::ERROR
+        });
+    assert_eq!(app.run(), AppExit::ERROR);
+    let expected = ["update", "render", "tick", "update", "render", "tick"];
+    assert_eq!(app.world().resource::<Trace>().0[..6], expected);
+    let time = app.world().resource::<FrameTime>();
+    assert_eq!(time.frame, 3);
+    assert!((time.fraction - 0.4).abs() < 1e-6, "{time:?}");
+}

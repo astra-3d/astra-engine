@@ -89,6 +89,13 @@ impl FixedClock {
         self.period - self.owed
     }
 
+    /// How far real time is between the last tick and the next, from 0 up to 1. Drawing
+    /// blends the last two ticks by this.
+    pub fn fraction(&self) -> f32 {
+        // Rounding must not give 1, which belongs to the next tick.
+        (self.owed.as_secs_f64() / self.period.as_secs_f64()).min(0.999_999) as f32
+    }
+
     /// Ticks given up because the simulation could not keep up.
     pub fn dropped(&self) -> u64 {
         self.dropped
@@ -115,6 +122,7 @@ mod tests {
         let mut clock = clock(20);
         assert_eq!(clock.advance(Duration::from_millis(30)), 0);
         assert_eq!(clock.until_next(), Duration::from_millis(20));
+        assert!((clock.fraction() - 0.6).abs() < 1e-6);
         assert_eq!(clock.advance(Duration::from_millis(30)), 1);
         assert_eq!(clock.until_next(), Duration::from_millis(40));
     }

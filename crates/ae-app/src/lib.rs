@@ -40,7 +40,7 @@ mod exit;
 mod gem;
 mod gem_time;
 
-pub use app::{App, FixedUpdate, Startup, TickStats, TickTime};
+pub use app::{App, FixedUpdate, FrameTime, Render, Startup, TickStats, TickTime, Update};
 pub use exit::{AppExit, ExitRequest};
 pub use gem::{Gem, GemErrors, GemInfo, Requirements};
 pub use gem_time::GemTimes;
