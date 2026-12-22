@@ -2,7 +2,7 @@
 
 use ae_app::{App, FixedLast, FrameTime, Gem, GemInfo, Render, gem_info};
 use ae_ecs::prelude::*;
-use ae_world::Transform;
+use ae_world::{Sector, Settle, Transform, WorldGem};
 
 use super::sync::{self, Instances};
 use super::{SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
@@ -27,6 +27,7 @@ impl Gem for SceneGem {
     }
 
     fn build(&self, app: &mut App) {
+        WorldGem.build(app);
         app.init_resource::<Scene>()
             .init_resource::<Sun>()
             .init_resource::<Instances>()
@@ -37,7 +38,7 @@ impl Gem for SceneGem {
                     .chain()
                     .in_set(RenderSet::Prepare),
             );
-        app.add_systems(FixedLast, smooth::remember);
+        app.add_systems(FixedLast, smooth::remember.after(Settle));
         app.world_mut().add_observer(sync::forget);
         app.world_mut().register_component::<Smooth>();
     }
@@ -49,11 +50,17 @@ fn send(gpu: Res<Gpu>, mut scene: ResMut<Scene>, mut buffers: ResMut<SceneBuffer
 
 /// The view of the frame, or none without a camera.
 fn view(world: &World, size: [u32; 2]) -> Option<View> {
-    let mut cameras = world.try_query::<(&Camera, &Transform, Option<&Smooth>)>()?;
-    let (camera, transform, smooth) = cameras.iter(world).next()?;
+    let mut cameras = world.try_query::<(&Camera, &Sector, &Transform, Option<&Smooth>)>()?;
+    let (camera, &sector, &transform, smooth) = cameras.iter(world).next()?;
     let fraction = world.resource::<FrameTime>().fraction;
-    let seen = smooth.map_or(*transform, |smooth| smooth.seen(transform, fraction));
-    Some(View::new(camera, &seen, world.resource::<Sun>(), size))
+    let now = (sector, transform);
+    let (sector, transform) = smooth.map_or(now, |smooth| smooth.seen(now, fraction));
+    Some(View::new(
+        camera,
+        (sector, &transform),
+        world.resource::<Sun>(),
+        size,
+    ))
 }
 
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {

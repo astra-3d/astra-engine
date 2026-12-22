@@ -1,12 +1,13 @@
 //! The GPU's copy of a [`Scene`].
 
 use ae_ecs::prelude::*;
+use ae_world::Sector;
 use bytemuck::Pod;
 use wgpu::util::DrawIndexedIndirectArgs;
 
 use super::texture::{self, MAX_TEXTURES};
 use super::{InstanceRecord, MaterialRecord, SCENE_WGSL, Scene, Vertex};
-use crate::view::View;
+use crate::view::{View, ViewUniform};
 use crate::{Gpu, Wgsl, wgsl};
 
 /// A buffer that is replaced by a larger one when needed.
@@ -67,6 +68,9 @@ pub struct SceneBuffers {
     meshes: Growing,
     bucket_materials: Growing,
     instances: Growing,
+    /// The way from the camera's sector to each sector that has instances.
+    sector_ways: Growing,
+    sectors: Vec<Sector>,
     /// The draws with no instances, to start each culling from.
     empty_draws: Growing,
     draws: Growing,
@@ -121,7 +125,7 @@ impl SceneBuffers {
         Self {
             view: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("view"),
-                size: size_of::<View>() as u64,
+                size: size_of::<ViewUniform>() as u64,
                 usage: Usage::UNIFORM | Usage::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -131,6 +135,8 @@ impl SceneBuffers {
             meshes: Growing::new(gpu, "meshes", storage),
             bucket_materials: Growing::new(gpu, "bucket materials", storage),
             instances: Growing::new(gpu, "instances", storage),
+            sector_ways: Growing::new(gpu, "sectors", storage),
+            sectors: Vec::new(),
             empty_draws: Growing::new(gpu, "empty draws", Usage::COPY_SRC | Usage::COPY_DST),
             draws: Growing::new(gpu, "draws", storage | Usage::INDIRECT | Usage::COPY_SRC),
             visible: Growing::new(gpu, "visible", storage | Usage::VERTEX | Usage::COPY_SRC),
@@ -152,6 +158,7 @@ impl SceneBuffers {
                         entry(0, wgpu::BufferBindingType::Uniform),
                         entry(1, read),
                         entry(2, read),
+                        entry(3, read),
                     ],
                 }),
             draw_group: None,
@@ -226,6 +233,11 @@ impl SceneBuffers {
             new |= self.draws.reserve(gpu, "draws", draws.len() as u64);
             new |= self.visible.reserve(gpu, "visible", u64::from(room) * 8);
             self.draw_count = scene.buckets.len() as u32;
+        }
+        if self.sectors != scene.sectors.list {
+            self.sectors.clone_from(&scene.sectors.list);
+            let size = size_of_val(self.sectors.as_slice()) as u64;
+            new |= self.sector_ways.reserve(gpu, "sectors", size);
         }
         new |= self.update_instances(gpu, scene);
         scene.changes.geometry = false;
@@ -316,6 +328,7 @@ impl SceneBuffers {
                 entry(3, self.bucket_materials.buffer.as_entire_binding()),
                 entry(4, self.draws.buffer.as_entire_binding()),
                 entry(5, self.visible.buffer.as_entire_binding()),
+                entry(6, self.sector_ways.buffer.as_entire_binding()),
             ],
         }));
         self.draw_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -325,6 +338,7 @@ impl SceneBuffers {
                 entry(0, self.view.as_entire_binding()),
                 entry(1, self.instances.buffer.as_entire_binding()),
                 entry(2, self.materials.buffer.as_entire_binding()),
+                entry(3, self.sector_ways.buffer.as_entire_binding()),
             ],
         }));
     }
@@ -347,10 +361,22 @@ impl SceneBuffers {
 
     /// Sets the view that the next [`cull`](Self::cull) and [`draw`](Self::draw) use.
     pub fn set_view(&self, gpu: &Gpu, view: &View) {
-        let mut view = *view;
-        view.instance_count = self.instance_count;
+        let mut uniform = view.uniform;
+        uniform.instance_count = self.instance_count;
         gpu.queue
-            .write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
+            .write_buffer(&self.view, 0, bytemuck::bytes_of(&uniform));
+        let size = size_of_val(self.sectors.as_slice()) as u64;
+        let Some(size) = wgpu::BufferSize::new(size) else {
+            return;
+        };
+        let ways = &self.sector_ways.buffer;
+        if let Some(mut ways) = gpu.queue.write_buffer_with(ways, 0, size) {
+            for (i, sector) in self.sectors.iter().enumerate() {
+                let way = sector.way_from(view.sector);
+                ways.slice(i * 8..i * 8 + 8)
+                    .copy_from_slice(bytemuck::bytes_of(&[way.x, way.z]));
+            }
+        }
     }
 
     /// Records the culling: the GPU finds the visible instances and prepares the draws.
@@ -409,13 +435,14 @@ impl SceneBuffers {
         },
     ];
 
-    /// The groups of pipelines that draw the scene. 0 has the view, the instances and the
-    /// materials, 1 has the sampler and the textures.
+    /// The groups of pipelines that draw the scene. 0 has the view, the instances, the
+    /// materials and the sectors, 1 has the sampler and the textures.
     pub fn draw_layouts(&self) -> [&wgpu::BindGroupLayout; 2] {
         [&self.draw_layout, &self.texture_layout]
     }
 
-    /// Bytes of scene data sent to the GPU so far. The view is not included.
+    /// Bytes of scene data sent to the GPU so far. The view and the 8 bytes for each sector
+    /// that go with it every frame are not included.
     pub fn bytes_sent(&self) -> u64 {
         self.sent
     }

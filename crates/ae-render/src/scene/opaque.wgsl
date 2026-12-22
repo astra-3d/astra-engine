@@ -13,6 +13,7 @@ struct Material {
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> materials: array<Material>;
+@group(0) @binding(3) var<storage, read> sectors: array<vec2f>;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -42,7 +43,7 @@ fn vertex(in: VertexIn) -> VertexOut {
     let y = instance.row_y.xyz;
     let z = instance.row_z.xyz;
     var out: VertexOut;
-    out.place = place(instance, in.position, view.camera);
+    out.place = place(instance, sectors[instance.sector], in.position, view.camera);
     out.position = view.view_projection * vec4f(out.place, 1.0);
     out.normal = normalize(vec3f(
         dot(cross(y, z), in.normal),

@@ -2,7 +2,8 @@
 //!
 //! # Owns
 //!
-//! [`Transform`]. Sectors, streaming, the spatial index and hierarchies join it in M2.
+//! [`Transform`] and [`Sector`], which together are the place of an entity, and
+//! [`Position`], the same as one value. Streaming, a spatial index and hierarchies follow.
 //!
 //! # Does not own
 //!
@@ -13,14 +14,18 @@
 //! Metres. The y axis points up, x to the right and z towards the viewer, as in glTF, so
 //! something that faces forward looks along negative z.
 
+mod sector;
+
 use ae_ecs::prelude::*;
 pub use glam;
 use glam::{Affine3A, Quat, Vec3};
+pub use sector::{Position, SECTOR_SIZE, Sector, Settle, WorldGem};
 
-/// Where an entity is, how it is turned and how large it is.
+/// Where an entity is in its [`Sector`], how it is turned and how large it is.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[require(Sector)]
 pub struct Transform {
-    /// The place, in metres.
+    /// The place, in metres from the middle of the sector.
     pub translation: Vec3,
     /// The rotation.
     pub rotation: Quat,

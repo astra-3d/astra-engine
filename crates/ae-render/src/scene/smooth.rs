@@ -2,7 +2,7 @@
 
 use ae_app::FrameTime;
 use ae_ecs::prelude::*;
-use ae_world::Transform;
+use ae_world::{Sector, Transform};
 
 use super::Scene;
 use super::sync::Instances;
@@ -16,34 +16,40 @@ use super::sync::Instances;
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Smooth {
     /// The transforms after the last two ticks.
-    steps: Option<[Transform; 2]>,
+    steps: Option<[(Sector, Transform); 2]>,
     /// The scene already has the last of them.
     is_settled: bool,
 }
 
 impl Smooth {
-    /// Where the entity is seen. `now` is its transform, and `fraction` is how much of the
-    /// time to the next tick has passed.
-    pub fn seen(&self, now: &Transform, fraction: f32) -> Transform {
-        match self.steps {
+    /// Where the entity is seen. `now` is its place, and `fraction` is how much of the time
+    /// to the next tick has passed.
+    pub fn seen(&self, now: (Sector, Transform), fraction: f32) -> (Sector, Transform) {
+        let Some([(from, before), last]) = self.steps else {
+            return now;
+        };
+        if last != now {
             // Something other than a tick moved it since.
-            Some([_, last]) if last != *now => *now,
-            Some([before, last]) => Transform {
-                translation: before.translation.lerp(last.translation, fraction),
-                rotation: before.rotation.lerp(last.rotation, fraction),
-                scale: before.scale.lerp(last.scale, fraction),
-            },
-            None => *now,
+            return now;
         }
+        let (sector, last) = last;
+        let start = before.translation + from.way_from(sector);
+        let transform = Transform {
+            translation: start.lerp(last.translation, fraction),
+            rotation: before.rotation.lerp(last.rotation, fraction),
+            scale: before.scale.lerp(last.scale, fraction),
+        };
+        (sector, transform)
     }
 }
 
 /// Runs after each tick.
-pub(super) fn remember(mut entities: Query<(&Transform, &mut Smooth)>) {
-    for (transform, mut smooth) in &mut entities {
-        let before = smooth.steps.map_or(*transform, |[_, last]| last);
-        if smooth.steps != Some([before, *transform]) {
-            smooth.steps = Some([before, *transform]);
+pub(super) fn remember(mut entities: Query<(&Sector, &Transform, &mut Smooth)>) {
+    for (&sector, &transform, mut smooth) in &mut entities {
+        let now = (sector, transform);
+        let before = smooth.steps.map_or(now, |[_, last]| last);
+        if smooth.steps != Some([before, now]) {
+            smooth.steps = Some([before, now]);
             smooth.is_settled = false;
         }
     }
@@ -54,14 +60,15 @@ pub(super) fn show(
     time: Res<FrameTime>,
     mut scene: ResMut<Scene>,
     instances: Res<Instances>,
-    mut entities: Query<(Entity, &Transform, &mut Smooth)>,
+    mut entities: Query<(Entity, &Sector, &Transform, &mut Smooth)>,
 ) {
-    for (entity, transform, mut smooth) in &mut entities {
+    for (entity, &sector, &transform, mut smooth) in &mut entities {
         if smooth.is_settled {
             continue;
         }
         if let Some(id) = instances.id(entity) {
-            scene.move_instance(id, smooth.seen(transform, time.fraction).matrix());
+            let (sector, transform) = smooth.seen((sector, transform), time.fraction);
+            scene.move_instance(id, sector, transform.matrix());
         }
         smooth.is_settled = smooth.steps.is_none_or(|[before, last]| before == last);
     }

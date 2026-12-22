@@ -25,11 +25,12 @@ struct Instance {
 
 const LIVE: u32 = 1u;
 
-// The place of a point of an instance, relative to the camera.
-fn place(instance: Instance, point: vec3f, camera: vec3f) -> vec3f {
-    // The translation comes first, so that large numbers cancel out before they are
-    // added to small ones.
-    let origin = vec3f(instance.row_x.w, instance.row_y.w, instance.row_z.w) - camera;
+// The place of a point of an instance, relative to the camera. `sector` is the way from the
+// camera's sector to the instance's.
+fn place(instance: Instance, sector: vec2f, point: vec3f, camera: vec3f) -> vec3f {
+    // Large numbers cancel out before small ones are added.
+    let origin = vec3f(instance.row_x.w, instance.row_y.w, instance.row_z.w) - camera
+        + vec3f(sector.x, 0.0, sector.y);
     return origin + vec3f(
         dot(instance.row_x.xyz, point),
         dot(instance.row_y.xyz, point),

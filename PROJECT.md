@@ -4,7 +4,7 @@ Astra Engine is a 3D game engine in pure Rust for large, persistent, online worl
 
 It is a separate project from the games made with it. Nothing in this repository may know about a particular game.
 
-**Status:** M0 is done. M1 is built, and its test with 100,000 instances passes on macOS with a real GPU and in CI on Linux (Vulkan) and Windows (Direct3D 12). It is done once windowed runs on a real Windows and a real Linux machine confirm that. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
+**Status:** M0 is done. M1 is built, and its test with 100,000 instances passes on macOS with a real GPU and in CI on Linux (Vulkan) and Windows (Direct3D 12). It is done once windowed runs on a real Windows and a real Linux machine confirm that. M2 is in progress: sector coordinates are done. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
 
 ## Contents
 
@@ -554,6 +554,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Gems share WGSL as Rust constants that are joined | Cargo handles versions and missing parts. `naga_oil` has real imports, but its newest version needs naga 30 while wgpu 31 is in use, so it would delay every upgrade |
 | 2026-12-22 | Proposed | Direct3D 12 first on Windows, Vulkan if it fails | The system's own API. wgpu would choose Vulkan first |
 | 2026-12-22 | Proposed | Hot patching with `subsecond`, as a feature that is off by default | Works in the trial for all crates of a game, needs no change to systems, and leaves ordinary builds untouched |
+| 2026-12-22 | Proposed | Offsets count from the middle of a sector, not from a corner | Half the largest number, so twice the precision, and a small scene around the origin stays in one sector |
 | 2026-12-22 | Proposed | `glam` 0.33 and not the newest | The version that Bevy's reflection uses, so there will be one set of vector types |
 | 2026-12-22 | Proposed | `tracing` and `tracing-subscriber` for logs, `bevy_tasks` for the thread pool, `serde_json`, `tempfile` and `stats_alloc` in tests | Structured logs are part of the headless runner; Bevy's `par_iter` needs its own pool |
 

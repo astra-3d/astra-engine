@@ -9,8 +9,8 @@ use ae_render::{
     Camera, Gpu, Image, ImageKind, Material, Mesh, MeshInstance, Picture, Primitive, SCENE_WGSL,
     Scene, SceneBuffers, SceneGem, Smooth, Sun, Vertex, View, Wgsl, wgpu,
 };
-use ae_world::Transform;
 use ae_world::glam::{Quat, Vec3};
+use ae_world::{Sector, Transform};
 
 /// A box from -0.5 to 0.5. Its sides have the first material, top and bottom the second.
 fn cube(sides: Material, ends: Material, scene: &mut Scene) -> Mesh {
@@ -95,9 +95,14 @@ fn field(app: &mut App) -> Vec<Entity> {
 }
 
 fn current_view(app: &mut App) -> View {
-    let mut cameras = app.world_mut().query::<(&Camera, &Transform)>();
-    let (camera, transform) = cameras.single(app.world()).unwrap();
-    View::new(camera, transform, app.world().resource::<Sun>(), SIZE)
+    let mut cameras = app.world_mut().query::<(&Camera, &Sector, &Transform)>();
+    let (camera, &sector, transform) = cameras.single(app.world()).unwrap();
+    View::new(
+        camera,
+        (sector, transform),
+        app.world().resource::<Sun>(),
+        SIZE,
+    )
 }
 
 /// How many instances the CPU finds in the picture.
@@ -109,7 +114,7 @@ fn visible_on_cpu(app: &mut App) -> u32 {
     let radius = |t: &Transform| Vec3::splat(0.5).length() * t.scale.max_element();
     let visible = instances
         .iter(app.world())
-        .filter(|t| view.sees(t.translation, radius(t)));
+        .filter(|t| view.sees(Sector::ORIGIN, t.translation, radius(t)));
     visible.count() as u32
 }
 
@@ -193,10 +198,10 @@ fn every_visible_instance_reaches_the_picture() {
         .query_filtered::<&Transform, With<MeshInstance>>();
     // The first frame gives out slots in the order of spawning.
     for (slot, transform) in query.iter(app.world()).enumerate() {
-        if view.sees(transform.translation, -5.0) {
+        if view.sees(Sector::ORIGIN, transform.translation, -5.0) {
             inside.insert(slot as u32);
         }
-        if view.sees(transform.translation, 10.0) {
+        if view.sees(Sector::ORIGIN, transform.translation, 10.0) {
             touching.insert(slot as u32);
         }
     }
@@ -212,9 +217,10 @@ fn draw_slots(gpu: &Gpu, buffers: &SceneBuffers) -> HashSet<u32> {
         name: "slots",
         source: "@group(0) @binding(0) var<uniform> view: View;
         @group(0) @binding(1) var<storage, read> instances: array<Instance>;
+        @group(0) @binding(3) var<storage, read> sectors: array<vec2f>;
         struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) slot: u32 }
         @vertex fn vertex(@location(0) position: vec3f, @location(3) visible: vec2u) -> Out {
-            let place = place(instances[visible.x], position, view.camera);
+            let place = place(instances[visible.x], sectors[instances[visible.x].sector], position, view.camera);
             return Out(view.view_projection * vec4f(place, 1.0), visible.x + 1u);
         }
         @fragment fn fragment(in: Out) -> @location(0) u32 { return in.slot; }",
@@ -516,4 +522,61 @@ fn many_meshes_are_all_drawn() {
     Picture::take(&mut app, SIZE);
     let drawn = draw_slots(&gpu, app.world().resource::<SceneBuffers>());
     assert_eq!(drawn.len(), (SIDE * SIDE) as usize);
+}
+
+/// Boxes over several sectors, one of which moves smoothly over an edge, around `middle`.
+fn picture_at(gpu: &Gpu, middle: Sector) -> Picture {
+    let mut app = App::new();
+    app.add_gem(SceneGem).add_systems(
+        FixedUpdate,
+        |mut boxes: Query<&mut Transform, With<Smooth>>| {
+            for mut transform in &mut boxes {
+                transform.translation += Vec3::new(7.3, 0.0, 0.7);
+            }
+        },
+    );
+    Picture::set_up(&mut app, gpu);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let mesh = cube(color(1.0, 0.2, 0.1), color(0.1, 0.8, 0.3), &mut scene);
+    let mesh = MeshInstance(scene.add_mesh(&mesh).unwrap());
+    let world = app.world_mut();
+    for i in 0..2_500 {
+        let place = Vec3::new((i % 50 - 25) as f32, 0.0, (i / 50 - 25) as f32) * 40.7;
+        let transform = Transform {
+            translation: place,
+            rotation: Quat::from_rotation_y(i as f32),
+            scale: Vec3::new(9.0, 1.0 + (i % 23) as f32, 9.0),
+        };
+        world.spawn((mesh, middle, transform));
+    }
+    let start = Transform {
+        scale: Vec3::splat(20.0),
+        ..Transform::at(Vec3::new(500.0, 30.0, 500.0))
+    };
+    world.spawn((mesh, middle, start, Smooth::default()));
+    // It looks back over the edge of the sector.
+    let camera = Transform::at(Vec3::new(700.0, 90.0, 800.0)).looking_at(Vec3::ZERO);
+    world.spawn((middle, camera, Camera::default(), Smooth::default()));
+    app.run_ticks(2).unwrap();
+    app.world_mut().resource_mut::<FrameTime>().fraction = 0.6;
+    Picture::take(&mut app, [800, 450])
+}
+
+#[test]
+fn a_scene_is_the_same_a_million_kilometres_away() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let here = picture_at(&gpu, Sector::ORIGIN);
+    let filled = here.pixels.iter().filter(|p| p[3] > 0).count();
+    assert!(filled > here.pixels.len() / 20, "{filled} pixels");
+    // The last is close to the edge of what the numbers can hold.
+    for middle in [
+        Sector::new(-3, 8),
+        Sector::new(976_563, -976_563),
+        Sector::new(i32::MAX - 9, i32::MIN + 9),
+    ] {
+        let there = picture_at(&gpu, middle);
+        let different = here.pixels.iter().zip(&there.pixels);
+        let different = different.filter(|(a, b)| a != b).count();
+        assert_eq!(different, 0, "{middle:?}");
+    }
 }

@@ -48,6 +48,6 @@ pub mod prelude {
     pub use ae_core::log;
     pub use ae_core::time::TickRate;
     pub use ae_ecs::prelude::*;
-    pub use ae_world::Transform;
     pub use ae_world::glam::{Quat, Vec2, Vec3};
+    pub use ae_world::{Position, Sector, Transform, WorldGem};
 }

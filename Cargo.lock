@@ -212,6 +212,7 @@ dependencies = [
 name = "ae-world"
 version = "0.0.0"
 dependencies = [
+ "ae-app",
  "ae-ecs",
  "glam",
 ]

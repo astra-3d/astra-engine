@@ -1,9 +1,9 @@
 //! Where the picture is taken from, and the light.
 
 use ae_ecs::prelude::*;
-use ae_world::Transform;
 use ae_world::glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use ae_world::glam::{Mat4, Vec3, Vec4};
+use ae_world::{Sector, Transform};
 use bytemuck::{Pod, Zeroable};
 
 /// Takes the picture, from the place of its [`Transform`] along its negative z axis.
@@ -45,13 +45,22 @@ impl Default for Sun {
     }
 }
 
+/// What a camera sees.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    /// Everything is drawn relative to the middle of this sector.
+    pub(crate) sector: Sector,
+    pub(crate) uniform: ViewUniform,
+}
+
 /// The view as the shaders read it. `scene.wgsl` has the same layout.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
-pub struct View {
+pub(crate) struct ViewUniform {
     view_projection: Mat4,
     /// Pointing inwards: left, right, bottom, top, near.
     planes: [Vec4; 5],
+    /// Relative to the middle of the sector.
     camera: Vec3,
     pub(crate) instance_count: u32,
     sun_direction: Vec3,
@@ -62,13 +71,18 @@ pub struct View {
 
 impl View {
     /// The view of a camera on a screen of this size.
-    pub fn new(camera: &Camera, transform: &Transform, sun: &Sun, size: [u32; 2]) -> Self {
+    pub fn new(
+        camera: &Camera,
+        (sector, transform): (Sector, &Transform),
+        sun: &Sun,
+        size: [u32; 2],
+    ) -> Self {
         let aspect = size[0] as f32 / size[1].max(1) as f32;
         // Depth is 1 close by and 0 at infinity, which spreads its precision evenly.
         let projection = perspective_infinite_reverse(camera.fov_y, aspect, camera.near);
         let view_projection = projection * Mat4::from_quat(transform.rotation.inverse());
         let [x, y, z, w] = [0, 1, 2, 3].map(|i| view_projection.row(i));
-        Self {
+        let uniform = ViewUniform {
             view_projection,
             planes: [w + x, w - x, w + y, w - y, w - z].map(|p| p / p.truncate().length()),
             camera: transform.translation,
@@ -77,13 +91,15 @@ impl View {
             padding: 0.0,
             sun_color: with_padding(sun.color),
             ambient: with_padding(sun.ambient),
-        }
+        };
+        Self { sector, uniform }
     }
 
     /// Whether any part of a sphere may be in the picture. The culling shader does the same.
-    pub fn sees(&self, center: Vec3, radius: f32) -> bool {
-        let center = (center - self.camera).extend(1.0);
-        self.planes.iter().all(|p| p.dot(center) >= -radius)
+    pub fn sees(&self, sector: Sector, center: Vec3, radius: f32) -> bool {
+        let center = center - self.uniform.camera + sector.way_from(self.sector);
+        let center = center.extend(1.0);
+        self.uniform.planes.iter().all(|p| p.dot(center) >= -radius)
     }
 }
 
@@ -98,13 +114,22 @@ mod tests {
     #[test]
     fn a_camera_sees_what_is_in_front_of_it() {
         let place = Transform::at(Vec3::new(100.0, 0.0, 0.0)).looking_at(Vec3::ZERO);
-        let view = View::new(&Camera::default(), &place, &Sun::default(), [200, 100]);
-        assert!(view.sees(Vec3::ZERO, 0.0));
-        assert!(view.sees(Vec3::NEG_X * 1e6, 0.0));
-        assert!(!view.sees(Vec3::X * 101.0, 0.5));
-        assert!(view.sees(Vec3::X * 101.0, 2.0));
+        let view = View::new(
+            &Camera::default(),
+            (Sector::new(5, 5), &place),
+            &Sun::default(),
+            [200, 100],
+        );
+        let sees = |center, radius| view.sees(Sector::new(5, 5), center, radius);
+        assert!(sees(Vec3::ZERO, 0.0));
+        assert!(sees(Vec3::NEG_X * 1e6, 0.0));
+        assert!(!sees(Vec3::X * 101.0, 0.5));
+        assert!(sees(Vec3::X * 101.0, 2.0));
         // 45 degrees from top to bottom, and twice the tangent to the sides.
-        assert!(view.sees(Vec3::Y * 41.0, 0.0) && !view.sees(Vec3::Y * 42.0, 0.0));
-        assert!(view.sees(Vec3::Z * 82.0, 0.0) && !view.sees(Vec3::Z * 84.0, 0.0));
+        assert!(sees(Vec3::Y * 41.0, 0.0) && !sees(Vec3::Y * 42.0, 0.0));
+        assert!(sees(Vec3::Z * 82.0, 0.0) && !sees(Vec3::Z * 84.0, 0.0));
+        // The middle of the next sector is 924 metres behind the camera.
+        let next = Sector::new(6, 5);
+        assert!(!view.sees(next, Vec3::ZERO, 900.0) && view.sees(next, Vec3::ZERO, 950.0));
     }
 }

@@ -10,9 +10,11 @@ mod smooth;
 mod sync;
 mod texture;
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use ae_ecs::prelude::*;
+use ae_world::Sector;
 use ae_world::glam::{Affine3A, Vec3};
 use bytemuck::{Pod, Zeroable};
 
@@ -170,7 +172,7 @@ struct InstanceRecord {
     /// The first three rows of the matrix.
     rows: [[f32; 4]; 3],
     mesh: u32,
-    /// Reserved for the sector that the matrix is relative to.
+    /// The place of its sector in the scene's list.
     sector: u32,
     flags: u32,
     /// Reserved for changes of the material.
@@ -252,7 +254,42 @@ pub struct Scene {
     counts: Vec<u32>,
     instances: Vec<InstanceRecord>,
     free: Vec<u32>,
+    sectors: Sectors,
     changes: Changes,
+}
+
+/// The sectors that instances are in, each with a stable place.
+#[derive(Debug, Default)]
+struct Sectors {
+    list: Vec<Sector>,
+    /// Instances in each.
+    counts: Vec<u32>,
+    places: HashMap<Sector, u32>,
+    free: Vec<u32>,
+}
+
+impl Sectors {
+    fn enter(&mut self, sector: Sector) -> u32 {
+        let place = *self.places.entry(sector).or_insert_with(|| {
+            self.free.pop().unwrap_or_else(|| {
+                self.list.push(sector);
+                self.counts.push(0);
+                self.list.len() as u32 - 1
+            })
+        });
+        self.list[place as usize] = sector;
+        self.counts[place as usize] += 1;
+        place
+    }
+
+    fn leave(&mut self, place: u32) {
+        let count = &mut self.counts[place as usize];
+        *count -= 1;
+        if *count == 0 {
+            self.places.remove(&self.list[place as usize]);
+            self.free.push(place);
+        }
+    }
 }
 
 impl Default for Scene {
@@ -268,6 +305,7 @@ impl Default for Scene {
             counts: Vec::new(),
             instances: Vec::new(),
             free: Vec::new(),
+            sectors: Sectors::default(),
             changes: Changes {
                 materials: true,
                 ..Changes::default()
@@ -355,10 +393,10 @@ impl Scene {
         Ok(MeshId(id))
     }
 
-    /// Places a mesh in the scene.
+    /// Places a mesh in the scene. The matrix is relative to the middle of the sector.
     ///
     /// Matrices that mirror are not supported yet: such an instance shows its back.
-    pub fn add_instance(&mut self, mesh: MeshId, matrix: Affine3A) -> InstanceId {
+    pub fn add_instance(&mut self, mesh: MeshId, sector: Sector, matrix: Affine3A) -> InstanceId {
         let slot = self.free.pop().unwrap_or_else(|| {
             self.instances.push(InstanceRecord::default());
             self.changes.is_listed.push(false);
@@ -366,11 +404,13 @@ impl Scene {
         });
         self.counts[mesh.0 as usize] += 1;
         self.changes.counts = true;
+        let sector = self.sectors.enter(sector);
         self.write(
             slot,
             InstanceRecord {
                 rows: rows(matrix),
                 mesh: mesh.0,
+                sector,
                 flags: InstanceRecord::LIVE,
                 ..InstanceRecord::default()
             },
@@ -378,12 +418,14 @@ impl Scene {
         InstanceId(slot)
     }
 
-    /// Moves an instance. Setting the same matrix again costs the GPU nothing.
-    pub fn move_instance(&mut self, id: InstanceId, matrix: Affine3A) {
-        let record = InstanceRecord {
-            rows: rows(matrix),
-            ..self.instances[id.0 as usize]
-        };
+    /// Moves an instance. Setting the same place again costs the GPU nothing.
+    pub fn move_instance(&mut self, id: InstanceId, sector: Sector, matrix: Affine3A) {
+        let mut record = self.instances[id.0 as usize];
+        record.rows = rows(matrix);
+        if self.sectors.list[record.sector as usize] != sector {
+            self.sectors.leave(record.sector);
+            record.sector = self.sectors.enter(sector);
+        }
         self.write(id.0, record);
     }
 
@@ -396,6 +438,7 @@ impl Scene {
         let record = self.instances[id.0 as usize];
         assert_eq!(record.flags, InstanceRecord::LIVE, "removed twice");
         self.counts[record.mesh as usize] -= 1;
+        self.sectors.leave(record.sector);
         self.changes.counts = true;
         self.free.push(id.0);
         self.write(id.0, InstanceRecord::default());
@@ -476,14 +519,34 @@ mod tests {
     fn slots_are_reused_and_changes_listed_once() {
         let mut scene = Scene::default();
         let mesh = scene.add_mesh(&triangle()).unwrap();
-        let one = scene.add_instance(mesh, Affine3A::IDENTITY);
-        let two = scene.add_instance(mesh, Affine3A::IDENTITY);
-        scene.move_instance(two, Affine3A::from_translation(Vec3::X));
+        let one = scene.add_instance(mesh, Sector::ORIGIN, Affine3A::IDENTITY);
+        let two = scene.add_instance(mesh, Sector::ORIGIN, Affine3A::IDENTITY);
+        scene.move_instance(two, Sector::ORIGIN, Affine3A::from_translation(Vec3::X));
         assert_eq!(scene.changes.instances, [0, 1]);
         scene.remove_instance(one);
         assert_eq!(scene.instance_count(), 1);
-        assert_eq!(scene.add_instance(mesh, Affine3A::IDENTITY), one);
+        assert_eq!(
+            scene.add_instance(mesh, Sector::ORIGIN, Affine3A::IDENTITY),
+            one
+        );
         assert_eq!((scene.instance_count(), scene.counts[0]), (2, 2));
         assert_eq!(scene.changes.instances, [0, 1]);
+    }
+
+    #[test]
+    fn sectors_without_instances_give_up_their_place() {
+        let mut scene = Scene::default();
+        let mesh = scene.add_mesh(&triangle()).unwrap();
+        let [a, b, c] = [1, 2, 3].map(|x| Sector::new(x, 0));
+        let one = scene.add_instance(mesh, a, Affine3A::IDENTITY);
+        let two = scene.add_instance(mesh, b, Affine3A::IDENTITY);
+        scene.move_instance(one, b, Affine3A::IDENTITY);
+        assert_eq!(scene.sectors.counts, [0, 2]);
+        scene.add_instance(mesh, c, Affine3A::IDENTITY);
+        assert_eq!(scene.sectors.list, [c, b]);
+        scene.remove_instance(one);
+        scene.remove_instance(two);
+        assert_eq!(scene.sectors.counts, [1, 0]);
+        assert_eq!(scene.sectors.places.len(), 1);
     }
 }

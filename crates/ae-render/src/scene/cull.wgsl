@@ -22,6 +22,7 @@ struct Draw {
 @group(0) @binding(4) var<storage, read_write> draws: array<Draw>;
 // The slot and the material of each visible instance.
 @group(0) @binding(5) var<storage, read_write> visible: array<vec2u>;
+@group(0) @binding(6) var<storage, read> sectors: array<vec2f>;
 
 // An upper bound for how much the matrix stretches any direction. Exact without shear.
 fn stretch(instance: Instance) -> f32 {
@@ -42,7 +43,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let mesh = meshes[instance.mesh];
-    let center = place(instance, mesh.center, view.camera);
+    let center = place(instance, sectors[instance.sector], mesh.center, view.camera);
     let radius = mesh.radius * stretch(instance);
     for (var i = 0u; i < 5u; i++) {
         let plane = view.planes[i];

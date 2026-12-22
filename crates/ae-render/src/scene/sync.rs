@@ -2,7 +2,7 @@
 
 use ae_ecs::entity::EntityHashMap;
 use ae_ecs::prelude::*;
-use ae_world::Transform;
+use ae_world::{Sector, Transform};
 
 use super::{InstanceId, MeshId, Scene};
 
@@ -30,8 +30,13 @@ pub(super) fn forget(removed: On<Remove<MeshInstance>>, mut instances: ResMut<In
     instances.gone.push(removed.entity);
 }
 
-type Drawn = (Entity, &'static MeshInstance, &'static Transform);
-type Moved = Or<(Changed<MeshInstance>, Changed<Transform>)>;
+type Drawn = (
+    Entity,
+    &'static MeshInstance,
+    &'static Sector,
+    &'static Transform,
+);
+type Moved = Or<(Changed<MeshInstance>, Changed<Sector>, Changed<Transform>)>;
 
 pub(super) fn sync(
     mut scene: ResMut<Scene>,
@@ -44,16 +49,16 @@ pub(super) fn sync(
             scene.remove_instance(id);
         }
     }
-    for (entity, &MeshInstance(mesh), transform) in &changed {
+    for (entity, &MeshInstance(mesh), &sector, transform) in &changed {
         match of.get(&entity) {
             Some(&(before, id)) if before == mesh => {
-                scene.move_instance(id, transform.matrix());
+                scene.move_instance(id, sector, transform.matrix());
             }
             before => {
                 if let Some(&(_, id)) = before {
                     scene.remove_instance(id);
                 }
-                let id = scene.add_instance(mesh, transform.matrix());
+                let id = scene.add_instance(mesh, sector, transform.matrix());
                 of.insert(entity, (mesh, id));
             }
         }
