@@ -11,6 +11,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Changes systems while the application runs. For development only.
+hot-patching = ["bevy_ecs/hotpatching"]
+
 [dependencies]
 # Pinned: Bevy breaks its API between releases. `std` has to be named, because
 # `multi_threaded` does not imply it. Without `debug`, errors show no system names.

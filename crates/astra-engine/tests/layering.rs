@@ -26,8 +26,8 @@ const CRATES: &[(&str, u32, bool)] = &[
 const GEM_LAYER: u32 = 6;
 const FACADES: &[&str] = &["astra-engine", "astra-engine-client"];
 
-/// Beginnings of package names that have no place on a server: graphics, windows, audio
-/// and the GUI.
+/// Beginnings of package names that have no place on a server: graphics, windows, audio,
+/// the GUI and development tools.
 const NOT_ON_A_SERVER: &[&str] = &[
     "wgpu",
     "naga",
@@ -45,6 +45,9 @@ const NOT_ON_A_SERVER: &[&str] = &[
     "ae-platform",
     "ae-render",
     "ae-editor",
+    // Patching code belongs only in development builds that ask for it.
+    "dioxus",
+    "subsecond",
 ];
 
 fn cargo(args: &[&str]) -> String {

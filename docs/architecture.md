@@ -40,6 +40,12 @@ A gem can replace the loop with `set_runner`; `ae-platform` does, because the sy
 
 `run` follows real time and `run_ticks` goes as fast as possible, for tests. After a stall, `run` catches up at most 5 ticks and counts the rest as dropped; otherwise a slow server would fall further behind with each step.
 
+### Hot patching
+
+With the feature `hot-patching`, and started by `dx serve --hot-patch`, an application takes on changed systems while it runs. `dx` compiles the change and sends it, and `App` tells Bevy between schedules. The feature is off by default, so nothing of it is in ordinary builds.
+
+Tried on 2026-12-22 on macOS with dioxus-cli 0.8.0-alpha.4: changes to ordinary systems arrived both in the client crate and in the shared crate, in the same process and without losing state. The documentation of `subsecond` says that only the crate with `main.rs` is patched, which was not so. Not tried: Windows, Linux, and changes inside the engine's own crates. Changing the layout of a type needs a restart.
+
 ### One application per region
 
 From M3 a process hosts many regions. Each will be an `App` of its own, built from the same gems, and a test already runs two on different threads. For gems this means:

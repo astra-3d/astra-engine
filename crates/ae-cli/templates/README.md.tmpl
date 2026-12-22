@@ -13,3 +13,11 @@ cargo run -p {{name}}-client
 cargo run -p {{name}}-server
 cargo test
 ```
+
+To change systems while the game runs, install Dioxus' tool once with `cargo install dioxus-cli --version 0.8.0-alpha.4 --locked`, and start the client with it:
+
+```sh
+dx serve --hot-patch --desktop --package {{name}}-client --features hot-patching
+```
+
+Save a file, and the game goes on with the new code. After changing the fields of a component or resource, or adding a system, start it again.

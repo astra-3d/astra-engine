@@ -39,6 +39,8 @@ mod app;
 mod exit;
 mod gem;
 mod gem_time;
+#[cfg(feature = "hot-patching")]
+mod patch;
 
 pub use app::{
     App, FixedLast, FixedUpdate, FrameTime, Render, Startup, TickStats, TickTime, Update,

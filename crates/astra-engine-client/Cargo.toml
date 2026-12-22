@@ -11,6 +11,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Changes systems while the application runs. For development only.
+hot-patching = ["ae-app/hot-patching"]
+
 [dependencies]
 ae-app.workspace = true
 ae-core.workspace = true

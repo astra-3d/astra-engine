@@ -238,7 +238,7 @@ fn regenerate(mut query: Query<&mut Health, With<Resting>>) {
 The known weakness of Rust here is waiting for the compiler. There are three answers, from fastest to slowest:
 
 1. **Data reload.** Numbers, materials, shaders, scenes and tuning tables are assets. Changing one needs no compiler.
-2. **Function hot patching** in development builds. The candidate is `subsecond`, whose documentation lists Windows, macOS and Linux. It has two limits that shape the design: it patches only the crate containing `main.rs`, and it cannot change the layout of a struct. M1 tests whether it is good enough.
+2. **Function hot patching** in development builds. It uses `subsecond` through Bevy's ECS and is an opt-in feature. A trial in M1 patched systems in the client and in the shared crate on macOS. It cannot change the layout of a struct.
 3. **Restart with state.** When a patch is impossible, the engine saves the session, rebuilds, starts again and restores the scene and camera.
 
 Shipped builds contain no patching code. Sandboxed player mods, if a project wants them, would be a WebAssembly gem and not a second official way to write gameplay.
@@ -553,6 +553,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | All textures in one table of 1,024, and devices without such tables are refused | Draws with different textures stay one draw call list. Vulkan, Direct3D 12 and Metal have them on desktop hardware |
 | 2026-12-22 | Proposed | Gems share WGSL as Rust constants that are joined | Cargo handles versions and missing parts. `naga_oil` has real imports, but its newest version needs naga 30 while wgpu 31 is in use, so it would delay every upgrade |
 | 2026-12-22 | Proposed | Direct3D 12 first on Windows, Vulkan if it fails | The system's own API. wgpu would choose Vulkan first |
+| 2026-12-22 | Proposed | Hot patching with `subsecond`, as a feature that is off by default | Works in the trial for all crates of a game, needs no change to systems, and leaves ordinary builds untouched |
 | 2026-12-22 | Proposed | `glam` 0.33 and not the newest | The version that Bevy's reflection uses, so there will be one set of vector types |
 | 2026-12-22 | Proposed | `tracing` and `tracing-subscriber` for logs, `bevy_tasks` for the thread pool, `serde_json`, `tempfile` and `stats_alloc` in tests | Structured logs are part of the headless runner; Bevy's `par_iter` needs its own pool |
 
@@ -569,4 +570,4 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 - **Drawing Astra over a game.** Astra's renderer accepts an outside device and target, but its pass always clears the target first. The `ui` gem needs an option to keep the existing picture. This is a small change in Astra, needed by M7.
 - **Astra Terrain as a library.** It is an application today. Using its nodes to generate land on a server would need its evaluation split into a crate without a window. Decide before M6.
 - **Panics in a region.** Many regions in one process mean that a panic in one could stop all. Decide in M3 how a region fails alone.
-- **Hot patching.** Test `subsecond` with gameplay in separate crates, given that it patches only the main one.
+- **Hot patching on Windows and Linux.** It was only tried on macOS.

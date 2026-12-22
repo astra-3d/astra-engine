@@ -76,6 +76,8 @@ pub struct TickStats {
 /// systems to threads costs more than it saves; `benches/tick.rs` has the figures. A single
 /// system can still spread over threads with `par_iter`.
 pub struct App {
+    #[cfg(feature = "hot-patching")]
+    patches_seen: u64,
     world: World,
     gems: Vec<AddedGem>,
     built: Option<Vec<GemInfo>>,
@@ -113,6 +115,8 @@ impl App {
             delta: rate.period(),
         });
         let mut app = Self {
+            #[cfg(feature = "hot-patching")]
+            patches_seen: 0,
             world,
             gems: Vec::new(),
             built: None,
@@ -331,6 +335,7 @@ impl App {
         time.frame += 1;
         time.delta = elapsed;
         time.fraction = self.clock.fraction();
+        self.apply_patches();
         self.world.run_schedule(Update);
         self.world.run_schedule(Render);
         self.exit_requested()
@@ -363,6 +368,8 @@ impl App {
         self.build()?;
         if !self.started {
             self.started = true;
+            #[cfg(feature = "hot-patching")]
+            crate::patch::connect();
             self.world.run_schedule(Startup);
         }
         Ok(())
@@ -370,12 +377,19 @@ impl App {
 
     fn tick(&mut self) {
         let start = Instant::now();
+        self.apply_patches();
         self.world.resource_mut::<TickTime>().tick += 1;
         self.world.run_schedule(FixedUpdate);
         self.world.run_schedule(FixedLast);
         // Without this, the record of removed components grows with every tick.
         self.world.clear_trackers();
         self.world.resource_mut::<TickStats>().last = start.elapsed();
+    }
+
+    /// Between schedules, so that one never mixes old and new code.
+    fn apply_patches(&mut self) {
+        #[cfg(feature = "hot-patching")]
+        crate::patch::update(&mut self.world, &mut self.patches_seen);
     }
 
     fn exit_requested(&self) -> Option<AppExit> {

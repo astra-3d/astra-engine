@@ -3,6 +3,10 @@ name = "{{name}}-client"
 version.workspace = true
 edition.workspace = true
 
+[features]
+# Changes systems while the game runs. For development only.
+hot-patching = ["astra-engine-client/hot-patching"]
+
 [dependencies]
 astra-engine-client.workspace = true
 {{name}}-shared.workspace = true
