@@ -17,11 +17,57 @@ const MAX_KINDS: usize = 64;
 /// Raised when this gem writes something in another way.
 const FORMAT: u32 = 2;
 
+/// Who gets to know a component. To the others not even its existence is told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum To {
+    /// Everyone who sees the entity.
+    #[default]
+    Everyone,
+    /// Its [`Owner`](crate::Owner) and players with one of its [`Allies`](crate::Allies), such
+    /// as the health of a team.
+    Allies,
+    /// Only its [`Owner`](crate::Owner), such as what a character carries.
+    Owner,
+}
+
+/// How a component travels.
+///
+/// ```
+/// # use ae_gem_replication::{Rules, To};
+/// // Only for the owner, and at most twice per second.
+/// let rules = Rules::to(To::Owner).at_most(2.0);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rules {
+    /// Who gets it.
+    pub to: To,
+    /// How often a new value counts, if not in every tick. The last one always arrives.
+    /// Whether an entity has the component at all is told at once.
+    pub per_second: Option<f32>,
+}
+
+impl Rules {
+    /// Only these get it.
+    pub fn to(to: To) -> Self {
+        Self {
+            to,
+            per_second: None,
+        }
+    }
+
+    /// Saves bytes for something that changes more often than players need to know.
+    pub fn at_most(mut self, per_second: f32) -> Self {
+        self.per_second = Some(per_second);
+        self
+    }
+}
+
 pub struct Kind {
     name: &'static str,
     version: u32,
     /// A change of any of them is a change of this.
     pub watched: Vec<ComponentId>,
+    pub rules: Rules,
     /// Returns false for an entity without it.
     pub write: fn(EntityRef, &mut Vec<u8>) -> bool,
     /// Reads it, and gives it to the entity. The number is the tick that it is from.
@@ -62,6 +108,20 @@ impl Registry {
         channels.insert(place, channel);
     }
 
+    /// For each [`Circle`](crate::viewer::Circle), bits of the kinds that it gets.
+    pub fn circles(&self) -> [u64; 3] {
+        let of = |to: &[To]| {
+            let kinds = self.kinds.iter().enumerate();
+            let kinds = kinds.filter(|(_, kind)| to.contains(&kind.rules.to));
+            kinds.fold(0, |bits, (i, _)| bits | 1 << i)
+        };
+        [
+            of(&[To::Everyone]),
+            of(&[To::Everyone, To::Allies]),
+            of(&[To::Everyone, To::Allies, To::Owner]),
+        ]
+    }
+
     /// The same for the same names and versions, on every machine and in every build.
     fn hash(&self) -> u64 {
         // FNV-1a.
@@ -95,6 +155,7 @@ pub fn set_up(world: &mut World) {
         name: "astra/place",
         version: 1,
         watched,
+        rules: Rules::default(),
         write: |entity, bytes| {
             let (Some(&sector), Some(transform)) = (entity.get(), entity.get()) else {
                 return false;
@@ -132,6 +193,15 @@ pub trait Replicate {
     /// If the name is taken, or 64 components are replicated already.
     fn replicate<C>(&mut self, name: &'static str, version: u32) -> &mut Self
     where
+        C: Component + Serialize + DeserializeOwned,
+    {
+        self.replicate_with::<C>(name, version, Rules::default())
+    }
+
+    /// Like [`replicate`](Self::replicate), with rules about who gets the component and how
+    /// often. Only the rules of the server count.
+    fn replicate_with<C>(&mut self, name: &'static str, version: u32, rules: Rules) -> &mut Self
+    where
         C: Component + Serialize + DeserializeOwned;
 
     /// Lets players send a command with [`ToServer`]. The server reads it as [`FromPlayer`].
@@ -161,7 +231,7 @@ pub trait Replicate {
 }
 
 impl Replicate for App {
-    fn replicate<C>(&mut self, name: &'static str, version: u32) -> &mut Self
+    fn replicate_with<C>(&mut self, name: &'static str, version: u32, rules: Rules) -> &mut Self
     where
         C: Component + Serialize + DeserializeOwned,
     {
@@ -171,6 +241,7 @@ impl Replicate for App {
             name,
             version,
             watched,
+            rules,
             write: |entity, bytes| {
                 let Some(component) = entity.get::<C>() else {
                     return false;

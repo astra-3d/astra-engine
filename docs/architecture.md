@@ -141,16 +141,23 @@ On the GPU an instance names its sector in a list, and each frame gets the way f
 
 **What a client gets to know.** Each client is an entity with a `Player`, and the game gives it a `Viewpoint` with a radius.
 
-- **Near.** A grid with cells of 128 m, made anew in every tick, finds what is within the radius. Things disappear a tenth further away than they appear, so nothing flickers at the edge. An entity without a place is near everyone.
+- **Near.** A grid with cells of 128 m, made anew in every tick, finds what is within the radius. Each client looks around every fourth tick, and gets entities that are new in the world at once. Things disappear a tenth further away than they appear, so nothing flickers at the edge. An entity without a place is near everyone.
 - **Allowed.** An entity with an `Audience` is only for players in one of its `Groups`, of which a world can have 64. This is checked before anything is written, so nothing about it is sent to others.
+- **Private.** `app.replicate_with::<Bag>("game/bag", 1, Rules::to(To::Owner))` sends a component only to the `Owner` of the entity, and `To::Allies` also to players with one of its `Allies`. To the others not even its existence is told, or that it changes. Who loses the right loses the component.
+- **Seldom.** `Rules::default().at_most(2.0)` counts a new value at most twice per second. The last one always arrives.
+- **Important.** `Importance` makes news about an entity more urgent than its distance does.
 - **Budget.** A client gets 32 KB/s, with 60 bytes for what the network adds to each datagram and message. What waits longest and is nearest goes first. Everything gets its turn, and what waits is sent with the values that it has then. New entities take at most half while others have changed.
 - **Not counted:** confirmations of QUIC, and messages that it sends again.
 
-Measured with `cargo bench -p ae-gem-replication` on an Apple M4 with 8 threads, on 2026-12-22: 10,000 walking entities and 500 clients with about 1,000 of them in view, 50 ms each way and 2% loss. The network is pretended, so the work of QUIC is missing. Of two runs, the slower one:
+Measured with `cargo bench -p ae-gem-replication` on an Apple M4 with 8 threads, on 2026-12-22: 10,000 walking entities and 500 clients with about 1,000 of them in view, 50 ms each way and 2% loss. The network is pretended, so the work of QUIC is missing.
 
-| Tick, median | 99% | Longest | Sent to a client |
-|---|---|---|---|
-| 4.15 ms | 6.47 ms | 8.03 ms | 32.0 KB/s |
+| Threads | Tick, median | 99% | Longest | Sent to a client |
+|---|---|---|---|---|
+| 1 | 4.54 ms | 4.77 ms | 5.03 ms | 32.0 KB/s |
+| 4 | 3.06 ms | 3.38 ms | 3.48 ms | 32.0 KB/s |
+| 8 | 2.71 ms | 2.96 ms | 4.17 ms | 32.0 KB/s |
+
+Nearly all of the time goes into looking at what each client knows, half a million times per tick. So that is kept close together: what a client knows in one list, what decides about an entity in 40 bytes, and places as whole numbers. Before that, one thread took 7.18 ms.
 
 The budget decides how old the things are that a client sees. After joining, 95% of 1,100 entities are there within a second.
 

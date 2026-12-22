@@ -435,7 +435,7 @@ Astra and the engine share one GPU device, so they must use the same `wgpu` vers
 
 ### Targets
 
-All of these are targets. Three have been measured, on an M4. `flight`, with land alone: the longest frame took 7.4 ms, and there were no holes. `server-tick` and `bandwidth`, with a pretended network: 6.5 ms for the 99th percentile, and 32.0 KB/s.
+All of these are targets. Three have been measured, on an M4. `flight`, with land alone: the longest frame took 7.4 ms, and there were no holes. `server-tick` and `bandwidth`, with a pretended network: 3.0 ms for the 99th percentile, and 32.0 KB/s.
 
 | Benchmark | Content | Target |
 |---|---|---|
@@ -495,7 +495,7 @@ Each milestone ends with something that runs, and is done when its proof holds. 
 | **M0** | Foundations | Workspace, CI on three systems, core, ECS, `App` and `Gem`, headless runner, layering tests, `ae new` | A headless app runs with one gem from this repository and one from outside it, and leaving a gem out leaves no trace in the binary |
 | **M1** | First light | Window, input, render graph, GPU scene, glTF, materials, sun, GPU culling, hot-patching trial | 100,000 instances of a few meshes are culled and drawn by the GPU on all three systems |
 | **M2** | Large world | Sector coordinates, streaming, terrain gem, Astra Terrain import, strategic camera, picking | `flight` passes, and a scene looks identical at the origin and a million kilometres away |
-| **M3** | Online | Net and replication gems, commands, areas of interest, regions as separate worlds, load-test clients | Two players and 500 simulated clients share a world on a Linux server with 100 ms delay and 2% loss |
+| **M3** | Online | Net and replication gems, commands, areas of interest, rules per component, presets, prediction, regions as separate worlds, load-test clients | Two players and 500 simulated clients share a world on a Linux server with 100 ms delay and 2% loss |
 | **M4** | Outdoors | Shadows, atmosphere, water, ambient occlusion, anti-aliasing, post-processing | `open-water` meets its target on the M1 Pro |
 | **M5** | Density | Vegetation, impostors, animation and crowds, navigation, roads | `overland` meets its target, and the shading choice is confirmed or changed |
 | **M6** | Persistence | Persistence and worldgen gems, simulation tiers, scheduled events, migrations | A world grows by 1,000 sectors while running, the server is killed at random, and nothing is lost |
@@ -556,6 +556,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Direct3D 12 first on Windows, Vulkan if it fails | The system's own API. wgpu would choose Vulkan first |
 | 2026-12-22 | Proposed | Hot patching with `subsecond`, as a feature that is off by default | Works in the trial for all crates of a game, needs no change to systems, and leaves ordinary builds untouched |
 | 2026-12-22 | Proposed | Our own replication, not `bevy_replicon` | That needs the `bevy` crate and with it `bevy_app`, selects its side by Cargo features, and has no budget of bytes per client |
+| 2026-12-22 | Accepted | The network fits strategy games, MMORPGs and shooters through building blocks. Presets only set values, and the engine never asks for the type of a game | Asked for by the owner. Many games are mixtures |
+| 2026-12-22 | Accepted | Rules per component, presets and prediction are part of M3, before regions. Rewinding the server to check hits comes later, as a gem | MMORPGs and shooters move a character directly, and an order that takes a round trip feels broken there |
 | 2026-12-22 | Proposed | Players see by distance and by 64 groups per world, not by a function of the game | It is asked half a million times per tick, so it has to be data. Fog of war sets the groups of an entity |
 | 2026-12-22 | Proposed | QUIC with `ring`, on threads of its own; ticks only use queues | A tick must not wait for a lock that sending holds. `ring` needs no other tools than a C compiler |
 | 2026-12-22 | Proposed | Cubic by default, BBR as a setting | Measured with 500 connections at 32 KB/s and 2% loss. At a round trip of 100 ms the slowest 1% of datagrams take 95 ms with Cubic and 67 ms with BBR; at 200 ms it is 428 ms and 117 ms. quinn calls its BBR experimental |

@@ -7,7 +7,7 @@ use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
 use astra_engine::prelude::*;
 use astra_engine::world::Position;
 
-use crate::grid::{Grid, Spot};
+use crate::grid::{Grid, Point, Spot};
 use crate::message::{Outgoing, ToPlayers};
 use crate::registry::Registry;
 use crate::viewer::{Scene, Viewer};
@@ -61,6 +61,20 @@ pub struct Groups(pub u64);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Audience(pub u64);
 
+/// To whom an entity belongs. They get the components that are for its owner.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owner(pub PlayerId);
+
+/// Players with one of these [`Groups`] get the components of this entity that are for
+/// allies. It does not decide who sees the entity: that is [`Audience`].
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Allies(pub u64);
+
+/// How much more urgent news about this entity are than about others at the same distance.
+/// Without it, 1. For example 10 for the boss that everyone fights.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Importance(pub f32);
+
 /// An entity as clients see it.
 #[derive(Debug, Default)]
 pub struct Shown {
@@ -76,6 +90,10 @@ pub struct Shown {
     changed: Vec<u32>,
     /// The highest of those.
     newest: u32,
+    pub owner: Option<PlayerId>,
+    pub allies: u64,
+    /// Something has changed that may only be told later.
+    is_pending: bool,
 }
 
 impl Shown {
@@ -84,25 +102,33 @@ impl Shown {
         &self.bytes[start as usize..self.ends[kind] as usize]
     }
 
-    /// Writes what has changed since a tick: the name, which kinds, which of these it still
-    /// has, and their values.
-    pub fn write_record(&self, since: u32, record: &mut Vec<u8>) {
+    /// The last tick in which one of these kinds changed.
+    pub fn newest_of(&self, kinds: u64) -> u32 {
+        let changed = self.changed.iter().enumerate();
+        let changed = changed.filter(|(kind, _)| kinds >> kind & 1 == 1);
+        changed.map(|(_, tick)| *tick).max().unwrap_or(0).max(1)
+    }
+
+    /// Writes what has changed since a tick, of the kinds that may be named: the name of the
+    /// entity, which kinds, which of these it still has, and their values. It seems not to
+    /// have those that are not `visible`.
+    pub fn write_record(&self, since: u32, named: u64, visible: u64, record: &mut Vec<u8>) {
         write_number(record, u64::from(self.id));
         let kinds = || {
-            self.changed
-                .iter()
-                .enumerate()
-                .filter(|(_, tick)| **tick > since)
+            let changed = self.changed.iter().enumerate();
+            let changed = changed.filter(|(kind, _)| named >> kind & 1 == 1);
+            changed.filter(|(_, tick)| **tick > since)
         };
         let included = kinds().fold(0, |bits, (kind, _)| bits | 1 << kind);
         write_number(record, included);
         // One bit for each of those included, so that it stays short.
+        let present = self.present & visible;
         let mut has = 0_u64;
         for (i, (kind, _)) in kinds().enumerate() {
-            has |= (self.present >> kind & 1) << i;
+            has |= (present >> kind & 1) << i;
         }
         write_number(record, has);
-        for (kind, _) in kinds() {
+        for (kind, _) in kinds().filter(|(kind, _)| present >> kind & 1 == 1) {
             record.extend_from_slice(self.part(kind));
         }
     }
@@ -121,6 +147,10 @@ pub struct Server {
     viewers: Vec<Viewer>,
     last_run: Option<Tick>,
     fresh: Vec<Entity>,
+    /// Places of entities that are new in this tick.
+    born: Vec<u32>,
+    /// Spreads the work of the viewers over the ticks.
+    next_phase: u32,
     /// Not replicated any more.
     hidden: Vec<Entity>,
     /// The components of one entity, before they are compared.
@@ -185,7 +215,7 @@ fn send_all(world: &mut World, registry: &Registry, events: &[Outgoing]) {
     let time = *world.resource::<TickTime>();
     let settings = *world.resource::<ServerSettings>();
     world.resource_scope(|world, mut server: Mut<Server>| {
-        server.collect(world, registry, time.tick as u32);
+        server.collect(world, registry, time.tick as u32, time.delta.as_secs_f32());
         let server = &mut *server;
         server.grid.build(&server.spots);
         for viewer in &mut server.viewers {
@@ -198,6 +228,8 @@ fn send_all(world: &mut World, registry: &Registry, events: &[Outgoing]) {
             shown: &server.shown,
             spots: &server.spots,
             grid: &server.grid,
+            born: &server.born,
+            circles: registry.circles(),
             link: world.resource::<ServerLink>(),
             events,
             tick: time.tick as u32,
@@ -232,7 +264,8 @@ impl Server {
             ServerEvent::Joined(client, id) => {
                 let entity = world.spawn(Player { client, id }).id();
                 let (Ok(i) | Err(i)) = self.find(client);
-                let mut viewer = Viewer::new(client, id, entity);
+                let mut viewer = Viewer::new(client, id, entity, self.next_phase);
+                self.next_phase = self.next_phase.wrapping_add(1);
                 // A second's worth, as for the others.
                 viewer.allow_commands(registry, 1.0);
                 self.viewers.insert(i, viewer);
@@ -263,7 +296,8 @@ impl Server {
     }
 
     /// Brings `shown` up to date with the world.
-    fn collect(&mut self, world: &mut World, registry: &Registry, tick: u32) {
+    fn collect(&mut self, world: &mut World, registry: &Registry, tick: u32, delta: f32) {
+        self.born.clear();
         let mut fresh = std::mem::take(&mut self.fresh);
         let mut new = world.query_filtered::<Entity, (With<Replicated>, Without<NetId>)>();
         fresh.extend(new.iter(world));
@@ -285,9 +319,11 @@ impl Server {
             shown.changed.clear();
             shown.changed.resize(registry.kinds.len(), 0);
             shown.newest = 0;
+            self.born.push(place);
         }
         self.fresh = fresh;
 
+        let [everyone, ..] = registry.circles();
         let now = world.increment_change_tick();
         for (place, shown) in self.shown.iter_mut().enumerate() {
             let Some(entity) = shown.entity else { continue };
@@ -306,9 +342,15 @@ impl Server {
             };
             let spot = &mut self.spots[place];
             spot.id = shown.id;
-            spot.audience = entity.get::<Audience>().map(|audience| audience.0);
+            let audience = entity.get::<Audience>();
+            spot.is_for_everyone = audience.is_none();
+            spot.audience = audience.map_or(0, |audience| audience.0);
+            spot.importance = entity.get::<Importance>().map_or(1.0, |it| it.0.max(0.0));
+            shown.owner = entity.get::<Owner>().map(|owner| owner.0);
+            shown.allies = entity.get::<Allies>().map_or(0, |allies| allies.0);
+            spot.has_circle = shown.owner.is_some() || shown.allies != 0;
             let mut has = 0;
-            let mut is_changed = shown.newest == 0;
+            let mut is_changed = shown.newest == 0 || shown.is_pending;
             for (i, kind) in registry.kinds.iter().enumerate() {
                 let mut count = 0;
                 for &component in &kind.watched {
@@ -323,29 +365,42 @@ impl Server {
                 continue;
             }
             let at = entity.get::<Sector>().zip(entity.get::<Transform>());
-            spot.at = at.map(|(sector, transform)| Position {
-                sector: *sector,
-                local: transform.translation,
-            });
+            spot.has_place = at.is_some();
+            if let Some((sector, transform)) = at {
+                spot.at = Point::from(Position {
+                    sector: *sector,
+                    local: transform.translation,
+                });
+            }
             self.bytes.clear();
             self.ends.clear();
+            shown.is_pending = false;
             let mut present = 0;
             for (i, kind) in registry.kinds.iter().enumerate() {
+                let start = self.bytes.len();
                 present |= u64::from((kind.write)(entity, &mut self.bytes)) << i;
-                self.ends.push(self.bytes.len() as u32);
-            }
-            for i in 0..registry.kinds.len() {
-                let start = i.checked_sub(1).map_or(0, |before| self.ends[before]);
-                let part = &self.bytes[start as usize..self.ends[i] as usize];
                 // Something can be written without becoming something else.
-                if (present ^ shown.present) >> i & 1 == 1 || part != shown.part(i) {
-                    shown.changed[i] = tick;
-                    shown.newest = tick;
+                let comes_or_goes = (present ^ shown.present) >> i & 1 == 1;
+                if comes_or_goes || self.bytes[start..] != *shown.part(i) {
+                    let pause = kind
+                        .rules
+                        .per_second
+                        .map_or(0.0, |most| 1.0 / (most * delta));
+                    let is_too_soon = ((tick - shown.changed[i]) as f32) < pause - 0.5;
+                    if is_too_soon && !comes_or_goes {
+                        self.bytes.truncate(start);
+                        self.bytes.extend_from_slice(shown.part(i));
+                        shown.is_pending = true;
+                    } else {
+                        shown.changed[i] = tick;
+                        shown.newest = tick;
+                    }
                 }
+                self.ends.push(self.bytes.len() as u32);
             }
             // One without any components has to appear as well.
             shown.newest = shown.newest.max(1);
-            spot.newest = shown.newest;
+            spot.newest = shown.newest_of(everyone);
             shown.present = present;
             std::mem::swap(&mut shown.bytes, &mut self.bytes);
             std::mem::swap(&mut shown.ends, &mut self.ends);

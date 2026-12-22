@@ -4,22 +4,61 @@ use std::collections::HashMap;
 
 use astra_engine::world::{Position, SECTOR_SIZE};
 
-/// What decides whether a client sees an entity. Kept apart from its components, because
-/// every client looks at it.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Spot {
-    /// The name of the entity. 0 is none.
-    pub id: u32,
-    /// The last tick in which something about it changed.
-    pub newest: u32,
-    /// One without a place is near everything.
-    pub at: Option<Position>,
-    /// The groups that may see it, or everyone.
-    pub audience: Option<u64>,
+/// Steps in a metre. Whole numbers are exact everywhere in the world, and the way between two
+/// places is a single subtraction.
+const STEPS: f32 = 64.0;
+
+/// A place seen from above.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Point {
+    x: i64,
+    z: i64,
 }
 
-const CELLS_PER_SECTOR: i64 = 8;
-const CELL_SIZE: f32 = SECTOR_SIZE / CELLS_PER_SECTOR as f32;
+impl From<Position> for Point {
+    fn from(at: Position) -> Self {
+        let on = |sector: i32, local: f32| {
+            i64::from(sector) * (SECTOR_SIZE * STEPS) as i64 + (local * STEPS) as i64
+        };
+        Self {
+            x: on(at.sector.x, at.local.x),
+            z: on(at.sector.z, at.local.z),
+        }
+    }
+}
+
+impl Point {
+    /// Metres between two places, squared.
+    pub fn squared_distance(self, other: Self) -> f32 {
+        let x = (self.x - other.x) as f32 / STEPS;
+        let z = (self.z - other.z) as f32 / STEPS;
+        x * x + z * z
+    }
+}
+
+/// What decides whether a client sees an entity and when it gets news. Small, because every
+/// client looks at it in every tick.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Spot {
+    pub at: Point,
+    /// The groups that may see it, if it is not for everyone.
+    pub audience: u64,
+    /// The name of the entity. 0 is none.
+    pub id: u32,
+    /// The last tick in which something changed that is for everyone.
+    pub newest: u32,
+    /// Multiplies how urgent news about it are.
+    pub importance: f32,
+    /// One without a place is near everything.
+    pub has_place: bool,
+    pub is_for_everyone: bool,
+    /// Some clients get to know more about it than others.
+    pub has_circle: bool,
+}
+
+/// A cell has a side of 128 m, or this many bits of steps.
+const CELL_BITS: u32 = 13;
+const CELL_SIZE: f32 = (1 << CELL_BITS) as f32 / STEPS;
 
 type Cell = (i64, i64);
 
@@ -32,15 +71,8 @@ pub struct Grid {
     placeless: Vec<u32>,
 }
 
-fn cell(at: Position, x: f32, z: f32) -> Cell {
-    let on = |sector: i32, local: f32| {
-        let cell = ((local + SECTOR_SIZE / 2.0) / CELL_SIZE).floor() as i64;
-        i64::from(sector) * CELLS_PER_SECTOR + cell
-    };
-    (
-        on(at.sector.x, at.local.x + x),
-        on(at.sector.z, at.local.z + z),
-    )
+fn cell(at: Point) -> Cell {
+    (at.x >> CELL_BITS, at.z >> CELL_BITS)
 }
 
 impl Grid {
@@ -49,9 +81,10 @@ impl Grid {
         self.cells.clear();
         self.placeless.clear();
         for (place, spot) in spots.iter().enumerate().filter(|(_, spot)| spot.id != 0) {
-            match spot.at {
-                Some(at) => self.sorted.push((cell(at, 0.0, 0.0), place as u32)),
-                None => self.placeless.push(place as u32),
+            if spot.has_place {
+                self.sorted.push((cell(spot.at), place as u32));
+            } else {
+                self.placeless.push(place as u32);
             }
         }
         self.sorted.sort_unstable();
@@ -64,13 +97,20 @@ impl Grid {
     }
 
     /// Calls `found` for all entities within a square around a place, and maybe for others.
-    pub fn near(&self, at: Position, radius: f32, mut found: impl FnMut(u32)) {
+    pub fn near(&self, at: Point, radius: f32, mut found: impl FnMut(u32)) {
         let across = 2.0 * radius / CELL_SIZE + 2.0;
         if across * across > self.cells.len() as f32 {
             // There are fewer cells with something in them than cells to look at.
             return self.sorted.iter().for_each(|(_, place)| found(*place));
         }
-        let (from, to) = (cell(at, -radius, -radius), cell(at, radius, radius));
+        let steps = (radius * STEPS).ceil() as i64;
+        let corner = |steps| {
+            cell(Point {
+                x: at.x + steps,
+                z: at.z + steps,
+            })
+        };
+        let (from, to) = (corner(-steps), corner(steps));
         for x in from.0..=to.0 {
             for z in from.1..=to.1 {
                 if let Some(&(start, end)) = self.cells.get(&(x, z)) {
@@ -101,7 +141,8 @@ mod tests {
                 let (x, z) = ((i * 7_919 % 5_003) as f32, (i * 104_729 % 4_999) as f32);
                 Spot {
                     id: i + 1,
-                    at: Some(Position::new(far, Vec3::new(x - 2_500.0, 0.0, z - 2_500.0))),
+                    has_place: true,
+                    at: Point::from(Position::new(far, Vec3::new(x - 2_500.0, 0.0, z - 2_500.0))),
                     ..Spot::default()
                 }
             })
@@ -114,13 +155,11 @@ mod tests {
             (-512.0, 128.0),
             (90.0, f32::INFINITY),
         ] {
-            let at = Position::new(far, Vec3::new(x, 0.0, 77.0));
+            let at = Point::from(Position::new(far, Vec3::new(x, 0.0, 77.0)));
             let mut found = Vec::new();
             grid.near(at, radius, |place| found.push(place));
-            let is_near = |place: &u32| {
-                let way = spots[*place as usize].at.unwrap() - at;
-                way.x.hypot(way.z) <= radius
-            };
+            let is_near =
+                |place: &u32| spots[*place as usize].at.squared_distance(at) <= radius * radius;
             let expected = (0..10_000).filter(is_near).count();
             assert_eq!(found.iter().filter(|p| is_near(p)).count(), expected);
             assert!(radius > 1_000.0 || found.len() < 2_000, "{}", found.len());

@@ -40,7 +40,8 @@
 //! }
 //! ```
 //!
-//! [`Audience`] hides an entity from players who may not know of it.
+//! [`Audience`] hides an entity from players who may not know of it. [`Rules`] do the same for
+//! a single component: what a character carries is only for its [`Owner`].
 //!
 //! Players send commands, and rules on the server decide what becomes of them:
 //!
@@ -100,9 +101,11 @@ use ae_gem_net::{ClientLink, ServerLink};
 use astra_engine::prelude::*;
 pub use client::Known;
 pub use message::{FromPlayer, FromServer, ToPlayers, ToServer};
-pub use registry::Replicate;
+pub use registry::{Replicate, Rules, To};
 use serde::{Deserialize, Serialize};
-pub use server::{Audience, Groups, Player, ServerSettings, Sight, Viewpoint};
+pub use server::{
+    Allies, Audience, Groups, Importance, Owner, Player, ServerSettings, Sight, Viewpoint,
+};
 pub use track::ClientSettings;
 
 /// Shows entities with [`Replicated`] to clients.

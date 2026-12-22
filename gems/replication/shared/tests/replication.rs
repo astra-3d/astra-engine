@@ -469,7 +469,8 @@ fn nothing_is_sent_about_what_a_player_may_not_know() {
     );
     assert_eq!(game.seen_by_first(), 0);
     game.change_player(Groups(0b110));
-    (0..3).for_each(|_| game.step());
+    // It looks around every fourth tick.
+    (0..6).for_each(|_| game.step());
     game.assert_same();
     game.world().entity_mut(spy).insert(Audience(0));
     (0..3).for_each(|_| game.step());
@@ -697,4 +698,150 @@ fn what_stands_still_starts_without_creeping_and_what_is_moved_does_not_slide() 
     );
     assert_eq!(ways.iter().filter(|way| **way > 1.5).count(), 1, "one jump");
     assert!((seen.last().unwrap() - 400.0).abs() < 0.02);
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Bag(String);
+
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Mana(u32);
+
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Mood(u32);
+
+/// Players 0 and 1, who see everything, with rules about some components.
+fn game_with_rules(conditions: Conditions) -> Game {
+    let mut game = Game::new(conditions, 0);
+    let name = |app: &mut App| {
+        app.replicate_with::<Bag>("test/bag", 1, Rules::to(To::Owner));
+        app.replicate_with::<Mana>("test/mana", 1, Rules::to(To::Allies));
+        app.replicate_with::<Mood>("test/mood", 1, Rules::default().at_most(2.0));
+    };
+    name(&mut game.server);
+    for _ in 0..2 {
+        game.join();
+        name(game.clients.last_mut().unwrap());
+    }
+    game
+}
+
+/// The bag and the mana of the only entity, as each client sees them.
+fn private(game: &mut Game) -> Vec<(Option<String>, Option<u32>)> {
+    let clients = game.clients.iter_mut().map(|client| {
+        let world = client.world_mut();
+        let mut all = world.query_filtered::<(Option<&Bag>, Option<&Mana>), With<Replicated>>();
+        let (bag, mana) = all.single(world).unwrap();
+        (bag.map(|bag| bag.0.clone()), mana.map(|mana| mana.0))
+    });
+    clients.collect()
+}
+
+#[test]
+fn only_the_owner_and_allies_get_what_is_for_them() {
+    let mut game = game_with_rules(BAD);
+    (0..10).for_each(|_| game.step());
+    let hero = (Replicated, Bag("sword".into()), Mana(5), Health(1));
+    let hero = game.world().spawn((hero, Owner(PlayerId(0)))).id();
+    let bag = || Some("sword".to_owned());
+    (0..60).for_each(|_| game.step());
+    assert_eq!(private(&mut game), [(bag(), Some(5)), (None, None)]);
+
+    // The other becomes an ally.
+    let world = game.world();
+    let mut players = world.query::<(Entity, &Player)>();
+    let players = players.iter(world);
+    let other = players.max_by_key(|(_, player)| player.id).unwrap().0;
+    world.entity_mut(other).insert(Groups(0b100));
+    world.entity_mut(hero).insert(Allies(0b110));
+    (0..60).for_each(|_| game.step());
+    assert_eq!(private(&mut game), [(bag(), Some(5)), (None, Some(5))]);
+
+    // It changes hands, and the first may not keep what it had.
+    game.world()
+        .entity_mut(hero)
+        .insert((Owner(PlayerId(1)), Mana(6)));
+    (0..60).for_each(|_| game.step());
+    assert_eq!(private(&mut game), [(None, None), (bag(), Some(6))]);
+
+    // It has none any more.
+    game.world().entity_mut(hero).remove::<(Owner, Allies)>();
+    (0..60).for_each(|_| game.step());
+    assert_eq!(private(&mut game), [(None, None), (None, None)]);
+}
+
+#[test]
+fn nobody_can_tell_that_something_private_changes() {
+    let traffic = |has_bag: bool| {
+        let mut game = game_with_rules(Conditions::default());
+        let hero = game.world().spawn((Replicated, Health(1))).id();
+        if has_bag {
+            // Of someone who is not here.
+            let bag = (Bag(String::new()), Mana(1), Owner(PlayerId(77)));
+            game.world().entity_mut(hero).insert(bag);
+        }
+        for i in 0..40 {
+            if has_bag {
+                let more = (Bag("x".repeat(i)), Mana(i as u32));
+                game.world().entity_mut(hero).insert(more);
+            }
+            game.step();
+        }
+        game.network.traffic_to_clients()
+    };
+    assert_eq!(
+        traffic(true),
+        traffic(false),
+        "not one byte differs in number"
+    );
+}
+
+#[test]
+fn a_component_travels_as_often_as_it_may_and_the_last_value_arrives() {
+    let mut game = game_with_rules(Conditions::default());
+    let hero = game.world().spawn((Replicated, Mood(0))).id();
+    (0..5).for_each(|_| game.step());
+    let mut seen = Vec::new();
+    for i in 1..=100 {
+        // Twenty times per second, for four and a half seconds.
+        game.world().entity_mut(hero).insert(Mood(i.min(90)));
+        game.step();
+        let client = game.clients[0].world_mut();
+        seen.push(client.query::<&Mood>().single(client).unwrap().0);
+    }
+    assert_eq!(seen.last(), Some(&90));
+    seen.dedup();
+    assert!((9..=11).contains(&seen.len()), "{seen:?}");
+}
+
+#[test]
+fn what_is_important_is_newer() {
+    let mut game = Game::new(Conditions::default(), 1);
+    game.clients[0].insert_resource(ClientSettings { smooth: false });
+    game.server.insert_resource(ServerSettings {
+        bytes_per_second: 8 * 1024,
+    });
+    for i in 0..300 {
+        let walker = (Replicated, Transform::IDENTITY, Health(i));
+        let entity = game.world().spawn(walker).id();
+        if i == 0 {
+            game.world().entity_mut(entity).insert(Importance(10.0));
+        }
+    }
+    let mut behind = [0.0; 2];
+    for tick in 0..400 {
+        let world = game.world();
+        for mut transform in world.query::<&mut Transform>().iter_mut(world) {
+            transform.translation.y = tick as f32;
+        }
+        game.step();
+        if tick < 200 {
+            continue;
+        }
+        let client = game.clients[0].world_mut();
+        for (health, transform) in client.query::<(&Health, &Transform)>().iter(client) {
+            let share = if health.0 == 0 { 1.0 } else { 1.0 / 299.0 };
+            behind[usize::from(health.0 > 0)] += (tick as f32 - transform.translation.y) * share;
+        }
+    }
+    assert!(behind[0] * 4.0 < behind[1], "{behind:?}");
 }

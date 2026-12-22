@@ -3,7 +3,7 @@
 use ae_gem_net::{Bytes, ClientId, PlayerId, SendError, ServerLink};
 use astra_engine::prelude::*;
 
-use crate::grid::{Grid, Spot};
+use crate::grid::{Grid, Point, Spot};
 use crate::message::{Outgoing, Sender};
 use crate::registry::Registry;
 use crate::server::{Shown, Viewpoint};
@@ -42,6 +42,10 @@ pub struct Scene<'a> {
     pub shown: &'a [Shown],
     pub spots: &'a [Spot],
     pub grid: &'a Grid,
+    /// Places of entities that are new in this tick.
+    pub born: &'a [u32],
+    /// For each [`Circle`], bits of the kinds of components that it gets.
+    pub circles: [u64; 3],
     pub link: &'a ServerLink,
     /// Sorted by client.
     pub events: &'a [Outgoing],
@@ -50,10 +54,20 @@ pub struct Scene<'a> {
     pub bytes_per_second: f32,
 }
 
+/// How close a client is to an entity. Each gets what the ones before it get, and more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Circle {
+    #[default]
+    Everyone,
+    Ally,
+    Owner,
+}
+
 /// What a client knows about an entity.
 #[derive(Clone, Copy, Debug, Default)]
-struct Seen {
-    /// The name for which this holds. 0 is none.
+struct Known {
+    /// The place in the list of entities, and the name for which this holds.
+    place: u32,
     id: u32,
     /// Which message showed it to the client.
     spawned_by: u32,
@@ -61,7 +75,15 @@ struct Seen {
     confirmed: u32,
     /// The last tick in which it was sent.
     sent: u32,
+    circle: Circle,
 }
+
+/// Ticks from one look for entities that have come near to the next. New ones are found at
+/// once.
+const LOOK: u32 = 4;
+
+/// With more new entities than this, looking around is quicker than asking for each.
+const MANY: usize = 64;
 
 #[derive(Debug, Default)]
 struct Sent {
@@ -81,10 +103,14 @@ pub struct Viewer {
     pub groups: u64,
     /// How many more it may send of each command.
     allowed: Vec<f32>,
-    /// By the place in the list of entities.
-    seen: Vec<Seen>,
-    /// The places of those that it knows.
-    known: Vec<u32>,
+    /// Entities that it knows, close together, because all are looked at in every tick.
+    known: Vec<Known>,
+    /// By the place in the list of entities, where in `known` it is, counted from 1.
+    slots: Vec<u32>,
+    /// In which ticks it looks around.
+    phase: u32,
+    /// Something was near that did not fit into the budget.
+    has_more: bool,
     /// Messages sent to it, and those that it has confirmed.
     messages: u32,
     messages_confirmed: u32,
@@ -93,8 +119,9 @@ pub struct Viewer {
     remembered: Vec<Sent>,
     /// Bytes that it may still get. Below 0 it has got more than its share.
     budget: f32,
-    /// Entities that could appear, by distance, and that could be updated, by urgency.
+    /// Entities that could appear, by distance, with their place in the list of entities.
     fresh: Vec<(f32, u32)>,
+    /// Those that could be updated, by urgency, with their place in `known`.
     due: Vec<(f32, u32)>,
     record: Vec<u8>,
     message: Vec<u8>,
@@ -102,7 +129,7 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    pub fn new(client: ClientId, id: PlayerId, entity: Entity) -> Self {
+    pub fn new(client: ClientId, id: PlayerId, entity: Entity, phase: u32) -> Self {
         Self {
             client,
             id,
@@ -110,8 +137,10 @@ impl Viewer {
             eye: None,
             groups: 0,
             allowed: Vec::new(),
-            seen: Vec::new(),
             known: Vec::new(),
+            slots: Vec::new(),
+            phase,
+            has_more: false,
             messages: 0,
             messages_confirmed: 0,
             datagrams: 0,
@@ -156,8 +185,8 @@ impl Viewer {
 
     /// Where an entity with this name is in the list of entities, if this client knows it.
     pub fn place_of(&self, id: u32) -> Option<u32> {
-        let mut known = self.known.iter().copied();
-        known.find(|&place| self.seen[place as usize].id == id)
+        let known = self.known.iter().find(|known| known.id == id)?;
+        Some(known.place)
     }
 
     /// Takes in which messages and datagrams have arrived.
@@ -178,9 +207,10 @@ impl Viewer {
                 continue;
             }
             for (place, id) in sent.entities.drain(..) {
-                let seen = &mut self.seen[place as usize];
-                if seen.id == id {
-                    seen.confirmed = seen.confirmed.max(sent.tick);
+                let slot = self.slots[place as usize] as usize;
+                let known = slot.checked_sub(1).map(|i| &mut self.known[i]);
+                if let Some(known) = known.filter(|known| known.id == id) {
+                    known.confirmed = known.confirmed.max(sent.tick);
                 }
             }
         }
@@ -192,7 +222,7 @@ impl Viewer {
         let income = scene.bytes_per_second * scene.delta;
         let most = (scene.bytes_per_second * SAVED_SECONDS).max(income);
         self.budget = (self.budget + income).min(most);
-        self.seen.resize(scene.spots.len(), Seen::default());
+        self.slots.resize(scene.spots.len(), 0);
         self.message.clear();
         self.message.extend(scene.tick.to_le_bytes());
         self.look_at_known(scene);
@@ -213,20 +243,30 @@ impl Viewer {
         }
     }
 
-    /// How far away an entity is, if the client may see it within that many radii.
-    fn distance(&self, spot: &Spot, radii: f32) -> Option<f32> {
-        if spot.id == 0
-            || spot
-                .audience
-                .is_some_and(|audience| audience & self.groups == 0)
-        {
+    /// Whether the client may see an entity within a distance, and how far away it is, both
+    /// squared.
+    fn distance(&self, eye: Option<Point>, spot: &Spot, reach: f32) -> Option<f32> {
+        if spot.id == 0 || !(spot.is_for_everyone || spot.audience & self.groups != 0) {
             return None;
         }
-        let Some(at) = spot.at else { return Some(0.0) };
-        let eye = self.eye?;
-        let way = at - eye.position;
-        let distance = way.x.hypot(way.z);
-        (distance <= eye.radius * radii).then_some(distance)
+        if !spot.has_place {
+            return Some(0.0);
+        }
+        let distance = spot.at.squared_distance(eye?);
+        (distance <= reach).then_some(distance)
+    }
+
+    /// What this client is to an entity.
+    fn circle(&self, spot: &Spot, shown: &Shown) -> Circle {
+        if !spot.has_circle {
+            Circle::Everyone
+        } else if shown.owner == Some(self.id) {
+            Circle::Owner
+        } else if shown.allies & self.groups != 0 {
+            Circle::Ally
+        } else {
+            Circle::Everyone
+        }
     }
 
     /// Writes into the message, and pays for it.
@@ -245,66 +285,123 @@ impl Viewer {
         // A confirmation needs so long, and one tick on each side.
         let patience = (trip.as_secs_f32() / scene.delta).ceil() as u32 + 2;
         let radius = self.eye.map_or(1.0, |eye| eye.radius.max(1.0));
+        let reach = (radius * STAY) * (radius * STAY);
+        let eye = self.eye.map(|eye| Point::from(eye.position));
         self.due.clear();
         let mut i = 0;
-        while let Some(&place) = self.known.get(i) {
-            let (spot, seen) = (&scene.spots[place as usize], self.seen[place as usize]);
+        while let Some(&known) = self.known.get(i) {
+            let place = known.place as usize;
+            let spot = &scene.spots[place];
             // Another entity can have its place by now.
-            let distance = self.distance(spot, STAY).filter(|_| spot.id == seen.id);
-            let Some(distance) = distance else {
-                self.add_to_message(DESPAWN, |message| write_number(message, seen.id.into()));
-                self.seen[place as usize] = Seen::default();
+            let distance = self.distance(eye, spot, reach);
+            let Some(distance) = distance.filter(|_| spot.id == known.id) else {
+                self.add_to_message(DESPAWN, |message| write_number(message, known.id.into()));
+                self.slots[place] = 0;
                 self.known.swap_remove(i);
+                if let Some(moved) = self.known.get(i) {
+                    self.slots[moved.place as usize] = i as u32 + 1;
+                }
                 continue;
             };
-            i += 1;
-            let is_there = seen.spawned_by <= self.messages_confirmed;
-            // All of it is under way, and may only not have been confirmed yet.
-            let is_sent = seen.sent >= spot.newest && scene.tick - seen.sent < patience;
-            if is_there && spot.newest > seen.confirmed && !is_sent {
-                // Grows until it is sent, so that nothing waits forever.
-                let waited = (scene.tick - seen.sent) as f32;
-                self.due.push((waited / (0.1 + distance / radius), place));
+            let mut newest = spot.newest;
+            if spot.has_circle || known.circle != Circle::Everyone {
+                let shown = &scene.shown[place];
+                let circle = self.circle(spot, shown);
+                let kinds = scene.circles[circle as usize];
+                if circle != known.circle {
+                    self.change_circle(scene, i, circle);
+                }
+                newest = shown.newest_of(kinds);
             }
+            let known = self.known[i];
+            let is_there = known.spawned_by <= self.messages_confirmed;
+            // All of it is under way, and may only not have been confirmed yet.
+            let is_sent = known.sent >= newest && scene.tick - known.sent < patience;
+            if is_there && newest > known.confirmed && !is_sent {
+                // Grows until it is sent, so that nothing waits forever.
+                let waited = (scene.tick - known.sent) as f32 * spot.importance;
+                let urgency = waited / (0.1 + distance.sqrt() / radius);
+                self.due.push((urgency, i as u32));
+            }
+            i += 1;
         }
+    }
+
+    /// Tells the client what it may know now, and takes away what it may not know any more.
+    fn change_circle(&mut self, scene: &Scene, i: usize, circle: Circle) {
+        let known = self.known[i];
+        let shown = &scene.shown[known.place as usize];
+        let (before, now) = (
+            scene.circles[known.circle as usize],
+            scene.circles[circle as usize],
+        );
+        self.add_to_message(UPDATE, |message| {
+            shown.write_record(0, before | now, now, message);
+        });
+        let known = &mut self.known[i];
+        known.circle = circle;
+        known.confirmed = scene.tick;
+        known.sent = scene.tick;
     }
 
     /// Shows entities that have come near, the nearest first.
     fn look_for_fresh(&mut self, scene: &Scene) {
-        if self.messages - self.messages_confirmed > UNCONFIRMED {
+        let is_turn = (scene.tick.wrapping_add(self.phase)).is_multiple_of(LOOK);
+        let looks_around = is_turn || self.has_more || scene.born.len() > MANY;
+        if !looks_around && scene.born.is_empty() {
             return;
         }
+        if self.messages - self.messages_confirmed > UNCONFIRMED {
+            self.has_more = true;
+            return;
+        }
+        let radius = self.eye.map_or(1.0, |eye| eye.radius);
+        let eye = self.eye.map(|eye| Point::from(eye.position));
         let mut fresh = std::mem::take(&mut self.fresh);
         fresh.clear();
         let mut look = |place: u32| {
-            if self.seen[place as usize].id == 0
-                && let Some(distance) = self.distance(&scene.spots[place as usize], 1.0)
+            if self.slots[place as usize] == 0
+                && let Some(distance) =
+                    self.distance(eye, &scene.spots[place as usize], radius * radius)
             {
                 fresh.push((distance, place));
             }
         };
-        scene.grid.placeless().iter().for_each(|&place| look(place));
-        if let Some(eye) = self.eye {
-            scene.grid.near(eye.position, eye.radius, look);
+        if looks_around {
+            scene.grid.placeless().iter().for_each(|&place| look(place));
+            if let Some(eye) = eye {
+                scene.grid.near(eye, radius, look);
+            }
+        } else {
+            scene.born.iter().for_each(|&place| look(place));
         }
         fresh.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         // What is there already must not stand still while others appear.
         let share = if self.due.is_empty() { 1.0 } else { 0.5 };
         let mut left = self.budget * share;
+        let mut count = 0;
         for &(_, place) in &fresh {
             if left <= 0.0 {
                 break;
             }
-            let shown = &scene.shown[place as usize];
-            left -= self.add_to_message(SPAWN, |message| shown.write_record(0, message));
-            self.seen[place as usize] = Seen {
-                id: scene.spots[place as usize].id,
+            count += 1;
+            let (spot, shown) = (&scene.spots[place as usize], &scene.shown[place as usize]);
+            let circle = self.circle(spot, shown);
+            let kinds = scene.circles[circle as usize];
+            left -= self.add_to_message(SPAWN, |message| {
+                shown.write_record(0, kinds, kinds, message);
+            });
+            self.known.push(Known {
+                place,
+                id: spot.id,
                 spawned_by: self.messages + 1,
                 confirmed: scene.tick,
                 sent: scene.tick,
-            };
-            self.known.push(place);
+                circle,
+            });
+            self.slots[place as usize] = self.known.len() as u32;
         }
+        self.has_more = count < fresh.len() || self.has_more && !looks_around;
         self.fresh = fresh;
     }
 
@@ -338,21 +435,22 @@ impl Viewer {
         }
         due.sort_unstable_by(by_urgency);
         self.begin(scene.tick);
-        for &(_, place) in &due {
+        for &(_, i) in &due {
             if self.budget <= 0.0 {
                 break;
             }
-            let shown = &scene.shown[place as usize];
-            let seen = self.seen[place as usize];
+            let known = self.known[i as usize];
+            let shown = &scene.shown[known.place as usize];
+            let kinds = scene.circles[known.circle as usize];
             self.record.clear();
-            shown.write_record(seen.confirmed, &mut self.record);
-            self.seen[place as usize].sent = scene.tick;
+            shown.write_record(known.confirmed, kinds, kinds, &mut self.record);
+            self.known[i as usize].sent = scene.tick;
             if HEADER + self.record.len() > room {
                 // It fits into no datagram. A message is slower, but arrives.
                 let record = std::mem::take(&mut self.record);
                 self.add_to_message(UPDATE, |message| message.extend_from_slice(&record));
                 self.record = record;
-                self.seen[place as usize].confirmed = scene.tick;
+                self.known[i as usize].confirmed = scene.tick;
                 continue;
             }
             if self.datagram.len() + self.record.len() > room {
@@ -362,7 +460,7 @@ impl Viewer {
             self.budget -= self.record.len() as f32;
             self.datagram.extend_from_slice(&self.record);
             let sent = &mut self.remembered[self.datagrams as usize % REMEMBERED];
-            sent.entities.push((place, seen.id));
+            sent.entities.push((known.place, known.id));
         }
         self.due = due;
         // Also without records: the client learns the tick.
