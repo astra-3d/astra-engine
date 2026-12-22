@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use astra_engine::prelude::*;
 use astra_engine::world::SECTOR_SIZE;
 
-use crate::files::in_sector;
 use crate::page::{HEIGHT_SIDE, SECTOR_LEVEL, WEIGHT_SIDE};
 use crate::{LAYERS, LEVELS, Land, PAGE_QUADS, Page, PageId, SPACING, Scale};
 
@@ -87,32 +86,23 @@ pub fn cook<S: Source>(
         let side = f64::from(SECTOR_SIZE);
         let corner = [sector.x - first.x, sector.z - first.z].map(|n| n as f64 * side);
         let ground = source.ground(corner, side)?;
-        let ids = in_sector(sector);
-        let mut pages: Vec<Option<Page>> = vec![None; ids.len()];
-        // From the finest to the coarsest.
-        for (i, id) in ids.iter().enumerate().rev() {
-            pages[i] = Some(if id.level == 0 {
-                let along = |n: i64, first: i64| (n - (first << SECTOR_LEVEL)) as f64;
-                let side = f64::from(id.size());
-                let corner = [along(id.x, first.x) * side, along(id.z, first.z) * side];
-                sample(&ground, corner, scale)
-            } else {
-                Page::above([1, 2, 3, 4].map(|k| pages[4 * i + k].as_ref()), empty)
-            });
+        let count = 1 << SECTOR_LEVEL;
+        for (x, z) in (0..count).flat_map(|z| (0..count).map(move |x| (x, z))) {
+            let id = PageId {
+                level: 0,
+                x: sector.x * count + x,
+                z: sector.z * count + z,
+            };
+            let size = f64::from(id.size());
+            let corner = [corner[0] + x as f64 * size, corner[1] + z as f64 * size];
+            land.write(id, &sample(&ground, corner, scale))?;
         }
-        let pages: Vec<Page> = pages.into_iter().flatten().collect();
-        land.write(sector, &pages)
+        Ok(())
     })?;
-    for level in SECTOR_LEVEL + 1..LEVELS {
-        for_each(land.level(level), |&id| {
-            let mut below = [const { None }; 4];
-            for (page, id) in below.iter_mut().zip(id.children().into_iter().flatten()) {
-                if land.contains(id) {
-                    *page = Some(land.read(id)?);
-                }
-            }
-            let page = Page::above(below.each_ref().map(Option::as_ref), empty);
-            land.write(id, &[page])
+    for level in 1..LEVELS {
+        for_each(land.level(level), |id| {
+            let page = Page::above(id, empty, |below| land.find(below))?;
+            land.write(id, &page)
         })?;
     }
     land.write_index()?;

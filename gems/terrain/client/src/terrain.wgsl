@@ -60,7 +60,8 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) patch_index: u32) -> V
     let number = mix(height(texel, land.slot), coarse, morph);
     var y = terrain.floor + number * terrain.step;
     if any(ring != inside) {
-        y = min(y, land.bottom);
+        // Always a little deeper than the edge, or level ground would have no skirt.
+        y = min(y, land.bottom) - land.spacing;
     }
 
     var out: VertexOut;

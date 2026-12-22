@@ -118,6 +118,27 @@ On the GPU an instance names its sector in a list, and each frame gets the way f
 
 `Input` has the state of keyboard, mouse and gamepads in this frame. Each gamepad has a place, counted from 0, and one that is connected again gets the first free place. All input is let go when the window loses focus. The gamepad code comes from `gilrs` and has not been tried with a real gamepad yet.
 
+## Terrain
+
+`gems/terrain/shared` has the files, the import and questions about heights; `gems/terrain/client` loads and draws.
+
+- **Pages.** Land is cut into pages of 128 × 128 quads at eight levels. Level 0 has quads of 2 m, a page of level 2 is as large as a sector, and one of level 7 is 32 km wide. A page has 100 KB: heights as `u16`, normals, and the weights of eight ground layers. The land has one scale for its heights, with steps between 1/64 m and 1 m.
+- **Cooking.** `cook` turns any `Source` into files. Coarse pages take every second height, and averages of normals and weights that look into the neighbours, so equal places have equal values in all pages.
+- **Import.** `Export` reads the node Export World of Astra Terrain, set to Godot. Its tiles do not match sectors, so it is resampled. Objects, bridges and houses are not read.
+- **Selection.** The CPU lists quarters of pages by distance. Level `l` is used up to 640 × 2^l m, and near that limit its shape turns into that of the next level. Distances use one height of the camera over the ground for the whole picture, so steep land cannot break the order of levels. Skirts hide what is left while pages load.
+- **Streaming.** Two threads read pages, coarse ones first. A frame takes at most eight of them. 1,024 pages, 100 MB, stay on the GPU. A missing or damaged page leaves the coarser one in its place.
+- **Where there is no land** the ground is level.
+- **Questions.** `Relief` gives heights, and where a ray meets the ground, from the finest page that is loaded.
+
+`cargo bench -p ae-gem-terrain-client --bench flight` flies 150 m over mountains at 1,000 m/s for 15 s, then zooms out to 20 km and back in 3 s each. On the M4 at 2560 × 1440, two runs:
+
+| Part | CPU, median | CPU, longest | Until the GPU is done, median | Longest |
+|---|---|---|---|---|
+| Flight | 0.86 ms | 2.25 ms | 4.76 ms | 7.44 ms |
+| Zoom | 0.65 ms | 1.41 ms | 3.30 ms | 5.26 ms |
+
+No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because the driver finishes its shaders then; it is not in the table. The files had just been written, so they came from memory and not from the disk. The run draws land alone, without a window.
+
 ## Strategic camera
 
 `gems/strategic-camera` is the first gem with only a client side. Its camera has a pose: a focus on the ground, a distance and a direction. Input changes the goal, and what is shown moves towards it at a speed that does not depend on the frame rate. Zooming and dragging keep the ground under the pointer. It looks down more steeply from higher up. The ground is level at the height of the focus until there is terrain.

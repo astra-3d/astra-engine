@@ -1,5 +1,7 @@
 //! Pages, and where they are.
 
+use std::io::Result;
+
 use astra_engine::prelude::*;
 use astra_engine::world::SECTOR_SIZE;
 
@@ -129,53 +131,90 @@ impl Page {
         self.range = self.heights.iter().fold(start, wider);
     }
 
-    /// The page above four others. A page that is missing leaves `ground` as it is there.
-    pub(crate) fn above(children: [Option<&Page>; 4], ground: u16) -> Self {
-        let mut page = Self::flat(ground);
-        for (i, child) in children.iter().enumerate() {
-            let Some(child) = child else { continue };
-            let quarter = [i % 2, i / 2];
-            // Every second height, never a mean: then a coarse page meets a fine one.
-            halve(
-                &child.heights,
-                &mut page.heights,
-                PAGE_QUADS,
-                quarter,
-                |at| at(0, 0),
-            );
-            halve(&child.normals, &mut page.normals, PAGE_QUADS, quarter, mean);
-            for (from, to) in child.weights.iter().zip(&mut page.weights) {
-                halve(from, to, WEIGHT_QUADS, quarter, mean);
+    /// The page `id`, from those of the level below. The ground is at `empty` where `below`
+    /// has none.
+    ///
+    /// The pages around the four on the same ground are read as well, so that a mean at an
+    /// edge is the same in both pages that have it.
+    pub(crate) fn above(
+        id: PageId,
+        empty: u16,
+        below: impl Fn(PageId) -> Result<Option<Page>>,
+    ) -> Result<Self> {
+        let mut page = Self::flat(empty);
+        let mut heights = Around::new(PAGE_QUADS);
+        let mut normals = Around::new(PAGE_QUADS);
+        let mut weights = [(); 2].map(|()| Around::new(WEIGHT_QUADS));
+        for (x, z) in (-1..=2).flat_map(|z| (-1..=2).map(move |x| (x, z))) {
+            let child = PageId {
+                level: id.level - 1,
+                x: id.x * 2 + x,
+                z: id.z * 2 + z,
+            };
+            let Some(child) = below(child)? else { continue };
+            heights.put([x, z], &child.heights);
+            normals.put([x, z], &child.normals);
+            for (around, values) in weights.iter_mut().zip(&child.weights) {
+                around.put([x, z], values);
             }
         }
+        // Every second height, never a mean: then a coarse page meets a fine one.
+        heights.halve(&mut page.heights, |at| {
+            at(0, 0).expect("asked only where there is one")
+        });
+        normals.halve(&mut page.normals, mean);
+        for (around, values) in weights.iter().zip(&mut page.weights) {
+            around.halve(values, mean);
+        }
         page.find_range();
-        page
+        Ok(page)
     }
 }
 
-/// Fills a quarter of a grid from a whole one with twice the density. `pick` gets the values
-/// around a place by their distance from it.
-///
-/// On an edge of the page it only gets values of that edge, and in a corner only the corner.
-/// The neighbour has the same ones, so both come to the same result.
-fn halve<T: Copy>(
-    from: &[T],
-    to: &mut [T],
+/// The values of two by two pages and one more on each side, as far as they are known.
+struct Around<T> {
     quads: usize,
-    [right, down]: [usize; 2],
-    pick: impl Fn(&dyn Fn(isize, isize) -> T) -> T,
-) {
-    let side = quads + 1;
-    for z in 0..=quads / 2 {
-        for x in 0..=quads / 2 {
-            let (cx, cz) = (x * 2, z * 2);
-            let step = |center: usize, by: isize| {
-                let is_edge = center == 0 || center == quads;
-                center.wrapping_add_signed(if is_edge { 0 } else { by })
-            };
-            let at = |dx, dz| from[step(cz, dz) * side + step(cx, dx)];
-            let place = (z + down * quads / 2) * side + x + right * quads / 2;
-            to[place] = pick(&at);
+    values: Vec<Option<T>>,
+}
+
+impl<T: Copy> Around<T> {
+    fn new(quads: usize) -> Self {
+        let side = quads * 2 + 3;
+        Self {
+            quads,
+            values: vec![None; side * side],
+        }
+    }
+
+    /// Puts in what there is room for of the page at these steps from the first.
+    fn put(&mut self, [right, down]: [i64; 2], page: &[T]) {
+        let quads = self.quads as i64;
+        let side = quads * 2 + 3;
+        // From the first to the last value that has a place here.
+        let span =
+            |step: i64| (-1 - step * quads).max(0)..=(quads * 2 + 1 - step * quads).min(quads);
+        for z in span(down) {
+            let (first, last) = span(right).into_inner();
+            let from = (z * (quads + 1) + first) as usize..=(z * (quads + 1) + last) as usize;
+            let to = (z + down * quads + 1) * side + first + right * quads + 1;
+            for (value, &from) in self.values[to as usize..].iter_mut().zip(&page[from]) {
+                *value = Some(from);
+            }
+        }
+    }
+
+    /// Every second value, where it is known. `pick` gets those around it by their distance
+    /// from it.
+    fn halve(&self, to: &mut [T], pick: impl Fn(&dyn Fn(isize, isize) -> Option<T>) -> T) {
+        let side = self.quads * 2 + 3;
+        for (i, to) in to.iter_mut().enumerate() {
+            let (x, z) = (i % (self.quads + 1), i / (self.quads + 1));
+            let middle = (z * 2 + 1) * side + x * 2 + 1;
+            if self.values[middle].is_some() {
+                *to = pick(&|dx, dz| {
+                    self.values[middle.wrapping_add_signed(dz * side as isize + dx)]
+                });
+            }
         }
     }
 }
@@ -204,18 +243,19 @@ impl Channel for i8 {
     }
 }
 
-/// The mean of the nine values around, the near ones counting more.
-fn mean<C: Channel, const N: usize>(at: &dyn Fn(isize, isize) -> [C; N]) -> [C; N] {
+/// The mean of the up to nine values around, the near ones counting more.
+fn mean<C: Channel, const N: usize>(at: &dyn Fn(isize, isize) -> Option<[C; N]>) -> [C; N] {
     let mut sum = [0_i32; N];
-    for dz in -1..=1_isize {
-        for dx in -1..=1_isize {
-            let weight = (2 - dx.abs()) * (2 - dz.abs());
-            for (sum, value) in sum.iter_mut().zip(at(dx, dz)) {
-                *sum += value.wide() * weight as i32;
-            }
+    let mut count = 0;
+    for (dx, dz) in (-1..=1_isize).flat_map(|z| (-1..=1_isize).map(move |x| (x, z))) {
+        let Some(values) = at(dx, dz) else { continue };
+        let weight = ((2 - dx.abs()) * (2 - dz.abs())) as i32;
+        count += weight;
+        for (sum, value) in sum.iter_mut().zip(values) {
+            *sum += value.wide() * weight;
         }
     }
-    sum.map(|sum| C::narrow((sum + 8).div_euclid(16)))
+    sum.map(|sum| C::narrow((sum + count / 2).div_euclid(count)))
 }
 
 #[cfg(test)]

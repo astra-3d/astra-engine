@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ae_gem_terrain::{Land, Page, PageId, Relief};
+use ae_gem_terrain::{LEVELS, Land, Page, PageId, Relief};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{View, wgpu};
 
@@ -21,6 +21,8 @@ pub struct Terrain {
     land: Land,
     loader: Loader,
     pub(crate) pool: Pool,
+    /// Level ground, for where there is no land.
+    empty: Loaded,
     pages: HashMap<PageId, Entry>,
     free: Vec<u32>,
     failed: HashSet<PageId>,
@@ -39,12 +41,19 @@ struct Entry {
 impl Terrain {
     pub(crate) fn new(gpu: &Gpu, land: &Land) -> Self {
         let slots = SLOTS.min(gpu.device.limits().max_texture_array_layers);
+        let pool = Pool::new(gpu, slots);
+        let scale = land.scale();
+        pool.write(gpu, 0, &Page::flat(scale.number(scale.empty)));
         Self {
+            empty: Loaded {
+                slot: 0,
+                range: [scale.empty; 2],
+            },
             land: land.clone(),
             loader: Loader::new(land),
-            pool: Pool::new(gpu, slots),
+            pool,
             pages: HashMap::new(),
-            free: (0..slots).rev().collect(),
+            free: (1..slots).rev().collect(),
             failed: HashSet::new(),
             wanted: Vec::new(),
             frame: 0,
@@ -70,6 +79,9 @@ impl Terrain {
     }
 
     pub(crate) fn page(&self, id: PageId) -> Option<Loaded> {
+        if id.level + 1 == LEVELS && !self.land.contains(id) {
+            return Some(self.empty);
+        }
         self.pages.get(&id).map(|entry| entry.page)
     }
 
@@ -113,7 +125,7 @@ fn update(terrain: &mut Terrain, relief: &mut Relief, gpu: &Gpu, view: &View) {
     let mut list = std::mem::take(&mut terrain.wanted);
     wanted(eye(view, relief, scale.empty), &terrain.land, &mut list);
     // Should there be more than fit, the least important ones are left out.
-    let extra = list.len().saturating_sub(terrain.pool.slots as usize);
+    let extra = list.len().saturating_sub(terrain.pool.slots as usize - 1);
     list.drain(..extra);
     for id in &list {
         if let Some(entry) = terrain.pages.get_mut(id) {

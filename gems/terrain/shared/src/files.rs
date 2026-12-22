@@ -1,7 +1,8 @@
 //! Land on disk.
 //!
 //! A folder with `land.index`, one file for each sector with its pages of levels 0 to 2, and
-//! one for each page of the levels above. Numbers are little-endian. All pages have the same
+//! one for each page of the levels above. In the file of a sector a page comes before the four
+//! below it. Numbers are little-endian. All pages have the same
 //! size, so the place of a page in a file follows from its name.
 
 use std::collections::HashSet;
@@ -16,9 +17,6 @@ use crate::page::{HEIGHT_SIDE, Page, PageId, SECTOR_LEVEL, WEIGHT_SIDE};
 const MAGIC: [u8; 8] = *b"AELAND\x01\0";
 
 const PAGE_BYTES: usize = 4 + HEIGHT_SIDE * HEIGHT_SIDE * 4 + WEIGHT_SIDE * WEIGHT_SIDE * 8;
-
-/// Pages in the file of a sector: one of level 2, four of level 1, 16 of level 0.
-const SECTOR_PAGES: u64 = 21;
 
 /// What the numbers in pages mean. It is the same in the whole world, so that pages meet.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,7 +120,7 @@ impl Land {
         let Scale { floor, step, empty } = self.scale;
         let mut bytes = MAGIC.to_vec();
         bytes.extend([floor, step, empty].iter().flat_map(|v| v.to_le_bytes()));
-        let mut sectors: Vec<&PageId> = self.level(SECTOR_LEVEL).collect();
+        let mut sectors: Vec<PageId> = self.level(SECTOR_LEVEL).collect();
         sectors.sort_unstable();
         for page in sectors {
             bytes.extend((page.x as i32).to_le_bytes());
@@ -144,9 +142,21 @@ impl Land {
         self.pages.contains(&page)
     }
 
-    /// The pages of a level, from that of sectors on.
-    pub(crate) fn level(&self, level: u8) -> impl Iterator<Item = &PageId> {
-        self.pages.iter().filter(move |page| page.level == level)
+    /// All pages of a level.
+    pub(crate) fn level(&self, level: u8) -> impl Iterator<Item = PageId> {
+        let within = 1 << SECTOR_LEVEL.saturating_sub(level);
+        let place = move |z| (0..within).map(move |x| (x, z));
+        let pages = self
+            .pages
+            .iter()
+            .filter(move |page| page.level == level.max(SECTOR_LEVEL));
+        pages.flat_map(move |page| {
+            (0..within).flat_map(place).map(move |(x, z)| PageId {
+                level,
+                x: page.x * within + x,
+                z: page.z * within + z,
+            })
+        })
     }
 
     /// Reads a page. This waits for the disk, so it has no place in a tick or a frame.
@@ -163,23 +173,25 @@ impl Land {
         Ok(decode(&bytes))
     }
 
-    /// Writes the pages of a file. They are in the order of [`in_sector`].
-    pub(crate) fn write(&self, first: PageId, pages: &[Page]) -> Result<()> {
-        let mut bytes = Vec::with_capacity(pages.len() * PAGE_BYTES);
-        for page in pages {
-            encode(page, &mut bytes);
-        }
-        File::create(place(&self.folder, first).0)?.write_all(&bytes)
+    /// Reads a page if there is one.
+    pub(crate) fn find(&self, page: PageId) -> Result<Option<Page>> {
+        self.contains(page).then(|| self.read(page)).transpose()
     }
-}
 
-/// The pages in the file of a sector, in order: a page comes before those below it.
-pub(crate) fn in_sector(sector: PageId) -> Vec<PageId> {
-    let mut pages = vec![sector];
-    for i in 0..SECTOR_PAGES as usize {
-        pages.extend(pages[i].children().into_iter().flatten());
+    /// Writes a page to its place. The others in the same file stay.
+    pub(crate) fn write(&self, id: PageId, page: &Page) -> Result<()> {
+        let (path, place) = place(&self.folder, id);
+        let mut bytes = Vec::with_capacity(PAGE_BYTES);
+        encode(page, &mut bytes);
+        let mut options = File::options();
+        let mut file = options
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        file.seek(SeekFrom::Start(place * PAGE_BYTES as u64))?;
+        file.write_all(&bytes)
     }
-    pages
 }
 
 /// The file of a page, and how many pages come before it.
@@ -230,14 +242,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_place_in_a_file_follows_the_order_in_it() {
-        for sector in [Sector::ORIGIN, Sector::new(-3, 7)] {
-            let pages = in_sector(PageId::of_sector(sector));
-            assert_eq!(pages.len() as u64, SECTOR_PAGES);
-            for (i, &page) in pages.iter().enumerate() {
-                assert_eq!(place(Path::new(""), page).1, i as u64, "{page:?}");
-            }
-        }
+    fn every_page_of_a_sector_has_its_own_place() {
+        let land = Land::new(
+            PathBuf::new(),
+            Scale::for_range(0.0, 1.0),
+            [Sector::new(-3, 7)],
+        );
+        let ids = (0..=SECTOR_LEVEL).flat_map(|level| land.level(level));
+        let mut places: Vec<u64> = ids.map(|id| place(Path::new(""), id).1).collect();
+        places.sort_unstable();
+        assert_eq!(places, (0..21).collect::<Vec<u64>>());
     }
 
     #[test]
