@@ -6,7 +6,11 @@
 //!
 //! Draws to a texture of 2560 x 1440. "CPU" is the time to bring the scene up to date,
 //! record the frame and submit it. "until done" is from there until the GPU has finished,
-//! which includes waking up the waiting thread. Medians, in milliseconds.
+//! which includes waking up the waiting thread. "whole" is both, and moving the boxes.
+//! Medians, in milliseconds.
+//!
+//! `AE_BENCH_PICTURE=file.png` saves what 100,000 boxes look like. `comparisons/unity` draws
+//! the same scene with Unity.
 
 use std::time::{Duration, Instant};
 
@@ -51,7 +55,9 @@ fn app(gpu: &Gpu, instances: u32) -> (App, Vec<Entity>) {
 fn main() {
     let gpu = Gpu::headless().expect("a GPU to measure");
     println!("{}", gpu.summary());
-    println!("  instances   visible   moving   CPU   until done   sent per frame");
+    println!(
+        "  instances   visible   moving   CPU   until done   whole   covered   sent per frame"
+    );
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -71,10 +77,11 @@ fn main() {
     for instances in [1_000, 10_000, 100_000, 200_000] {
         let (mut app, entities) = app(&gpu, instances);
         for moving in [0, instances as usize / 40] {
-            let (mut cpu, mut done) = (Vec::new(), Vec::new());
+            let (mut cpu, mut done, mut whole) = (Vec::new(), Vec::new(), Vec::new());
             let mut sent = 0;
             let end = Instant::now() + Duration::from_secs(2);
             for frame in 0.. {
+                let begin = Instant::now();
                 for &entity in entities.iter().step_by(40).take(moving) {
                     let mut transform = app
                         .world_mut()
@@ -101,6 +108,7 @@ fn main() {
                 if frame >= 10 {
                     cpu.push(submitted - start);
                     done.push(submitted.elapsed());
+                    whole.push(begin.elapsed());
                     sent = app.world().resource::<SceneBuffers>().bytes_sent() - before;
                 }
                 if Instant::now() > end {
@@ -111,15 +119,22 @@ fn main() {
                 .world()
                 .resource::<SceneBuffers>()
                 .read_instance_counts(&gpu);
+            let picture = Picture::take(&mut app, SIZE);
+            let filled = picture.pixels.iter().filter(|p| p[3] > 0).count();
+            let covered = 100.0 * filled as f64 / picture.pixels.len() as f64;
+            if let (100_000, 0, Ok(path)) = (instances, moving, std::env::var("AE_BENCH_PICTURE")) {
+                picture.save(path).expect("the picture can be saved");
+            }
             let median = |times: &mut Vec<Duration>| {
                 times.sort_unstable();
                 times[times.len() / 2].as_secs_f64() * 1e3
             };
             println!(
-                "  {instances:>9}   {:>7}   {moving:>6}   {:>5.2}   {:>8.2}   {sent:>9}",
+                "  {instances:>9}   {:>7}   {moving:>6}   {:>5.2}   {:>8.2}   {:>5.2}   {covered:>6.2}%   {sent:>9}",
                 counts.iter().sum::<u32>(),
                 median(&mut cpu),
                 median(&mut done),
+                median(&mut whole),
             );
         }
     }

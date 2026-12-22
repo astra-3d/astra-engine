@@ -6,3 +6,9 @@
 .claude/settings.local.json
 # Copied from the root by the test that builds this.
 /tests/outside/Cargo.lock
+
+# Unity
+/comparisons/unity/Library/
+/comparisons/unity/Temp/
+/comparisons/unity/Logs/
+/comparisons/unity/Build/
