@@ -1,4 +1,5 @@
-// Layouts shared by culling and drawing. `mod.rs` and `view.rs` have the same ones.
+// Layouts shared by culling and drawing. `mod.rs` and `view.rs` have the same ones. Needs
+// `shade.wgsl`.
 
 struct View {
     // From places relative to the camera to the screen.
@@ -11,6 +12,7 @@ struct View {
     sun_direction: vec3f,
     sun_color: vec3f,
     ambient: vec3f,
+    shade: Shade,
 }
 
 struct Instance {

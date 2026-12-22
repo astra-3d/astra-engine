@@ -8,7 +8,7 @@ use wgpu::util::DrawIndexedIndirectArgs;
 use super::texture::{self, MAX_TEXTURES};
 use super::{InstanceRecord, MaterialRecord, SCENE_WGSL, Scene, Vertex};
 use crate::view::{View, ViewUniform};
-use crate::{Gpu, Wgsl, wgsl};
+use crate::{Gpu, SHADE_WGSL, SunShade, Wgsl, wgsl};
 
 /// A buffer that is replaced by a larger one when needed.
 struct Growing {
@@ -89,6 +89,8 @@ pub struct SceneBuffers {
     cull_group: Option<wgpu::BindGroup>,
     draw_layout: wgpu::BindGroupLayout,
     draw_group: Option<wgpu::BindGroup>,
+    /// Has the map of the shade, which stays the same texture.
+    shade: SunShade,
     /// Apart from the rest, because a group cannot have both a table and a uniform buffer.
     texture_layout: wgpu::BindGroupLayout,
     texture_group: Option<wgpu::BindGroup>,
@@ -96,7 +98,7 @@ pub struct SceneBuffers {
 
 impl SceneBuffers {
     /// Empty buffers and the pipelines that fill them.
-    pub fn new(gpu: &Gpu) -> Self {
+    pub fn new(gpu: &Gpu, shade: &SunShade) -> Self {
         use wgpu::BufferUsages as Usage;
         let storage = Usage::STORAGE | Usage::COPY_DST;
         let compute = |label: &str, parts: &[Wgsl]| {
@@ -122,6 +124,7 @@ impl SceneBuffers {
             count: None,
         };
         let read = wgpu::BufferBindingType::Storage { read_only: true };
+        let [shade_map, shade_sampler] = SunShade::layout(4, wgpu::ShaderStages::FRAGMENT);
         Self {
             view: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("view"),
@@ -147,7 +150,7 @@ impl SceneBuffers {
             sent: 0,
             textures: Vec::new(),
             sampler: texture::sampler(gpu),
-            cull: compute("cull", &[SCENE_WGSL, wgsl!("cull.wgsl")]),
+            cull: compute("cull", &[SCENE_WGSL, SHADE_WGSL, wgsl!("cull.wgsl")]),
             scatter: compute("scatter", &[wgsl!("scatter.wgsl")]),
             cull_group: None,
             draw_layout: gpu
@@ -159,9 +162,12 @@ impl SceneBuffers {
                         entry(1, read),
                         entry(2, read),
                         entry(3, read),
+                        shade_map,
+                        shade_sampler,
                     ],
                 }),
             draw_group: None,
+            shade: shade.clone(),
             texture_layout: gpu
                 .device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -331,6 +337,7 @@ impl SceneBuffers {
                 entry(6, self.sector_ways.buffer.as_entire_binding()),
             ],
         }));
+        let [shade_map, shade_sampler] = self.shade.entries(4);
         self.draw_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene"),
             layout: &self.draw_layout,
@@ -339,6 +346,8 @@ impl SceneBuffers {
                 entry(1, self.instances.buffer.as_entire_binding()),
                 entry(2, self.materials.buffer.as_entire_binding()),
                 entry(3, self.sector_ways.buffer.as_entire_binding()),
+                shade_map,
+                shade_sampler,
             ],
         }));
     }

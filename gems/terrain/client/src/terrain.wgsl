@@ -26,6 +26,8 @@ struct Patch {
 @group(0) @binding(5) var weights_1: texture_2d_array<f32>;
 @group(0) @binding(6) var weights_2: texture_2d_array<f32>;
 @group(0) @binding(7) var smooth_sampler: sampler;
+@group(0) @binding(8) var shade_map: texture_2d<f32>;
+@group(0) @binding(9) var shade_sampler: sampler;
 
 const QUADS = 64;
 const SIDE = QUADS + 3;
@@ -90,5 +92,6 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     color /= max(dot(first + second, vec4f(1.0)), 0.01);
 
     let sun = reflect_sun(normal, normalize(-in.place), view.sun_direction, color, 0.95, 0.0);
-    return vec4f(color * view.ambient + sun * view.sun_color, 1.0);
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
+    return vec4f(color * view.ambient + sun * view.sun_color * reached, 1.0);
 }

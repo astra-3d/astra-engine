@@ -7,8 +7,8 @@ use ae_world::{Sector, Settle, Transform, WorldGem};
 use super::sync::{self, Instances};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
 use crate::{
-    Camera, Gpu, Look, Pass, RenderGraph, RenderSet, RenderStartup, Sun, TextureDescription, View,
-    tone, wgsl,
+    Camera, Gpu, Look, Pass, RenderGraph, RenderSet, RenderStartup, SHADE_WGSL, Sun, SunShade,
+    TextureDescription, View, tone, wgsl,
 };
 
 /// The name of the pass that draws solid surfaces.
@@ -77,12 +77,15 @@ impl View {
         let now = (sector, transform);
         let (sector, transform) = smooth.map_or(now, |smooth| smooth.seen(now, fraction));
         let sun = world.resource::<Sun>();
-        Some(Self::new(camera, (sector, &transform), sun, size))
+        let view = Self::new(camera, (sector, &transform), sun, size);
+        let shade = world.get_resource::<SunShade>();
+        Some(shade.map_or(view, |shade| view.with_shade(shade)))
     }
 }
 
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
-    let buffers = SceneBuffers::new(&gpu);
+    let shade = SunShade::new(&gpu);
+    let buffers = SceneBuffers::new(&gpu, &shade);
     let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
     let color = graph.texture(
         COLOR_TEXTURE,
@@ -147,6 +150,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
     );
     tone::add_pass(&gpu, &mut graph);
     commands.insert_resource(buffers);
+    commands.insert_resource(shade);
 }
 
 fn pipeline(
@@ -154,7 +158,10 @@ fn pipeline(
     buffers: &SceneBuffers,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    let module = gpu.shader(OPAQUE_PASS, &[SCENE_WGSL, LIGHT_WGSL, wgsl!("opaque.wgsl")]);
+    let module = gpu.shader(
+        OPAQUE_PASS,
+        &[SCENE_WGSL, SHADE_WGSL, LIGHT_WGSL, wgsl!("opaque.wgsl")],
+    );
     let layout = gpu
         .device
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

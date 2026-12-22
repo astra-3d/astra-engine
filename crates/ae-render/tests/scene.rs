@@ -7,7 +7,8 @@ use ae_app::{App, FixedUpdate, FrameTime};
 use ae_ecs::prelude::*;
 use ae_render::{
     Camera, Gpu, Image, ImageKind, Look, Material, Mesh, MeshInstance, Picker, Picture, Primitive,
-    SCENE_WGSL, Scene, SceneBuffers, SceneGem, Smooth, Sun, Tone, Vertex, View, Wgsl, wgpu,
+    SCENE_WGSL, SHADE_WGSL, Scene, SceneBuffers, SceneGem, Smooth, Sun, Tone, Vertex, View, Wgsl,
+    wgpu,
 };
 use ae_world::glam::{Quat, Vec3};
 use ae_world::{Sector, Transform};
@@ -231,7 +232,7 @@ fn draw_slots(gpu: &Gpu, buffers: &SceneBuffers) -> HashSet<u32> {
         @fragment fn fragment(in: Out) -> @location(0) u32 { return in.slot; }",
     };
     let device = &gpu.device;
-    let module = gpu.shader("slots", &[SCENE_WGSL, slots]);
+    let module = gpu.shader("slots", &[SCENE_WGSL, SHADE_WGSL, slots]);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         bind_group_layouts: &buffers.draw_layouts().map(Some),
         ..Default::default()

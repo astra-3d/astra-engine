@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use ae_gem_terrain::{PAGE_QUADS, Relief, Scale};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, OPAQUE_PASS, SCENE_WGSL, View, wgpu,
-    wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, OPAQUE_PASS, SCENE_WGSL, SHADE_WGSL,
+    SunShade, View, wgpu, wgsl,
 };
 
 use crate::TerrainGem;
@@ -56,7 +56,7 @@ fn indices() -> Vec<u16> {
 }
 
 impl Drawing {
-    pub fn new(gpu: &Gpu, pool: &Pool, settings: &TerrainGem) -> Self {
+    pub fn new(gpu: &Gpu, shade: &SunShade, pool: &Pool, settings: &TerrainGem) -> Self {
         use wgpu::BufferUsages as Usage;
         let buffer = |label, size: usize, usage| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -71,7 +71,10 @@ impl Drawing {
             gpu.queue.write_buffer(&buffer, 0, bytes);
             buffer
         };
-        let module = gpu.shader("terrain", &[SCENE_WGSL, LIGHT_WGSL, wgsl!("terrain.wgsl")]);
+        let module = gpu.shader(
+            "terrain",
+            &[SCENE_WGSL, SHADE_WGSL, LIGHT_WGSL, wgsl!("terrain.wgsl")],
+        );
         let numbers: Vec<u32> = (0..MAX_PATCHES as u32).collect();
         let indices = indices();
         let pipeline = pipeline(gpu, &module, COLOR_FORMAT);
@@ -96,6 +99,7 @@ impl Drawing {
         let entries: Vec<_> = (0..)
             .zip(entries)
             .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+            .chain(shade.entries(8))
             .collect();
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("terrain"),
@@ -235,7 +239,7 @@ fn pipeline(
         BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
     ];
     let mut binding = 0;
-    let entries = types.map(|ty| {
+    let mut entries = Vec::from(types.map(|ty| {
         binding += 1;
         wgpu::BindGroupLayoutEntry {
             binding: binding - 1,
@@ -243,7 +247,8 @@ fn pipeline(
             ty,
             count: None,
         }
-    });
+    }));
+    entries.extend(SunShade::layout(8, ShaderStages::FRAGMENT));
     let group = gpu
         .device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

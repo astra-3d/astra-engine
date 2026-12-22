@@ -14,6 +14,7 @@ mod graph;
 mod picture;
 mod scene;
 mod schedule;
+mod shade;
 mod shader;
 mod surface;
 mod tone;
@@ -29,6 +30,7 @@ pub use scene::{
     Smooth, TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, configure};
+pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};
 pub use shader::Wgsl;
 pub use surface::{Frame, WindowSurface};
 pub use tone::{Look, TONE_PASS, Tone};

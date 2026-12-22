@@ -3,6 +3,8 @@
 
 @group(0) @binding(4) var sky_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(5) var haze_out: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(6) var shade_map: texture_2d<f32>;
+@group(0) @binding(7) var shade_sampler: sampler;
 
 @compute @workgroup_size(8, 8)
 fn sky(@builtin(global_invocation_id) id: vec3u) {
@@ -29,7 +31,7 @@ fn sky(@builtin(global_invocation_id) id: vec3u) {
     for (var i = 1; i <= steps; i++) {
         let share = f32(i) / f32(steps);
         let end = way * share * share;
-        sum = go_on(sum, direction, before, end);
+        sum = go_on(sum, direction, before, end, 1.0);
         before = end;
     }
     if hits {
@@ -53,7 +55,12 @@ fn haze(@builtin(global_invocation_id) id: vec3u) {
         for (var half = 1; half <= 2; half++) {
             let share = (f32(slice) + f32(half) * 0.5) / SLICES;
             let end = FAR * share * share;
-            sum = go_on(sum, direction, before, end);
+            // Shafts of light: what is under clouds gets less of the sun.
+            let at = (before + end) * 500.0;
+            let place = vec3f(direction.x * at, 0.0, direction.z * at)
+                + vec3f(0.0, (height_after(air.height, direction.y, at * 0.001) - air.height) * 1000.0, 0.0);
+            let reached = sun_reaches(shade_map, shade_sampler, air.shade, air.to_sun, place);
+            sum = go_on(sum, direction, before, end, reached);
             before = end;
         }
         let through = dot(sum.through, vec3f(1.0 / 3.0));

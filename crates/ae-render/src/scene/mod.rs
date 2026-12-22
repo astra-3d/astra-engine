@@ -29,7 +29,7 @@ pub(crate) use texture::MAX_TEXTURES;
 pub use texture::{Image, ImageError, ImageKind};
 
 /// The structs `View` and `Instance`, and how to place a point of an instance, for shaders
-/// that draw the scene.
+/// that draw the scene. It needs [`SHADE_WGSL`](crate::SHADE_WGSL).
 pub const SCENE_WGSL: crate::Wgsl = crate::wgsl!("scene.wgsl");
 
 /// How surfaces look in the light of the sun: the function `reflect_sun`.

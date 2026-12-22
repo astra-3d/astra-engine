@@ -29,10 +29,26 @@ mod draw;
 mod skybox;
 
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Look, RenderSet, SceneStartup};
+use astra_engine_client::render::{Look, RenderSet, SHADE_WGSL, SceneStartup, Wgsl};
 
 use air::{Air, Tables};
+pub use draw::{AIR_PASS, AirOnGpu, SKY_PASS};
 pub use skybox::{SkyImage, SkyImageError, Skybox, SkyboxPlace};
+
+/// The shader parts for reading [`AirOnGpu`], which is bind group 0.
+///
+/// They have `air`, with the camera and the sun, `sky_light` for the light from a direction,
+/// `sun_at` for the colour of the sun at a height, and `haze_before` for the haze in front of
+/// something.
+pub const AIR_WGSL: [Wgsl; 3] = [SHADE_WGSL, draw::AIR, draw::READ];
+
+/// The part of `RenderStartup` that creates [`AirOnGpu`].
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AirStartup;
+
+/// The part of `RenderSet::Prepare` that sets the [`Sun`] and the exposure.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AirLight;
 
 /// Adds sky, sun and haze.
 #[derive(Clone, Copy, Debug, Default)]
@@ -55,6 +71,9 @@ pub struct Atmosphere {
     /// How far exposure follows the light: 0 leaves [`Look::exposure`] alone, and with 1 all
     /// times of the day are equally bright.
     pub adapt: f32,
+    /// How much of the sky clouds hide, from 0 to 1. The gem with the clouds sets it. The
+    /// light from above turns gray with it.
+    pub overcast: f32,
 }
 
 impl Default for Atmosphere {
@@ -65,9 +84,13 @@ impl Default for Atmosphere {
             ground: [0.08, 0.10, 0.07],
             night: [0.004, 0.006, 0.012],
             adapt: 0.75,
+            overcast: 0.0,
         }
     }
 }
+
+/// How much of the light of a clear day there is under a closed layer of clouds.
+const OVERCAST_LIGHT: f32 = 0.22;
 
 /// Exposure is never raised further than this.
 const MOST_EXPOSURE: f32 = 16.0;
@@ -98,8 +121,14 @@ impl Gem for AtmosphereGem {
         let atmosphere = Atmosphere::default();
         app.insert_resource(atmosphere)
             .insert_resource(Computed(Tables::new(Air::with_haze(atmosphere.haze))))
-            .add_systems(RenderStartup, draw::start.after(SceneStartup))
-            .add_systems(Render, light.in_set(RenderSet::Prepare));
+            .add_systems(
+                RenderStartup,
+                draw::start.in_set(AirStartup).after(SceneStartup),
+            )
+            .add_systems(
+                Render,
+                (light.in_set(AirLight), draw::bring_skybox).in_set(RenderSet::Prepare),
+            );
     }
 }
 
@@ -131,10 +160,15 @@ fn light(
     let color = outside * computed.0.sun(0.0, direction.y);
     let ambient = shown
         .unwrap_or_else(|| outside * computed.0.sky(0.0, direction) + Vec3::from(atmosphere.night));
+    // Under a closed layer, a part of all light comes down evenly and has no colour of the
+    // sky any more.
+    let overcast = atmosphere.overcast.clamp(0.0, 1.0);
+    let closed = (color * direction.y.max(0.0) + ambient) * OVERCAST_LIGHT;
+    let ambient = ambient.lerp(closed, overcast);
     sun.color = color.to_array();
     sun.ambient = ambient.to_array();
     if atmosphere.adapt > 0.0 {
-        let all = color * direction.y.max(0.0) + ambient;
+        let all = color * (direction.y.max(0.0) * (1.0 - overcast)) + ambient;
         let brightness = all.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-6);
         look.exposure = brightness.powf(-atmosphere.adapt).min(MOST_EXPOSURE);
     }

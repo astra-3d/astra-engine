@@ -14,6 +14,8 @@ struct Material {
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> materials: array<Material>;
 @group(0) @binding(3) var<storage, read> sectors: array<vec2f>;
+@group(0) @binding(4) var shade_map: texture_2d<f32>;
+@group(0) @binding(5) var shade_sampler: sampler;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -71,5 +73,6 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         roughness,
         material.metallic * surface.b,
     );
-    return vec4f(color * view.ambient + sun * view.sun_color, 1.0);
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
+    return vec4f(color * view.ambient + sun * view.sun_color * reached, 1.0);
 }

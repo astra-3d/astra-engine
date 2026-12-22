@@ -1,4 +1,5 @@
-// What air does to light. `air.rs` explains it and has the same formulas. Kilometres.
+// What air does to light. `air.rs` explains it and has the same formulas. Kilometres. Needs
+// `shade.wgsl`.
 
 struct Air {
     molecules: vec3f,
@@ -22,6 +23,10 @@ struct Air {
     // 0 without one, 1 behind the air, 2 in place of the sky.
     skybox: u32,
     skybox_brightness: f32,
+    // How much of the sky is hidden by clouds.
+    overcast: f32,
+    // In metres, relative to the camera.
+    shade: Shade,
 }
 
 @group(0) @binding(0) var<uniform> air: Air;
@@ -99,7 +104,8 @@ struct Light {
 }
 
 // Adds the light and the loss of the air between two places on a ray from the camera.
-fn go_on(so_far: Light, direction: vec3f, start: f32, end: f32) -> Light {
+// `reached` is the part of the sunlight that gets there through clouds.
+fn go_on(so_far: Light, direction: vec3f, start: f32, end: f32, reached: f32) -> Light {
     let at = (start + end) * 0.5;
     let height = height_after(air.height, direction.y, at);
     let sun_up = sun_after(direction, at);
@@ -115,8 +121,11 @@ fn go_on(so_far: Light, direction: vec3f, start: f32, end: f32) -> Light {
     let round = 3.0 / (16.0 * PI) * (1.0 + along * along);
     let forward = 3.0 * (1.0 - g * g) * (1.0 + along * along)
         / (8.0 * PI * (2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * along, 1.5));
-    let light = (molecules * round + dust * forward) * sun_at(height, sun_up)
-        + (molecules + dust) * again_at(height, sun_up);
+    // Light that was turned aside before comes from everywhere, so single clouds do not
+    // matter to it, but a closed layer does.
+    let around = 1.0 - air.overcast * 0.75 * (1.0 - reached);
+    let light = (molecules * round + dust * forward) * sun_at(height, sun_up) * reached
+        + (molecules + dust) * again_at(height, sun_up) * around;
     let after = exp(-lost * (end - start));
     var out: Light;
     out.light = so_far.light + so_far.through * light * air.sun * (1.0 - after) / max(lost, vec3f(1e-9));

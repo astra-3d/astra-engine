@@ -6,6 +6,8 @@ use ae_world::glam::{Mat4, Vec3, Vec4};
 use ae_world::{Position, Sector, Transform};
 use bytemuck::{Pod, Zeroable};
 
+use crate::{ShadeUniform, SunShade};
+
 /// Takes the picture, from the place of its [`Transform`] along its negative z axis.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -98,6 +100,7 @@ pub(crate) struct ViewUniform {
     padding: f32,
     sun_color: [f32; 4],
     ambient: [f32; 4],
+    pub(crate) shade: ShadeUniform,
 }
 
 impl View {
@@ -122,6 +125,7 @@ impl View {
             padding: 0.0,
             sun_color: with_padding(sun.color),
             ambient: with_padding(sun.ambient),
+            shade: ShadeUniform::default(),
         };
         let turn = |x, y, z| transform.rotation * Vec3::new(x, y, z);
         let up = (camera.fov_y / 2.0).tan();
@@ -138,6 +142,13 @@ impl View {
         }
     }
 
+    /// The same view under something that takes sunlight away.
+    #[must_use]
+    pub fn with_shade(mut self, shade: &SunShade) -> Self {
+        self.uniform.shade = shade.uniform(self.position());
+        self
+    }
+
     /// The directions in which its pixels look.
     pub fn rays(&self) -> Rays {
         self.rays
@@ -151,7 +162,8 @@ impl View {
         }
     }
 
-    /// The bytes of `View` in [`SCENE_WGSL`](crate::SCENE_WGSL), for the uniform buffer of a
+    /// The bytes of `View` in [`SCENE_WGSL`](crate::SCENE_WGSL), which needs
+    /// [`SHADE_WGSL`](crate::SHADE_WGSL), for the uniform buffer of a
     /// pass of your own. Its places are relative to the middle of the camera's sector.
     pub fn uniform(&self) -> &[u8] {
         bytemuck::bytes_of(&self.uniform)

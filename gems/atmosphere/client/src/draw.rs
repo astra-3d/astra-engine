@@ -5,9 +5,15 @@ use std::sync::{Arc, Mutex};
 use astra_engine_client::math::Mat3;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, PassContext, View, wgpu, wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, PassContext, SHADE_WGSL, ShadeUniform, SunShade,
+    View, Wgsl, wgpu, wgsl,
 };
 use half::f16;
+
+/// What air does, as formulas and tables.
+pub const AIR: Wgsl = wgsl!("air.wgsl");
+/// What was computed for this frame.
+pub const READ: Wgsl = wgsl!("read.wgsl");
 
 use crate::air::{AGAIN_SIZE, Air, THROUGH_SIZE};
 use crate::{Atmosphere, Computed, SkyImage, Skybox, SkyboxPlace};
@@ -31,41 +37,112 @@ struct Uniform {
     turn: [[f32; 4]; 3],
     skybox: u32,
     skybox_brightness: f32,
-    padding: [f32; 2],
+    overcast: f32,
+    padding: f32,
+    shade: ShadeUniform,
 }
+
+/// What this gem computes for each frame, for passes of other gems. They run after the pass
+/// [`AIR_PASS`] and read it with [`AIR_WGSL`](crate::AIR_WGSL).
+#[derive(Resource)]
+pub struct AirOnGpu {
+    /// For bind group 0 of pipelines. Fragment and compute shaders can read it.
+    pub layout: wgpu::BindGroupLayout,
+    /// Bind group 0.
+    pub group: wgpu::BindGroup,
+    uniform: wgpu::Buffer,
+    sampler: wgpu::Sampler,
+    /// Both tables, the sky and the haze.
+    views: [wgpu::TextureView; 4],
+    /// The picture that is on the GPU. One dark pixel if there is no skybox.
+    skybox: SkyImage,
+}
+
+/// The name of the pass that computes the sky and the haze.
+pub const AIR_PASS: &str = "air";
+
+/// The name of the pass that draws them. What is seen through the air and is not solid, like
+/// clouds, comes after it.
+pub const SKY_PASS: &str = "sky";
 
 struct Drawing {
     uniform: wgpu::Buffer,
-    sampler: wgpu::Sampler,
     through: wgpu::Texture,
     again: wgpu::Texture,
     /// The haze that the tables on the GPU are for.
     haze: Mutex<Option<f32>>,
-    sky: wgpu::TextureView,
-    haze_volume: wgpu::TextureView,
     compute_group: wgpu::BindGroup,
     compute_sky: wgpu::ComputePipeline,
     compute_haze: wgpu::ComputePipeline,
-    show_layout: wgpu::BindGroupLayout,
+    depth_layout: wgpu::BindGroupLayout,
     show_sky: wgpu::RenderPipeline,
     show_haze: wgpu::RenderPipeline,
-    /// The picture on the GPU, and what it was made from.
-    skybox: Mutex<(SkyImage, wgpu::TextureView)>,
 }
 
-pub fn start(gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
+impl AirOnGpu {
+    fn bind(&mut self, gpu: &Gpu, image: SkyImage) {
+        self.group = air_group(
+            gpu,
+            &self.layout,
+            (&self.uniform, &self.sampler, &self.views),
+            &image,
+        );
+        self.skybox = image;
+    }
+}
+
+fn air_group(
+    gpu: &Gpu,
+    layout: &wgpu::BindGroupLayout,
+    (uniform, sampler, views): (&wgpu::Buffer, &wgpu::Sampler, &[wgpu::TextureView; 4]),
+    skybox: &SkyImage,
+) -> wgpu::BindGroup {
+    let [through, again, sky, haze] = views.each_ref().map(wgpu::BindingResource::TextureView);
+    let skybox = skybox.upload(gpu);
+    group(
+        gpu,
+        layout,
+        [
+            uniform.as_entire_binding(),
+            wgpu::BindingResource::Sampler(sampler),
+            through,
+            again,
+            sky,
+            haze,
+            wgpu::BindingResource::TextureView(&skybox),
+        ],
+    )
+}
+
+/// Sends another picture to the GPU.
+pub fn bring_skybox(gpu: Res<Gpu>, skybox: Option<Res<Skybox>>, mut air: ResMut<AirOnGpu>) {
+    if let Some(skybox) = skybox
+        && !air.skybox.is(&skybox.image)
+    {
+        air.bind(&gpu, skybox.image.clone());
+    }
+}
+
+pub fn start(
+    mut commands: Commands,
+    gpu: Res<Gpu>,
+    shade: Res<SunShade>,
+    mut graph: ResMut<RenderGraph>,
+) {
     let [color, depth] = [COLOR_TEXTURE, DEPTH_TEXTURE]
         .map(|name| graph.find(name).expect("the scene has this texture"));
-    let drawing = Arc::new(Drawing::new(&gpu));
+    let (drawing, air) = Drawing::new(&gpu, &shade);
+    commands.insert_resource(air);
+    let drawing = Arc::new(drawing);
     let computing = drawing.clone();
     graph.add(
-        Pass::new("air")
-            .before("sky")
+        Pass::new(AIR_PASS)
+            .before(SKY_PASS)
             .always()
             .run(move |world, cx| computing.compute(world, cx)),
     );
     graph.add(
-        Pass::new("sky")
+        Pass::new(SKY_PASS)
             .reads(depth)
             .writes(color)
             .run(move |world, cx| {
@@ -76,7 +153,7 @@ pub fn start(gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
 }
 
 impl Drawing {
-    fn new(gpu: &Gpu) -> Self {
+    fn new(gpu: &Gpu, shade: &SunShade) -> (Self, AirOnGpu) {
         let device = &gpu.device;
         let texture = |label, [width, height, depth]: [u32; 3], usage| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -123,7 +200,7 @@ impl Drawing {
             ..Default::default()
         });
 
-        let layout = |label, stages, last: &[wgpu::BindingType]| {
+        let layout = |label, stages, last: &[wgpu::BindingType], more: &[_]| {
             let picture = |view_dimension| texture_binding(view_dimension, true);
             let first = [
                 wgpu::BindingType::Buffer {
@@ -143,6 +220,7 @@ impl Drawing {
                     ty,
                     count: None,
                 })
+                .chain(more.iter().copied())
                 .collect();
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(label),
@@ -161,31 +239,41 @@ impl Drawing {
                 storage(wgpu::TextureViewDimension::D2),
                 storage(wgpu::TextureViewDimension::D3),
             ],
+            &SunShade::layout(6, wgpu::ShaderStages::COMPUTE),
         );
-        let show_layout = layout(
+        let air_layout = layout(
             "sky",
-            wgpu::ShaderStages::FRAGMENT,
+            wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
             &[
                 texture_binding(wgpu::TextureViewDimension::D2, true),
                 texture_binding(wgpu::TextureViewDimension::D3, true),
-                wgpu::BindingType::Texture {
+                texture_binding(wgpu::TextureViewDimension::Cube, true),
+            ],
+            &[],
+        );
+        let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("depth"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Depth,
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
-                texture_binding(wgpu::TextureViewDimension::Cube, true),
-            ],
-        );
-        let pipeline_layout = |group: &wgpu::BindGroupLayout| {
+                count: None,
+            }],
+        });
+        let pipeline_layout = |groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("air"),
-                bind_group_layouts: &[Some(group)],
+                bind_group_layouts: groups,
                 immediate_size: 0,
             })
         };
 
-        let module = gpu.shader("air", &[wgsl!("air.wgsl"), wgsl!("prepare.wgsl")]);
-        let layout = pipeline_layout(&compute_layout);
+        let module = gpu.shader("air", &[SHADE_WGSL, AIR, wgsl!("prepare.wgsl")]);
+        let layout = pipeline_layout(&[Some(&compute_layout)]);
         let compute = |entry| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
@@ -198,8 +286,8 @@ impl Drawing {
         };
         let (compute_sky, compute_haze) = (compute("sky"), compute("haze"));
 
-        let module = gpu.shader("sky", &[wgsl!("air.wgsl"), wgsl!("show.wgsl")]);
-        let layout = pipeline_layout(&show_layout);
+        let module = gpu.shader("sky", &[SHADE_WGSL, AIR, READ, wgsl!("show.wgsl")]);
+        let layout = pipeline_layout(&[Some(&air_layout), Some(&depth_layout)]);
         let show = |entry, depth_compare, target| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
@@ -247,36 +335,47 @@ impl Drawing {
         let show_haze = show("haze", wgpu::CompareFunction::Less, target);
 
         let dark = SkyImage::dark();
-        let skybox = dark.upload(gpu);
-        let tables = [&through, &again].map(|t| t.create_view(&Default::default()));
+        let views = [through.clone(), again.clone()].map(|t| t.create_view(&Default::default()));
+        let [through_view, again_view] = views;
+        let views = [through_view, again_view, sky, haze_volume];
+        let [through_view, again_view, sky, haze_volume] =
+            views.each_ref().map(wgpu::BindingResource::TextureView);
+        let [shade_map, shade_sampler] = shade.entries(6).map(|entry| entry.resource);
         let compute_group = group(
             gpu,
             &compute_layout,
             [
                 uniform.as_entire_binding(),
                 wgpu::BindingResource::Sampler(&sampler),
-                wgpu::BindingResource::TextureView(&tables[0]),
-                wgpu::BindingResource::TextureView(&tables[1]),
-                wgpu::BindingResource::TextureView(&sky),
-                wgpu::BindingResource::TextureView(&haze_volume),
+                through_view,
+                again_view,
+                sky,
+                haze_volume,
+                shade_map,
+                shade_sampler,
             ],
         );
-        Self {
-            uniform,
+        let air = AirOnGpu {
+            group: air_group(gpu, &air_layout, (&uniform, &sampler, &views), &dark),
+            layout: air_layout,
+            uniform: uniform.clone(),
             sampler,
+            views,
+            skybox: dark,
+        };
+        let drawing = Self {
+            uniform,
             through,
             again,
             haze: Mutex::new(None),
-            sky,
-            haze_volume,
             compute_group,
             compute_sky,
             compute_haze,
-            show_layout,
+            depth_layout,
             show_sky,
             show_haze,
-            skybox: Mutex::new((dark, skybox)),
-        }
+        };
+        (drawing, air)
     }
 
     fn compute(&self, world: &World, cx: &mut PassContext<'_>) {
@@ -292,12 +391,6 @@ impl Drawing {
             *haze = Some(atmosphere.haze);
         }
         let skybox = world.get_resource::<Skybox>();
-        if let Some(skybox) = skybox {
-            let mut shown = self.skybox.lock().expect("no panic while held");
-            if !shown.0.is(&skybox.image) {
-                *shown = (skybox.image.clone(), skybox.image.upload(cx.gpu));
-            }
-        }
         let turn = skybox.map_or(Mat3::IDENTITY, |skybox| {
             Mat3::from_quat(skybox.rotation.normalize().inverse())
         });
@@ -326,7 +419,9 @@ impl Drawing {
                 SkyboxPlace::Instead => 2,
             }),
             skybox_brightness: skybox.map_or(0.0, |skybox| skybox.brightness),
-            padding: [0.0; 2],
+            overcast: atmosphere.overcast.clamp(0.0, 1.0),
+            padding: 0.0,
+            shade: world.resource::<SunShade>().uniform(view.position()),
         };
         let bytes = bytemuck::bytes_of(&values);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
@@ -352,22 +447,11 @@ impl Drawing {
         if View::of_frame(world, cx.size).is_none() {
             return;
         }
-        let tables = [&self.through, &self.again].map(|t| t.create_view(&Default::default()));
-        let skybox = self.skybox.lock().expect("no panic while held");
         // The depth is another texture after the window has changed its size.
         let group = group(
             cx.gpu,
-            &self.show_layout,
-            [
-                self.uniform.as_entire_binding(),
-                wgpu::BindingResource::Sampler(&self.sampler),
-                wgpu::BindingResource::TextureView(&tables[0]),
-                wgpu::BindingResource::TextureView(&tables[1]),
-                wgpu::BindingResource::TextureView(&self.sky),
-                wgpu::BindingResource::TextureView(&self.haze_volume),
-                wgpu::BindingResource::TextureView(depth),
-                wgpu::BindingResource::TextureView(&skybox.1),
-            ],
+            &self.depth_layout,
+            [wgpu::BindingResource::TextureView(depth)],
         );
         let timing = cx.timing();
         let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -390,7 +474,8 @@ impl Drawing {
             timestamp_writes: timing,
             ..Default::default()
         });
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
+        pass.set_bind_group(1, &group, &[]);
         for pipeline in [&self.show_haze, &self.show_sky] {
             pass.set_pipeline(pipeline);
             pass.draw(0..3, 0..1);
