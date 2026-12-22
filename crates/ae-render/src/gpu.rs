@@ -1,5 +1,7 @@
 //! The GPU device.
 
+use std::sync::OnceLock;
+
 use std::fmt;
 
 use ae_core::log;
@@ -159,15 +161,18 @@ impl Gpu {
         bytes
     }
 
-    /// The device for a test that draws, or `None` with a message on a machine without a
+    /// The device for tests that draw, or `None` with a message on a machine without a
     /// GPU.
     ///
     /// # Panics
     ///
     /// If there is no GPU although `AE_REQUIRE_GPU` is set, so that CI cannot skip unnoticed.
     pub fn for_test() -> Option<Self> {
-        match Self::headless() {
-            Ok(gpu) => Some(gpu),
+        // All tests of a program share one device. The Vulkan loader on Linux crashes now and
+        // then when a thread looks for devices while another one uses its own.
+        static SHARED: OnceLock<Result<Gpu, GpuError>> = OnceLock::new();
+        match SHARED.get_or_init(Self::headless) {
+            Ok(gpu) => Some(gpu.clone()),
             Err(error) => {
                 let required = std::env::var("AE_REQUIRE_GPU").is_ok_and(|v| !v.is_empty());
                 assert!(!required, "{error}");
