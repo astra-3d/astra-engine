@@ -201,6 +201,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `lobby` | Where players gather before a match, and simple matchmaking | After M3 |
 | `atmosphere` | Sky, sun, fog, clouds and cloud shadows, time of day | M4 |
 | `water` | Open sea, shores, foam, rivers, wakes, buoyancy queries | M4 |
+| `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
 | `animation` | Skeletal animation, blending, cheap crowds | M5 |
 | `navigation` | Path finding on tiles and in open water, group movement, avoidance | M5 |
@@ -578,6 +579,11 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Health and metrics are a gem, off until a server asks for it, and one world that hangs does not make the server unhealthy | The page has no password. Starting the server again because of one room would throw everyone else out |
 | 2026-12-22 | Proposed | M4 is built in this order: light in a wide range, GPU times, sky and haze, water, shadows, then anti-aliasing and ambient occlusion | An EGM brainstorm recommended nearly the same. Each step gives something to look at and to measure before the next one depends on it |
 | 2026-12-22 | Proposed | Haze is one pass over the finished picture that reads the depth, and not a part of every shader | The brainstorm recommended data that all shaders share. With a pass, terrain, units and later trees need nothing for it. Water, which one can see through, will have to add its own haze |
+| 2026-12-23 | Proposed | Bounced light is our own gem, with ordinary compute shaders only. Ray tracing hardware is never needed | It must look the same on every brand of GPU. It is made from public talks and papers, never from Unreal's source. Patents were not checked |
+| 2026-12-23 | Proposed | Near the camera, the world is kept as columns of up to three solid slabs, with probes that stand on floors. Open land keeps its constant sky light | Compared on the CPU with exact light, 400 paths per pixel, as the mean error of the shown colour (constant, then slabs and probes): street 0.117 and 0.038, room 0.472 and 0.057, cave 0.527 and 0.071. The exact pictures have grain of 0.011, 0.038 and 0.024. On open land the constant is off by 0.003. The limit was 0.03, so indoors is much better but has not passed. One view of each scene; nothing ran on a GPU yet |
+| 2026-12-23 | Proposed | No stored skyline for each compass direction, which was the brainstorm's main idea | In the same test it was not clearly better than one number for the visible sky: 0.006 and 0.004 on land, 0.069 and 0.056 in the street |
+| 2026-12-23 | Proposed | Probes march in steps of half a metre up to 8 m, and keep one direction of light for each of red, green and blue | Twelve steps that grow jumped over walls and let in 3 times too much light. One direction for all colours made land green from below: 0.015, and 0.006 with three |
+| 2026-12-23 | Proposed | A pixel may read at most three textures for bounced light | Measured on an M4 at 1440p, twelve rounds: six more reads cost 0.85 ms and twelve 1.67 ms, which is 26 million reads per ms. Not measured on an M1 Pro |
 | 2026-12-22 | Open | Anti-aliasing: temporal, MSAA or a filter | The brainstorm did not agree. To be decided with measurements and pictures of water and thin things |
 | 2026-12-22 | Proposed | The CPU chooses which pieces of terrain are drawn, unlike for meshes | There are only a few hundred, and the same walk decides what to load |
 | 2026-12-22 | Proposed | Two threads of the terrain gem read its files | There is no asset crate yet. They move to its pool when there is one |
