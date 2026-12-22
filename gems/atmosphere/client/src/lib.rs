@@ -95,6 +95,9 @@ const OVERCAST_LIGHT: f32 = 0.22;
 /// Exposure is never raised further than this.
 const MOST_EXPOSURE: f32 = 16.0;
 
+/// How much things face the sun at least, on average, for the exposure.
+const LEAST_FACING: f32 = 0.35;
+
 /// The direction to the sun, for [`Sun::direction`].
 ///
 /// - `hour` goes from 0 to 24, and at 12 the sun is highest.
@@ -120,6 +123,7 @@ impl Gem for AtmosphereGem {
     fn build(&self, app: &mut App) {
         let atmosphere = Atmosphere::default();
         app.insert_resource(atmosphere)
+            .init_resource::<ClearLight>()
             .insert_resource(Computed(Tables::new(Air::with_haze(atmosphere.haze))))
             .add_systems(
                 RenderStartup,
@@ -132,6 +136,15 @@ impl Gem for AtmosphereGem {
     }
 }
 
+/// The light of the sun and the sky at the ground, if there were no clouds.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClearLight {
+    /// Linear red, green and blue of the sun.
+    pub sun: [f32; 3],
+    /// Of the sky, as in [`Sun::ambient`].
+    pub sky: [f32; 3],
+}
+
 /// The tables for the haze of now.
 #[derive(Resource)]
 struct Computed(Tables);
@@ -141,6 +154,7 @@ fn light(
     mut computed: ResMut<Computed>,
     mut sun: ResMut<Sun>,
     mut look: ResMut<Look>,
+    mut clear: ResMut<ClearLight>,
     skybox: Option<Res<Skybox>>,
     mut last: Local<Option<(Vec3, Atmosphere, Option<Vec3>)>>,
 ) {
@@ -160,6 +174,10 @@ fn light(
     let color = outside * computed.0.sun(0.0, direction.y);
     let ambient = shown
         .unwrap_or_else(|| outside * computed.0.sky(0.0, direction) + Vec3::from(atmosphere.night));
+    *clear = ClearLight {
+        sun: color.to_array(),
+        sky: ambient.to_array(),
+    };
     // Under a closed layer, a part of all light comes down evenly and has no colour of the
     // sky any more.
     let overcast = atmosphere.overcast.clamp(0.0, 1.0);
@@ -168,7 +186,9 @@ fn light(
     sun.color = color.to_array();
     sun.ambient = ambient.to_array();
     if atmosphere.adapt > 0.0 {
-        let all = color * (direction.y.max(0.0) * (1.0 - overcast)) + ambient;
+        // Flat ground gets little of a low sun, but clouds and walls get all of it.
+        let facing = direction.y.max(LEAST_FACING);
+        let all = color * (facing * (1.0 - overcast)) + ambient;
         let brightness = all.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-6);
         look.exposure = brightness.powf(-atmosphere.adapt).min(MOST_EXPOSURE);
     }

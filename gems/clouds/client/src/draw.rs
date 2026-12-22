@@ -1,0 +1,764 @@
+//! The textures and passes of clouds.
+
+use std::sync::{Arc, Mutex};
+
+use ae_gem_atmosphere_client::{AIR_PASS, AIR_WGSL, AirOnGpu, ClearLight, SKY_PASS};
+use astra_engine_client::prelude::*;
+use astra_engine_client::render::{
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, OPAQUE_PASS, PassContext, Rays, SunShade, View,
+    Wgsl, wgpu, wgsl,
+};
+use astra_engine_client::world::SECTOR_SIZE;
+
+use crate::{CloudDrift, CloudMap, CloudQuality, Clouds, SPREAD};
+
+/// As in `shape.wgsl`.
+const PERIOD: f64 = 131_072.0;
+const SHAPE: Wgsl = wgsl!("shape.wgsl");
+const LIGHT_SIZE: [u32; 3] = [192, 192, 32];
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Clouds rise through their pattern so fast, in metres per second, which changes their shape.
+const RISE: f64 = 1.5;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniform {
+    origin: [f32; 3],
+    altitude: f32,
+    bottom: f32,
+    thick: f32,
+    coverage: f32,
+    kind: f32,
+    density: f32,
+    rain: f32,
+    ice: f32,
+    ice_altitude: f32,
+    step: f32,
+    steps: u32,
+    frame: u32,
+    scale: u32,
+    sky: [f32; 3],
+    spread: f32,
+    offset: [u32; 2],
+    is_kept: u32,
+    has_map: u32,
+    moved: [f32; 3],
+    map_size: f32,
+    last_corner: [f32; 3],
+    map_x: f32,
+    last_across: [f32; 3],
+    map_z: f32,
+    last_down: [f32; 3],
+    pixel: f32,
+    ground: [f32; 3],
+    padding: f32,
+}
+
+/// The textures that a size of the screen needs.
+struct Targets {
+    size: [u32; 2],
+    scale: u32,
+    /// Light and distances of the new rays.
+    new: [wgpu::TextureView; 2],
+    /// The same for the kept picture, which is read from one and written to the other.
+    kept: [[wgpu::TextureView; 2]; 2],
+}
+
+/// The last picture.
+#[derive(Clone, Copy)]
+struct Last {
+    camera: Position,
+    rays: Rays,
+    drift: CloudDrift,
+}
+
+#[derive(Default)]
+struct State {
+    targets: Option<Targets>,
+    last: Option<Last>,
+    frame: u32,
+    /// Whether there is anything to draw in this frame.
+    is_on: bool,
+}
+
+/// A painted map on the GPU.
+#[derive(Resource)]
+pub struct MapOnGpu(wgpu::TextureView);
+
+struct Drawing {
+    uniform: wgpu::Buffer,
+    repeat: wgpu::Sampler,
+    clamp: wgpu::Sampler,
+    shapes: wgpu::TextureView,
+    details: wgpu::TextureView,
+    weathers: wgpu::TextureView,
+    lights: wgpu::TextureView,
+    light: wgpu::ComputePipeline,
+    shade: wgpu::RenderPipeline,
+    trace: wgpu::ComputePipeline,
+    keep: wgpu::ComputePipeline,
+    show: wgpu::RenderPipeline,
+    state: Mutex<State>,
+}
+
+pub fn start(
+    mut commands: Commands,
+    gpu: Res<Gpu>,
+    air: Res<AirOnGpu>,
+    mut graph: ResMut<RenderGraph>,
+) {
+    let [color, depth] = [COLOR_TEXTURE, DEPTH_TEXTURE]
+        .map(|name| graph.find(name).expect("the scene has this texture"));
+    let nothing = texture(
+        &gpu,
+        "no map",
+        [1, 1, 1],
+        wgpu::TextureFormat::Rgba8Unorm,
+        1,
+    );
+    commands.insert_resource(MapOnGpu(whole(&nothing)));
+    let drawing = Arc::new(Drawing::new(&gpu, &air));
+    let mine = drawing.clone();
+    graph.add(
+        Pass::new("cloud light")
+            .before(AIR_PASS)
+            .before(OPAQUE_PASS)
+            .always()
+            .run(move |world, cx| {
+                if mine.prepare(world, cx) {
+                    mine.light(world, cx);
+                }
+            }),
+    );
+    let mine = drawing.clone();
+    graph.add(
+        Pass::new("cloud rays")
+            .after(AIR_PASS)
+            .reads(depth)
+            .always()
+            .run(move |world, cx| mine.trace(world, cx, depth)),
+    );
+    let mine = drawing.clone();
+    graph.add(
+        Pass::new("cloud picture")
+            .after("cloud rays")
+            .always()
+            .run(move |world, cx| mine.keep(world, cx)),
+    );
+    graph.add(
+        Pass::new("clouds")
+            .after(SKY_PASS)
+            .after("cloud picture")
+            .reads(depth)
+            .writes(color)
+            .run(move |world, cx| {
+                let targets = [color, depth].map(|id| cx.view(id).clone());
+                drawing.show(world, cx, &targets);
+            }),
+    );
+}
+
+/// Sends a painted map when it has changed.
+pub fn bring_map(gpu: Res<Gpu>, map: Option<Res<CloudMap>>, mut on_gpu: ResMut<MapOnGpu>) {
+    let Some(map) = map.filter(|map| map.is_changed()) else {
+        return;
+    };
+    let [width, height] = map.image.size;
+    let is_whole = map.image.pixels.len() == width as usize * height as usize;
+    let most = gpu.device.limits().max_texture_dimension_2d;
+    if !is_whole || !(1..=most).contains(&width) || !(1..=most).contains(&height) {
+        return log::error!("a cloud map of {width} x {height} pixels cannot be used");
+    }
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let texture = texture(&gpu, "cloud map", [width, height, 1], format, 1);
+    gpu.queue.write_texture(
+        texture.as_image_copy(),
+        bytemuck::cast_slice(&map.image.pixels),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: None,
+        },
+        texture.size(),
+    );
+    on_gpu.0 = whole(&texture);
+}
+
+/// How long the ray through the middle of the screen is.
+fn size_of_middle(rays: &Rays) -> f32 {
+    (rays.corner + (rays.across + rays.down) * 0.5).length()
+}
+
+/// What a shader binds.
+#[derive(Clone, Copy)]
+enum Slot {
+    Uniform,
+    Sampler,
+    Flat,
+    Volume,
+    Depth,
+    FlatOut,
+    VolumeOut,
+}
+
+fn layout(
+    gpu: &Gpu,
+    label: &str,
+    visibility: wgpu::ShaderStages,
+    slots: &[Slot],
+) -> wgpu::BindGroupLayout {
+    use wgpu::{BindingType, TextureViewDimension as Dimension};
+    let smooth = wgpu::TextureSampleType::Float { filterable: true };
+    let read = |sample_type, view_dimension| BindingType::Texture {
+        sample_type,
+        view_dimension,
+        multisampled: false,
+    };
+    let write = |view_dimension| BindingType::StorageTexture {
+        access: wgpu::StorageTextureAccess::WriteOnly,
+        format: FORMAT,
+        view_dimension,
+    };
+    let entries: Vec<_> = (0..)
+        .zip(slots)
+        .map(|(binding, slot)| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: match slot {
+                Slot::Uniform => BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                Slot::Sampler => BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                Slot::Flat => read(smooth, Dimension::D2),
+                Slot::Volume => read(smooth, Dimension::D3),
+                Slot::Depth => read(wgpu::TextureSampleType::Depth, Dimension::D2),
+                Slot::FlatOut => write(Dimension::D2),
+                Slot::VolumeOut => write(Dimension::D3),
+            },
+            count: None,
+        })
+        .collect();
+    gpu.device
+        .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(label),
+            entries: &entries,
+        })
+}
+
+fn group(
+    gpu: &Gpu,
+    layout: &wgpu::BindGroupLayout,
+    resources: Vec<wgpu::BindingResource<'_>>,
+) -> wgpu::BindGroup {
+    let entries: Vec<_> = (0..)
+        .zip(resources)
+        .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+        .collect();
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("clouds"),
+        layout,
+        entries: &entries,
+    })
+}
+
+fn texture(
+    gpu: &Gpu,
+    label: &str,
+    [width, height, depth]: [u32; 3],
+    format: wgpu::TextureFormat,
+    levels: u32,
+) -> wgpu::Texture {
+    use wgpu::TextureUsages as Usage;
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: depth,
+        },
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: match depth {
+            1 => wgpu::TextureDimension::D2,
+            _ => wgpu::TextureDimension::D3,
+        },
+        format,
+        usage: Usage::STORAGE_BINDING | Usage::TEXTURE_BINDING | Usage::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+fn whole(texture: &wgpu::Texture) -> wgpu::TextureView {
+    texture.create_view(&Default::default())
+}
+
+/// Fills a texture with a shader, and its smaller versions with another one.
+fn make_noise(
+    gpu: &Gpu,
+    module: &wgpu::ShaderModule,
+    encoder: &mut wgpu::CommandEncoder,
+    (label, shrink): (&str, &str),
+    size: [u32; 3],
+) -> wgpu::TextureView {
+    let is_flat = size[2] == 1;
+    let levels = size[0].ilog2() + 1;
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let texture = texture(gpu, label, size, format, levels);
+    let level_view = |level| {
+        texture.create_view(&wgpu::TextureViewDescriptor {
+            base_mip_level: level,
+            mip_level_count: Some(1),
+            ..Default::default()
+        })
+    };
+    let pipeline = |entry| {
+        gpu.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+    };
+    let (first, next) = (pipeline(label), pipeline(shrink));
+    let (out, input) = if is_flat { (1, 3) } else { (0, 2) };
+    for level in 0..levels {
+        let pipeline = if level == 0 { &first } else { &next };
+        let views = [level_view(level), level_view(level.saturating_sub(1))];
+        let entry = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
+        let entries = [entry(out, &views[0]), entry(input, &views[1])];
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: if level == 0 { &entries[..1] } else { &entries },
+        });
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        let side = size[0] >> level;
+        if is_flat {
+            pass.dispatch_workgroups(side.div_ceil(8), side.div_ceil(8), 1);
+        } else {
+            let count = side.div_ceil(4);
+            pass.dispatch_workgroups(count, count, count);
+        }
+    }
+    whole(&texture)
+}
+
+impl Drawing {
+    fn new(gpu: &Gpu, air: &AirOnGpu) -> Self {
+        let device = &gpu.device;
+        let module = gpu.shader("cloud noise", &[wgsl!("noise.wgsl")]);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut noise = |names, size| make_noise(gpu, &module, &mut encoder, names, size);
+        let shapes = noise(("shape", "shrink_volume"), [128; 3]);
+        let details = noise(("detail", "shrink_volume"), [64; 3]);
+        let weathers = noise(("weather", "shrink_map"), [512, 512, 1]);
+        gpu.queue.submit([encoder.finish()]);
+
+        let sampler = |label, address| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some(label),
+                address_mode_u: address,
+                address_mode_v: address,
+                address_mode_w: address,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            })
+        };
+        let compute = |name: &'static str, last: Wgsl, more: &[Slot]| {
+            let slots = [&SHAPE_SLOTS[..], more].concat();
+            let own = layout(gpu, name, wgpu::ShaderStages::COMPUTE, &slots);
+            let parts = [&AIR_WGSL[..], &[SHAPE, last]].concat();
+            let module = gpu.shader(name, &parts);
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(name),
+                bind_group_layouts: &[Some(&air.layout), Some(&own)],
+                immediate_size: 0,
+            });
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(name),
+                layout: Some(&layout),
+                module: &module,
+                entry_point: Some(name),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let draw = |name, parts: &[Wgsl], groups: &[Option<&wgpu::BindGroupLayout>], target| {
+            let module = gpu.shader(name, parts);
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(name),
+                bind_group_layouts: groups,
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(name),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(target)],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let seen = wgpu::ShaderStages::FRAGMENT;
+        let shade_layout = layout(gpu, "cloud shade", seen, &[Slot::Volume, Slot::Sampler]);
+        let shade = draw(
+            "cloud shade",
+            &[wgsl!("shade_map.wgsl")],
+            &[Some(&shade_layout)],
+            SunShade::FORMAT.into(),
+        );
+        let slots = [Slot::Flat, Slot::Flat, Slot::Depth];
+        let show_layout = layout(gpu, "clouds", seen, &slots);
+        let over = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::SrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let show = draw(
+            "clouds",
+            &[&AIR_WGSL[..], &[wgsl!("show.wgsl")]].concat(),
+            &[Some(&air.layout), Some(&show_layout)],
+            wgpu::ColorTargetState {
+                format: COLOR_FORMAT,
+                blend: Some(wgpu::BlendState {
+                    color: over,
+                    alpha: over,
+                }),
+                write_mask: wgpu::ColorWrites::COLOR,
+            },
+        );
+        Self {
+            uniform: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("clouds"),
+                size: size_of::<Uniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            repeat: sampler("cloud noise", wgpu::AddressMode::Repeat),
+            clamp: sampler("cloud light", wgpu::AddressMode::ClampToEdge),
+            shapes,
+            details,
+            weathers,
+            lights: whole(&texture(gpu, "cloud light", LIGHT_SIZE, FORMAT, 1)),
+            light: compute("light", wgsl!("light.wgsl"), &[Slot::VolumeOut]),
+            shade,
+            trace: compute(
+                "trace",
+                wgsl!("trace.wgsl"),
+                &[Slot::Volume, Slot::Depth, Slot::FlatOut, Slot::FlatOut],
+            ),
+            keep: compute(
+                "keep",
+                wgsl!("keep.wgsl"),
+                &[
+                    Slot::Flat,
+                    Slot::Flat,
+                    Slot::Flat,
+                    Slot::Flat,
+                    Slot::FlatOut,
+                    Slot::FlatOut,
+                ],
+            ),
+            show,
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    /// The group of a compute pipeline: what all of them need, and these.
+    fn group(
+        &self,
+        world: &World,
+        gpu: &Gpu,
+        pipeline: &wgpu::ComputePipeline,
+        more: &[&wgpu::TextureView],
+    ) -> wgpu::BindGroup {
+        let map = &world.resource::<MapOnGpu>().0;
+        let mut resources = vec![
+            self.uniform.as_entire_binding(),
+            wgpu::BindingResource::Sampler(&self.repeat),
+        ];
+        let textures = [&self.shapes, &self.details, &self.weathers, map];
+        let textures = textures.into_iter().chain(more.iter().copied());
+        resources.extend(textures.map(wgpu::BindingResource::TextureView));
+        group(gpu, &pipeline.get_bind_group_layout(1), resources)
+    }
+
+    /// Writes the values for this frame. Returns whether there are clouds.
+    fn prepare(&self, world: &World, cx: &PassContext<'_>) -> bool {
+        let mut state = self.state.lock().expect("no panic while held");
+        let state = &mut *state;
+        let clouds = world.resource::<Clouds>();
+        let map = world.get_resource::<CloudMap>();
+        let view = View::of_frame(world, cx.size)
+            .filter(|_| clouds.coverage > 0.0 || clouds.ice > 0.0 || map.is_some());
+        state.is_on = view.is_some();
+        let Some(view) = view else {
+            state.last = None;
+            return false;
+        };
+        let (scale, steps, step) = match world.resource::<CloudQuality>() {
+            CloudQuality::Low => (3, 64, 1.5),
+            CloudQuality::High => (2, 64, 1.0),
+            CloudQuality::Film => (1, 256, 0.5),
+        };
+        let is_other = |t: &Targets| t.size != cx.size || t.scale != scale;
+        if state.targets.as_ref().is_none_or(is_other) {
+            state.targets = Some(Targets::new(cx.gpu, cx.size, scale));
+            state.last = None;
+        }
+        let drift = *world.resource::<CloudDrift>();
+        let (camera, rays) = (view.position(), view.rays());
+        let now = Last {
+            camera,
+            rays,
+            drift,
+        };
+        let last = state.last.replace(now);
+        state.frame = state.frame.wrapping_add(1);
+        let blown = |last: &Last| {
+            let [x, z] = [0, 1].map(|i| (drift.moved[i] - last.drift.moved[i]) as f32);
+            (camera - last.camera) - Vec3::new(x, 0.0, z)
+        };
+        // After a jump nothing of the last picture fits.
+        let last = last.filter(|last| {
+            let zoom = rays.down.length() / last.rays.down.length();
+            blown(last).length() < 2_000.0 && (0.8..1.25).contains(&zoom)
+        });
+        let before = last.unwrap_or(now);
+        let clear = world.resource::<ClearLight>();
+        let sun = world.resource::<Sun>().direction.normalize_or(Vec3::Y);
+        let (sky, bright) = (Vec3::from(clear.sky), Vec3::from(clear.sun));
+        let lit = 1.0 - 0.8 * clouds.hidden();
+        let ground = Vec3::new(0.13, 0.14, 0.11) * (bright * sun.y.max(0.0) + sky) * lit;
+        let origin = |sector: i32, local: f32, moved: f64| {
+            (f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local) - moved)
+                .rem_euclid(PERIOD) as f32
+        };
+        let map_way = map.map_or(Vec3::ZERO, |map| map.middle - camera);
+        let uniform = Uniform {
+            origin: [
+                origin(camera.sector.x, camera.local.x, drift.moved[0]),
+                (-drift.age * RISE).rem_euclid(PERIOD) as f32,
+                origin(camera.sector.z, camera.local.z, drift.moved[1]),
+            ],
+            altitude: camera.local.y.clamp(1.0, 90_000.0),
+            bottom: clouds.bottom.max(10.0),
+            thick: clouds.thick.max(50.0),
+            coverage: clouds.coverage.clamp(0.0, 1.0),
+            kind: clouds.kind.clamp(0.0, 1.0),
+            density: clouds.density.max(0.0),
+            rain: clouds.rain.clamp(0.0, 1.0),
+            ice: clouds.ice.clamp(0.0, 1.0),
+            ice_altitude: clouds.ice_altitude.max(100.0),
+            step: (clouds.thick / 40.0).clamp(25.0, 90.0) * step,
+            steps,
+            frame: state.frame,
+            scale,
+            sky: sky.to_array(),
+            spread: SPREAD,
+            offset: [[0, 0], [1, 1], [1, 0], [0, 1]][state.frame as usize % 4],
+            is_kept: u32::from(last.is_some()),
+            has_map: u32::from(map.is_some()),
+            moved: blown(&before).to_array(),
+            map_size: map.map_or(1.0, |map| map.size.max(1.0)),
+            last_corner: before.rays.corner.to_array(),
+            map_x: map_way.x,
+            last_across: before.rays.across.to_array(),
+            map_z: map_way.z,
+            last_down: before.rays.down.to_array(),
+            pixel: rays.down.length() / size_of_middle(&rays) * scale as f32 / cx.size[1] as f32,
+            ground: ground.to_array(),
+            ..Uniform::default()
+        };
+        let bytes = bytemuck::bytes_of(&uniform);
+        cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
+        clouds.coverage > 0.0 || map.is_some()
+    }
+
+    fn light(&self, world: &World, cx: &mut PassContext<'_>) {
+        let own = self.group(world, cx.gpu, &self.light, &[&self.lights]);
+        let timing = cx.compute_timing();
+        let mut pass = cx.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("cloud light"),
+            timestamp_writes: timing,
+        });
+        pass.set_pipeline(&self.light);
+        pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
+        pass.set_bind_group(1, &own, &[]);
+        pass.dispatch_workgroups(LIGHT_SIZE[0].div_ceil(8), LIGHT_SIZE[1].div_ceil(8), 1);
+        drop(pass);
+
+        let own = group(
+            cx.gpu,
+            &self.shade.get_bind_group_layout(0),
+            vec![
+                wgpu::BindingResource::TextureView(&self.lights),
+                wgpu::BindingResource::Sampler(&self.clamp),
+            ],
+        );
+        let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("cloud shade"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &world.resource::<SunShade>().map,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.shade);
+        pass.set_bind_group(0, &own, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    fn trace(
+        &self,
+        world: &World,
+        cx: &mut PassContext<'_>,
+        depth: astra_engine_client::render::TargetId,
+    ) {
+        let state = self.state.lock().expect("no panic while held");
+        let Some(targets) = state.targets.as_ref().filter(|_| state.is_on) else {
+            return;
+        };
+        let depth = cx.view(depth).clone();
+        let more = [&self.lights, &depth, &targets.new[0], &targets.new[1]];
+        let own = self.group(world, cx.gpu, &self.trace, &more);
+        self.dispatch(world, cx, (&self.trace, &own), &targets.new[0]);
+    }
+
+    fn keep(&self, world: &World, cx: &mut PassContext<'_>) {
+        let state = self.state.lock().expect("no panic while held");
+        let Some(targets) = state.targets.as_ref().filter(|_| state.is_on) else {
+            return;
+        };
+        let [new_color, new_ways] = &targets.new;
+        let (old, out) = targets.kept(state.frame);
+        let more = [new_color, new_ways, &old[0], &old[1], &out[0], &out[1]];
+        let own = self.group(world, cx.gpu, &self.keep, &more);
+        self.dispatch(world, cx, (&self.keep, &own), new_color);
+    }
+
+    /// Runs a shader for all pixels of a target.
+    fn dispatch(
+        &self,
+        world: &World,
+        cx: &mut PassContext<'_>,
+        (pipeline, own): (&wgpu::ComputePipeline, &wgpu::BindGroup),
+        target: &wgpu::TextureView,
+    ) {
+        let timing = cx.compute_timing();
+        let mut pass = cx.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("clouds"),
+            timestamp_writes: timing,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
+        pass.set_bind_group(1, own, &[]);
+        let size = target.texture().size();
+        pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+    }
+
+    fn show(
+        &self,
+        world: &World,
+        cx: &mut PassContext<'_>,
+        [color, depth]: &[wgpu::TextureView; 2],
+    ) {
+        let state = self.state.lock().expect("no panic while held");
+        let Some(targets) = state.targets.as_ref().filter(|_| state.is_on) else {
+            return;
+        };
+        let (_, kept) = targets.kept(state.frame);
+        let own = group(
+            cx.gpu,
+            &self.show.get_bind_group_layout(1),
+            [&kept[0], &kept[1], depth]
+                .map(wgpu::BindingResource::TextureView)
+                .into(),
+        );
+        let timing = cx.timing();
+        let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("clouds"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            timestamp_writes: timing,
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.show);
+        pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
+        pass.set_bind_group(1, &own, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// What all compute shaders of clouds bind, as in `shape.wgsl`.
+const SHAPE_SLOTS: [Slot; 6] = [
+    Slot::Uniform,
+    Slot::Sampler,
+    Slot::Volume,
+    Slot::Volume,
+    Slot::Flat,
+    Slot::Flat,
+];
+
+impl Targets {
+    fn new(gpu: &Gpu, size: [u32; 2], scale: u32) -> Self {
+        let pair = |label, scale: u32| {
+            let [width, height] = size.map(|side| side.div_ceil(scale).max(1));
+            [(); 2].map(|()| whole(&texture(gpu, label, [width, height, 1], FORMAT, 1)))
+        };
+        Self {
+            size,
+            scale,
+            new: pair("cloud rays", scale * 2),
+            kept: [pair("kept clouds", scale), pair("kept clouds", scale)],
+        }
+    }
+
+    /// The last picture, and the one that this frame makes.
+    fn kept(&self, frame: u32) -> (&[wgpu::TextureView; 2], &[wgpu::TextureView; 2]) {
+        let [a, b] = &self.kept;
+        if frame.is_multiple_of(2) {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    }
+}

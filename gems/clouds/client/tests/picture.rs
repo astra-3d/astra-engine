@@ -1,0 +1,227 @@
+//! What clouds look like. With `AE_PICTURES=folder`, the pictures are written there.
+
+use std::time::Duration;
+
+use ae_gem_atmosphere_client::*;
+use ae_gem_clouds_client::*;
+use astra_engine_client::prelude::*;
+use astra_engine_client::render::{Image, ImageKind, Picture, SceneGem};
+
+const SIZE: [u32; 2] = [480, 270];
+const FRAME: Duration = Duration::from_millis(16);
+
+/// A camera over a flat white ground.
+fn app(gpu: &Gpu, from: Vec3, to: Vec3, clouds: Option<Clouds>) -> App {
+    let mut app = App::new();
+    app.add_gem(SceneGem).add_gem(AtmosphereGem);
+    if let Some(clouds) = clouds {
+        app.add_gem(CloudGem::default()).insert_resource(clouds);
+    }
+    Picture::set_up(&mut app, gpu);
+    app.world_mut().resource_mut::<Sun>().direction = sun_direction(11.0, 45.0, 10.0);
+    // So that pictures with and without clouds can be compared.
+    app.world_mut().resource_mut::<Atmosphere>().adapt = 0.0;
+    let place = Transform::at(from).looking_at(to);
+    app.world_mut().spawn((Camera::default(), place));
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let white = scene.add_material(Material {
+        roughness: 1.0,
+        ..Material::default()
+    });
+    let size = Vec3::new(40_000.0, 1.0, 40_000.0);
+    let mesh = MeshInstance(scene.add_mesh(&Mesh::cuboid(size, white)).unwrap());
+    let place = Transform::at(Vec3::NEG_Y);
+    app.world_mut().spawn((place, mesh));
+    app.run_ticks(1).unwrap();
+    app
+}
+
+fn take(app: &mut App, frames: u32, name: &str) -> Picture {
+    for _ in 1..frames {
+        app.frame(FRAME);
+        Picture::take(app, SIZE);
+    }
+    app.frame(FRAME);
+    let picture = Picture::take(app, SIZE);
+    if let Ok(folder) = std::env::var("AE_PICTURES") {
+        picture.save(format!("{folder}/{name}.png")).unwrap();
+    }
+    picture
+}
+
+fn move_camera(app: &mut App, change: impl Fn(&mut Transform)) {
+    let world = app.world_mut();
+    let mut cameras = world.query_filtered::<&mut Transform, With<Camera>>();
+    change(&mut cameras.single_mut(world).unwrap());
+}
+
+/// The average brightness of some rows, from 0 to 255.
+fn rows(picture: &Picture, rows: std::ops::Range<u32>) -> f32 {
+    let count = (rows.len() as u32 * SIZE[0] * 3) as f32;
+    let pixels = rows.flat_map(|y| (0..SIZE[0]).map(move |x| (x, y)));
+    let sum: u32 = pixels
+        .flat_map(|(x, y)| picture.at(x, y)[..3].to_vec())
+        .map(u32::from)
+        .sum();
+    sum as f32 / count
+}
+
+/// How much two pictures differ on average, and the part of pixels that differ much.
+fn difference(a: &Picture, b: &Picture) -> (f32, f32) {
+    let of = |(a, b): (&[u8; 4], &[u8; 4])| (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap();
+    let all: Vec<u8> = a.pixels.iter().zip(&b.pixels).map(of).collect();
+    let count = all.len() as f32;
+    let sum: f32 = all.iter().map(|d| f32::from(*d)).sum();
+    let much = all.iter().filter(|d| **d > 40).count();
+    (sum / count, much as f32 / count)
+}
+
+const EYE: Vec3 = Vec3::new(0.0, 100.0, 0.0);
+const NORTH: Vec3 = Vec3::new(0.0, 0.25, -1.0);
+
+const NONE: Clouds = Clouds {
+    coverage: 0.0,
+    ice: 0.0,
+    ..Clouds::CLEAR
+};
+
+#[test]
+fn without_clouds_the_sky_is_as_before() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let without = take(&mut app(&gpu, EYE, EYE + NORTH, None), 2, "no-gem");
+    let mut app = app(&gpu, EYE, EYE + NORTH, Some(NONE));
+    assert!(take(&mut app, 2, "none").pixels == without.pixels);
+    // They come, and leave nothing behind when they go.
+    app.insert_resource(Clouds::BROKEN);
+    let broken = take(&mut app, 16, "broken");
+    let (_, much) = difference(&broken, &without);
+    assert!(much > 0.1, "{much}");
+    app.insert_resource(NONE);
+    assert!(take(&mut app, 2, "gone").pixels == without.pixels);
+}
+
+#[test]
+fn a_painted_cloud_shades_the_ground_under_it() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    // From high up straight down, on the ground around the middle.
+    let from = Vec3::new(0.0, 1_200.0, 0.0);
+    let to = Vec3::new(0.0, 0.0, -100.0);
+    let mut app = app(&gpu, from, to, Some(NONE));
+    let bright = rows(&take(&mut app, 2, "sunny"), 0..SIZE[1]);
+    app.insert_resource(CloudMap {
+        image: Image {
+            size: [1, 1],
+            pixels: vec![[255, 128, 128, 255]],
+            kind: ImageKind::Data,
+        },
+        middle: Position::new(Sector::default(), Vec3::ZERO),
+        size: 12_000.0,
+    });
+    let dark = rows(&take(&mut app, 2, "shaded"), 0..SIZE[1]);
+    assert!(dark < bright * 0.75, "{dark} {bright}");
+    app.world_mut().remove_resource::<CloudMap>();
+    let after = rows(&take(&mut app, 2, "sunny-again"), 0..SIZE[1]);
+    assert_eq!(after, bright);
+}
+
+#[test]
+fn a_flight_looks_like_standing_still() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let start = Vec3::new(0.0, 500.0, 0.0);
+    // 150 m/s, turning 30 degrees per second.
+    let (step, turn) = (Vec3::new(0.5, 0.0, -2.4), 0.5_f32.to_radians());
+    let mut moving = app(&gpu, start, start + NORTH, Some(Clouds::BROKEN));
+    take(&mut moving, 16, "flight-start");
+    for _ in 0..40 {
+        move_camera(&mut moving, |place| {
+            place.translation += step;
+            place.rotation = Quat::from_rotation_y(turn) * place.rotation;
+        });
+        take(&mut moving, 1, "flight");
+    }
+    let flown = take(&mut moving, 1, "flight");
+    let still = take(&mut moving, 40, "flight-still");
+    let (mean, much) = difference(&flown, &still);
+    println!("flight: {mean} {much}");
+    assert!(mean < 4.0 && much < 0.01, "{mean} {much}");
+
+    // After a jump, the first picture is already complete.
+    move_camera(&mut moving, |place| place.translation.x += 30_000.0);
+    let first = take(&mut moving, 1, "jump");
+    let still = take(&mut moving, 40, "jump-still");
+    let (mean, much) = difference(&first, &still);
+    println!("jump: {mean} {much}");
+    assert!(mean < 8.0 && much < 0.05, "{mean} {much}");
+}
+
+#[test]
+fn clouds_behind_a_thing_do_not_shine_through_its_edge() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu, EYE, EYE - Vec3::Z, Some(Clouds::BROKEN));
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let black = scene.add_material(Material {
+        base_color: [0.0, 0.0, 0.0, 1.0],
+        roughness: 1.0,
+        ..Material::default()
+    });
+    let size = Vec3::new(400.0, 1_000.0, 1.0);
+    let mesh = MeshInstance(scene.add_mesh(&Mesh::cuboid(size, black)).unwrap());
+    // Its upper corners are in the middle of the sky, and turned so that they have steps.
+    let place = Transform {
+        rotation: Quat::from_rotation_z(0.3),
+        ..Transform::at(Vec3::new(0.0, -300.0, -1_000.0))
+    };
+    app.world_mut().spawn((place, mesh));
+    let picture = take(&mut app, 40, "edge");
+    // The upper edge goes from (131, 129) to (255, 91).
+    for x in 140..250 {
+        let edge = 129 - (x - 131) * 38 / 124;
+        let bright = |y| picture.at(x, y)[..3].iter().copied().max().unwrap();
+        let worst = (edge + 2..edge + 16).map(bright).max().unwrap();
+        assert!(worst < 32, "{worst} at {x}");
+    }
+}
+
+#[test]
+fn clouds_are_seen_from_below_within_and_above() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let full = Clouds {
+        coverage: 1.0,
+        ..Clouds::OVERCAST
+    };
+    let up = Vec3::new(0.0, 1.0, -1.0);
+    let down = Vec3::new(0.0, -1.0, -1.0);
+    let at = |height: f32, way: Vec3| {
+        let from = Vec3::Y * height;
+        app(&gpu, from, from + way, Some(full))
+    };
+    let below = take(&mut at(100.0, up), 16, "below");
+    let within = take(&mut at(2_100.0, NORTH), 16, "within");
+    let above = take(&mut at(12_000.0, down), 16, "above");
+    // In a cloud everything is the same everywhere.
+    let [top, bottom] = [rows(&within, 0..60), rows(&within, 210..270)];
+    assert!((top - bottom).abs() < 60.0, "{top} {bottom}");
+    // The sun shines on the top.
+    let [below, above] = [&below, &above].map(|picture| rows(picture, 60..210));
+    assert!(above > below * 1.15 && below > 20.0, "{above} {below}");
+}
+
+#[test]
+fn any_size_and_quality_works() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu, EYE, EYE + NORTH, Some(Clouds::BROKEN));
+    let qualities = [CloudQuality::Low, CloudQuality::High, CloudQuality::Film];
+    for (size, quality) in [[1, 1], [7, 301], [333, 5]].into_iter().zip(qualities) {
+        app.insert_resource(quality);
+        for _ in 0..3 {
+            app.frame(FRAME);
+            Picture::take(&mut app, size);
+        }
+    }
+    let mut all = qualities.map(|quality| {
+        app.insert_resource(quality);
+        rows(&take(&mut app, 24, &format!("{quality:?}")), 0..120)
+    });
+    all.sort_by(f32::total_cmp);
+    assert!(all[2] - all[0] < 6.0, "{all:?}");
+}

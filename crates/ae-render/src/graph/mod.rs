@@ -11,7 +11,7 @@ use ae_ecs::prelude::*;
 pub use plan::{GraphError, TargetId};
 use plan::{PassNode, Plan, TextureNode};
 
-use timer::Timer;
+use timer::{Place, Timer};
 
 use crate::Gpu;
 
@@ -118,28 +118,28 @@ pub struct PassContext<'a> {
     screen: &'a wgpu::TextureView,
     plan: &'a Plan,
     views: &'a [wgpu::TextureView],
-    timer: Option<(&'a wgpu::QuerySet, u32)>,
+    timer: Option<Place<'a>>,
 }
 
 impl<'a> PassContext<'a> {
     /// For the `timestamp_writes` of the render pass that does the work, so that
     /// [`RenderGraph::times`] knows this pass. Use it for one render pass or compute pass.
     pub fn timing(&self) -> Option<wgpu::RenderPassTimestampWrites<'a>> {
-        let (query_set, first) = self.timer?;
+        let (query_set, [begin, end]) = self.timer?.take();
         Some(wgpu::RenderPassTimestampWrites {
             query_set,
-            beginning_of_pass_write_index: Some(first),
-            end_of_pass_write_index: Some(first + 1),
+            beginning_of_pass_write_index: begin,
+            end_of_pass_write_index: end,
         })
     }
 
     /// Like [`timing`](Self::timing), for a compute pass.
     pub fn compute_timing(&self) -> Option<wgpu::ComputePassTimestampWrites<'a>> {
-        let (query_set, first) = self.timer?;
+        let (query_set, [begin, end]) = self.timer?.take();
         Some(wgpu::ComputePassTimestampWrites {
             query_set,
-            beginning_of_pass_write_index: Some(first),
-            end_of_pass_write_index: Some(first + 1),
+            beginning_of_pass_write_index: begin,
+            end_of_pass_write_index: end,
         })
     }
 
@@ -278,9 +278,8 @@ impl RenderGraph {
 
     /// When each pass of the last recorded frame began and ended on the GPU, in
     /// milliseconds after the first one. Passes can overlap. Those that do not use
-    /// [`PassContext::timing`] are missing, and one that does so only now and then can show an
-    /// earlier time. The frame has to be submitted. This waits for
-    /// the GPU, so it is not for play.
+    /// [`PassContext::timing`] in this frame are missing. The frame has to be submitted. This
+    /// waits for the GPU, so it is not for play.
     pub fn times(&self, gpu: &Gpu) -> Vec<(&'static str, [f64; 2])> {
         let (Some(timer), Some(ready)) = (&self.timer, &self.ready) else {
             return Vec::new();

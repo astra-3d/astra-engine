@@ -186,6 +186,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-clouds-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-atmosphere-client",
+ "ae-gem-terrain-client",
+ "astra-engine-client",
+ "bytemuck",
+ "tempfile",
+]
+
+[[package]]
 name = "ae-gem-diagnostics"
 version = "0.0.0"
 dependencies = [

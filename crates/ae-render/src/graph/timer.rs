@@ -1,5 +1,7 @@
 //! How long the GPU works on each pass.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::Gpu;
 
 #[derive(Default)]
@@ -7,11 +9,32 @@ pub struct Timer {
     /// With the number of passes that there is room for.
     ready: Option<(wgpu::QuerySet, usize)>,
     buffers: Option<[wgpu::Buffer; 2]>,
+    /// Whether each pass has asked for its place in this frame. The others would show the
+    /// times of an earlier one.
+    used: Vec<AtomicBool>,
+}
+
+/// Where a pass writes its times.
+#[derive(Clone, Copy)]
+pub struct Place<'a> {
+    set: &'a wgpu::QuerySet,
+    first: u32,
+    is_used: &'a AtomicBool,
+}
+
+impl<'a> Place<'a> {
+    /// The queries for the beginning and the end.
+    pub fn take(self) -> (&'a wgpu::QuerySet, [Option<u32>; 2]) {
+        self.is_used.store(true, Ordering::Relaxed);
+        (self.set, [Some(self.first), Some(self.first + 1)])
+    }
 }
 
 impl Timer {
-    /// Makes room for so many passes.
+    /// Begins a frame with so many passes.
     pub fn begin(&mut self, gpu: &Gpu, passes: usize) {
+        self.used.clear();
+        self.used.resize_with(passes, AtomicBool::default);
         if self.ready.as_ref().is_some_and(|ready| ready.1 == passes) || passes == 0 {
             return;
         }
@@ -37,9 +60,13 @@ impl Timer {
     }
 
     /// Where the pass at this step writes its times.
-    pub fn at(&self, step: usize) -> Option<(&wgpu::QuerySet, u32)> {
+    pub fn at(&self, step: usize) -> Option<Place<'_>> {
         let (set, _) = self.ready.as_ref()?;
-        Some((set, step as u32 * 2))
+        Some(Place {
+            set,
+            first: step as u32 * 2,
+            is_used: self.used.get(step)?,
+        })
     }
 
     pub fn read(
@@ -61,8 +88,10 @@ impl Timer {
         gpu.queue.submit([encoder.finish()]);
         let bytes = gpu.read(outer);
         let ticks: &[[u64; 2]] = bytemuck::cast_slice(&bytes);
-        let written = names.zip(ticks).filter(|(_, t)| t[0] != 0 && t[1] >= t[0]);
-        let written: Vec<_> = written.collect();
+        let used = self.used.iter().map(|used| used.load(Ordering::Relaxed));
+        let written = names.zip(ticks).zip(used);
+        let written = written.filter(|((_, t), used)| *used && t[0] != 0 && t[1] >= t[0]);
+        let written: Vec<_> = written.map(|(pass, _)| pass).collect();
         let first = written.iter().map(|(_, t)| t[0]).min().unwrap_or(0);
         let ms = f64::from(gpu.queue.get_timestamp_period()) / 1e6;
         let since = |tick: u64| (tick - first) as f64 * ms;

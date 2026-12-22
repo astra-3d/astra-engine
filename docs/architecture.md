@@ -378,12 +378,42 @@ No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because 
 - **On the CPU** (`air.rs`): two small tables, for the light that gets through and for light that is turned aside more than once. They change only with the haze. The colours of `Sun` come from them, when the sun moves. Tests check them without a GPU.
 - **On the GPU**, every frame: a picture of the whole sky with 192 × 108 pixels, and haze in a volume of 32 × 32 × 32 between the camera and 128 km.
 - **One pass over the picture** draws the sky where the depth is 0, and haze over everything else. No other gem needs to know about it. What is transparent does not write depth and will need haze of its own.
-- **Exposure** follows the light, as eyes do, by `Atmosphere::adapt`.
+- **Exposure** follows the light, as eyes do, by `Atmosphere::adapt`. A low sun hardly lights flat ground, but clouds and walls fully, so it counts for more than its height says.
 - **A `Skybox`** is a picture around the world, from a panorama, a Radiance file (`.hdr`) or six faces. `Behind` puts it outside of the air: stars that show at night and fade at the horizon. `Instead` replaces the computed sky, and then light on the ground and the colour of far things come from the picture too. It is a cube on the GPU with 4 bytes per texel, so 2,048 pixels per side take 134 MB. Files are read without trusting them.
 
 The planet is round for the light and flat for the land. So from 20 km up, one can see where the land ends, though haze hides most of it. There is no moon yet, and stars only with a `Skybox`.
 
 `cargo run --release -p ae-gem-atmosphere-client --example day` shows a day over mountains, and with `--times` how long the GPU needs. On an Apple M4 at 2560 × 1440, on 2026-12-22, five frames each in two runs: computing takes 0.10 to 0.17 ms, and the picture is done 0.3 to 0.6 ms later with sky and haze after the land. With tone mapping the GPU is done after 2.7 to 4.1 ms. On the CPU, a sun that has moved costs 0.05 ms. Other haze costs 33 ms once, so it cannot change in every frame yet.
+
+## Clouds
+
+`gems/clouds` draws clouds with a volume, from the ground, from above and from within. `Clouds` is the weather, with `CLEAR`, `FAIR`, `BROKEN`, `OVERCAST` and `STORM` to begin with, and `blend` goes from one to another. `CloudDrift` is how far the wind has come; a game sends both for the same sky everywhere. `CloudMap` paints clouds at places of a level.
+
+The parts that other gems share:
+
+- **`SunShade`** in `ae-render` is a map of how much sun reaches places below or in something that floats. All surfaces and the haze read it, so clouds make shade on the land and shafts of light. The renderer does not know what fills it.
+- **`AirOnGpu`** and `AIR_WGSL` give the light of the sun at any height and the haze in front of anything.
+- **`Atmosphere::overcast`** says how much of the sky is hidden. The clouds set it, and the light on the ground and the exposure follow.
+
+Each frame:
+
+1. **Light.** A volume of 192 × 192 × 32 holds how much cloud there is towards the sun. It leans along the light, so each column is one ray of the sun, and one walk down it is exact for all heights. Its lowest layer becomes the `SunShade`.
+2. **Rays.** One for each 4 × 4 pixels of the screen, in a different corner in each frame. Steps are long in clear air and short in a cloud, which hides everything behind it after about 100 metres.
+3. **Kept picture**, with half the width and height. New rays go into the picture of the last frames, moved to where the clouds are now. What does not look like the new rays is dropped, so nothing trails behind.
+4. **Show.** Over the finished picture, in front of or behind things by their depth.
+
+Without clouds and ice all of this is skipped.
+
+`cargo run --release -p ae-gem-clouds-client --example weather` shows them. On an Apple M4 on 2026-12-23, whole frames with clouds took this much longer than without (median of 56 each, in turns). The numbers of two runs differ by up to 0.4 ms:
+
+| | 2560 × 1440 | 1920 × 1080 |
+| --- | --- | --- |
+| `High` | 2.4 to 3.4 ms | 1.7 to 2.8 ms |
+| `Low` | 2.0 to 2.3 ms | 1.6 to 1.7 ms |
+
+The goal was 1.0 to 1.5 ms, so this is not reached. Things that were tried and did not help: volumes with one or two channels instead of four were slower by about 0.9 ms or more, half the size of the noise and fewer steps gained nothing certain. The finest noise is what costs most, so it is read only where it decides something.
+
+What is missing: rain that falls, lightning, and clouds in reflections. What is transparent and in a cloud is drawn before or after all of it. The pattern repeats after 131 km.
 
 ## Picking
 
