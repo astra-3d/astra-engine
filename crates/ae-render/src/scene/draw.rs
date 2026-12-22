@@ -7,11 +7,20 @@ use ae_world::{Sector, Settle, Transform, WorldGem};
 use super::sync::{self, Instances};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
 use crate::{
-    Camera, Gpu, Pass, RenderGraph, RenderSet, RenderStartup, Sun, TextureDescription, View, wgsl,
+    Camera, Gpu, Look, Pass, RenderGraph, RenderSet, RenderStartup, Sun, TextureDescription, View,
+    tone, wgsl,
 };
 
 /// The name of the pass that draws solid surfaces.
 pub const OPAQUE_PASS: &str = "opaque";
+
+/// The name of the texture with the light of the scene, before exposure and tone mapping. The
+/// opaque pass clears it, and alpha is 0 where nothing is drawn. Everything that belongs to
+/// the scene is drawn into it, and not to the screen.
+pub const COLOR_TEXTURE: &str = "color";
+
+/// The format of the [`COLOR_TEXTURE`]. Light can be much brighter than 1 in it.
+pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// The name of the depth texture. It holds 1 close by and 0 at infinity, and the opaque
 /// pass clears it. A pass that draws more solid surfaces runs after that one and loads it.
@@ -39,6 +48,7 @@ impl Gem for SceneGem {
         WorldGem.build(app);
         app.init_resource::<Scene>()
             .init_resource::<Sun>()
+            .init_resource::<Look>()
             .init_resource::<Instances>()
             .add_systems(RenderStartup, add_passes.in_set(SceneStartup))
             .add_systems(
@@ -73,15 +83,22 @@ impl View {
 
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
     let buffers = SceneBuffers::new(&gpu);
-    let screen = graph.screen();
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let color = graph.texture(
+        COLOR_TEXTURE,
+        TextureDescription {
+            format: COLOR_FORMAT,
+            usage,
+        },
+    );
     let depth = graph.texture(
         DEPTH_TEXTURE,
         TextureDescription {
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage,
         },
     );
-    let pipeline = pipeline(&gpu, &buffers, graph.screen_format());
+    let pipeline = pipeline(&gpu, &buffers, COLOR_FORMAT);
     graph.add(
         Pass::new(CULL_PASS)
             .before(OPAQUE_PASS)
@@ -96,11 +113,10 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
     );
     graph.add(
         Pass::new(OPAQUE_PASS)
-            .writes(screen)
+            .writes(color)
             .writes(depth)
-            .after("clear")
             .run(move |world, cx| {
-                let (color, depth) = (cx.view(screen).clone(), cx.view(depth).clone());
+                let (color, depth) = (cx.view(color).clone(), cx.view(depth).clone());
                 let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(OPAQUE_PASS),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -108,7 +124,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                             store: wgpu::StoreOp::Store,
                         },
                     })],
@@ -126,6 +142,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                 world.resource::<SceneBuffers>().draw(&mut pass);
             }),
     );
+    tone::add_pass(&gpu, &mut graph);
     commands.insert_resource(buffers);
 }
 

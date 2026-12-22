@@ -20,7 +20,7 @@ use ae_world::glam::{Affine3A, Vec3};
 use bytemuck::{Pod, Zeroable};
 
 pub use buffers::SceneBuffers;
-pub use draw::{DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup};
+pub use draw::{COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup};
 pub use model::{Model, ModelError};
 pub use pick::{Hit, Picker};
 pub use smooth::Smooth;

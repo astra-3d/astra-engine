@@ -85,7 +85,7 @@ fn start(
     mut graph: ResMut<RenderGraph>,
 ) {
     let terrain = Terrain::new(&gpu, &settings.0.land);
-    let drawing = draw::Drawing::new(&gpu, &graph, &terrain.pool, &settings.0);
+    let drawing = draw::Drawing::new(&gpu, &terrain.pool, &settings.0);
     draw::add_pass(&mut graph, Mutex::new(drawing));
     commands.insert_resource(terrain);
 }

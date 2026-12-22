@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use ae_app::App;
-use ae_render::{Camera, Gpu, MeshInstance, Model, ModelError, Picture, Scene, SceneGem, Sun};
+use ae_render::{
+    Camera, Gpu, Look, MeshInstance, Model, ModelError, Picture, Scene, SceneGem, Sun, Tone,
+};
 use ae_world::Transform;
 use ae_world::glam::Vec3;
 
@@ -77,6 +79,11 @@ fn nodes_become_one_mesh_in_the_right_places() {
     let mut app = App::new();
     app.add_gem(SceneGem);
     Picture::set_up(&mut app, &gpu);
+    // Exact colours.
+    app.insert_resource(Look {
+        tone: Tone::Plain,
+        ..Look::default()
+    });
     app.insert_resource(Sun {
         color: [0.0; 3],
         ambient: [1.0; 3],

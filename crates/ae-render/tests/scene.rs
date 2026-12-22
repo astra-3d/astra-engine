@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use ae_app::{App, FixedUpdate, FrameTime};
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Gpu, Image, ImageKind, Material, Mesh, MeshInstance, Picker, Picture, Primitive,
-    SCENE_WGSL, Scene, SceneBuffers, SceneGem, Smooth, Sun, Vertex, View, Wgsl, wgpu,
+    Camera, Gpu, Image, ImageKind, Look, Material, Mesh, MeshInstance, Picker, Picture, Primitive,
+    SCENE_WGSL, Scene, SceneBuffers, SceneGem, Smooth, Sun, Tone, Vertex, View, Wgsl, wgpu,
 };
 use ae_world::glam::{Quat, Vec3};
 use ae_world::{Sector, Transform};
@@ -62,6 +62,11 @@ fn app(gpu: &Gpu) -> App {
     let mut app = App::new();
     app.add_gem(SceneGem);
     Picture::set_up(&mut app, gpu);
+    // Exact colours.
+    app.insert_resource(Look {
+        tone: Tone::Plain,
+        ..Look::default()
+    });
     app
 }
 
@@ -596,6 +601,11 @@ fn the_picker_names_what_is_drawn_in_every_pixel() {
         },
     );
     Picture::set_up(&mut app, &gpu);
+    // Exact colours.
+    app.insert_resource(Look {
+        tone: Tone::Plain,
+        ..Look::default()
+    });
     // Only the light from everywhere, so that a colour says which box it is.
     app.insert_resource(Sun {
         color: [0.0; 3],

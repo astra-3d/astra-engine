@@ -103,6 +103,8 @@ Passes say which textures they read and write, and `RenderGraph` works out the r
 - A pass whose output nobody needs is dropped, unless it is marked `always`.
 - Textures of the same description share memory when they are not in use at the same time.
 
+**Light and tone.** Everything in the scene is drawn into the texture `COLOR_TEXTURE`, in which light can be much brighter than a screen. The pass `tone` multiplies it by `Look::exposure` and turns it into colours of the screen, with "PBR Neutral" of the Khronos Group: it leaves ordinary colours nearly as they are and only presses very bright ones together. A little noise hides bands in skies. What lies over the picture, such as an interface, is drawn to the screen after that pass. `Tone::Plain` is for tools and tests that need exact colours.
+
 The planning in `graph/plan.rs` knows nothing of the GPU and is tested without one. It runs when passes or the size of the screen change, not every frame.
 
 `Picture::draw` renders a frame into memory, which is how tests look at the result. They are skipped with a message on a machine without a GPU; `AE_REQUIRE_GPU=1` turns that into a failure, and CI sets it on Linux.

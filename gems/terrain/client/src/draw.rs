@@ -5,7 +5,8 @@ use std::sync::Mutex;
 use ae_gem_terrain::{PAGE_QUADS, Relief, Scale};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    DEPTH_TEXTURE, LIGHT_WGSL, OPAQUE_PASS, SCENE_WGSL, View, wgpu, wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, OPAQUE_PASS, SCENE_WGSL, View, wgpu,
+    wgsl,
 };
 
 use crate::TerrainGem;
@@ -55,7 +56,7 @@ fn indices() -> Vec<u16> {
 }
 
 impl Drawing {
-    pub fn new(gpu: &Gpu, graph: &RenderGraph, pool: &Pool, settings: &TerrainGem) -> Self {
+    pub fn new(gpu: &Gpu, pool: &Pool, settings: &TerrainGem) -> Self {
         use wgpu::BufferUsages as Usage;
         let buffer = |label, size: usize, usage| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -73,7 +74,7 @@ impl Drawing {
         let module = gpu.shader("terrain", &[SCENE_WGSL, LIGHT_WGSL, wgsl!("terrain.wgsl")]);
         let numbers: Vec<u32> = (0..MAX_PATCHES as u32).collect();
         let indices = indices();
-        let pipeline = pipeline(gpu, &module, graph.screen_format());
+        let pipeline = pipeline(gpu, &module, COLOR_FORMAT);
         let view = buffer("terrain view", size_of_view(), Usage::UNIFORM);
         let uniform = buffer("terrain", size_of::<Uniform>(), Usage::UNIFORM);
         let size = MAX_PATCHES * size_of::<Patch>();
@@ -160,13 +161,15 @@ fn size_of_view() -> usize {
 }
 
 pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
-    let screen = graph.screen();
+    let color = graph
+        .find(COLOR_TEXTURE)
+        .expect("the scene has a color texture");
     let depth = graph
         .find(DEPTH_TEXTURE)
         .expect("the scene has a depth texture");
     graph.add(
         Pass::new("terrain")
-            .writes(screen)
+            .writes(color)
             .writes(depth)
             .after(OPAQUE_PASS)
             .run(move |world, cx| {
@@ -175,7 +178,7 @@ pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
                 };
                 let mut drawing = drawing.lock().expect("no panic while held");
                 drawing.prepare(world, cx.gpu, &view);
-                let (color, depth) = (cx.view(screen).clone(), cx.view(depth).clone());
+                let (color, depth) = (cx.view(color).clone(), cx.view(depth).clone());
                 let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("terrain"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
