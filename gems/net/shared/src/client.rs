@@ -14,7 +14,7 @@ use tokio::sync::mpsc::{Receiver, Sender, channel};
 use tokio::time::timeout;
 
 use crate::frame::{self, Hello, MAX_TOKEN};
-use crate::host::{MAX_FROM_SERVER, send_datagrams, send_messages};
+use crate::host::{MAX_FROM_SERVER, send_datagrams, send_messages, stamped};
 use crate::line::Line;
 use crate::rehearsal::Pretended;
 use crate::transport::{config, reason};
@@ -42,6 +42,9 @@ pub struct ClientConfig {
 pub enum ClientEvent {
     /// The server has let the player in.
     Joined(PlayerId),
+    /// The player is in another world of the server now. Everything that follows is about
+    /// that one, and what was known about the last one does not count any more.
+    Moved,
     /// The connection has ended or never began, and why. Nothing follows.
     Closed(String),
     /// A message, in the order in which the server sent them.
@@ -61,6 +64,8 @@ pub struct ClientLink {
     messages: Sender<Bytes>,
     datagrams: Sender<Bytes>,
     connection: Arc<OnceLock<Line>>,
+    /// Counts the worlds, so that datagrams from the last one are recognised.
+    epoch: u8,
 }
 
 /// One for all connections of a program, so that a load test does not start hundreds of
@@ -93,6 +98,7 @@ impl ClientLink {
             messages,
             datagrams,
             connection: Arc::new(OnceLock::from(Line::from(line))),
+            epoch: 0,
         }
     }
 
@@ -155,20 +161,44 @@ impl ClientLink {
             messages,
             datagrams,
             connection,
+            epoch: 0,
         })
     }
 
     /// The next thing that happened, or none until the next tick.
     pub fn receive(&mut self) -> Option<ClientEvent> {
-        self.events.try_recv().ok()
+        loop {
+            match self.events.try_recv().ok()? {
+                // The mark between two worlds.
+                ClientEvent::Message(bytes) if bytes.is_empty() => {
+                    self.epoch = self.epoch.wrapping_add(1);
+                    // The server ignores messages for the last world until this arrives.
+                    let _ = self.push(bytes);
+                    return Some(ClientEvent::Moved);
+                }
+                ClientEvent::Datagram(bytes) => {
+                    if bytes.first() == Some(&self.epoch) {
+                        return Some(ClientEvent::Datagram(bytes.slice(1..)));
+                    }
+                }
+                event => return Some(event),
+            }
+        }
     }
 
     /// Sends a message. Before the server has let the player in, it waits.
     ///
     /// # Errors
     ///
-    /// If the connection is closed or does not keep up.
+    /// If the message is empty, or the connection is closed or does not keep up.
     pub fn send(&self, message: Bytes) -> std::result::Result<(), SendError> {
+        if message.is_empty() {
+            return Err(SendError::Empty);
+        }
+        self.push(message)
+    }
+
+    fn push(&self, message: Bytes) -> std::result::Result<(), SendError> {
         self.messages
             .try_send(message)
             .map_err(|error| match error {
@@ -188,16 +218,16 @@ impl ClientLink {
     ///
     /// If it is too large, or the connection is not open or does not keep up. It can get lost
     /// without an error.
-    pub fn send_datagram(&self, datagram: Bytes) -> std::result::Result<(), SendError> {
+    pub fn send_datagram(&self, datagram: &[u8]) -> std::result::Result<(), SendError> {
         let connection = self.connection.get().ok_or(SendError::Closed)?;
         if connection
             .max_datagram()
-            .is_none_or(|max| datagram.len() > max)
+            .is_none_or(|max| datagram.len() + 1 > max)
         {
             return Err(SendError::TooLarge);
         }
         self.datagrams
-            .try_send(datagram)
+            .try_send(stamped(self.epoch, datagram))
             .map_err(|error| match error {
                 TrySendError::Closed(_) => SendError::Closed,
                 TrySendError::Full(_) => SendError::Full,

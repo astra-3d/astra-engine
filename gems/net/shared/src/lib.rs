@@ -80,6 +80,8 @@ pub enum SendError {
     Closed,
     /// It is larger than what can be sent in this way.
     TooLarge,
+    /// A message needs at least one byte.
+    Empty,
     /// The other side does not keep up. A datagram is gone, and after a message the
     /// connection is closed, because messages must not get lost.
     Full,
@@ -90,6 +92,7 @@ impl std::fmt::Display for SendError {
         f.write_str(match self {
             Self::Closed => "the connection is closed",
             Self::TooLarge => "too large to send",
+            Self::Empty => "a message without bytes",
             Self::Full => "the other side does not keep up",
         })
     }

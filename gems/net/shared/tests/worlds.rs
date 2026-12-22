@@ -15,9 +15,10 @@ struct Told(Vec<String>);
 fn listen(mut link: ResMut<ServerLink>, mut told: ResMut<Told>, mut exit: ResMut<ExitRequest>) {
     while let Some(event) = link.receive() {
         told.0.push(match event {
-            ServerEvent::Joined(_, player) => format!("+{}", player.0),
+            ServerEvent::Joined(_, player, _) => format!("+{}", player.0),
             ServerEvent::Left(..) => "-".into(),
             ServerEvent::Datagram(..) => "datagram".into(),
+            ServerEvent::Leaving(..) | ServerEvent::Refused(..) => unreachable!(),
             ServerEvent::Message(client, bytes) => {
                 let text = String::from_utf8(bytes.to_vec()).unwrap();
                 match text.as_str() {

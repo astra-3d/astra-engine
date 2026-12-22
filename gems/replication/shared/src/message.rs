@@ -136,6 +136,12 @@ impl ToServer {
     }
 }
 
+impl ToServer {
+    pub(crate) fn forget(&mut self) {
+        self.waiting.clear();
+    }
+}
+
 fn index(channels: &[Channel], kind: TypeId) -> u64 {
     let index = channels.iter().position(|channel| channel.kind == kind);
     index.expect("it was named before it was sent") as u64

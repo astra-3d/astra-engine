@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 
 use crate::ReplicationSet;
 use crate::drive::{self, Drive, DriveKind, Driven, Pilot};
+use crate::luggage::{self, LuggageKind};
 use crate::message::{self, Channel, FromPlayer, FromServer, ToPlayers, ToServer};
 use crate::track::{ClientSettings, Track};
 use crate::wire::{Damaged, Read, Reader, read_place, write_place};
@@ -88,6 +89,7 @@ pub struct Registry {
     pub commands: Vec<Channel>,
     pub events: Vec<Channel>,
     pub drives: Vec<DriveKind>,
+    pub luggage: Vec<LuggageKind>,
 }
 
 impl Registry {
@@ -250,6 +252,20 @@ pub trait Replicate {
     /// If the name is taken.
     fn drive<D: Drive>(&mut self, name: &'static str, version: u32) -> &mut Self;
 
+    /// Lets a component of a [`Player`](crate::Player) go with them to another world of
+    /// [`Worlds`](ae_gem_net::Worlds), and wait for them when their connection is lost. Other
+    /// components and other entities stay behind. Raise `version` when its fields change.
+    ///
+    /// What must never exist twice belongs in such a component, for example what the player
+    /// carries. Do not also keep it elsewhere in the world.
+    ///
+    /// # Panics
+    ///
+    /// If the name is taken.
+    fn travels<C>(&mut self, name: &'static str, version: u32) -> &mut Self
+    where
+        C: Component + Serialize + DeserializeOwned;
+
     /// What both sides have to agree on. Call it when the gems are built and everything that
     /// travels has its name. `version` is that of the game.
     fn protocol(&self, version: u32) -> Protocol;
@@ -338,6 +354,17 @@ impl Replicate for App {
                 .in_set(ReplicationSet::Drive)
                 .after(ReplicationSet::Receive),
         )
+    }
+
+    fn travels<C>(&mut self, name: &'static str, version: u32) -> &mut Self
+    where
+        C: Component + Serialize + DeserializeOwned,
+    {
+        let mut registry = self.world_mut().get_resource_or_init::<Registry>();
+        let is_taken = registry.luggage.iter().any(|kind| kind.name == name);
+        assert!(!is_taken, "two components travel as `{name}`");
+        registry.luggage.push(luggage::kind::<C>(name, version));
+        self
     }
 
     fn protocol(&self, version: u32) -> Protocol {

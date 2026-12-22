@@ -54,7 +54,7 @@ impl Server {
 
     fn joined(&mut self) -> (ClientId, PlayerId) {
         match self.event() {
-            ServerEvent::Joined(client, player) => (client, player),
+            ServerEvent::Joined(client, player, _) => (client, player),
             other => panic!("{other:?}"),
         }
     }
@@ -115,7 +115,10 @@ fn messages_arrive_in_order_in_both_directions() {
 
     drop(client);
     assert!(matches!(server.event(), ServerEvent::Left(left, _) if left == id));
-    assert_eq!(server.link.send(id, Bytes::new()), Err(SendError::Closed));
+    assert_eq!(
+        server.link.send(id, Bytes::from_static(b"late")),
+        Err(SendError::Closed)
+    );
 }
 
 #[test]
@@ -128,21 +131,21 @@ fn datagrams_arrive_unless_they_are_too_large() {
     assert!(size >= 1_100, "{size}");
     // On one machine none should get lost, but that is not promised.
     let arrived = wait(|| {
-        let _ = server.link.send_datagram(id, vec![5; size].into());
+        let _ = server.link.send_datagram(id, &vec![5; size]);
         client.receive()
     });
     assert_eq!(arrived, ClientEvent::Datagram(vec![5; size].into()));
     let from_client = wait(|| {
-        let _ = client.send_datagram(Bytes::from_static(b"state"));
+        let _ = client.send_datagram(b"state");
         server.link.receive()
     });
     assert!(matches!(from_client, ServerEvent::Datagram(_, d) if d == "state"));
     let large: Bytes = vec![0; 70_000].into();
     assert_eq!(
-        server.link.send_datagram(id, large.clone()),
+        server.link.send_datagram(id, &large),
         Err(SendError::TooLarge)
     );
-    assert_eq!(client.send_datagram(large), Err(SendError::TooLarge));
+    assert_eq!(client.send_datagram(&large), Err(SendError::TooLarge));
 }
 
 #[test]

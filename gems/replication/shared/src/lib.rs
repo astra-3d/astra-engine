@@ -79,6 +79,41 @@
 //! A player moves a character directly with a [`Drive`]: it reacts at once, and the server
 //! still decides.
 //!
+//! With [`Worlds`](ae_gem_net::Worlds), a rule sends a player to another world. Components of
+//! the [`Player`] that were named with [`travels`](Replicate::travels) go along. In both
+//! worlds the usual rules do the rest: the player is gone from one and new in the other.
+//!
+//! ```
+//! # use ae_gem_net::{ServerLink, WorldId};
+//! # use ae_gem_replication::{FromPlayer, Player, Replicate, ReplicationGem};
+//! # use astra_engine::prelude::*;
+//! # use serde::{Deserialize, Serialize};
+//! #[derive(Component, Serialize, Deserialize)]
+//! struct Bag(Vec<u32>);
+//!
+//! #[derive(Serialize, Deserialize)]
+//! struct EnterDungeon;
+//!
+//! fn enter(mut orders: MessageReader<FromPlayer<EnterDungeon>>, link: Res<ServerLink>) {
+//!     for order in orders.read() {
+//!         if let Some(dungeon) = link.open("dungeon") {
+//!             link.travel(order.client, dungeon);
+//!         }
+//!     }
+//! }
+//!
+//! /// Only newcomers have none.
+//! fn equip(new: Query<Entity, (Added<Player>, Without<Bag>)>, mut commands: Commands) {
+//!     for player in &new {
+//!         commands.entity(player).insert(Bag(vec![1]));
+//!     }
+//! }
+//!
+//! # let mut app = App::new();
+//! # app.add_gem(WorldGem).add_gem(ReplicationGem);
+//! app.travels::<Bag>("game/bag", 1);
+//! ```
+//!
 //! A [`Preset`] sets the tick rate and the budget for a type of game.
 //!
 //! # Network
@@ -96,6 +131,7 @@
 mod client;
 mod drive;
 mod grid;
+mod luggage;
 mod message;
 mod preset;
 mod registry;
@@ -108,6 +144,7 @@ use ae_gem_net::{ClientLink, ServerLink};
 use astra_engine::prelude::*;
 pub use client::Known;
 pub use drive::{Body, Drive, Driven, DrivenBy, Pilot};
+pub use luggage::{Leaving, Refused};
 pub use message::{FromPlayer, FromServer, ToPlayers, ToServer};
 pub use preset::{Preset, Presets};
 pub use registry::{Replicate, Rules, To};
@@ -150,6 +187,7 @@ impl Gem for ReplicationGem {
             .init_resource::<ClientSettings>()
             .init_resource::<ToServer>()
             .init_resource::<ToPlayers>()
+            .init_resource::<Messages<Refused>>()
             .add_systems(
                 FixedUpdate,
                 (

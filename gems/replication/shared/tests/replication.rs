@@ -390,11 +390,11 @@ fn garbage_from_either_side_breaks_nothing() {
         }
         let link = game.world().resource::<ServerLink>();
         let _ = link.send(first, noise.clone().into());
-        let _ = link.send_datagram(first, noise.clone().into());
+        let _ = link.send_datagram(first, &noise);
         let link = game.clients[0].world_mut().resource::<ClientLink>();
         let _ = match i % 4 {
             0 => link.send(noise.into()),
-            _ => link.send_datagram(noise.into()),
+            _ => link.send_datagram(&noise),
         };
         game.step();
     }
@@ -476,8 +476,8 @@ fn nothing_is_sent_about_what_a_player_may_not_know() {
     let after = game.network.traffic_to_clients();
     assert_eq!(
         after.bytes - before.bytes,
-        10 * 8,
-        "only the number and the tick"
+        10 * 9,
+        "only the mark of the world, the number and the tick"
     );
     assert_eq!(game.seen_by_first(), 0);
     game.change_player(Groups(0b110));

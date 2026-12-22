@@ -18,7 +18,10 @@ use tokio::time::{Instant, timeout};
 use crate::frame::{self, Answer, Hello};
 use crate::line::Line;
 use crate::transport::{config, reason};
-use crate::{Certificate, ClientId, Congestion, PlayerId, Protocol, SendError};
+use crate::worlds::{Hub, Request};
+use crate::{
+    Certificate, ClientId, Congestion, PlayerId, Protocol, SendError, WorldId, WorldStatus,
+};
 
 /// What a client may do before it is disconnected.
 #[derive(Clone, Copy, Debug)]
@@ -94,10 +97,17 @@ pub struct Host {
 /// What happens to the clients of a server.
 #[derive(Debug)]
 pub enum ServerEvent {
-    /// A client is connected.
-    Joined(ClientId, PlayerId),
-    /// A client is gone, and why.
+    /// A client is connected, or comes from another world. The bytes are what the player
+    /// brings along: see [`ServerLink::hand_over`]. Newcomers have none.
+    Joined(ClientId, PlayerId, Bytes),
+    /// A client is gone, and why. A world of [`Worlds`](crate::Worlds) gives what the player
+    /// has to [`ServerLink::hand_over`], and gets it back if they return in time.
     Left(ClientId, String),
+    /// There is a place for the client in the world that it was sent to. When all that it has
+    /// said until now is dealt with, [`ServerLink::hand_over`] lets it go.
+    Leaving(ClientId),
+    /// The client cannot go to this world, which is full or closed, and stays.
+    Refused(ClientId, WorldId),
     /// A message, in the order in which the client sent them.
     Message(ClientId, Bytes),
     /// A datagram.
@@ -105,7 +115,7 @@ pub enum ServerEvent {
 }
 
 pub(crate) enum Event {
-    Joined(ClientId, PlayerId, Outbox),
+    Joined(ClientId, PlayerId, Outbox, Bytes),
     Other(ServerEvent),
 }
 
@@ -120,6 +130,16 @@ pub(crate) struct Outbox {
     pub messages: Sender<Bytes>,
     pub datagrams: Sender<Bytes>,
     pub connection: Line,
+    /// Counts the worlds in which the client was.
+    pub epoch: u8,
+}
+
+/// Marks a datagram with the world that it is about.
+pub(crate) fn stamped(epoch: u8, datagram: &[u8]) -> Bytes {
+    let mut bytes = Vec::with_capacity(datagram.len() + 1);
+    bytes.push(epoch);
+    bytes.extend_from_slice(datagram);
+    bytes.into()
 }
 
 /// The clients of a server, as its world sees them.
@@ -130,6 +150,7 @@ pub struct ServerLink {
     players: HashMap<PlayerId, ClientId>,
     /// Joined, but the player's old connection had to leave first.
     next: Option<ServerEvent>,
+    hub: Option<Hub>,
 }
 
 struct Shared {
@@ -243,10 +264,11 @@ async fn serve(incoming: Incoming, shared: Arc<Shared>) {
         messages,
         datagrams,
         connection: connection.clone().into(),
+        epoch: 0,
     };
     if shared
         .events
-        .send(Event::Joined(client, player, outbox))
+        .send(Event::Joined(client, player, outbox, Bytes::new()))
         .await
         .is_err()
     {
@@ -407,6 +429,7 @@ impl ServerLink {
             clients: HashMap::new(),
             players: HashMap::new(),
             next: None,
+            hub: None,
         }
     }
 
@@ -415,14 +438,37 @@ impl ServerLink {
     /// A player has one connection at a time. A second one ends the first, and
     /// [`ServerEvent::Left`] for that comes before [`ServerEvent::Joined`] for the new one.
     pub fn receive(&mut self) -> Option<ServerEvent> {
+        loop {
+            match self.receive_marked()? {
+                // The mark between two worlds, of which there is only one here.
+                ServerEvent::Message(_, bytes) if bytes.is_empty() => {}
+                ServerEvent::Datagram(client, bytes) => {
+                    let epoch = self.outbox(client).map(|outbox| outbox.epoch);
+                    // About another world.
+                    if epoch.is_some() && bytes.first().copied() == epoch {
+                        return Some(ServerEvent::Datagram(client, bytes.slice(1..)));
+                    }
+                }
+                event => {
+                    if let (Some(hub), ServerEvent::Joined(client, ..)) = (&self.hub, &event) {
+                        hub.ask(Request::Accepted(*client));
+                    }
+                    return Some(event);
+                }
+            }
+        }
+    }
+
+    /// Like [`receive`](Self::receive), with all marks.
+    pub(crate) fn receive_marked(&mut self) -> Option<ServerEvent> {
         if let Some(event) = self.next.take() {
             return Some(event);
         }
         loop {
             match self.events.try_recv().ok()? {
-                Event::Joined(client, player, outbox) => {
+                Event::Joined(client, player, outbox, luggage) => {
                     self.clients.insert(client, (player, outbox));
-                    let joined = ServerEvent::Joined(client, player);
+                    let joined = ServerEvent::Joined(client, player, luggage);
                     let Some(old) = self.players.insert(player, client) else {
                         return Some(joined);
                     };
@@ -433,21 +479,67 @@ impl ServerLink {
                     return Some(ServerEvent::Left(old, reason.into()));
                 }
                 Event::Other(event) => {
-                    let (ServerEvent::Joined(client, _)
+                    let (ServerEvent::Joined(client, ..)
                     | ServerEvent::Left(client, _)
+                    | ServerEvent::Leaving(client)
+                    | ServerEvent::Refused(client, _)
                     | ServerEvent::Message(client, _)
                     | ServerEvent::Datagram(client, _)) = event;
-                    // What is left of a connection that was replaced does not count.
-                    let Some((player, _)) = self.clients.get(&client) else {
+                    // What is left of a connection that is not here any more does not count.
+                    if !self.clients.contains_key(&client) {
                         continue;
-                    };
+                    }
                     if let ServerEvent::Left(..) = event {
-                        self.players.remove(player);
-                        self.clients.remove(&client);
+                        self.forget(client);
                     }
                     return Some(event);
                 }
             }
+        }
+    }
+
+    fn forget(&mut self, client: ClientId) {
+        if let Some((player, _)) = self.clients.remove(&client) {
+            self.players.remove(&player);
+        }
+    }
+
+    pub(crate) fn in_hub(events: Receiver<Event>, hub: Hub) -> Self {
+        Self {
+            hub: Some(hub),
+            ..Self::new(events)
+        }
+    }
+
+    /// Sends a client to another world of the same [`Worlds`](crate::Worlds). In a later
+    /// tick, [`ServerEvent::Leaving`] or [`ServerEvent::Refused`] says what becomes of it.
+    pub fn travel(&self, client: ClientId, to: WorldId) {
+        match &self.hub {
+            Some(hub) => hub.ask(Request::Travel(client, to)),
+            None => log::error!("there is no other world to go to"),
+        }
+    }
+
+    /// Opens another world of this kind. Clients can be sent there at once. If it cannot be
+    /// opened, they are refused. None if this world is not part of [`Worlds`](crate::Worlds).
+    pub fn open(&self, kind: &'static str) -> Option<WorldId> {
+        self.hub.as_ref().map(|hub| hub.open(kind))
+    }
+
+    /// The worlds that are open, for example to choose a channel. Players can come and go
+    /// before anyone gets there.
+    pub fn worlds(&self) -> Arc<[WorldStatus]> {
+        let hub = self.hub.as_ref();
+        hub.map_or_else(|| Arc::new([]), Hub::worlds)
+    }
+
+    /// Lets a client go that is leaving or has left, with everything that the player has.
+    /// From now on that does not belong to this world: forget it in the same moment, or it
+    /// exists twice. The next world gets it with [`ServerEvent::Joined`].
+    pub fn hand_over(&mut self, client: ClientId, luggage: Bytes) {
+        if let Some(hub) = &self.hub {
+            hub.ask(Request::Luggage(client, luggage));
+            self.forget(client);
         }
     }
 
@@ -459,8 +551,11 @@ impl ServerLink {
     ///
     /// # Errors
     ///
-    /// If it is larger than a megabyte, or the client is gone or does not keep up.
+    /// If it is empty or larger than a megabyte, or the client is gone or does not keep up.
     pub fn send(&self, client: ClientId, message: Bytes) -> std::result::Result<(), SendError> {
+        if message.is_empty() {
+            return Err(SendError::Empty);
+        }
         if message.len() > MAX_FROM_SERVER {
             return Err(SendError::TooLarge);
         }
@@ -486,7 +581,7 @@ impl ServerLink {
     pub fn send_datagram(
         &self,
         client: ClientId,
-        datagram: Bytes,
+        datagram: &[u8],
     ) -> std::result::Result<(), SendError> {
         let outbox = self.outbox(client).ok_or(SendError::Closed)?;
         if self
@@ -497,7 +592,7 @@ impl ServerLink {
         }
         outbox
             .datagrams
-            .try_send(datagram)
+            .try_send(stamped(outbox.epoch, datagram))
             .map_err(|error| match error {
                 TrySendError::Closed(_) => SendError::Closed,
                 TrySendError::Full(_) => SendError::Full,
@@ -506,7 +601,8 @@ impl ServerLink {
 
     /// The largest datagram that a client can get now. It can change while connected.
     pub fn max_datagram(&self, client: ClientId) -> Option<usize> {
-        self.outbox(client)?.connection.max_datagram()
+        let max = self.outbox(client)?.connection.max_datagram()?;
+        max.checked_sub(1)
     }
 
     /// The time for a packet to go to a client and back.

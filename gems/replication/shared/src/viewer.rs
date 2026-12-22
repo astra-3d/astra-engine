@@ -18,7 +18,7 @@ pub const EVENT: u8 = 3;
 const HEADER: usize = 8;
 
 /// What IP, UDP and QUIC add to a datagram.
-const OVERHEAD: usize = 60;
+const OVERHEAD: usize = 61;
 
 /// The smallest record: a name, two sets of bits and one byte.
 const SMALLEST: f32 = 4.0;
@@ -554,7 +554,6 @@ impl Viewer {
 
     fn finish(&mut self, scene: &Scene) {
         // If it is lost here or on the way, it is not confirmed and sent again.
-        let datagram = Bytes::copy_from_slice(&self.datagram);
-        let _ = scene.link.send_datagram(self.client, datagram);
+        let _ = scene.link.send_datagram(self.client, &self.datagram);
     }
 }

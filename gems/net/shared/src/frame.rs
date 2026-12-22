@@ -8,7 +8,7 @@ use quinn::{RecvStream, SendStream};
 use crate::{PlayerId, Protocol};
 
 /// Changes when this file does.
-const MAGIC: [u8; 8] = *b"AE-NET\x01\0";
+const MAGIC: [u8; 8] = *b"AE-NET\x02\0";
 
 /// Tokens are not longer than this.
 pub const MAX_TOKEN: usize = 4096;

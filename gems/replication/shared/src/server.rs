@@ -10,6 +10,7 @@ use astra_engine::world::Position;
 
 use crate::drive::DrivenBy;
 use crate::grid::{Grid, Point, Spot};
+use crate::luggage::{self, Leaving, Refused};
 use crate::message::{Outgoing, ToPlayers};
 use crate::registry::Registry;
 use crate::viewer::{Moved, Scene, Viewer};
@@ -157,6 +158,8 @@ pub struct Server {
     born: Vec<u32>,
     /// Spreads the work of the viewers over the ticks.
     next_phase: u32,
+    /// They go to another world at the end of this tick.
+    leaving: Vec<ClientId>,
     /// Not replicated any more.
     hidden: Vec<Entity>,
     /// The components of one entity, before they are compared.
@@ -166,6 +169,7 @@ pub struct Server {
 
 pub fn receive(world: &mut World) {
     let delta = world.resource::<TickTime>().delta.as_secs_f32();
+    world.resource_mut::<Messages<Refused>>().update();
     world.resource_scope(|world, registry: Mut<Registry>| {
         for channel in &registry.commands {
             (channel.update)(world);
@@ -213,6 +217,11 @@ pub fn send(world: &mut World) {
             events.sort(&registry);
             send_all(world, &registry, &events.waiting);
             events.waiting.clear();
+        });
+        world.resource_scope(|world, mut server: Mut<Server>| {
+            while let Some(client) = server.leaving.pop() {
+                server.let_go(world, &registry, client);
+            }
         });
     });
 }
@@ -302,10 +311,25 @@ impl Server {
         }
     }
 
+    /// Hands over a player with all that travels. In the same moment it is gone from here.
+    fn let_go(&mut self, world: &mut World, registry: &Registry, client: ClientId) {
+        let Ok(i) = self.find(client) else { return };
+        let viewer = self.viewers.remove(i);
+        let mut bytes = Vec::new();
+        if let Ok(player) = world.get_entity_mut(viewer.entity) {
+            luggage::pack(EntityRef::from(&player), registry, &mut bytes);
+            player.despawn();
+        }
+        let mut link = world.resource_mut::<ServerLink>();
+        link.hand_over(client, bytes.into());
+    }
+
     fn take(&mut self, world: &mut World, registry: &Registry, event: ServerEvent) {
         match event {
-            ServerEvent::Joined(client, id) => {
-                let entity = world.spawn(Player { client, id }).id();
+            ServerEvent::Joined(client, id, luggage) => {
+                let mut player = world.spawn(Player { client, id });
+                luggage::unpack(&mut player, registry, &luggage);
+                let entity = player.id();
                 let (Ok(i) | Err(i)) = self.find(client);
                 let mut viewer = Viewer::new(client, id, entity, self.next_phase);
                 self.next_phase = self.next_phase.wrapping_add(1);
@@ -313,12 +337,19 @@ impl Server {
                 viewer.allow_commands(registry, 1.0);
                 self.viewers.insert(i, viewer);
             }
-            ServerEvent::Left(client, _) => {
+            ServerEvent::Left(client, _) => self.let_go(world, registry, client),
+            ServerEvent::Leaving(client) => {
                 if let Ok(i) = self.find(client) {
-                    let viewer = self.viewers.remove(i);
-                    if let Ok(player) = world.get_entity_mut(viewer.entity) {
-                        player.despawn();
+                    self.leaving.push(client);
+                    if let Ok(mut player) = world.get_entity_mut(self.viewers[i].entity) {
+                        player.insert(Leaving);
                     }
+                }
+            }
+            ServerEvent::Refused(client, to) => {
+                if let Ok(i) = self.find(client) {
+                    let player = self.viewers[i].entity;
+                    world.write_message(Refused { player, to });
                 }
             }
             ServerEvent::Datagram(client, bytes) => {

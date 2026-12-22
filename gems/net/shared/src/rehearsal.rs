@@ -125,8 +125,11 @@ impl Rehearsal {
             messages: down,
             datagrams: down_fast,
             connection: state.clone().into(),
+            epoch: 0,
         };
-        let _ = self.events.try_send(Event::Joined(client, player, outbox));
+        let _ = self
+            .events
+            .try_send(Event::Joined(client, player, outbox, Bytes::new()));
         let _ = events.try_send(ClientEvent::Joined(player));
         self.lines.push(Line {
             client,

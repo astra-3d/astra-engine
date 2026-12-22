@@ -5,7 +5,7 @@ use ae_gem_net::*;
 fn run(conditions: Conditions) -> (Vec<u8>, Vec<u8>) {
     let (mut network, mut server) = Rehearsal::new(conditions);
     let mut client = network.connect(PlayerId(5));
-    let Some(ServerEvent::Joined(id, PlayerId(5))) = server.receive() else {
+    let Some(ServerEvent::Joined(id, PlayerId(5), _)) = server.receive() else {
         panic!("nobody joined");
     };
     assert_eq!(client.receive(), Some(ClientEvent::Joined(PlayerId(5))));
@@ -13,7 +13,7 @@ fn run(conditions: Conditions) -> (Vec<u8>, Vec<u8>) {
     for i in 0..300_u32 {
         if i < 200 {
             server.send(id, vec![i as u8].into()).unwrap();
-            server.send_datagram(id, vec![i as u8].into()).unwrap();
+            server.send_datagram(id, &[i as u8]).unwrap();
         }
         network.step();
         while let Some(event) = client.receive() {

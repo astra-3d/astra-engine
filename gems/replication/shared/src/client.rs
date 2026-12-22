@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
-use ae_gem_net::{Bytes, ClientEvent, ClientLink};
+use ae_gem_net::{ClientEvent, ClientLink};
 use astra_engine::prelude::*;
 
 use crate::drive::write_all_inputs;
+use crate::message::ToServer;
 use crate::registry::{Registry, check_kinds};
 use crate::viewer::{DESPAWN, EVENT, SPAWN, UPDATE};
 use crate::wire::{Damaged, Read, Reader, write_number};
@@ -83,9 +84,11 @@ fn receive_all(world: &mut World, registry: &Registry) {
         world.resource_scope(|world, mut known: Mut<Known>| {
             while let Some(event) = world.resource_mut::<ClientLink>().receive() {
                 let taken = match event {
-                    ClientEvent::Joined(_) => {
+                    ClientEvent::Joined(_) | ClientEvent::Moved => {
                         *client = Client::default();
-                        // Those of another connection. This one has names of its own.
+                        // They name things of the last world.
+                        world.resource_mut::<ToServer>().forget();
+                        // Those of another connection or world. This one has names of its own.
                         for (_, remote) in std::mem::take(&mut *known).entities {
                             remove(world, remote.entity);
                         }
@@ -127,7 +130,6 @@ pub fn confirm(world: &mut World) {
         let drives = &world.resource::<Registry>().drives;
         write_all_inputs(drives, world, confirmation);
         // Every tick, so that it does not matter when one gets lost.
-        let confirmation = Bytes::copy_from_slice(confirmation);
         let _ = world.resource::<ClientLink>().send_datagram(confirmation);
     });
 }

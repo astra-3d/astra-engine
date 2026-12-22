@@ -324,7 +324,7 @@ fn damaged_and_impossible_inputs_break_nothing() {
                 bytes.truncate(noise() as usize % bytes.len());
             }
             let link = game.clients[client].world().resource::<ClientLink>();
-            let _ = link.send_datagram(bytes.into());
+            let _ = link.send_datagram(&bytes);
             if i % 10 == 0 {
                 game.server.run_ticks(1).unwrap();
                 game.network.step();

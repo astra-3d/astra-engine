@@ -247,7 +247,19 @@ Every five seconds it says how many ticks it is ahead and how large the largest 
 - **A lost connection** keeps its place for a minute, and the player comes back to the same world.
 - All worlds of a `Host` have the same types and tick rate, because one client plays in all of them. The rate is checked, the types are not.
 
-Not there yet: moving a player to another world without a new connection, worlds on several threads (they take turns now, so a slow one delays the others), and a border on a map that nobody notices.
+**Moving a player.** A rule calls `ServerLink::travel`, and can open the world for it with `ServerLink::open`. The connection stays. Components of the `Player` entity that were named with `travels` go along; everything else stays, and the usual rules for players who leave and join do the rest.
+
+1. The other world keeps a place, or the rule reads `Refused`.
+2. The player gets `Leaving` for one tick, the last moment to write something into what travels.
+3. At the end of that tick, the world packs these components and removes the player in the same step. From here on `Worlds` has them.
+4. The client gets an empty message as a mark, and forgets the old world. It answers with the same mark; until then its messages are about the old world and are ignored. Every datagram begins with a byte that counts the worlds, so late ones are recognised.
+5. The next world takes the player in. `Worlds` forgets its copy only after that tick has ended well. If the world panics before, the player is disconnected and finds everything where they were before.
+
+So what travels has one owner at every moment. It can be lost with a world that panics, and never exists twice. The same way is used when a connection is lost: what the player had waits with their place. A test does this at random for 3,000 ticks with 10% loss, disconnects and second logins, and again with panics.
+
+The byte in each datagram is the only cost for a game with one world.
+
+Not there yet: worlds on several threads (they take turns now, so a slow one delays the others), and a border on a map that nobody notices.
 
 ## Terrain
 
