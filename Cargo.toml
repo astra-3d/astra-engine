@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "gems/*/*"]
-# The editor pulls in the Astra GUI and wgpu. Leaving it out keeps `cargo run`, `cargo build`
-# and `cargo test` quick; the gate passes `--workspace` and covers it.
+# The renderer, clients and the editor pull in wgpu. Leaving them out keeps `cargo run`, `cargo build`
+# and `cargo test` quick; the gate passes `--workspace` and covers them.
 default-members = [
   "crates/ae-core",
   "crates/ae-ecs",
@@ -41,3 +41,4 @@ ae-ecs = { path = "crates/ae-ecs", version = "0.0.0" }
 ae-platform = { path = "crates/ae-platform", version = "0.0.0" }
 ae-render = { path = "crates/ae-render", version = "0.0.0" }
 astra-engine = { path = "crates/astra-engine", version = "0.0.0" }
+astra-engine-client = { path = "crates/astra-engine-client", version = "0.0.0" }

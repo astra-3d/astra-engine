@@ -16,13 +16,14 @@ const CRATES: &[(&str, u32, bool)] = &[
     ("ae-render", 5, false),
     // Gems are layer 6.
     ("astra-engine", 7, true),
-    ("ae-cli", 8, false),
-    ("ae-editor", 8, false),
+    ("astra-engine-client", 8, false),
+    ("ae-cli", 9, false),
+    ("ae-editor", 9, false),
 ];
 
-/// The gems use the facade, as gems from outside do, so it cannot use them.
+/// The gems use the facades, as gems from outside do, so those cannot use them.
 const GEM_LAYER: u32 = 6;
-const FACADE: &str = "astra-engine";
+const FACADES: &[&str] = &["astra-engine", "astra-engine-client"];
 
 /// Beginnings of package names that have no place on a server: graphics, windows, audio
 /// and the GUI.
@@ -98,7 +99,7 @@ fn crates_only_depend_on_lower_layers() {
         for used in &package.uses {
             let used_is_gem = packages.iter().any(|p| p.is_gem && p.name == *used);
             let allowed = if package.is_gem {
-                used == FACADE || used_is_gem
+                FACADES.contains(&used.as_str()) || used_is_gem
             } else {
                 !used_is_gem && layer(used).is_some_and(|used| used < own)
             };

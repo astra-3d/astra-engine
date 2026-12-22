@@ -357,6 +357,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-engine-client"
+version = "0.0.0"
+dependencies = [
+ "ae-app",
+ "ae-core",
+ "ae-ecs",
+ "ae-platform",
+ "ae-render",
+ "astra-engine",
+]
+
+[[package]]
 name = "astra-layout"
 version = "0.0.0"
 source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"

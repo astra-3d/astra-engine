@@ -12,8 +12,12 @@
 mod gpu;
 mod graph;
 mod picture;
+mod schedule;
+mod surface;
 
 pub use gpu::{Gpu, GpuError};
 pub use graph::{GraphError, Pass, PassContext, RenderGraph, TextureDescription, TextureId};
 pub use picture::Picture;
+pub use schedule::{RenderSet, RenderStartup, configure};
+pub use surface::{Frame, WindowSurface};
 pub use wgpu;

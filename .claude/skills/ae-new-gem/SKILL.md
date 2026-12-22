@@ -32,7 +32,8 @@ impl Gem for WaterGem {
 }
 ```
 
-- Depend on `astra-engine` and on other gems, never on `ae-*` crates.
+- Depend on `astra-engine`, or `astra-engine-client` in a `-client` crate, and on other gems. Never on `ae-*` engine crates.
+- Drawing: add passes to `RenderGraph` in the `RenderStartup` schedule, placed with `after` and `before`.
 - Name required gems in `requires`. Adding a gem inside `build` is an error.
 - `build` runs once per region, on any thread. Keep state in resources and components. No `static`, no sockets or threads started per call.
 - Do not rely on the order in which gems were added. Order systems with `.before`, `.after` and public system sets.

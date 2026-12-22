@@ -79,13 +79,18 @@ impl Gpu {
         if !downlevel.contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION) {
             return Err(GpuError::Unsupported("draws that the GPU prepares itself"));
         }
+        let needed = wgpu::Features::INDIRECT_FIRST_INSTANCE;
+        if !adapter.features().contains(needed) {
+            return Err(GpuError::Unsupported(
+                "indirect draws with a first instance",
+            ));
+        }
         let device = wgpu::DeviceDescriptor {
             label: Some("astra-engine"),
             // Large scenes need larger buffers than the guaranteed minimum.
             required_limits: adapter.limits(),
-            // Only what is there; passes check before they use one.
-            required_features: adapter.features()
-                & (wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::TIMESTAMP_QUERY),
+            // Timestamps are for measuring; what uses them checks first.
+            required_features: needed | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
             ..Default::default()
         };
         let (device, queue) =

@@ -13,13 +13,14 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 | 5 | `ae-render` | GPU device, render graph | no |
 | 6 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
 | 7 | `astra-engine` | Facade: what games and gems depend on | yes |
-| 8 | `ae-cli` | The `ae` command | no |
-| 8 | `ae-editor` | The editor library, built with Astra | no |
+| 8 | `astra-engine-client` | Facade for programs with a window; connects window and renderer | no |
+| 9 | `ae-cli` | The `ae` command | no |
+| 9 | `ae-editor` | The editor library, built with Astra | no |
 
 Layer 4 is planned and has no crates yet. `crates/astra-engine/tests/layering.rs` enforces the table:
 
 - A crate depends only on lower layers, and never on a gem.
-- A gem depends on the facade and on other gems, like a gem from outside. This is why the facade cannot re-export gems.
+- A gem depends on a facade and on other gems, like a gem from outside. This is why the facades cannot re-export gems. There are two, `astra-engine` for servers and shared crates and `astra-engine-client` for the rest, because a Cargo feature could bring the renderer into a server.
 - Nothing that a server may contain pulls in graphics, windows, audio or the GUI, on any system.
 
 Tests, examples and benchmarks may use any layer. Change the test and this table together.
@@ -80,6 +81,10 @@ After warm-up, a steady tick allocates and reallocates nothing, with or without 
 ## Bevy's derives
 
 `#[derive(Component)]` and its relatives refer to a module named `bevy_ecs`. The preludes bring it into scope, so a crate that depends only on `astra-engine` can use them after `use astra_engine::prelude::*;`. `tests/outside` proves it.
+
+## From window to picture
+
+`ae-render` knows nothing of windows and `ae-platform` nothing of drawing. `ClientGem` in `astra-engine-client` connects them: in the first frame it creates the device for the open window, runs the schedule `RenderStartup`, in which gems add their passes, and from then on records the graph every frame. The stages of `Render` are the sets in `RenderSet`.
 
 ## Render graph
 

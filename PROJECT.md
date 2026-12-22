@@ -72,8 +72,9 @@ A crate may depend only on layers above it in this table. A test reads the Cargo
 | 5 | `ae-platform` | Windows, input devices, gamepads, display settings | no |
 | 5 | `ae-render` | GPU device, render graph, GPU scene, materials, lights, cameras, post-processing | no |
 | 6 | `gems/*` | Optional features, see [Gems](#gems) | per crate |
-| 7 | `astra-engine` | Facade: re-exports and preset gem groups | both |
-| 8 | `ae-pipeline`, `ae-cli`, `ae-editor` | Asset compiler, command line, editor | tools |
+| 7 | `astra-engine` | Facade: what games and shared gem crates use | yes |
+| 8 | `astra-engine-client` | Facade for programs with a window: adds platform and renderer | no |
+| 9 | `ae-pipeline`, `ae-cli`, `ae-editor` | Asset compiler, command line, editor | tools |
 
 The prefix is `ae-` because the Astra GUI framework already uses `astra-core`, `astra-render` and similar names, and both sets can appear in one dependency tree.
 
@@ -168,7 +169,7 @@ A project chooses its gems in code. The compiler checks that they exist, and the
 ```rust
 fn main() -> AppExit {
     App::new()
-        .add_gems(CoreClient)
+        .add_gem(ClientGem::default())
         .add_gem(TerrainGem::default())
         .add_gem(WaterGem { quality: WaterQuality::High })
         .add_gem(MyOwnGem)
@@ -546,6 +547,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | One `App` per region, built from the same gems | Gems keep ordinary access to their world, and nothing has to change in them for M3 |
 | 2026-12-22 | Proposed | Time per gem by wrapping its systems with Bevy's `AdapterSystem` | No unsafe code and nothing for the author to do; 0.2 µs per tick for eight systems, nothing when off |
 | 2026-12-22 | Proposed | A small window in `ae-editor` from M0, editing still in M8 | Finds out early if the engine and Astra stop fitting together |
+| 2026-12-22 | Proposed | Two facades: `astra-engine`, and `astra-engine-client` with window and renderer | The same reason as for the sides of a gem: a feature would be merged into the server |
 | 2026-12-22 | Proposed | `tracing` and `tracing-subscriber` for logs, `bevy_tasks` for the thread pool, `serde_json`, `tempfile` and `stats_alloc` in tests | Structured logs are part of the headless runner; Bevy's `par_iter` needs its own pool |
 
 ## Open items

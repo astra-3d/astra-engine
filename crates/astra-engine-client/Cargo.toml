@@ -1,0 +1,20 @@
+[package]
+name = "astra-engine-client"
+description = "Astra Engine for programs with a window: everything in astra-engine, and drawing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-app.workspace = true
+ae-core.workspace = true
+ae-ecs.workspace = true
+ae-platform.workspace = true
+ae-render.workspace = true
+astra-engine.workspace = true

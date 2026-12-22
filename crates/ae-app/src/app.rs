@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use ae_core::log;
 use ae_core::time::{FixedClock, TickRate};
 use ae_ecs::prelude::*;
-use ae_ecs::schedule::SingleThreadedExecutor;
+use ae_ecs::schedule::{InternedSystemSet, SingleThreadedExecutor};
 use ae_ecs::system::ScheduleSystem;
 use ae_ecs::tasks::{ComputeTaskPool, TaskPool};
 
@@ -147,6 +147,16 @@ impl App {
         systems: impl IntoScheduleConfigs<ScheduleSystem, M>,
     ) -> &mut Self {
         self.schedule(schedule).add_systems(systems);
+        self
+    }
+
+    /// Orders system sets in a schedule, or gives them conditions.
+    pub fn configure_sets<M>(
+        &mut self,
+        schedule: impl ScheduleLabel,
+        sets: impl IntoScheduleConfigs<InternedSystemSet, M>,
+    ) -> &mut Self {
+        self.schedule(schedule).configure_sets(sets);
         self
     }
 
