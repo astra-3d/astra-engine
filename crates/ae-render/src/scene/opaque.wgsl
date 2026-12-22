@@ -1,5 +1,7 @@
 // Draws solid surfaces lit by the sun.
 
+enable wgpu_binding_array;
+
 struct Material {
     base_color: vec4f,
     texture: u32,

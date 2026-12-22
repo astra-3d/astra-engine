@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use ae_app::{App, FixedUpdate, FrameTime};
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Gpu, Image, ImageKind, Material, Mesh, MeshInstance, Picture, Primitive, Scene,
-    SceneBuffers, SceneGem, Smooth, Sun, Vertex, View, wgpu,
+    Camera, Gpu, Image, ImageKind, Material, Mesh, MeshInstance, Picture, Primitive, SCENE_WGSL,
+    Scene, SceneBuffers, SceneGem, Smooth, Sun, Vertex, View, Wgsl, wgpu,
 };
 use ae_world::Transform;
 use ae_world::glam::{Quat, Vec3};
@@ -208,19 +208,19 @@ fn every_visible_instance_reaches_the_picture() {
 }
 
 fn draw_slots(gpu: &Gpu, buffers: &SceneBuffers) -> HashSet<u32> {
-    let source = concat!(
-        include_str!("../src/scene/scene.wgsl"),
-        "@group(0) @binding(0) var<uniform> view: View;
+    let slots = Wgsl {
+        name: "slots",
+        source: "@group(0) @binding(0) var<uniform> view: View;
         @group(0) @binding(1) var<storage, read> instances: array<Instance>;
         struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) slot: u32 }
         @vertex fn vertex(@location(0) position: vec3f, @location(3) visible: vec2u) -> Out {
             let place = place(instances[visible.x], position, view.camera);
             return Out(view.view_projection * vec4f(place, 1.0), visible.x + 1u);
         }
-        @fragment fn fragment(in: Out) -> @location(0) u32 { return in.slot; }"
-    );
+        @fragment fn fragment(in: Out) -> @location(0) u32 { return in.slot; }",
+    };
     let device = &gpu.device;
-    let module = gpu.shader("slots", source);
+    let module = gpu.shader("slots", &[SCENE_WGSL, slots]);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         bind_group_layouts: &buffers.draw_layouts().map(Some),
         ..Default::default()
@@ -494,4 +494,26 @@ fn smooth_things_are_drawn_between_ticks() {
     entity.insert((Transform::at(Vec3::X * 6.0), Smooth::default()));
     app.run_ticks(1).unwrap();
     near(place(&mut app, 0.1), 6.0);
+}
+
+/// More draws than fit into one step of wgpu's checks of indirect draws.
+#[test]
+fn many_meshes_are_all_drawn() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu);
+    const SIDE: u32 = 32;
+    for i in 0..SIDE * SIDE {
+        let mut scene = app.world_mut().resource_mut::<Scene>();
+        let mesh = Mesh::cuboid(Vec3::ONE, Default::default());
+        let mesh = scene.add_mesh(&mesh).unwrap();
+        let place = Vec3::new((i % SIDE) as f32, (i / SIDE) as f32, 0.0) * 2.0;
+        app.world_mut()
+            .spawn((MeshInstance(mesh), Transform::at(place)));
+    }
+    let middle = (SIDE - 1) as f32;
+    let camera = Transform::at(Vec3::new(middle, middle, 100.0));
+    app.world_mut().spawn((Camera::default(), camera));
+    Picture::take(&mut app, SIZE);
+    let drawn = draw_slots(&gpu, app.world().resource::<SceneBuffers>());
+    assert_eq!(drawn.len(), (SIDE * SIDE) as usize);
 }

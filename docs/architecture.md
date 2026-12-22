@@ -122,7 +122,7 @@ Things to know before changing it:
 - The sun is the only light, plus the same ambient light from everywhere. Opacity has no effect yet.
 - Rules move things 20 times a second. An entity with `Smooth` is drawn between its places in the last two ticks, so up to one tick late. Inserting a new `Smooth` makes it jump. It works for cameras too.
 - `Model::read` reads glTF 2.0. All nodes of a file become one mesh with a primitive per material, so a copy of a model is one instance. Mirrored nodes are turned the right way round, and missing normals are made flat. Normal maps, light that surfaces give off, transparency, vertex colours, bones and animations are not read yet. The asset pipeline takes this over later.
-- `Gpu::shader` names the line of a mistake in a shader, which wgpu's own message does not.
+- WGSL has no imports. A crate shares WGSL as a `Wgsl` constant, such as `SCENE_WGSL`, and `Gpu::shader` joins the parts it is given. Mistakes are reported with the file and line, which wgpu's own message does not have.
 
 `crates/ae-render/tests/scene.rs` proves it with 100,000 instances: the GPU counts the same ones as the CPU, and each visible one reaches the picture. Measured with `cargo bench -p ae-render` on an Apple M4 on 2026-12-22, boxes of 12 triangles at 2560 × 1440, medians:
 

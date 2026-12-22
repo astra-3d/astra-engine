@@ -14,6 +14,7 @@ mod graph;
 mod picture;
 mod scene;
 mod schedule;
+mod shader;
 mod surface;
 mod view;
 
@@ -22,10 +23,11 @@ pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDes
 pub use picture::Picture;
 pub use scene::{
     Image, ImageError, ImageKind, InstanceId, Material, MaterialId, Mesh, MeshError, MeshId,
-    MeshInstance, Model, ModelError, OPAQUE_PASS, Primitive, Scene, SceneBuffers, SceneGem, Smooth,
-    TextureId, Vertex,
+    MeshInstance, Model, ModelError, OPAQUE_PASS, Primitive, SCENE_WGSL, Scene, SceneBuffers,
+    SceneGem, Smooth, TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, configure};
+pub use shader::Wgsl;
 pub use surface::{Frame, WindowSurface};
 pub use view::{Camera, Sun, View};
 pub use wgpu;

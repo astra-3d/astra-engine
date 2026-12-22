@@ -5,9 +5,9 @@ use ae_ecs::prelude::*;
 use ae_world::Transform;
 
 use super::sync::{self, Instances};
-use super::{Scene, SceneBuffers, Smooth, smooth};
+use super::{SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
 use crate::{
-    Camera, Gpu, Pass, RenderGraph, RenderSet, RenderStartup, Sun, TextureDescription, View,
+    Camera, Gpu, Pass, RenderGraph, RenderSet, RenderStartup, Sun, TextureDescription, View, wgsl,
 };
 
 /// The name of the pass that draws solid surfaces.
@@ -119,12 +119,7 @@ fn pipeline(
     buffers: &SceneBuffers,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    let source = concat!(
-        "enable wgpu_binding_array;\n",
-        include_str!("scene.wgsl"),
-        include_str!("opaque.wgsl")
-    );
-    let module = gpu.shader(OPAQUE_PASS, source);
+    let module = gpu.shader(OPAQUE_PASS, &[SCENE_WGSL, wgsl!("opaque.wgsl")]);
     let layout = gpu
         .device
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

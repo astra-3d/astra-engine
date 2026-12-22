@@ -24,6 +24,10 @@ pub use sync::MeshInstance;
 pub(crate) use texture::MAX_TEXTURES;
 pub use texture::{Image, ImageError, ImageKind};
 
+/// The structs `View` and `Instance`, and how to place a point of an instance, for shaders
+/// that draw the scene.
+pub const SCENE_WGSL: crate::Wgsl = crate::wgsl!("scene.wgsl");
+
 /// A corner of a triangle.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]

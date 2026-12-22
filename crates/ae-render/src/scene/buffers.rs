@@ -5,9 +5,9 @@ use bytemuck::Pod;
 use wgpu::util::DrawIndexedIndirectArgs;
 
 use super::texture::{self, MAX_TEXTURES};
-use super::{InstanceRecord, MaterialRecord, Scene, Vertex};
-use crate::Gpu;
+use super::{InstanceRecord, MaterialRecord, SCENE_WGSL, Scene, Vertex};
 use crate::view::View;
+use crate::{Gpu, Wgsl, wgsl};
 
 /// A buffer that is replaced by a larger one when needed.
 struct Growing {
@@ -95,14 +95,14 @@ impl SceneBuffers {
     pub fn new(gpu: &Gpu) -> Self {
         use wgpu::BufferUsages as Usage;
         let storage = Usage::STORAGE | Usage::COPY_DST;
-        let compute = |label: &str, entry: &str, source: &str| {
-            let module = gpu.shader(label, source);
+        let compute = |label: &str, parts: &[Wgsl]| {
+            let module = gpu.shader(label, parts);
             gpu.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: None,
                     module: &module,
-                    entry_point: Some(entry),
+                    entry_point: Some(label),
                     compilation_options: Default::default(),
                     cache: None,
                 })
@@ -141,12 +141,8 @@ impl SceneBuffers {
             sent: 0,
             textures: Vec::new(),
             sampler: texture::sampler(gpu),
-            cull: compute(
-                "cull",
-                "cull",
-                concat!(include_str!("scene.wgsl"), include_str!("cull.wgsl")),
-            ),
-            scatter: compute("scatter", "scatter", include_str!("scatter.wgsl")),
+            cull: compute("cull", &[SCENE_WGSL, wgsl!("cull.wgsl")]),
+            scatter: compute("scatter", &[wgsl!("scatter.wgsl")]),
             cull_group: None,
             draw_layout: gpu
                 .device
