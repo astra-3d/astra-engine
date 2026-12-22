@@ -20,12 +20,16 @@ pub struct ServerSettings {
     /// Bytes to one client per second, on average, with what the network adds to each
     /// datagram. What has to wait is sent later, with the values that it has then.
     pub bytes_per_second: u32,
+    /// How much more often there is news about what is right at the [`Viewpoint`] than about
+    /// what is at the edge of its radius, about. At 1 the distance does not count.
+    pub focus: f32,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
         Self {
             bytes_per_second: 32 * 1024,
+            focus: 10.0,
         }
     }
 }
@@ -235,6 +239,7 @@ fn send_all(world: &mut World, registry: &Registry, events: &[Outgoing]) {
             tick: time.tick as u32,
             delta: time.delta.as_secs_f32(),
             bytes_per_second: settings.bytes_per_second as f32,
+            nearest: 1.0 / (settings.focus - 1.0).max(0.001),
         };
         if server.viewers.len() <= TOGETHER {
             return server

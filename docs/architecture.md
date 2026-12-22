@@ -159,6 +159,16 @@ Measured with `cargo bench -p ae-gem-replication` on an Apple M4 with 8 threads,
 
 Nearly all of the time goes into looking at what each client knows, half a million times per tick. So that is kept close together: what a client knows in one list, what decides about an entity in 40 bytes, and places as whole numbers. Before that, one thread took 7.18 ms.
 
+**Presets.** `app.preset(Preset::shooter())` sets the tick rate, the budget and how much the distance counts. There is one for strategy games, MMORPGs and shooters. A game changes any value, and the engine does not remember which preset it was. The tick rate is part of what the greeting compares.
+
+| Preset | Ticks per second | Budget | Focus on what is near |
+|---|---|---|---|
+| `strategy` | 20 | 32 KB/s | 3 |
+| `mmorpg` | 20 | 32 KB/s | 10 |
+| `shooter` | 60 | 64 KB/s | 5 |
+
+With `SCENE=shooter` the benchmark runs 100 players and 300 moving entities within a square of 2 km, on the same machine and with 8 threads: 0.17 ms per tick in the median and 0.21 ms for the 99th percentile, of 16.7 ms. What is within 500 m is up to 51 ms old for 95%, and further away 84 ms, with one tick of delay in the network.
+
 The budget decides how old the things are that a client sees. After joining, 95% of 1,100 entities are there within a second.
 
 | Distance | Entities | Age, median | 95% |

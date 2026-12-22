@@ -294,10 +294,13 @@ impl Replicate for App {
     }
 
     fn protocol(&self, version: u32) -> Protocol {
-        let registry = self.world().get_resource::<Registry>();
+        let world = self.world();
+        let types = world.get_resource::<Registry>().map_or(0, Registry::hash);
+        // A client with other ticks would run too fast or too slowly.
+        let tick = world.resource::<TickTime>().delta.as_nanos() as u64;
         Protocol {
             version,
-            types: registry.map_or(0, Registry::hash),
+            types: types ^ tick.wrapping_mul(0x9E37_79B9_7F4A_7C15),
         }
     }
 }

@@ -52,6 +52,8 @@ pub struct Scene<'a> {
     pub tick: u32,
     pub delta: f32,
     pub bytes_per_second: f32,
+    /// Added to the distance in radii. The smaller, the more the nearest are preferred.
+    pub nearest: f32,
 }
 
 /// How close a client is to an entity. Each gets what the ones before it get, and more.
@@ -320,7 +322,7 @@ impl Viewer {
             if is_there && newest > known.confirmed && !is_sent {
                 // Grows until it is sent, so that nothing waits forever.
                 let waited = (scene.tick - known.sent) as f32 * spot.importance;
-                let urgency = waited / (0.1 + distance.sqrt() / radius);
+                let urgency = waited / (scene.nearest + distance.sqrt() / radius);
                 self.due.push((urgency, i as u32));
             }
             i += 1;

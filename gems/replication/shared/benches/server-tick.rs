@@ -2,6 +2,7 @@
 //!
 //! ```sh
 //! cargo bench -p ae-gem-replication
+//! SCENE=shooter cargo bench -p ae-gem-replication
 //! ```
 //!
 //! 10,000 entities walk around, 500 clients look at them from different places, and each has
@@ -17,11 +18,41 @@ use astra_engine::prelude::*;
 use astra_engine::world::Position;
 use serde::{Deserialize, Serialize};
 
-const ENTITIES: usize = 10_000;
-const CLIENTS: usize = 500;
-const RADIUS: f32 = 512.0;
-/// The size of a square with 1,000 entities in every circle of that radius.
-const SIDE: f32 = 2_870.0;
+struct Setup {
+    entities: usize,
+    clients: usize,
+    radius: f32,
+    /// The size of the square in which everything happens.
+    side: f32,
+    preset: Preset,
+}
+
+/// 1,000 entities are in every circle of that radius.
+static BUSY: Setup = Setup {
+    entities: 10_000,
+    clients: 500,
+    radius: 512.0,
+    side: 2_870.0,
+    preset: Preset::mmorpg(),
+};
+
+/// A match, late enough that everyone is close: 100 players and 200 other things that move.
+static SHOOTER: Setup = Setup {
+    entities: 300,
+    clients: 100,
+    radius: 1_000.0,
+    side: 2_000.0,
+    preset: Preset::shooter(),
+};
+
+fn setup() -> &'static Setup {
+    match std::env::var("SCENE").as_deref() {
+        Err(_) => &BUSY,
+        Ok("shooter") => &SHOOTER,
+        Ok(other) => panic!("there is no scene `{other}`"),
+    }
+}
+
 const SPEED: f32 = 5.0;
 /// Threads, unless `THREADS` says another number.
 const THREADS: usize = 8;
@@ -33,9 +64,18 @@ struct Health(u32);
 #[derive(Component)]
 struct Walk(Vec3);
 
+struct Side(f32);
+
+impl Default for Side {
+    fn default() -> Self {
+        Self(setup().side)
+    }
+}
+
 fn app() -> App {
     let mut app = App::new();
     app.add_gem(WorldGem).add_gem(ReplicationGem);
+    app.preset(setup().preset);
     app.replicate::<Health>("bench/health", 1);
     app
 }
@@ -48,11 +88,15 @@ fn roll(state: &mut u64) -> f32 {
     (*state >> 40) as f32 / (1_u32 << 24) as f32
 }
 
-fn walk(time: Res<TickTime>, mut all: Query<(&Sector, &mut Transform, &mut Walk, &mut Health)>) {
+fn walk(
+    side: Local<Side>,
+    time: Res<TickTime>,
+    mut all: Query<(&Sector, &mut Transform, &mut Walk, &mut Health)>,
+) {
     for (i, (sector, mut transform, mut walk, mut health)) in all.iter_mut().enumerate() {
         let at = Position::new(*sector, transform.translation) - middle();
         for axis in [0, 2] {
-            if at[axis].abs() > SIDE / 2.0 {
+            if at[axis].abs() > side.0 / 2.0 {
                 walk.0[axis] = walk.0[axis].abs() * -at[axis].signum();
             }
         }
@@ -69,6 +113,7 @@ fn middle() -> Position {
 }
 
 fn main() {
+    let setup = setup();
     let threads = std::env::var("THREADS").map_or(THREADS, |n| n.parse().expect("a number"));
     ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(threads).build());
     let (mut network, link) = Rehearsal::new(Conditions {
@@ -85,8 +130,8 @@ fn main() {
         let (x, z) = (roll(&mut dice) - 0.5, roll(&mut dice) - 0.5);
         Vec3::new(x * side, 0.0, z * side)
     };
-    for i in 0..ENTITIES {
-        let place = middle() + anywhere(SIDE);
+    for i in 0..setup.entities {
+        let place = middle() + anywhere(setup.side);
         let way = anywhere(1.0).normalize_or(Vec3::X);
         let mut transform = Transform::at(place.local);
         transform.rotation = Quat::from_rotation_y(way.x.atan2(way.z));
@@ -99,7 +144,7 @@ fn main() {
         );
         server.world_mut().spawn(entity);
     }
-    let mut clients: Vec<App> = (0..CLIENTS as u64)
+    let mut clients: Vec<App> = (0..setup.clients as u64)
         .map(|i| {
             let mut client = app();
             client.insert_resource(network.connect(PlayerId(i)));
@@ -114,13 +159,13 @@ fn main() {
         .query_filtered::<Entity, With<Player>>()
         .iter(world)
         .collect();
-    assert_eq!(players.len(), CLIENTS);
+    assert_eq!(players.len(), setup.clients);
     for player in players {
         // Not at the edge, where less is going on.
-        let position = middle() + anywhere(SIDE - 2.0 * RADIUS);
+        let position = middle() + anywhere(setup.side - 2.0 * setup.radius);
         let viewpoint = Viewpoint {
             position,
-            radius: RADIUS,
+            radius: setup.radius,
         };
         world.entity_mut(player).insert(viewpoint);
     }
@@ -131,7 +176,7 @@ fn main() {
         let took = start.elapsed();
         network.step();
         std::thread::scope(|scope| {
-            for clients in clients.chunks_mut(CLIENTS.div_ceil(THREADS)) {
+            for clients in clients.chunks_mut(setup.clients.div_ceil(THREADS)) {
                 scope.spawn(|| {
                     clients.iter_mut().for_each(|c| {
                         c.run_ticks(1).unwrap();
@@ -159,13 +204,14 @@ fn main() {
     }
 
     let delta = server.world().resource::<TickTime>().delta;
-    println!("{ENTITIES} moving entities, {CLIENTS} clients, {threads} threads");
+    let (entities, players) = (setup.entities, setup.clients);
+    println!("{entities} moving entities, {players} clients, {threads} threads");
     report("while all join", &mut joining);
     report("after that", &mut steady);
     let rate = |from: Traffic, to: Traffic, ticks: usize| {
         // 60 bytes are what IP, UDP and QUIC add.
         let bytes = to.bytes - from.bytes + 60 * (to.count - from.count);
-        bytes as f32 / CLIENTS as f32 / (ticks as f32 * delta.as_secs_f32()) / 1024.0
+        bytes as f32 / setup.clients as f32 / (ticks as f32 * delta.as_secs_f32()) / 1024.0
     };
     println!("sent to a client:  {:.1} KB/s", rate(joined, last, TICKS));
     println!("  while joining:   {:.1} KB/s", rate(before, joined, 201));
@@ -199,7 +245,9 @@ fn ages(server: &mut App, clients: &mut [App]) {
     let mut eyes = world.query::<(&Player, &Viewpoint)>();
     let eyes: std::collections::HashMap<_, _> =
         eyes.iter(world).map(|(p, v)| (p.id, v.position)).collect();
-    let mut bands = [64.0, 128.0, 256.0, 512.0].map(|end| (end, Vec::new()));
+    let mut bands = [0.125, 0.25, 0.5, 1.0]
+        .map(|part| part * setup().radius)
+        .map(|end| (end, Vec::new()));
     for (i, client) in clients.iter_mut().enumerate() {
         for (id, place) in places(client.world_mut()) {
             let Some(&real) = real.get(&id) else { continue };
@@ -213,8 +261,8 @@ fn ages(server: &mut App, clients: &mut [App]) {
     for (end, mut ages) in bands {
         ages.sort_unstable_by(f32::total_cmp);
         let at = |part: f32| ages[(ages.len() as f32 * part) as usize] * 1_000.0;
-        let count = ages.len() / CLIENTS;
+        let count = ages.len() / setup().clients;
         let (median, most) = (at(0.5), at(0.95));
-        println!("  up to {end:>3} m: median {median:>5.0} ms, 95% {most:>5.0} ms ({count} each)");
+        println!("  up to {end:>4} m: median {median:>5.0} ms, 95% {most:>5.0} ms ({count} each)");
     }
 }

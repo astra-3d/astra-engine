@@ -76,6 +76,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! A [`Preset`] sets the tick rate and the budget for a type of game.
+//!
 //! # Network
 //!
 //! This gem replicates [`Transform`] with [`Sector`], and what the game names. It persists
@@ -91,6 +93,7 @@
 mod client;
 mod grid;
 mod message;
+mod preset;
 mod registry;
 mod server;
 mod track;
@@ -101,6 +104,7 @@ use ae_gem_net::{ClientLink, ServerLink};
 use astra_engine::prelude::*;
 pub use client::Known;
 pub use message::{FromPlayer, FromServer, ToPlayers, ToServer};
+pub use preset::{Preset, Presets};
 pub use registry::{Replicate, Rules, To};
 use serde::{Deserialize, Serialize};
 pub use server::{

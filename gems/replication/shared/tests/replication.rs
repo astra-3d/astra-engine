@@ -355,6 +355,18 @@ fn both_sides_have_to_name_the_same() {
     for other in others {
         assert_ne!(same, protocol(other));
     }
+    let faster: Naming = |app| {
+        app.preset(Preset::shooter());
+    };
+    assert_ne!(same, protocol(&[health, hit, faster]));
+    let as_usual: Naming = |app| {
+        app.preset(Preset::strategy());
+    };
+    assert_eq!(
+        same,
+        protocol(&[health, hit, as_usual]),
+        "budgets may differ"
+    );
 }
 
 #[test]
@@ -482,6 +494,7 @@ fn the_budget_holds_and_nothing_waits_forever() {
     let mut game = Game::new(BAD, 1);
     game.server.insert_resource(ServerSettings {
         bytes_per_second: 8 * 1024,
+        ..ServerSettings::default()
     });
     // The ages below are those of what arrives.
     game.clients[0].insert_resource(ClientSettings { smooth: false });
@@ -611,6 +624,7 @@ fn walk(smooth: bool, loss: f32) -> [Walked; 2] {
     game.clients[0].insert_resource(ClientSettings { smooth });
     game.server.insert_resource(ServerSettings {
         bytes_per_second: 8 * 1024,
+        ..ServerSettings::default()
     });
     game.step();
     game.change_player(Viewpoint {
@@ -819,6 +833,7 @@ fn what_is_important_is_newer() {
     game.clients[0].insert_resource(ClientSettings { smooth: false });
     game.server.insert_resource(ServerSettings {
         bytes_per_second: 8 * 1024,
+        ..ServerSettings::default()
     });
     for i in 0..300 {
         let walker = (Replicated, Transform::IDENTITY, Health(i));
