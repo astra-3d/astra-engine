@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use ae_core::log;
 use ae_ecs::prelude::*;
 
 /// Why there is no GPU to draw with.
@@ -52,8 +53,29 @@ impl Gpu {
     ///
     /// Fails if there is no suitable GPU, not even a software one.
     pub fn headless() -> Result<Self, GpuError> {
-        let descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
-        Self::new(wgpu::Instance::new(descriptor), None)
+        Self::with_backends(|backends| {
+            let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+            descriptor.backends = backends;
+            Self::new(wgpu::Instance::new(descriptor), None)
+        })
+    }
+
+    /// Opens a device with the backends to use: Metal on macOS, Vulkan on Linux, and on
+    /// Windows Direct3D 12, or Vulkan if that fails. wgpu itself would prefer Vulkan on
+    /// Windows. `WGPU_BACKEND` overrides all of this.
+    pub(crate) fn with_backends<T>(
+        open: impl Fn(wgpu::Backends) -> Result<T, GpuError>,
+    ) -> Result<T, GpuError> {
+        if let Some(chosen) = wgpu::Backends::from_env() {
+            return open(chosen);
+        }
+        if cfg!(windows) {
+            match open(wgpu::Backends::DX12) {
+                Ok(opened) => return Ok(opened),
+                Err(error) => log::warn!(%error, "Direct3D 12 does not work, trying Vulkan"),
+            }
+        }
+        open(wgpu::Backends::PRIMARY)
     }
 
     pub(crate) fn new(
@@ -159,5 +181,26 @@ impl Gpu {
     pub fn summary(&self) -> String {
         let info = self.adapter.get_info();
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_system_uses_its_own_graphics_api() {
+        if wgpu::Backends::from_env().is_some() {
+            return;
+        }
+        let Some(gpu) = Gpu::for_test() else { return };
+        let expected = if cfg!(windows) {
+            wgpu::Backend::Dx12
+        } else if cfg!(target_os = "macos") {
+            wgpu::Backend::Metal
+        } else {
+            wgpu::Backend::Vulkan
+        };
+        assert_eq!(gpu.adapter.get_info().backend, expected);
     }
 }

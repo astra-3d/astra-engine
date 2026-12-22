@@ -52,13 +52,19 @@ impl WindowSurface {
     where
         W: wgpu::WindowHandle + wgpu::rwh::HasDisplayHandle + Clone + fmt::Debug + 'static,
     {
-        let descriptor =
-            wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(window.clone()));
-        let instance = wgpu::Instance::new(descriptor);
-        let create: CreateSurface =
-            Box::new(move |instance| instance.create_surface(window.clone()));
-        let surface = create(&instance).map_err(|e| GpuError::NoSurface(e.to_string()))?;
-        let gpu = Gpu::new(instance, Some(&surface))?;
+        let (create, surface, gpu) = Gpu::with_backends(|backends| {
+            let window = window.clone();
+            let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle_from_env(
+                Box::new(window.clone()),
+            );
+            descriptor.backends = backends;
+            let instance = wgpu::Instance::new(descriptor);
+            let create: CreateSurface =
+                Box::new(move |instance| instance.create_surface(window.clone()));
+            let surface = create(&instance).map_err(|e| GpuError::NoSurface(e.to_string()))?;
+            let gpu = Gpu::new(instance, Some(&surface))?;
+            Ok((create, surface, gpu))
+        })?;
         let mut config = surface
             .get_default_config(&gpu.adapter, 1, 1)
             .ok_or_else(|| GpuError::NoSurface("no format in common".into()))?;
