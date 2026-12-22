@@ -120,6 +120,7 @@ Things to know before changing it:
 - All textures are in one table of 1,024 places, bound once, and a material names its place. White fills the empty places, because Metal does not allow empty ones. The table has a bind group of its own, because wgpu does not allow one next to a uniform buffer. This needs `TEXTURE_BINDING_ARRAY` and non-uniform indexing; a device without them is refused.
 - Smaller versions of textures are made on the CPU when a texture is added, averaging light and not sRGB numbers. The asset pipeline takes this over later.
 - The sun is the only light, plus the same ambient light from everywhere. Opacity has no effect yet.
+- `Model::read` reads glTF 2.0. All nodes of a file become one mesh with a primitive per material, so a copy of a model is one instance. Mirrored nodes are turned the right way round, and missing normals are made flat. Normal maps, light that surfaces give off, transparency, vertex colours, bones and animations are not read yet. The asset pipeline takes this over later.
 - `Gpu::shader` names the line of a mistake in a shader, which wgpu's own message does not.
 
 `crates/ae-render/tests/scene.rs` proves it with 100,000 instances: the GPU counts the same ones as the CPU, and each visible one reaches the picture. Measured with `cargo bench -p ae-render` on an Apple M4 on 2026-12-22, boxes of 12 triangles at 2560 × 1440, medians:

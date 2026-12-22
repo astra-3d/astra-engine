@@ -10,13 +10,24 @@ pub(crate) const MAX_TEXTURES: u32 = 1024;
 /// The largest width or height that every supported device accepts.
 const MAX_SIDE: u32 = 8192;
 
-/// A picture for a surface: red, green, blue and opacity in sRGB, row by row from the top.
+/// What the numbers in an image mean.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageKind {
+    /// Red, green and blue in sRGB, and opacity.
+    Color,
+    /// Plain numbers, such as roughness.
+    Data,
+}
+
+/// A picture for a surface, row by row from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     /// Width and height in pixels.
     pub size: [u32; 2],
     /// The pixels.
     pub pixels: Vec<[u8; 4]>,
+    /// What they mean.
+    pub kind: ImageKind,
 }
 
 /// Why an image was refused.
@@ -46,6 +57,7 @@ impl Image {
     pub(super) const WHITE: Self = Self {
         size: [1, 1],
         pixels: Vec::new(),
+        kind: ImageKind::Color,
     };
 
     pub(super) fn check(&self) -> Result<(), ImageError> {
@@ -63,7 +75,22 @@ impl Image {
     fn half(&self) -> Self {
         let [width, height] = self.size;
         let size = [(width / 2).max(1), (height / 2).max(1)];
-        let light: [f32; 256] = std::array::from_fn(|i| to_linear(i as f32 / 255.0));
+        let light: [f32; 256] = std::array::from_fn(|i| {
+            let value = i as f32 / 255.0;
+            match self.kind {
+                ImageKind::Color => to_linear(value),
+                ImageKind::Data => value,
+            }
+        });
+        let number = |light| {
+            byte(
+                255.0
+                    * match self.kind {
+                        ImageKind::Color => to_srgb(light),
+                        ImageKind::Data => light,
+                    },
+            )
+        };
         let mut pixels = Vec::with_capacity(size[0] as usize * size[1] as usize);
         for y in 0..size[1] {
             for x in 0..size[0] {
@@ -77,11 +104,15 @@ impl Image {
                     }
                     sum[3] += f32::from(pixel[3]) / 4.0;
                 }
-                let [r, g, b] = [sum[0], sum[1], sum[2]].map(|v| byte(to_srgb(v) * 255.0));
+                let [r, g, b] = [sum[0], sum[1], sum[2]].map(number);
                 pixels.push([r, g, b, byte(sum[3])]);
             }
         }
-        Self { size, pixels }
+        Self {
+            size,
+            pixels,
+            kind: self.kind,
+        }
     }
 }
 
@@ -118,7 +149,10 @@ pub(super) fn upload(gpu: &Gpu, mut image: Image) -> (wgpu::TextureView, u64) {
         mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format: match image.kind {
+            ImageKind::Color => wgpu::TextureFormat::Rgba8UnormSrgb,
+            ImageKind::Data => wgpu::TextureFormat::Rgba8Unorm,
+        },
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
@@ -175,14 +209,17 @@ mod tests {
 
     #[test]
     fn halving_averages_light_and_not_numbers() {
-        let image = Image {
+        let mut image = Image {
             size: [2, 1],
             pixels: vec![[0, 0, 0, 0], [255, 255, 255, 255]],
+            kind: ImageKind::Color,
         };
         let half = image.half();
         assert_eq!(half.size, [1, 1]);
         // Half the light is 188 in sRGB, not 128. Opacity is a plain number.
         assert_eq!(half.pixels, [[188, 188, 188, 128]]);
+        image.kind = ImageKind::Data;
+        assert_eq!(image.half().pixels, [[128; 4]]);
     }
 
     #[test]
@@ -190,6 +227,7 @@ mod tests {
         let image = |size, count| Image {
             size,
             pixels: vec![[0; 4]; count],
+            kind: ImageKind::Data,
         };
         assert_eq!(image([2, 2], 4).check(), Ok(()));
         assert_eq!(image([2, 2], 3).check(), Err(ImageError::WrongLength));

@@ -21,8 +21,9 @@ pub use gpu::{Gpu, GpuError};
 pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDescription};
 pub use picture::Picture;
 pub use scene::{
-    Image, ImageError, InstanceId, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance,
-    OPAQUE_PASS, Primitive, Scene, SceneBuffers, SceneGem, TextureId, Vertex,
+    Image, ImageError, ImageKind, InstanceId, Material, MaterialId, Mesh, MeshError, MeshId,
+    MeshInstance, Model, ModelError, OPAQUE_PASS, Primitive, Scene, SceneBuffers, SceneGem,
+    TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, configure};
 pub use surface::{Frame, WindowSurface};

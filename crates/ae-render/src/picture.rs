@@ -46,6 +46,22 @@ impl Picture {
         })
     }
 
+    /// Writes it to a PNG file. Where nothing was drawn, the file is black.
+    ///
+    /// # Errors
+    ///
+    /// If the file cannot be written.
+    pub fn save(&self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+        let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+        let mut encoder = png::Encoder::new(file, self.size[0], self.size[1]);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        let pixels = self.pixels.iter().flat_map(|&[r, g, b, _]| [r, g, b]);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&pixels.collect::<Vec<u8>>())?;
+        Ok(writer.finish()?)
+    }
+
     /// Draws one frame of `graph`, waits for the GPU and reads the result.
     ///
     /// # Panics

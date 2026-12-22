@@ -18,6 +18,3 @@ ae-ecs.workspace = true
 ae-platform.workspace = true
 ae-render.workspace = true
 astra-engine.workspace = true
-
-[dev-dependencies]
-png = "0.18.1"

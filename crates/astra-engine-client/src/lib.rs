@@ -24,7 +24,8 @@ pub mod prelude {
     pub use crate::ClientGem;
     pub use ae_platform::{Input, KeyCode, MainWindow, MouseButton, WindowGem};
     pub use ae_render::{
-        Camera, Gpu, Material, Mesh, MeshInstance, Pass, RenderGraph, RenderStartup, Scene, Sun,
+        Camera, Gpu, Material, Mesh, MeshInstance, Model, Pass, RenderGraph, RenderStartup, Scene,
+        Sun,
     };
     pub use astra_engine::prelude::*;
 }

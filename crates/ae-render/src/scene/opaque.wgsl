@@ -5,6 +5,7 @@ struct Material {
     texture: u32,
     roughness: f32,
     metallic: f32,
+    roughness_metallic_texture: u32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -81,13 +82,16 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let material = materials[in.material];
     let texel = textureSample(textures[material.texture], texture_sampler, in.uv);
     let color = material.base_color.rgb * texel.rgb;
+    let surface = textureSample(textures[material.roughness_metallic_texture], texture_sampler, in.uv);
+    // A perfect mirror would show the sun as a point of infinite brightness.
+    let roughness = max(material.roughness * surface.g, 0.05);
     let sun = reflect_sun(
         normalize(in.normal),
         normalize(-in.place),
         view.sun_direction,
         color,
-        material.roughness,
-        material.metallic,
+        roughness,
+        material.metallic * surface.b,
     );
     return vec4f(color * view.ambient + sun * view.sun_color, 1.0);
 }

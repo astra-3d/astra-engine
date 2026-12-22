@@ -99,16 +99,6 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let gpu = Gpu::headless()?;
     Picture::set_up(&mut app, &gpu);
     app.run_ticks(1)?;
-    let picture = Picture::take(&mut app, [1280, 720]);
-    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut encoder = png::Encoder::new(file, picture.size[0], picture.size[1]);
-    encoder.set_color(png::ColorType::Rgba);
-    // Where nothing was drawn, the picture is transparent; show it as black.
-    let pixels = picture
-        .pixels
-        .iter()
-        .flat_map(|&[r, g, b, _]| [r, g, b, 255]);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&pixels.collect::<Vec<u8>>())?;
+    Picture::take(&mut app, [1280, 720]).save(path)?;
     Ok(AppExit::Success)
 }

@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Gpu, Image, Material, Mesh, MeshInstance, Picture, Primitive, Scene, SceneBuffers,
-    SceneGem, Sun, Vertex, View, wgpu,
+    Camera, Gpu, Image, ImageKind, Material, Mesh, MeshInstance, Picture, Primitive, Scene,
+    SceneBuffers, SceneGem, Sun, Vertex, View, wgpu,
 };
 use ae_world::Transform;
 use ae_world::glam::{Quat, Vec3};
@@ -391,12 +391,14 @@ fn textures_arrive_the_right_way_up_and_blend_when_small() {
         let image = Image {
             size: [1, 1],
             pixels: vec![color],
+            kind: ImageKind::Color,
         };
         scene.add_texture(image).unwrap();
     }
     let image = Image {
         size: [2, 2],
         pixels: vec![red, green, blue, white],
+        kind: ImageKind::Color,
     };
     let texture = scene.add_texture(image).unwrap();
     let material = scene.add_material(Material {

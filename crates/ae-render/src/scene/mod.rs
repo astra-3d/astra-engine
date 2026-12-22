@@ -5,6 +5,7 @@
 
 mod buffers;
 mod draw;
+mod model;
 mod sync;
 mod texture;
 
@@ -16,9 +17,10 @@ use bytemuck::{Pod, Zeroable};
 
 pub use buffers::SceneBuffers;
 pub use draw::{OPAQUE_PASS, SceneGem};
+pub use model::{Model, ModelError};
 pub use sync::MeshInstance;
 pub(crate) use texture::MAX_TEXTURES;
-pub use texture::{Image, ImageError};
+pub use texture::{Image, ImageError, ImageKind};
 
 /// A corner of a triangle.
 #[repr(C)]
@@ -87,6 +89,8 @@ pub struct Material {
     pub roughness: f32,
     /// 1 for bare metal, 0 for everything else.
     pub metallic: f32,
+    /// Its green is multiplied with the roughness and its blue with the metal, as in glTF.
+    pub roughness_metallic_texture: Option<TextureId>,
 }
 
 impl Default for Material {
@@ -96,6 +100,7 @@ impl Default for Material {
             base_color_texture: None,
             roughness: 0.9,
             metallic: 0.0,
+            roughness_metallic_texture: None,
         }
     }
 }
@@ -191,7 +196,7 @@ struct MaterialRecord {
     texture: u32,
     roughness: f32,
     metallic: f32,
-    padding: u32,
+    roughness_metallic_texture: u32,
 }
 
 impl From<&Material> for MaterialRecord {
@@ -199,10 +204,9 @@ impl From<&Material> for MaterialRecord {
         Self {
             base_color: material.base_color,
             texture: material.base_color_texture.map_or(0, |t| t.0),
-            // A perfect mirror would show the sun as a point of infinite brightness.
-            roughness: material.roughness.clamp(0.05, 1.0),
+            roughness: material.roughness.clamp(0.0, 1.0),
             metallic: material.metallic.clamp(0.0, 1.0),
-            padding: 0,
+            roughness_metallic_texture: material.roughness_metallic_texture.map_or(0, |t| t.0),
         }
     }
 }
@@ -267,7 +271,7 @@ impl Default for Scene {
 }
 
 impl Scene {
-    /// Adds a texture for colours.
+    /// Adds a texture.
     ///
     /// # Errors
     ///
