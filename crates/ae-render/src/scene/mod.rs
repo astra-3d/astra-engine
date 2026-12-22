@@ -30,6 +30,9 @@ pub use texture::{Image, ImageError, ImageKind};
 /// that draw the scene.
 pub const SCENE_WGSL: crate::Wgsl = crate::wgsl!("scene.wgsl");
 
+/// How surfaces look in the light of the sun: the function `reflect_sun`.
+pub const LIGHT_WGSL: crate::Wgsl = crate::wgsl!("light.wgsl");
+
 /// A corner of a triangle.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]

@@ -36,6 +36,7 @@ all = { level = "warn", priority = -1 }
 # Internal crates only. External dependencies are added with `cargo add` in the milestone
 # that first needs them.
 [workspace.dependencies]
+ae-gem-terrain = { path = "gems/terrain/shared", version = "0.0.0" }
 ae-app = { path = "crates/ae-app", version = "0.0.0" }
 ae-core = { path = "crates/ae-core", version = "0.0.0" }
 ae-ecs = { path = "crates/ae-ecs", version = "0.0.0" }

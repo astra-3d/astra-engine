@@ -5,7 +5,7 @@ use ae_ecs::prelude::*;
 use ae_world::{Sector, Settle, Transform, WorldGem};
 
 use super::sync::{self, Instances};
-use super::{SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
+use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
 use crate::{
     Camera, Gpu, Pass, RenderGraph, RenderSet, RenderStartup, Sun, TextureDescription, View, wgsl,
 };
@@ -134,7 +134,7 @@ fn pipeline(
     buffers: &SceneBuffers,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    let module = gpu.shader(OPAQUE_PASS, &[SCENE_WGSL, wgsl!("opaque.wgsl")]);
+    let module = gpu.shader(OPAQUE_PASS, &[SCENE_WGSL, LIGHT_WGSL, wgsl!("opaque.wgsl")]);
     let layout = gpu
         .device
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

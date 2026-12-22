@@ -1,0 +1,164 @@
+//! Pictures of land.
+
+use std::io::Result;
+use std::path::Path;
+
+use ae_gem_terrain_client::*;
+use astra_engine_client::prelude::*;
+use astra_engine_client::render::{Picture, SceneGem};
+
+struct Hills;
+
+impl Ground for Hills {
+    fn height(&self, x: f64, z: f64) -> f32 {
+        let wave = |v: f64, length: f64| (v / length).sin();
+        (wave(x, 430.0) * wave(z, 510.0) * 220.0 + wave(x + z, 47.0) * 6.0 + 150.0) as f32
+    }
+
+    fn layers(&self, x: f64, z: f64) -> [f32; 8] {
+        let rock = ((self.height(x, z) - 200.0) / 60.0).clamp(0.0, 1.0);
+        [1.0 - rock, rock, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+impl Source for Hills {
+    type Ground<'a> = Self;
+
+    fn ground(&self, _: [f64; 2], _: f64) -> Result<Self> {
+        Ok(Self)
+    }
+}
+
+fn cook_at(folder: &Path, middle: Sector) -> Land {
+    let area = Area {
+        first: Sector::new(middle.x - 2, middle.z - 2),
+        size: [5, 5],
+    };
+    cook(&Hills, area, Scale::for_range(-100.0, 400.0), folder).unwrap()
+}
+
+fn app(gpu: &Gpu, land: Land, middle: Sector, from: Vec3, to: Vec3) -> App {
+    let mut app = App::new();
+    app.add_gem(SceneGem).add_gem(TerrainGem::new(land));
+    Picture::set_up(&mut app, gpu);
+    let place = Transform::at(from).looking_at(to);
+    app.world_mut().spawn((middle, place, Camera::default()));
+    app
+}
+
+const SIZE: [u32; 2] = [800, 450];
+
+/// The picture once everything is loaded.
+fn settled(app: &mut App) -> Picture {
+    for _ in 0..2_000 {
+        let picture = Picture::take(app, SIZE);
+        if app.world().resource::<Terrain>().is_settled() {
+            return picture;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the land does not load");
+}
+
+/// Pixels in which nothing was drawn.
+fn holes(picture: &Picture) -> usize {
+    picture.pixels.iter().filter(|p| p[3] == 0).count()
+}
+
+#[test]
+fn land_is_the_same_a_million_kilometres_away() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    // Coarse pages start at every 32nd sector, so both places have to be alike in that.
+    let mut pictures = [Sector::ORIGIN, Sector::new(976_576, -976_576)].map(|middle| {
+        let folder = tempfile::tempdir().unwrap();
+        let land = cook_at(folder.path(), middle);
+        let from = Vec3::new(300.0, 520.0, 500.0);
+        let mut app = app(&gpu, land, middle, from, Vec3::new(-100.0, 100.0, -400.0));
+        settled(&mut app)
+    });
+    if let Ok(path) = std::env::var("AE_TEST_PICTURE") {
+        pictures[0].save(path).unwrap();
+    }
+    let there = pictures[1].pixels.split_off(0);
+    let different = pictures[0]
+        .pixels
+        .iter()
+        .zip(&there)
+        .filter(|(a, b)| a != b);
+    assert_eq!(different.count(), 0);
+    assert!(holes(&pictures[0]) < there.len() / 3);
+}
+
+#[test]
+fn there_are_no_holes_from_the_first_page_on() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let land = cook_at(folder.path(), Sector::ORIGIN);
+    let from = Vec3::new(-300.0, 900.0, 200.0);
+    // So steep that there is no sky in the picture.
+    let mut app = app(
+        &gpu,
+        land,
+        Sector::ORIGIN,
+        from,
+        Vec3::new(-250.0, 0.0, -100.0),
+    );
+    let (mut full, mut steps) = (false, 0);
+    for _ in 0..2_000 {
+        let holes = holes(&Picture::take(&mut app, SIZE));
+        assert!(
+            !full || holes == 0,
+            "{holes} holes after {steps} frames with land"
+        );
+        full |= holes == 0;
+        steps += u32::from(full);
+        if app.world().resource::<Terrain>().is_settled() {
+            assert!(steps > 3, "{steps}");
+            return;
+        }
+    }
+    panic!("the land does not load");
+}
+
+#[test]
+fn a_damaged_page_leaves_the_coarser_one() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let land = cook_at(folder.path(), Sector::ORIGIN);
+    std::fs::write(folder.path().join("2_0_0.land"), "damaged").unwrap();
+    let mut app = app(&gpu, land, Sector::ORIGIN, Vec3::Y * 700.0, Vec3::NEG_Z);
+    assert_eq!(holes(&settled(&mut app)), 0);
+}
+
+#[test]
+fn boxes_stand_on_the_ground_that_queries_give() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let land = cook_at(folder.path(), Sector::ORIGIN);
+    let ground = Hills.height(40.0 + 2560.0, 2560.0 - 60.0);
+    let target = Vec3::new(40.0, ground, -60.0);
+    let from = target + Vec3::new(0.0, 30.0, 1.0);
+    let mut app = app(&gpu, land, Sector::ORIGIN, from, target);
+    settled(&mut app);
+    let relief = app.world().resource::<Relief>();
+    let height = relief
+        .height(Position::new(Sector::ORIGIN, target))
+        .unwrap();
+    assert!((height - ground).abs() < 0.1, "{height} {ground}");
+
+    // A thin plate is seen when it is a little over the ground, and hidden when under it.
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let blue = scene.add_material(Material {
+        base_color: [0.0, 0.0, 1.0, 1.0],
+        ..Material::default()
+    });
+    let plate = Mesh::cuboid(Vec3::new(0.5, 0.02, 0.5), blue);
+    let plate = MeshInstance(scene.add_mesh(&plate).unwrap());
+    let plate = app.world_mut().spawn((plate, Transform::IDENTITY)).id();
+    for (over, is_seen) in [(0.6, true), (-0.6, false)] {
+        let mut place = app.world_mut().get_mut::<Transform>(plate).unwrap();
+        *place = Transform::at(target.with_y(height + over));
+        let [r, _, b, _] = settled(&mut app).at(SIZE[0] / 2, SIZE[1] / 2);
+        assert_eq!(b > r.saturating_add(40), is_seen, "{over}: {r} {b}");
+    }
+}

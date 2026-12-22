@@ -201,6 +201,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-terrain-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-terrain",
+ "astra-engine-client",
+ "bytemuck",
+ "tempfile",
+]
+
+[[package]]
 name = "ae-platform"
 version = "0.0.0"
 dependencies = [
