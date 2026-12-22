@@ -47,9 +47,10 @@ pub fn create(parent: &Path, name: &str, engine: Option<&Path>) -> Result<PathBu
         source("crates/astra-engine")?,
         source("crates/astra-engine-client")?,
     );
-    let (net, replication) = (
+    let (net, replication, status) = (
         source("gems/net/shared")?,
         source("gems/replication/shared")?,
+        source("gems/status/shared")?,
     );
     let dir = parent.join(name);
     // Fails if the folder exists, so nothing is ever overwritten.
@@ -62,7 +63,8 @@ pub fn create(parent: &Path, name: &str, engine: Option<&Path>) -> Result<PathBu
             .replace("{{engine}}", &server)
             .replace("{{engine-client}}", &client)
             .replace("{{net}}", &net)
-            .replace("{{replication}}", &replication);
+            .replace("{{replication}}", &replication)
+            .replace("{{status}}", &status);
         let folder = path.parent().expect("every file is inside the project");
         fs::create_dir_all(folder)
             .and_then(|()| fs::write(&path, text))

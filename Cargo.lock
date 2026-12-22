@@ -205,6 +205,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-status"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-net",
+ "astra-engine",
+]
+
+[[package]]
 name = "ae-gem-strategic-camera-client"
 version = "0.0.0"
 dependencies = [
@@ -4095,6 +4103,7 @@ version = "0.0.0"
 dependencies = [
  "ae-gem-net",
  "ae-gem-replication",
+ "ae-gem-status",
  "astra-engine",
  "skirmish-shared",
 ]
@@ -4255,6 +4264,7 @@ name = "stroll-server"
 version = "0.0.0"
 dependencies = [
  "ae-gem-net",
+ "ae-gem-status",
  "astra-engine",
  "stroll-shared",
 ]
@@ -4265,6 +4275,7 @@ version = "0.0.0"
 dependencies = [
  "ae-gem-net",
  "ae-gem-replication",
+ "ae-gem-status",
  "astra-engine",
  "serde",
 ]

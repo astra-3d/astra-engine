@@ -14,5 +14,6 @@ workspace = true
 [dependencies]
 ae-gem-net.workspace = true
 ae-gem-replication.workspace = true
+ae-gem-status.workspace = true
 astra-engine.workspace = true
 skirmish-shared.workspace = true

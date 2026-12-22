@@ -247,6 +247,10 @@ The workflow `Load` does the same on Linux, with 2% loss each way, on a shared m
 | 50 ms | BBR | 0 | 31.8 KB/s | 150 ms | 24 ms |
 | 100 ms | Cubic | 0 | 31.5 KB/s | 400 ms | 31 ms |
 | 100 ms | BBR | 0 | 31.5 KB/s | 150 ms | 25 ms |
+| 50 ms | Steady | 0 | 31.2 KB/s | 100 ms | 17 ms |
+| 100 ms | Steady | 0 | 31.7 KB/s | 150 ms | 19 ms |
+
+The last two rows are from a later run, after `Steady` had become the default. In one run before that, 1 of 500 players was missing from the start in both rows with BBR. Lost packets while connecting are the likely reason, but the logs do not prove it. Since connecting became more patient, there was one run, and nobody was missing.
 
 No tick was skipped. The slowest ticks took longer: the 99th percentile was 20 to 68 ms, and a tick has 50 ms. Before the server tick was made faster on the same day, the median was 45 to 70 ms and three of the four runs skipped ticks. The benchmark `server-tick` alone, without real connections, takes 6.3 ms in the median and 7.6 ms in the 99th percentile there; before, it took 21 and 26 ms. The runs get different machines, so small differences mean nothing. The target for `server-tick` needs a server with 8 cores of its own, which has not been measured.
 
@@ -259,6 +263,19 @@ cargo run --release -p stroll-client -- --delay 100 --loss 2
 Every five seconds it says how many ticks it is ahead and how large the largest correction was. There, it was 17 ticks ahead and needed none. With `stroll-server` and `--player` it works like the other sample. Characters walk through each other. The town consists of two regions, with a red line on the ground where they meet, and villagers who walk over it.
 
 `stroll-bots` are simulated players who go from world to world over real connections: a third to and fro over the border, a third through the gate for gold, and the others walk around. Measured on an Apple M4, on 2026-12-22, with 500 players on the same machine for 40 s at 60 ticks per second: 3,421 times through the gate and 356 times over the border, with up to 39 worlds. Nobody lost the connection, the character or any gold, and no tick was skipped. A region with 310 players took 1.5 ms in the median, and up to 6.2 ms in the 99th percentile, of 16.7 ms. At a gate, a player had no character for up to 150 ms. 99% of the ticks needed no correction, and the largest was 45 cm. The workflow `Load` does the same with a bad network.
+
+On Linux as above, with 2% loss and 150 players for 60 s, on 2026-12-22:
+
+| Delay each way | Through the gate | Over the border | Lost players or gold | Longest silence, median | Largest correction |
+|---|---|---|---|---|---|
+| 50 ms, before `Steady` | 1,269 | 159 | 0 | 100 ms | 91 cm |
+| 50 ms | 1,340 | 168 | 0 | 33 ms | 0 |
+| 100 ms, before `Steady` | 992 | 159 | 0 | 183 ms | 208 cm |
+| 100 ms | 1,216 | 159 | 0 | 33 ms | 0.1 cm |
+
+**Watching a server.** `gems/status` opens a small page. `/health` answers 200, or 503 when none of the worlds has done a tick for five seconds, so that a server that hangs can be started again. One world that hangs beside others that run does not count, because a new start would throw everyone out; `ae_last_tick_age_seconds` shows it. `/metrics` has numbers for Prometheus: worlds, players, skipped ticks, and how long ticks take. Worlds of one kind are counted together, so rooms that come and go do not make the list longer.
+
+It is off until a server asks for it, and has no password, so it belongs on a private address. One thread answers one request at a time and waits at most a second for each. `cargo bench -p ae-gem-status --bench status`: 65 ns more per tick on an Apple M4. The servers of both samples, and those that `ae new` makes, take `--status 127.0.0.1:9100`.
 
 **Stopping.** `StopGem` ends a server after the current tick on Ctrl+C or `SIGTERM`, and its clients are told. With several worlds, `StopSignal` and `Worlds::close_all` do that. Asked a second time, the process ends at once.
 
@@ -405,6 +422,6 @@ Today the editor is a window that lists the project's gems.
 ## Tests of the whole
 
 - `crates/astra-engine/tests/outside.rs` builds `tests/outside`, a project that is not in the workspace, with and without an engine gem, and searches the binaries for its name.
-- `crates/ae-cli/tests/new.rs` creates a project with `ae new`, runs its tests and starts its server.
+- `crates/ae-cli/tests/new.rs` creates a project with `ae new`, runs its tests and starts its server. The project is online from the start: a server, a client that can also play alone, and characters that react at once.
 
 Both keep their builds in `target/tmp`, so only the first run is slow.

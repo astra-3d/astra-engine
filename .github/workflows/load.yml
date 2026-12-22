@@ -71,10 +71,12 @@ jobs:
         run: sudo tc qdisc add dev lo root netem delay ${{ matrix.each_way }}ms loss 2% limit 200000
       - name: Play
         run: |
-          target/release/stroll-server > server.log &
+          target/release/stroll-server --status 127.0.0.1:9100 > server.log &
           server=$!
           sleep 2
           target/release/stroll-bots --players "$MOVING" --seconds 60 || result=$?
+          curl --fail --silent --max-time 10 http://127.0.0.1:9100/health || result=$?
+          curl --fail --silent --max-time 10 http://127.0.0.1:9100/metrics || result=$?
           kill $server
           wait $server || true
           grep ticks server.log | tail -n 8

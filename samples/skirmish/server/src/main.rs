@@ -6,13 +6,15 @@
 //! ```
 //!
 //! It writes its certificate to `skirmish-certificate.der`, which clients need. Every five
-//! seconds it says how it is doing.
+//! seconds it says how it is doing. With `--status 127.0.0.1:9100`, programs can ask for that
+//! at `/health` and `/metrics`.
 
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use ae_gem_net::{Certificate, Congestion, Host, HostConfig, PlayerId, StopGem};
 use ae_gem_replication::Player;
+use ae_gem_status::{StatusGem, StatusPage};
 use astra_engine::prelude::*;
 use skirmish_shared::{CERTIFICATE, RulesGem, SERVER_NAME, app, argument, protocol};
 
@@ -47,6 +49,11 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         .add_gem(StopGem)
         .insert_resource(link)
         .add_systems(FixedUpdate, report);
+    let status = argument("--status", String::new())?;
+    if !status.is_empty() {
+        let page = StatusPage::listen(status.parse()?)?;
+        app.add_gem(StatusGem { page, kind: "land" });
+    }
     let exit = app.run();
     drop(host);
     Ok(exit)

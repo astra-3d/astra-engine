@@ -13,5 +13,6 @@ workspace = true
 
 [dependencies]
 ae-gem-net.workspace = true
+ae-gem-status.workspace = true
 astra-engine.workspace = true
 stroll-shared.workspace = true

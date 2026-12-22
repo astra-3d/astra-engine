@@ -7,6 +7,7 @@ use ae_gem_replication::{
     Area, Body, Crossed, Drive, DrivenBy, Leaving, Map, Player, Preset, Presets, Refused, Region,
     Replicate, Replicated, ReplicationGem, ReplicationSet, Roams, Viewpoint,
 };
+use ae_gem_status::{StatusGem, StatusPage};
 use astra_engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -198,14 +199,18 @@ pub fn protocol() -> Protocol {
 /// # Panics
 ///
 /// If the gems do not fit together.
-pub fn worlds(link: ServerLink) -> Worlds {
-    let build = |place, region: Option<(Map, Area)>| {
+pub fn worlds(link: ServerLink, status: Option<StatusPage>) -> Worlds {
+    let build = |kind, place, region: Option<(Map, Area)>| {
+        let status = status.clone();
         move || {
             let area = region.as_ref().map(|(_, area)| *area);
             let mut app = app();
             app.add_gem(RulesGem { place, area });
             if let Some((map, area)) = &region {
                 app.insert_resource(Region::new(map, *area));
+            }
+            if let Some(page) = status.clone() {
+                app.add_gem(StatusGem { page, kind });
             }
             app
         }
@@ -215,9 +220,17 @@ pub fn worlds(link: ServerLink) -> Worlds {
     let (west, east) = Area::EVERYWHERE.cut_x(border);
     let mut worlds = Worlds::new(link);
     worlds
-        .kind("town", 1_000, build(Place::Town, Some((map.clone(), west))))
-        .kind("town, east", 1_000, build(Place::Town, Some((map, east))))
-        .kind("room", 4, build(Place::Room, None));
+        .kind(
+            "town",
+            1_000,
+            build("town", Place::Town, Some((map.clone(), west))),
+        )
+        .kind(
+            "town, east",
+            1_000,
+            build("town, east", Place::Town, Some((map, east))),
+        )
+        .kind("room", 4, build("room", Place::Room, None));
     let town = worlds.open("town").expect("the gems fit together");
     worlds.open("town, east").expect("the gems fit together");
     worlds.entry(move |_, _| Some(town));
@@ -496,7 +509,7 @@ mod tests {
             client.insert_resource(network.connect(PlayerId(1)));
             Self {
                 network,
-                worlds: worlds(link),
+                worlds: worlds(link, None),
                 client,
             }
         }

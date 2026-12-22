@@ -25,6 +25,8 @@ cargo run -p {{name}}-client -- --connect 127.0.0.1:7777 --player 2
 
 W, A, S and D walk.
 
+With `--status 127.0.0.1:9100`, the server answers at `http://127.0.0.1:9100/health` whether it is running well, and at `/metrics` with numbers for Prometheus. Keep that address private.
+
 **Before strangers play:** the server believes everyone who they say they are. The place to change that is marked with `TODO` in `server/src/main.rs`.
 
 To change systems while the game runs, install Dioxus' tool once with `cargo install dioxus-cli --version 0.8.0-alpha.4 --locked`, and start the client with it:

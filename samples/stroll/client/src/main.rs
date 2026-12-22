@@ -44,7 +44,7 @@ fn rehearse(delay: Duration, loss: f32) -> ClientLink {
     network.set_step(tick);
     let client = network.connect(PlayerId(1));
     std::thread::spawn(move || {
-        let mut worlds = worlds(link);
+        let mut worlds = worlds(link, None);
         let start = Instant::now();
         for i in 1..=u32::MAX {
             worlds.step(tick);

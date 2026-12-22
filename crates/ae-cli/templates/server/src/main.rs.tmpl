@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 
 use ae_gem_net::{Certificate, Host, HostConfig, PlayerId, StopGem};
+use ae_gem_status::{StatusGem, StatusPage};
 use astra_engine::prelude::*;
 use {{ident}}_shared::{CERTIFICATE, RulesGem, SERVER_NAME, app, argument, protocol};
 
@@ -25,6 +26,10 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     log::info!(address = %host.address(), "waiting for players");
     let mut app = app();
     app.add_gem(RulesGem).add_gem(StopGem).insert_resource(link);
+    if let Some(address) = argument("--status")? {
+        let page = StatusPage::listen(address)?;
+        app.add_gem(StatusGem { page, kind: "world" });
+    }
     let exit = app.run();
     // Tells the players.
     drop(host);
