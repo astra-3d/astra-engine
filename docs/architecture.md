@@ -187,7 +187,18 @@ cargo run --release -p skirmish-client -- --player 2
 cargo run --release -p skirmish-bots -- --players 500
 ```
 
-Measured on an Apple M4, on 2026-12-22, over QUIC on one machine, with 12,500 units and 500 players, who ran on the same machine: the tick of the server took 8.7 ms in the median and up to 14 ms in the 99th percentile, no tick was dropped, and each player got 31.8 KB/s with all headers. Nobody lost the connection. The workflow `Load` does the same on Linux, with delay and loss.
+Measured on an Apple M4, on 2026-12-22, over QUIC on one machine, with 12,500 units and 500 players, who ran on the same machine: the tick of the server took 8.7 ms in the median and up to 14 ms in the 99th percentile, no tick was dropped, and each player got 31.8 KB/s with all headers. Nobody lost the connection.
+
+The workflow `Load` does the same on Linux, with 2% loss each way, on a shared machine with 4 cores that also runs the players. On 2026-12-22, for 60 s each:
+
+| Delay each way | Congestion | Lost connections | Received by each | Longest silence, 99% | Tick, median |
+|---|---|---|---|---|---|
+| 50 ms | Cubic | 0 | 28.4 KB/s | 200 ms | 57 ms |
+| 50 ms | BBR | 0 | 27.7 KB/s | 200 ms | 58 ms |
+| 100 ms | Cubic | 0 | 31.1 KB/s | 350 ms | 45 ms |
+| 100 ms | BBR | 0 | 23.4 KB/s | 250 ms | 67 ms |
+
+The connections hold, but this machine is too small for the server and 500 players at once: in three of four runs it skipped ticks, which is also why less arrived. The target for `server-tick` needs a server with 8 cores of its own, which has not been measured.
 
 One `Host` serves one world for now. Moving clients between regions follows.
 

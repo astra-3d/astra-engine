@@ -48,3 +48,16 @@ jobs:
           target/release/skirmish-bots --players "$PLAYERS" --seconds 60 ${{ matrix.congestion }}
           kill $server
           tc -s qdisc show dev lo
+
+  # The same work without players and packets beside it.
+  tick:
+    name: Server tick alone
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: lscpu
+      - run: THREADS=$(nproc) cargo bench -p ae-gem-replication --bench server-tick

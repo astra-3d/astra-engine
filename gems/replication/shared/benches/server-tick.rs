@@ -23,6 +23,7 @@ const RADIUS: f32 = 512.0;
 /// The size of a square with 1,000 entities in every circle of that radius.
 const SIDE: f32 = 2_870.0;
 const SPEED: f32 = 5.0;
+/// Threads, unless `THREADS` says another number.
 const THREADS: usize = 8;
 const TICKS: usize = 600;
 
@@ -68,7 +69,8 @@ fn middle() -> Position {
 }
 
 fn main() {
-    ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(THREADS).build());
+    let threads = std::env::var("THREADS").map_or(THREADS, |n| n.parse().expect("a number"));
+    ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(threads).build());
     let (mut network, link) = Rehearsal::new(Conditions {
         delay: 1,
         jitter: 0,
@@ -157,7 +159,7 @@ fn main() {
     }
 
     let delta = server.world().resource::<TickTime>().delta;
-    println!("{ENTITIES} moving entities, {CLIENTS} clients, {THREADS} threads");
+    println!("{ENTITIES} moving entities, {CLIENTS} clients, {threads} threads");
     report("while all join", &mut joining);
     report("after that", &mut steady);
     let rate = |from: Traffic, to: Traffic, ticks: usize| {
