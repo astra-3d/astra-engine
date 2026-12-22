@@ -1,6 +1,6 @@
 # Architecture
 
-How the engine is built today. `PROJECT.md` has the goals and what is planned; this file describes what exists. M0 is done and M1 is in progress.
+How the engine is built today. `PROJECT.md` has the goals and what is planned; this file describes what exists. M0 is done; M1 is built and waits for checks on real Windows and Linux machines.
 
 ## Crates
 
