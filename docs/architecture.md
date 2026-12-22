@@ -1,0 +1,90 @@
+# Architecture
+
+How the engine is built today. `PROJECT.md` has the goals and what is planned; this file describes what exists, as of M0.
+
+## Crates
+
+| Layer | Crate | Owns | On a server |
+|---|---|---|---|
+| 1 | `ae-core` | Tick clock, logging | yes |
+| 2 | `ae-ecs` | The choice and version of `bevy_ecs`, re-exported | yes |
+| 3 | `ae-app` | `App`, the `Gem` contract, schedules, headless runner, time per gem | yes |
+| 6 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
+| 7 | `astra-engine` | Facade: what games and gems depend on | yes |
+| 8 | `ae-cli` | The `ae` command | no |
+| 8 | `ae-editor` | The editor library, built with Astra | no |
+
+Layers 4 and 5 are planned and have no crates yet. `crates/astra-engine/tests/layering.rs` enforces the table:
+
+- A crate depends only on lower layers, and never on a gem.
+- A gem depends on the facade and on other gems, like a gem from outside. This is why the facade cannot re-export gems.
+- Nothing that a server may contain pulls in graphics, windows, audio or the GUI, on any system.
+
+Tests, examples and benchmarks may use any layer. Change the test and this table together.
+
+## Application
+
+An `App` is one ECS world, its schedules and the gems both came from.
+
+1. `add_gem` collects gems.
+2. `build` sorts them, requirements first and otherwise by type path, so the order of adding never matters. Everything wrong is reported at once: missing, duplicate and circular requirements.
+3. Each gem's `build` adds systems and resources.
+4. `Startup` runs once, then `FixedUpdate` every tick.
+
+`run` follows real time and `run_ticks` goes as fast as possible, for tests. After a stall, `run` catches up at most 5 ticks and counts the rest as dropped; otherwise a slow server would fall further behind with each step.
+
+### One application per region
+
+From M3 a process hosts many regions. Each will be an `App` of its own, built from the same gems, and a test already runs two on different threads. For gems this means:
+
+- `Gem::build` can run more than once in a process.
+- State belongs in the world, never in a `static` or in the gem.
+- An `Entity` means nothing in another world.
+
+### Systems run in turn
+
+`App` gives every schedule Bevy's single-threaded executor. Measured with `cargo bench -p ae-app` on an Apple M4, on 2026-12-22, with eight small systems that never conflict (the best case for threads):
+
+| One world | In turn | In turn, gems timed | On threads |
+|---|---|---|---|
+| 10 entities | 0.35 µs | 0.59 µs | 8.43 µs |
+| 1,000 | 6.21 µs | 6.37 µs | 14.68 µs |
+| 10,000 | 57.98 µs | 58.25 µs | 41.31 µs |
+| 100,000 | 572.33 µs | 573.88 µs | 154.49 µs |
+
+| Many worlds | In turn | Side by side on threads |
+|---|---|---|
+| 64 × 160 entities | 90.14 µs | 48.66 µs |
+| 256 × 40 | 170.78 µs | 70.23 µs |
+| 16 × 5,000 | 472.62 µs | 141.10 µs |
+
+So parallelism comes from running regions side by side, and within a heavy system from `par_iter`. The cost is a single large world: from about 10,000 entities on, threads would win. If a real workload misses its budget for this reason, let the application choose the executor per schedule. Gems never choose.
+
+### Time per gem
+
+`App` notes which systems each gem adds and, before the first run, wraps them in a timer with Bevy's `AdapterSystem`. `GemTimes` holds the totals. Timing is on in debug builds and whenever a gem asks for it, such as `ae-gem-diagnostics`; when off, nothing is wrapped.
+
+- Applying commands, run conditions and observers are not counted.
+- Wrapping after a schedule has run would lose the record of what a system accesses. `App::build` is the only place that does it.
+- It uses public but little documented parts of Bevy's schedule graph. Check `gem_time.rs` first when upgrading Bevy.
+
+### Allocations
+
+After warm-up, a steady tick allocates and reallocates nothing, with or without timing; `crates/ae-app/tests/allocations.rs` checks it with commands, component changes and spawning. Handing work to threads does allocate, per task and never per entity.
+
+## Bevy's derives
+
+`#[derive(Component)]` and its relatives refer to a module named `bevy_ecs`. The preludes bring it into scope, so a crate that depends only on `astra-engine` can use them after `use astra_engine::prelude::*;`. `tests/outside` proves it.
+
+## Editor and Astra
+
+`ae-editor` depends on [Astra](https://github.com/astra-3d/astra-gui) by git, on its main branch, as Astra Terrain does. `Cargo.lock` holds the commit and `cargo update -p astra` moves it. Both projects must use the same `wgpu`, now 31.0.1, because they will share a device; a CI job builds the editor against the newest Astra to find a mismatch early.
+
+Today the editor is a window that lists the project's gems.
+
+## Tests of the whole
+
+- `crates/astra-engine/tests/outside.rs` builds `tests/outside`, a project that is not in the workspace, with and without an engine gem, and searches the binaries for its name.
+- `crates/ae-cli/tests/new.rs` creates a project with `ae new`, runs its tests and starts its server.
+
+Both keep their builds in `target/tmp`, so only the first run is slow.

@@ -4,7 +4,7 @@ Astra Engine is a 3D game engine in pure Rust for large, persistent, online worl
 
 It is a separate project from the games made with it. Nothing in this repository may know about a particular game.
 
-**Status:** planning. There is no code yet. Every number in this document is a target until a benchmark in this repository measures it.
+**Status:** M0, headless foundations. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
 
 ## Contents
 
@@ -82,7 +82,7 @@ The prefix is `ae-` because the Astra GUI framework already uses `astra-core`, `
 The engine uses `bevy_ecs` on its own, without the rest of Bevy, re-exported through `ae-ecs`.
 
 - It provides fast archetype storage, parallel scheduling, change detection, relationships and reflection. Writing an equivalent would delay everything that makes this engine different.
-- Checked on 2026-12-22: version 0.20.1, MIT or Apache-2.0. With default features off and multithreading on, it resolves to fewer than 70 packages, none of them Bevy's renderer or application layer.
+- Checked on 2026-12-22: version 0.20.1, MIT or Apache-2.0. With the features `std`, `multi_threaded` and `debug` it resolves to 64 packages, none of them Bevy's renderer or application layer. Its reflection is a feature of its own, to be turned on when scenes or the editor need it.
 - The cost is that Bevy makes breaking releases regularly. The version is pinned, upgraded deliberately, and never during a milestone.
 - Gameplay code imports from `ae-ecs`, so most upgrades stay in one crate. This is not a full abstraction: the query and system API is Bevy's.
 
@@ -191,6 +191,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 
 | Gem | Provides | Milestone |
 |---|---|---|
+| `diagnostics` | Logs tick times and time per gem | M0 |
 | `terrain` | Height-field terrain, material layers from masks, holes, import from Astra Terrain | M2 |
 | `net` | QUIC transport, sessions, channels, protocol versions | M3 |
 | `replication` | Entity replication, areas of interest, interpolation, prediction | M3 |
@@ -412,7 +413,7 @@ Astra and the engine share one GPU device, so they must use the same `wgpu` vers
 
 | Command | Purpose |
 |---|---|
-| `ae new` | Create a project with client, server and shared crates |
+| `ae new` | Create a project with server and shared crates; the client crate joins in M1 |
 | `ae run` | Build and run the client, the server or both |
 | `ae cook` | Compile assets |
 | `ae gem` | Create and check gems |
@@ -450,7 +451,7 @@ All of these are targets. None has been measured.
 
 1. **A benchmark comes with the feature**, in the same milestone.
 2. **Regressions fail.** `ae bench` compares with a stored baseline on a fixed machine. Shared CI runners are too variable for timing, so they check counts instead: draws, uploads, allocations and bytes sent.
-3. **No allocation in a steady frame or tick.** A test counts them.
+3. **No allocation in a steady frame or tick.** After warm-up, a tick of one world allocates and reallocates nothing, and a test counts it. Handing work to threads may allocate per task, never per entity.
 4. **Profiling is always available** in development builds, on the CPU and GPU, per gem.
 5. **Optimise what the profiler shows.** A change made for speed records the before and after figures.
 
@@ -540,6 +541,12 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Generated land is stored, not regenerated on clients | Platforms can differ, and old land must not change |
 | 2026-12-22 | Proposed | The editor is a library built with Astra | It knows the project's types, and it proves Astra |
 | 2026-12-22 | Proposed | No web target | A second renderer and transport would be needed |
+| 2026-12-22 | Required | The editor uses `astra-gui` by git from its main branch, as Astra Terrain does | One GUI for all Astra projects; `Cargo.lock` keeps builds repeatable |
+| 2026-12-22 | Proposed | Schedules run systems in turn; parallelism comes from regions side by side and `par_iter` | For small worlds threads cost more than they save, and they allocate every tick. Figures in `docs/architecture.md`. A single world of 10,000 entities or more pays for it, so this is reviewed with the first real workload |
+| 2026-12-22 | Proposed | One `App` per region, built from the same gems | Gems keep ordinary access to their world, and nothing has to change in them for M3 |
+| 2026-12-22 | Proposed | Time per gem by wrapping its systems with Bevy's `AdapterSystem` | No unsafe code and nothing for the author to do; 0.2 µs per tick for eight systems, nothing when off |
+| 2026-12-22 | Proposed | A small window in `ae-editor` from M0, editing still in M8 | Finds out early if the engine and Astra stop fitting together |
+| 2026-12-22 | Proposed | `tracing` and `tracing-subscriber` for logs, `bevy_tasks` for the thread pool, `serde_json`, `tempfile` and `stats_alloc` in tests | Structured logs are part of the headless runner; Bevy's `par_iter` needs its own pool |
 
 ## Open items
 
@@ -553,5 +560,6 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 
 - **Drawing Astra over a game.** Astra's renderer accepts an outside device and target, but its pass always clears the target first. The `ui` gem needs an option to keep the existing picture. This is a small change in Astra, needed by M7.
 - **Astra Terrain as a library.** It is an application today. Using its nodes to generate land on a server would need its evaluation split into a crate without a window. Decide before M6.
+- **Panics in a region.** Many regions in one process mean that a panic in one could stop all. Decide in M3 how a region fails alone.
 - **Hot patching.** Test `subsecond` with gameplay in separate crates, given that it patches only the main one.
 - **Shader modules.** WGSL has no imports of its own. Choose a way to share code between gems' shaders in M1.
