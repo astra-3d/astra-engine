@@ -134,9 +134,21 @@ pub fn confirm(world: &mut World) {
     });
 }
 
+/// The highest tick that counts. After it there is room, so that nobody who calculates with
+/// ticks has to think of the end. At 60 ticks per second it comes after two years.
+const LAST_TICK: u32 = u32::MAX - (1 << 24);
+
+fn read_tick(from: &mut Reader) -> Read<u32> {
+    let tick = u32::from_le_bytes(from.bytes()?);
+    if tick > LAST_TICK {
+        return Err(Damaged);
+    }
+    Ok(tick)
+}
+
 fn message(world: &mut World, registry: &Registry, known: &mut Known, bytes: &[u8]) -> Read<()> {
     let mut from = Reader(bytes);
-    let tick = u32::from_le_bytes(from.bytes()?);
+    let tick = read_tick(&mut from)?;
     while !from.is_empty() {
         entry(world, registry, known, &mut from, tick)?;
     }
@@ -187,7 +199,7 @@ fn datagram(
 ) -> Read<()> {
     let mut from = Reader(bytes);
     let number = u32::from_le_bytes(from.bytes()?);
-    let tick = u32::from_le_bytes(from.bytes()?);
+    let tick = read_tick(&mut from)?;
     if !client.note(number) {
         return Ok(());
     }

@@ -206,6 +206,8 @@ In tests with 80 to 100 ms each way and 2% loss, a character moves in the tick o
 
 With 2% loss, 100 to 200 ms each way and a quarter of the usual budget, a walking unit stops in fewer than 1% of the ticks, and what is near is shown 6 ticks behind the server, of which 3 are the network. Commands take effect as late as that too; what a player moves directly is predicted.
 
+**Damaged data.** In `tests/damage.rs` of the replication gem, someone sits between clients and the server during a game and changes what they send: flipped bits, cut or repeated parts, impossible numbers, and pieces of other messages. Nobody may crash, and a player beside them must not notice. The usual run takes a few seconds. `SEED=7 ROUNDS=100000 cargo test --release -p ae-gem-replication --test damage` looks further. On 2026-12-22, eight runs of 25,000 rounds in each direction found that a client calculated wrongly with impossible tick numbers, which are refused now, and nothing on the server. QUIC itself and what a game does with its own commands are not part of this.
+
 **The sample `samples/skirmish`** has a server, a client and simulated players around shared rules. Each player has five units and sends them around, between others that wander.
 
 ```sh
