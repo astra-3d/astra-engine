@@ -13,6 +13,9 @@
 //! cargo run --release -p stroll-client -- --player 2
 //! ```
 //!
+//! The gold gate leads to a room of your own, or of up to four players, and back. Gold that
+//! you find there comes along, and is stacked over your head.
+//!
 //! W, A, S and D walk, Space jumps, and holding the right mouse button looks around.
 
 use std::net::SocketAddr;
@@ -23,30 +26,25 @@ use ae_gem_replication::{Driven, Pilot, ReplicationSet};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Picture, SceneGem};
 use stroll_shared::{
-    CERTIFICATE, EDGE, PILLAR, Person, RulesGem, SERVER_NAME, Walker, app, argument, pillars,
-    protocol,
+    CERTIFICATE, GATE, Gold, PILLAR, Person, Place, SERVER_NAME, Shown, Walker, app, argument,
+    protocol, worlds,
 };
 
 /// Runs a server in this program, behind a bad network.
 fn rehearse(delay: Duration, loss: f32) -> ClientLink {
-    let mut server = app();
-    server.add_gem(RulesGem);
-    let tick = server.world().resource::<TickTime>().delta;
+    let tick = app().world().resource::<TickTime>().delta;
     let (mut network, link) = Rehearsal::new(Conditions {
         delay: (delay.as_secs_f32() / tick.as_secs_f32()).round() as u32,
         jitter: 1,
         loss,
     });
     network.set_step(tick);
-    server.insert_resource(link);
     let client = network.connect(PlayerId(1));
     std::thread::spawn(move || {
+        let mut worlds = worlds(link);
         let start = Instant::now();
-        for i in 1.. {
-            if let Err(errors) = server.run_ticks(1) {
-                log::error!(%errors, "the server has stopped");
-                return;
-            }
+        for i in 1..=u32::MAX {
+            worlds.step(tick);
             network.step();
             std::thread::sleep((tick * i).saturating_sub(start.elapsed()));
         }
@@ -70,7 +68,27 @@ fn connect() -> Result<ClientLink, Box<dyn std::error::Error>> {
 }
 
 #[derive(Resource)]
-struct Looks(Vec<MeshId>);
+struct Looks {
+    people: Vec<MeshId>,
+    /// Squares of the ground, of the town and of a room.
+    grounds: [[MeshId; 2]; 2],
+    pillar: MeshId,
+    gate: MeshId,
+    gold: MeshId,
+}
+
+/// Part of the world that is not from the server.
+#[derive(Component)]
+struct Scenery;
+
+/// A piece of gold over the head of someone.
+#[derive(Component)]
+struct Carried {
+    by: Entity,
+    number: u32,
+}
+
+const SQUARE: f32 = 4.0;
 
 /// Where the player looks, in radians.
 #[derive(Resource)]
@@ -87,46 +105,110 @@ fn set_the_scene(mut commands: Commands, mut scene: ResMut<Scene>) -> Result {
         })
     };
     let grass = [[0.15, 0.20, 0.08], [0.12, 0.17, 0.065]].map(&mut material);
+    let tiles = [[0.20, 0.13, 0.10], [0.15, 0.09, 0.07]].map(&mut material);
     let stone = material([0.40, 0.38, 0.35]);
+    let yellow = material([1.0, 0.65, 0.05]);
     let clothes = [
-        [0.90, 0.60, 0.05],
+        [0.55, 0.55, 0.60],
         [0.70, 0.06, 0.05],
         [0.05, 0.20, 0.75],
         [0.45, 0.05, 0.60],
         [0.02, 0.50, 0.55],
     ]
     .map(&mut material);
-    const SQUARE: f32 = 4.0;
-    let size = Vec3::new(SQUARE, 1.0, SQUARE);
-    let ground = [
-        scene.add_mesh(&Mesh::cuboid(size, grass[0]))?,
-        scene.add_mesh(&Mesh::cuboid(size, grass[1]))?,
+    let mut cuboid =
+        |x, y, z, material| scene.add_mesh(&Mesh::cuboid(Vec3::new(x, y, z), material));
+    let mut square = |material| cuboid(SQUARE, 1.0, SQUARE, material);
+    let grounds = [
+        [square(grass[0])?, square(grass[1])?],
+        [square(tiles[0])?, square(tiles[1])?],
     ];
-    let half = (EDGE / SQUARE).ceil() as i32;
-    for (x, z) in (-half..half).flat_map(|x| (-half..half).map(move |z| (x, z))) {
-        let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * SQUARE;
-        let kind = ground[(x + z).rem_euclid(2) as usize];
-        // The mesh of a person has its middle at the feet, so the ground is lower.
-        commands.spawn((MeshInstance(kind), Transform::at(middle - Vec3::Y * 1.4)));
-    }
-    let pillar = scene.add_mesh(&Mesh::cuboid(Vec3::new(PILLAR, 6.0, PILLAR), stone))?;
-    for [x, z] in pillars() {
-        commands.spawn((MeshInstance(pillar), Transform::at(Vec3::new(x, 2.1, z))));
-    }
-    let person = |material| scene.add_mesh(&Mesh::cuboid(Vec3::new(0.8, 1.8, 0.5), material));
-    commands.insert_resource(Looks(
-        clothes.into_iter().map(person).collect::<Result<_, _>>()?,
-    ));
+    let people = clothes.map(|material| cuboid(0.8, 1.8, 0.5, material));
+    commands.insert_resource(Looks {
+        people: people.into_iter().collect::<Result<_, _>>()?,
+        grounds,
+        pillar: cuboid(PILLAR, 6.0, PILLAR, stone)?,
+        gate: cuboid(GATE * 2.0, 0.1, GATE * 2.0, yellow)?,
+        gold: cuboid(0.35, 0.35, 0.35, yellow)?,
+    });
     // It moves with the ticks, like the character, so both are drawn at the same time.
     commands.spawn((Camera::default(), Transform::IDENTITY, Smooth::default()));
     Ok(())
 }
 
-fn dress(mut commands: Commands, looks: Res<Looks>, new: Query<(Entity, &Person), Added<Person>>) {
-    for (entity, person) in &new {
-        let look = looks.0[person.0 as usize % looks.0.len()];
+/// The mesh of a person has its middle at the feet, so the ground is lower by this.
+const FEET: f32 = 0.9;
+
+/// Builds what is around the player anew in each world.
+fn build_the_place(
+    mut commands: Commands,
+    looks: Res<Looks>,
+    new: Query<&Place, Added<Place>>,
+    old: Query<Entity, With<Scenery>>,
+) {
+    let Some(&place) = new.iter().next() else {
+        return;
+    };
+    old.iter().for_each(|old| commands.entity(old).despawn());
+    let half = (place.edge() / SQUARE).ceil() as i32;
+    let ground = looks.grounds[place as usize];
+    for (x, z) in (-half..half).flat_map(|x| (-half..half).map(move |z| (x, z))) {
+        let middle = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5) * SQUARE;
+        let square = ground[(x + z).rem_euclid(2) as usize];
+        let at = Transform::at(middle - Vec3::Y * (FEET + 0.5));
+        commands.spawn((Scenery, MeshInstance(square), at));
+    }
+    for [x, z] in place.pillars() {
+        let at = Transform::at(Vec3::new(x, 3.0 - FEET, z));
+        commands.spawn((Scenery, MeshInstance(looks.pillar), at));
+    }
+    let at = Transform::at(place.gate() - Vec3::Y * (FEET - 0.05));
+    commands.spawn((Scenery, MeshInstance(looks.gate), at));
+}
+
+fn dress(
+    mut commands: Commands,
+    looks: Res<Looks>,
+    people: Query<(Entity, &Person), Added<Person>>,
+    gold: Query<Entity, Added<Gold>>,
+) {
+    for (entity, person) in &people {
+        let look = looks.people[person.0 as usize % looks.people.len()];
         let look = (MeshInstance(look), Smooth::default());
         commands.entity(entity).insert(look);
+    }
+    for entity in &gold {
+        commands.entity(entity).insert(MeshInstance(looks.gold));
+    }
+}
+
+/// Stacks the gold of each player over their head.
+fn stack(
+    mut commands: Commands,
+    looks: Res<Looks>,
+    people: Query<(Entity, &Shown, &Sector, &Transform), Without<Carried>>,
+    mut carried: Query<(Entity, &Carried, &mut Sector, &mut Transform)>,
+) {
+    let place = |number: u32, body: &Transform| {
+        Transform::at(body.translation + Vec3::Y * (1.3 + number as f32 * 0.4))
+    };
+    for (entity, piece, mut sector, mut transform) in &mut carried {
+        match people.get(piece.by) {
+            Ok((_, _, at, body)) => (*sector, *transform) = (*at, place(piece.number, body)),
+            Err(_) => commands.entity(entity).despawn(),
+        }
+    }
+    for (by, shown, sector, body) in &people {
+        // More would be hard to count.
+        let most = shown.0.min(30);
+        let there = carried
+            .iter()
+            .filter(|(_, piece, ..)| piece.by == by)
+            .count() as u32;
+        for number in there..most {
+            let look = (MeshInstance(looks.gold), Smooth::default());
+            commands.spawn((Carried { by, number }, look, *sector, place(number, body)));
+        }
     }
 }
 
@@ -196,7 +278,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         .add_systems(Startup, set_the_scene)
         .add_systems(
             FixedUpdate,
-            (dress, follow, report).chain().after(ReplicationSet::Drive),
+            (build_the_place, dress, stack, follow, report)
+                .chain()
+                .after(ReplicationSet::Drive),
         );
     let picture: String = argument("--screenshot", String::new())?;
     if picture.is_empty() {
@@ -204,15 +288,24 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             .add_systems(Update, control);
         return Ok(app.run());
     }
-    // Without a window: walks for a few seconds and saves what it sees.
+    // Without a window: walks for a few seconds, through the gate and to the gold.
+    let seconds = argument("--seconds", 6.0)?;
     app.add_gem(SceneGem);
     Picture::set_up(&mut app, &Gpu::headless()?);
     app.run_ticks(1)?;
     let start = Instant::now();
     let mut last = start;
-    while start.elapsed() < Duration::from_secs(6) {
-        let mut pilot = app.world_mut().resource_mut::<Pilot<Walker>>();
-        pilot.input.walk(0.3, -1.0);
+    while start.elapsed() < Duration::from_secs_f32(seconds) {
+        let world = app.world_mut();
+        let gold = world
+            .query_filtered::<&Transform, With<Gold>>()
+            .iter(world)
+            .next();
+        let to = gold.map_or(Place::Town.gate(), |gold| gold.translation);
+        let mut pilot = world.resource_mut::<Pilot<Walker>>();
+        let way = to - (pilot.body().position - Position::default());
+        let way = way.normalize_or_zero();
+        pilot.input.walk(way.x, way.z);
         std::thread::sleep(Duration::from_millis(8));
         app.frame(last.elapsed());
         last = Instant::now();

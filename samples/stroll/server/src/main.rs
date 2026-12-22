@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 use ae_gem_net::{Certificate, Host, HostConfig, PlayerId};
 use astra_engine::prelude::*;
-use stroll_shared::{CERTIFICATE, RulesGem, SERVER_NAME, app, argument, protocol};
+use stroll_shared::{CERTIFICATE, SERVER_NAME, argument, protocol, worlds};
 
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     log::init();
@@ -28,7 +28,8 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     });
     let (host, link) = Host::start(config)?;
     log::info!(address = %host.address(), "waiting for players");
-    let exit = app().add_gem(RulesGem).insert_resource(link).run();
+    // The town never closes, and rooms come and go.
+    worlds(link).run(|_| {});
     drop(host);
-    Ok(exit)
+    Ok(AppExit::ERROR)
 }

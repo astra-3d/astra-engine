@@ -228,7 +228,7 @@ The workflow `Load` does the same on Linux, with 2% loss each way, on a shared m
 
 No tick was skipped. The slowest ticks took longer: the 99th percentile was 20 to 68 ms, and a tick has 50 ms. Before the server tick was made faster on the same day, the median was 45 to 70 ms and three of the four runs skipped ticks. The benchmark `server-tick` alone, without real connections, takes 6.3 ms in the median and 7.6 ms in the 99th percentile there; before, it took 21 and 26 ms. The runs get different machines, so small differences mean nothing. The target for `server-tick` needs a server with 8 cores of its own, which has not been measured.
 
-**The sample `samples/stroll`** is about prediction: characters that walk, jump and run into pillars at 60 ticks per second. The client can run a server of its own behind a pretended network, here with 100 ms each way and 2% loss:
+**The sample `samples/stroll`** is about prediction and many worlds: characters that walk, jump and run into pillars at 60 ticks per second. A gate in the town leads to a room for up to four players, and back. Gold that they find there comes along. The client can run a server of its own behind a pretended network, here with 100 ms each way and 2% loss:
 
 ```sh
 cargo run --release -p stroll-client -- --delay 100 --loss 2
