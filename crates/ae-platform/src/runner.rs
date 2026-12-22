@@ -55,6 +55,7 @@ pub struct MainWindow {
     window: Arc<Window>,
     size: [u32; 2],
     presented: bool,
+    presented_frames: u64,
 }
 
 impl MainWindow {
@@ -68,10 +69,16 @@ impl MainWindow {
         self.size
     }
 
+    /// How many frames were handed to the screen so far.
+    pub fn presented_frames(&self) -> u64 {
+        self.presented_frames
+    }
+
     /// Tells that this frame was handed to the screen, which paces the loop. In frames
     /// without it, such as when the window is hidden, the loop waits by itself.
     pub fn mark_presented(&mut self) {
         self.presented = true;
+        self.presented_frames += 1;
     }
 }
 
@@ -170,6 +177,7 @@ impl ApplicationHandler for Handler<'_> {
                     window: Arc::new(window),
                     size,
                     presented: false,
+                    presented_frames: 0,
                 });
             }
             Err(error) => {

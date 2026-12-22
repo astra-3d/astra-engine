@@ -22,3 +22,7 @@ ae-ecs.workspace = true
 ae-platform.workspace = true
 ae-render.workspace = true
 astra-engine.workspace = true
+
+[[test]]
+name = "window"
+harness = false

@@ -134,14 +134,16 @@ Things to know before changing it:
 - `Model::read` reads glTF 2.0. All nodes of a file become one mesh with a primitive per material, so a copy of a model is one instance. Mirrored nodes are turned the right way round, and missing normals are made flat. Normal maps, light that surfaces give off, transparency, vertex colours, bones and animations are not read yet. The asset pipeline takes this over later.
 - WGSL has no imports. A crate shares WGSL as a `Wgsl` constant, such as `SCENE_WGSL`, and `Gpu::shader` joins the parts it is given. Mistakes are reported with the file and line, which wgpu's own message does not have.
 
+`crates/astra-engine-client/tests/window.rs` opens a real window and counts the frames it shows. It runs only with `AE_REQUIRE_WINDOW=1`, which CI sets on all three systems; Linux uses a virtual screen there.
+
 `crates/ae-render/tests/scene.rs` proves it with 100,000 instances: the GPU counts the same ones as the CPU, and each visible one reaches the picture. Measured with `cargo bench -p ae-render` on an Apple M4 on 2026-12-22, boxes of 12 triangles at 2560 × 1440, medians:
 
 | Instances | Visible | Moving | CPU | GPU done after | Sent per frame |
 |---|---|---|---|---|---|
-| 10,000 | 8,014 | 250 | 0.10 ms | 0.62 ms | 17 KB |
-| 100,000 | 83,888 | 0 | 0.13 ms | 1.70 ms | 0 |
-| 100,000 | 83,888 | 2,500 | 0.21 ms | 1.77 ms | 170 KB |
-| 200,000 | 168,443 | 5,000 | 0.34 ms | 2.90 ms | 340 KB |
+| 10,000 | 8,014 | 250 | 0.09 ms | 0.64 ms | 17 KB |
+| 100,000 | 83,888 | 0 | 0.13 ms | 1.72 ms | 0 |
+| 100,000 | 83,888 | 2,500 | 0.21 ms | 1.78 ms | 170 KB |
+| 200,000 | 168,442 | 5,000 | 0.33 ms | 2.91 ms | 340 KB |
 
 Real models have many more triangles, so this says little about the `overland` target.
 
