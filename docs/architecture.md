@@ -282,7 +282,27 @@ From four threads on, no tick was skipped. All rooms are due at nearly the same 
 
 A test walks between two regions for 20 seconds, with 2% loss, at 20 and 60 ticks per second, and with tick numbers up to 5,000 apart. The client keeps every entity, each command arrives once and in order, and the largest correction was 4 mm. Another one crosses 2,900 times at random, mixed with doors, lost connections and second logins, and again with 47 panics: nothing was there twice, and without panics nothing was lost.
 
-Not there yet: seeing over a border. Both regions of that test have the same contents, and names of entities are not unique across regions, so `cross` is of no use for a real map until that is done. For comparison, `cargo bench -p ae-gem-replication --bench border` shows what one sees with `travel`, with 50 ms each way and 2% loss, on 2026-12-22: nothing at all for 50 ms, and then 95% of what is near after 0.1 s with 200 entities, 0.75 s with 1,000 and 2.6 s with 3,000. It is the budget of bytes that takes this time. For the door of a dungeon that is fine.
+**A map of regions.** A `Map` is cut into areas, and each world gets a `Region` with one of them. The rest happens by itself:
+
+- **Seeing.** In every tick, each region publishes what is near its neighbours, in the form in which it goes to clients. The neighbours keep the newest of these pictures beside their own entities. A picture is always complete, so nothing can get out of step. What is in it is no entity there: rules do not find it, and `Sight` does not either. Who may know what is passed on and checked as usual.
+- **Names** come from blocks that all regions of a map share, so an entity keeps its name.
+- **Crossing.** A character that is 8 m behind the border goes to the next region, at most once per second. Entities with `Roams`, such as monsters, do so as well. In the old region the entity becomes a part of the picture in the same step, so nobody sees a gap. Each crossing is counted, so an old picture never wins over a new one.
+- **A panic** ends one region. What it had disappears for the others, and the border to it becomes the end of the map.
+
+A test has four regions around one corner, two players who walk over the borders, one who watches, and 40 monsters. In 90 seconds there are 35 crossings by players and 240 by monsters, with 2% loss. In every tick, each client sees everything within its radius, no entity is replaced or jumps, and private values only reach their owner.
+
+`cargo bench -p ae-gem-replication --bench regions` compares it with one large world: 10,000 walking entities on 4 km by 4 km and 500 clients who see 256 m far, with one thread for each world. On an Apple M4, on 2026-12-22, time per tick, median and 99%:
+
+| | One world | Four regions, all together | The largest of the four |
+|---|---|---|---|
+| Spread evenly | 2.23 ms, 2.44 ms | 2.45 ms, 2.67 ms | 0.63 ms, 0.74 ms |
+| Half of all around the corner | 3.67 ms, 4.13 ms | 4.29 ms, 4.56 ms | 1.10 ms, 1.23 ms |
+
+So regions cost a little more, and are worth it when one thread is not enough. A map that one world can handle should stay one.
+
+**Limits.** Nothing can act over a border: no hit, push or trade, and monsters do not see players on the other side. So borders belong into quiet terrain for now. Events of rules reach only players of the same region. What blocks characters has to be there on both sides. An entity with parts, such as a cart with riders, cannot cross together yet. When a region panics just after someone came, the character is made anew, while what `travels` is kept. All regions of a map run in one process until M9.
+
+**Doors.** `cargo bench -p ae-gem-replication --bench border` shows what one sees with `travel`, with 50 ms each way and 2% loss, on 2026-12-22: nothing at all for 50 ms, and then 95% of what is near after 0.1 s with 200 entities, 0.75 s with 1,000 and 2.6 s with 3,000. It is the budget of bytes that takes this time. For the door of a dungeon that is fine.
 
 ## Terrain
 

@@ -135,6 +135,7 @@ mod grid;
 mod luggage;
 mod message;
 mod preset;
+mod region;
 mod registry;
 mod server;
 mod track;
@@ -149,6 +150,7 @@ pub use drive::{Body, Drive, Driven, DrivenBy, Pilot};
 pub use luggage::{Leaving, Refused};
 pub use message::{FromPlayer, FromServer, ToPlayers, ToServer};
 pub use preset::{Preset, Presets};
+pub use region::{Area, Map, Region, Roams};
 pub use registry::{Replicate, Rules, To};
 use serde::{Deserialize, Serialize};
 pub use server::{
@@ -199,6 +201,13 @@ impl Gem for ReplicationGem {
                         .run_if(resource_exists::<ClientLink>),
                 )
                     .in_set(ReplicationSet::Receive),
+            )
+            .add_systems(
+                FixedLast,
+                server::cross_borders
+                    .run_if(resource_exists::<Region>.and_then(resource_exists::<ServerLink>))
+                    .after(astra_engine::world::Settle)
+                    .before(ReplicationSet::Send),
             )
             .add_systems(
                 FixedLast,

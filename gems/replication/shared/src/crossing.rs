@@ -9,8 +9,6 @@
 //! two worlds do not tick at the same moment: if the next tick simply had the next number,
 //! someone who goes back and forth would get ticks for which no time has passed.
 
-use std::collections::HashMap;
-
 use ae_gem_net::{ClientId, PlayerId};
 use astra_engine::ecs::world::EntityRef;
 use astra_engine::prelude::*;
@@ -18,6 +16,7 @@ use astra_engine::world::Position;
 use serde::{Deserialize, Serialize};
 
 use crate::luggage::{LuggageKind, Piece};
+use crate::region::Roams;
 use crate::registry::Registry;
 use crate::server::{Allies, Audience, Groups, Importance, Owner, Viewpoint};
 use crate::viewer::Memory;
@@ -27,7 +26,10 @@ use crate::{DrivenBy, Replicated};
 /// This [`Player`](crate::Player) came over a border, together with the character. A rule
 /// that makes a character for new players has to leave these out, with `Without<Crossed>`.
 #[derive(Component, Clone, Copy, Debug)]
-pub struct Crossed;
+pub struct Crossed {
+    /// The tick of this world in which it came.
+    pub(crate) at: u32,
+}
 
 #[derive(Serialize, Deserialize)]
 struct Place {
@@ -61,6 +63,9 @@ impl Place {
 #[derive(Serialize, Deserialize)]
 pub struct Traveller {
     pub id: u32,
+    /// How often it has gone over a border. The highest number is right.
+    pub moves: u32,
+    roams: bool,
     place: Option<Place>,
     audience: Option<u64>,
     owner: Option<u64>,
@@ -89,7 +94,7 @@ fn piece(kind: &LuggageKind, entity: EntityRef) -> Option<Piece> {
 }
 
 /// Writes down an entity. `offset` leads from the ticks here to those of the client.
-fn pack_entity(entity: EntityRef, id: u32, registry: &Registry, offset: i64) -> Traveller {
+pub fn pack_entity(entity: EntityRef, id: u32, registry: &Registry, offset: i64) -> Traveller {
     let place = entity.get::<Transform>().map(|transform| {
         let sector = entity.get::<Sector>().copied().unwrap_or_default();
         Place::of(sector, transform)
@@ -109,6 +114,8 @@ fn pack_entity(entity: EntityRef, id: u32, registry: &Registry, offset: i64) -> 
     let others = registry.crossing.iter();
     Traveller {
         id,
+        moves: 0,
+        roams: entity.contains::<Roams>(),
         place,
         audience: entity.get::<Audience>().map(|it| it.0),
         owner: entity.get::<Owner>().map(|it| it.0.0),
@@ -133,6 +140,9 @@ pub fn unpack_entity(
     entity.insert(Replicated);
     if let Some(place) = &from.place {
         entity.insert(place.split());
+    }
+    if from.roams {
+        entity.insert(Roams);
     }
     if let Some(audience) = from.audience {
         entity.insert(Audience(audience));
@@ -208,8 +218,8 @@ impl Crossing {
         }
     }
 
-    pub fn unpack_player(&self, player: &mut EntityWorldMut) {
-        player.insert(Crossed);
+    pub fn unpack_player(&self, player: &mut EntityWorldMut, tick: u32) {
+        player.insert(Crossed { at: tick });
         if let Some(groups) = self.groups {
             player.insert(Groups(groups));
         }
@@ -221,6 +231,3 @@ impl Crossing {
         }
     }
 }
-
-/// Where the entities of a world are in its list, by name.
-pub type Places = HashMap<u32, u32>;

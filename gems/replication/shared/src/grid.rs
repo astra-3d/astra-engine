@@ -6,13 +6,13 @@ use astra_engine::world::{Position, SECTOR_SIZE};
 
 /// Steps in a metre. Whole numbers are exact everywhere in the world, and the way between two
 /// places is a single subtraction.
-const STEPS: f32 = 64.0;
+pub const STEPS: f32 = 64.0;
 
 /// A place seen from above.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Point {
-    x: i64,
-    z: i64,
+    pub x: i64,
+    pub z: i64,
 }
 
 impl From<Position> for Point {

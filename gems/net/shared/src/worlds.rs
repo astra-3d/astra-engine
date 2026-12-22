@@ -26,6 +26,13 @@ use crate::{ClientId, PlayerId};
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WorldId(u64);
 
+impl WorldId {
+    /// For logs, and to recognise it later. It is never used again.
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 /// A world, as one sees it from outside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorldStatus {

@@ -6,10 +6,10 @@ use ae_gem_net::{Bytes, ClientId, PlayerId, SendError, ServerLink};
 use astra_engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::crossing::Places;
 use crate::drive::{MOST_LATE, shifted};
 use crate::grid::{Grid, Point, Spot};
 use crate::message::{Outgoing, Sender};
+use crate::region::Places;
 use crate::registry::Registry;
 use crate::server::{Shown, Viewpoint};
 use crate::wire::{Damaged, Read, Reader, write_number};
@@ -140,6 +140,8 @@ pub struct Memory {
     messages_confirmed: u32,
     datagrams: u32,
     budget: f32,
+    /// For each neighbour of the last world, its tick of which this client can know.
+    pub seen: Vec<(u64, u32)>,
     known: Vec<Remembered>,
 }
 
@@ -282,12 +284,22 @@ impl Viewer {
             messages_confirmed: self.messages_confirmed,
             datagrams: self.datagrams,
             budget: self.budget,
+            seen: Vec::new(),
             known: known.chain(strangers).collect(),
         }
     }
 
     /// Goes on where another world has stopped.
-    pub fn go_on(&mut self, memory: Memory, tick: u32, next: Next, places: &Places) {
+    /// `own` says for the entities of this world up to which tick the client can know them,
+    /// because it learnt them from the other world.
+    pub fn go_on(
+        &mut self,
+        memory: Memory,
+        tick: u32,
+        next: Next,
+        places: &Places,
+        own: impl Fn(u32) -> u32,
+    ) {
         self.offset = i64::from(next.tick) - i64::from(tick);
         self.ahead = next.ahead;
         self.messages = memory.messages;
@@ -304,7 +316,7 @@ impl Viewer {
                 place,
                 id: old.id,
                 spawned_by: old.spawned_by,
-                confirmed: shifted(old.confirmed, -self.offset - LAG),
+                confirmed: shifted(old.confirmed, -self.offset - LAG).min(own(place)),
                 sent: tick.saturating_sub(1),
                 circle: match old.circle {
                     0 => Circle::Everyone,

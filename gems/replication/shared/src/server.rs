@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use ae_gem_net::{ClientId, PlayerId, ServerEvent, ServerLink};
+use ae_gem_net::{ClientId, PlayerId, ServerEvent, ServerLink, WorldId};
 use astra_engine::app::TickAge;
 use astra_engine::ecs::change_detection::Tick;
 use astra_engine::ecs::system::SystemParam;
@@ -11,11 +11,12 @@ use astra_engine::ecs::world::EntityRef;
 use astra_engine::prelude::*;
 use astra_engine::world::Position;
 
-use crate::crossing::{Crossing, Places, unpack_entity};
+use crate::crossing::{Crossed, Crossing, Traveller, pack_entity, unpack_entity};
 use crate::drive::DrivenBy;
 use crate::grid::{Grid, Point, Spot};
 use crate::luggage::{self, Leaving, Luggage, Refused};
 use crate::message::{Outgoing, ToPlayers};
+use crate::region::{Picture, Places, Record, Region, Roams};
 use crate::registry::Registry;
 use crate::viewer::{Moved, Scene, Viewer};
 use crate::wire::write_number;
@@ -105,6 +106,12 @@ pub struct Shown {
     pub allies: u64,
     /// Something has changed that may only be told later.
     is_pending: bool,
+    /// How often it has gone over a border.
+    moves: u32,
+    /// If it belongs to a neighbour: the last tick here in which that has shown it.
+    seen: u32,
+    /// It was given away, and is shown until this tick even if nobody has it yet.
+    until: u32,
 }
 
 impl Shown {
@@ -153,6 +160,12 @@ pub struct Server {
     spots: Vec<Spot>,
     grid: Grid,
     free: Vec<u32>,
+    /// Where each name is in `shown`.
+    places: Places,
+    /// Places of entities that belong to neighbours.
+    foreign: Vec<u32>,
+    /// For each neighbour, the tick of its last picture.
+    pictures: Vec<(u64, u32)>,
     last_id: u32,
     /// Sorted by their connection.
     viewers: Vec<Viewer>,
@@ -183,6 +196,11 @@ pub fn receive(world: &mut World) {
         world.resource_scope(|world, mut server: Mut<Server>| {
             for viewer in &mut server.viewers {
                 viewer.allow_commands(&registry, delta);
+            }
+            if let Some(region) = world.get_resource::<Region>() {
+                for traveller in region.arrivals() {
+                    server.arrive(world, &registry, &traveller, 0, None);
+                }
             }
             for event in std::mem::take(&mut server.early) {
                 server.take(world, &registry, event);
@@ -255,15 +273,50 @@ pub fn send(world: &mut World) {
             while let Some((client, crosses)) = server.leaving.pop() {
                 server.let_go(world, &registry, client, crosses);
             }
+            server.let_roam(world, &registry);
         });
     });
+}
+
+/// Players whose character is behind the border go to the next region.
+pub fn cross_borders(
+    region: Res<Region>,
+    link: Res<ServerLink>,
+    time: Res<TickTime>,
+    driven: Query<(&DrivenBy, &Sector, &Transform)>,
+    players: Query<(&Player, &Crossed)>,
+) {
+    let second = (1.0 / time.delta.as_secs_f32()) as u32;
+    for (by, sector, transform) in &driven {
+        let Some(to) = region.next(Position::new(*sector, transform.translation)) else {
+            continue;
+        };
+        // Not back at once, so that nobody keeps the server busy with it.
+        let has_just_come = |(player, crossed): (&Player, &Crossed)| {
+            player.client == by.0 && (time.tick as u32) < crossed.at + second
+        };
+        if !players.iter().any(has_just_come) {
+            link.cross(by.0, to);
+        }
+    }
 }
 
 fn send_all(world: &mut World, registry: &Registry, events: &[Outgoing]) {
     let time = *world.resource::<TickTime>();
     let settings = *world.resource::<ServerSettings>();
     world.resource_scope(|world, mut server: Mut<Server>| {
-        server.collect(world, registry, time.tick as u32, time.delta.as_secs_f32());
+        let mut region = world.remove_resource::<Region>();
+        if let Some(region) = &mut region {
+            region.join(*world.resource::<WorldId>(), registry);
+        }
+        let tick = time.tick as u32;
+        let delta = time.delta.as_secs_f32();
+        server.collect(world, registry, region.as_mut(), tick, delta);
+        if let Some(region) = region {
+            server.look_over(&region, registry, tick);
+            region.publish(server.picture(&region, tick));
+            world.insert_resource(region);
+        }
         let server = &mut *server;
         server.grid.build(&server.spots);
         server.find_driven(world, registry);
@@ -350,8 +403,14 @@ impl Server {
         let viewer = self.viewers.remove(i);
         let crossing = crosses.then(|| {
             let tick = world.resource::<TickTime>().tick as u32;
-            let memory = viewer.remember(tick, due(world));
-            Crossing::pack(world, registry, client, viewer.entity, memory)
+            let mut memory = viewer.remember(tick, due(world));
+            memory.seen.clone_from(&self.pictures);
+            let mut crossing = Crossing::pack(world, registry, client, viewer.entity, memory);
+            if world.contains_resource::<Region>() {
+                let give = |traveller| self.give_away(traveller, tick, period(world));
+                crossing.travellers.iter_mut().for_each(give);
+            }
+            crossing
         });
         let mut bytes = Vec::new();
         if let Ok(player) = world.get_entity_mut(viewer.entity) {
@@ -375,6 +434,7 @@ impl Server {
         id: PlayerId,
         luggage: Option<Luggage>,
     ) {
+        let tick = world.resource::<TickTime>().tick as u32;
         let mut player = world.spawn(Player { client, id });
         let entity = player.id();
         let mut viewer = Viewer::new(client, id, entity, self.next_phase);
@@ -385,7 +445,7 @@ impl Server {
                 luggage::unpack(&mut player, registry, luggage.pieces);
                 let is_same = |crossing: &Crossing| crossing.client == client.number();
                 if let Some(crossing) = luggage.crossing.filter(is_same) {
-                    crossing.unpack_player(&mut player);
+                    crossing.unpack_player(&mut player, tick);
                     self.go_on(world, registry, &mut viewer, crossing);
                 }
             }
@@ -442,36 +502,217 @@ impl Server {
         let tick = world.resource::<TickTime>().tick as u32;
         let next = crossing.memory.next(due(world), period(world));
         let offset = i64::from(next.tick) - i64::from(tick);
-        let shown = self.shown.iter().enumerate();
-        let shown = shown.filter(|(_, shown)| shown.entity.is_some());
-        let mut places: Places = shown.map(|(i, shown)| (shown.id, i as u32)).collect();
+        let here = world.get_resource::<WorldId>().map(|id| id.number());
+        let mut seen = crossing.memory.seen.iter();
+        let seen = seen.find(|(world, _)| Some(*world) == here);
+        let seen = seen.map_or(u32::MAX, |(_, tick)| *tick);
+        let driven = Some((viewer.client, crossing.memory.tick));
+        let mut new = Vec::new();
         for traveller in &crossing.travellers {
-            let mut entity = world.spawn_empty();
-            let driven = Some((viewer.client, crossing.memory.tick));
-            unpack_entity(&mut entity, traveller, registry, offset, driven);
-            if places.contains_key(&traveller.id) {
-                // It gets a new name, and the client sees it go and come.
-                log::error!(id = traveller.id, "two entities have the same name");
-                continue;
-            }
-            entity.insert(NetId(traveller.id));
-            let place = self.place_for(entity.id(), traveller.id, registry);
-            places.insert(traveller.id, place);
-            self.last_id = self.last_id.max(traveller.id);
+            new.extend(self.arrive(world, registry, traveller, offset, driven));
         }
-        viewer.go_on(crossing.memory, tick, next, &places);
+        let shown = &self.shown;
+        viewer.go_on(crossing.memory, tick, next, &self.places, |place| {
+            let is_own = shown[place as usize].entity.is_some() && !new.contains(&place);
+            if is_own { seen } else { u32::MAX }
+        });
     }
 
-    /// A free place in the list of entities, for this one.
-    fn place_for(&mut self, entity: Entity, id: u32, registry: &Registry) -> u32 {
+    /// Takes in an entity from another region, in the place where it was seen until now.
+    /// Returns that place.
+    fn arrive(
+        &mut self,
+        world: &mut World,
+        registry: &Registry,
+        traveller: &Traveller,
+        offset: i64,
+        driven: Option<(ClientId, u32)>,
+    ) -> Option<u32> {
+        let mut entity = world.spawn_empty();
+        unpack_entity(&mut entity, traveller, registry, offset, driven);
+        let place = self.places.get(&traveller.id).copied();
+        if place.is_some_and(|place| self.shown[place as usize].entity.is_some()) {
+            // It gets a new name, and clients see it go and come.
+            log::error!(id = traveller.id, "two entities have the same name");
+            return None;
+        }
+        entity.insert(NetId(traveller.id));
+        let entity = entity.id();
+        let place = match place {
+            Some(place) => {
+                self.foreign.retain(|&foreign| foreign != place);
+                place
+            }
+            None => self.place_for(traveller.id, registry),
+        };
+        let shown = &mut self.shown[place as usize];
+        shown.entity = Some(entity);
+        shown.moves = traveller.moves;
+        shown.until = 0;
+        // Its values can be newer than what was seen.
+        shown.is_pending = true;
+        if !world.contains_resource::<Region>() {
+            self.last_id = self.last_id.max(traveller.id);
+        }
+        Some(place)
+    }
+
+    /// An entity is about to be in another region, and stays visible here.
+    fn give_away(&mut self, traveller: &mut Traveller, tick: u32, period: Duration) {
+        let Some(&place) = self.places.get(&traveller.id) else {
+            return;
+        };
+        let shown = &mut self.shown[place as usize];
+        traveller.moves = shown.moves + 1;
+        shown.entity = None;
+        shown.is_pending = false;
+        // Longer than it takes the other to show it.
+        shown.until = tick + (1.0 / period.as_secs_f32()).ceil() as u32;
+        self.foreign.push(place);
+    }
+
+    /// Gives entities that go by themselves to the region in which they are.
+    fn let_roam(&mut self, world: &mut World, registry: &Registry) {
+        let Some(region) = world.remove_resource::<Region>() else {
+            return;
+        };
+        let tick = world.resource::<TickTime>().tick as u32;
+        let mut roaming = world.query_filtered::<(Entity, &NetId, &Sector, &Transform), (With<Roams>, With<Replicated>, Without<DrivenBy>)>();
+        let mut leaving = Vec::new();
+        for (entity, id, sector, transform) in roaming.iter(world) {
+            if let Some(to) = region.next(Position::new(*sector, transform.translation)) {
+                leaving.push((entity, id.0, to));
+            }
+        }
+        for (entity, id, to) in leaving {
+            let mut traveller = pack_entity(world.entity(entity), id, registry, 0);
+            world.despawn(entity);
+            self.give_away(&mut traveller, tick, period(world));
+            region.post(to, traveller);
+        }
+        world.insert_resource(region);
+    }
+
+    /// Brings what neighbours have near the border up to date.
+    fn look_over(&mut self, region: &Region, registry: &Registry, tick: u32) {
+        let [everyone, ..] = registry.circles();
+        let count = registry.kinds.len();
+        self.pictures.clear();
+        for (world, picture) in region.pictures() {
+            self.pictures.push((world.number(), picture.tick));
+            for (record, ends) in picture.records.iter().zip(picture.ends.chunks(count)) {
+                if !region.sees(&record.spot) {
+                    continue;
+                }
+                let place = match self.places.get(&record.spot.id) {
+                    Some(&place) => {
+                        let shown = &self.shown[place as usize];
+                        // It is here, or this picture is from before it went on.
+                        if shown.entity.is_some() || record.moves < shown.moves {
+                            continue;
+                        }
+                        place
+                    }
+                    None => {
+                        let place = self.place_for(record.spot.id, registry);
+                        self.foreign.push(place);
+                        self.born.push(place);
+                        place
+                    }
+                };
+                let shown = &mut self.shown[place as usize];
+                if record.moves > shown.moves {
+                    shown.until = 0;
+                }
+                shown.moves = record.moves;
+                shown.seen = tick;
+                shown.owner = record.owner;
+                shown.allies = record.allies;
+                let new = &picture.bytes[record.start as usize..];
+                let new = &new[..ends.last().map_or(0, |end| *end as usize)];
+                if shown.bytes != new || shown.ends != ends || shown.present != record.present {
+                    let mut start = 0;
+                    for (i, &end) in ends.iter().enumerate() {
+                        let is_other = (record.present ^ shown.present) >> i & 1 == 1;
+                        if is_other || shown.part(i) != &new[start..end as usize] {
+                            shown.changed[i] = tick;
+                            shown.newest = tick;
+                        }
+                        start = end as usize;
+                    }
+                    shown.present = record.present;
+                    shown.bytes.clear();
+                    shown.bytes.extend_from_slice(new);
+                    shown.ends.copy_from_slice(ends);
+                }
+                shown.newest = shown.newest.max(1);
+                self.spots[place as usize] = Spot {
+                    newest: shown.newest_of(everyone),
+                    ..record.spot
+                };
+            }
+        }
+        let mut foreign = std::mem::take(&mut self.foreign);
+        foreign.retain(|&place| {
+            let shown = &self.shown[place as usize];
+            let stays = shown.seen == tick || shown.until > tick;
+            if !stays {
+                self.free_place(place);
+            }
+            stays
+        });
+        self.foreign = foreign;
+    }
+
+    /// What neighbours have to know.
+    fn picture(&self, region: &Region, tick: u32) -> Picture {
+        let areas = region.neighbours();
+        let mut picture = Picture {
+            tick,
+            ..Picture::default()
+        };
+        for (shown, spot) in self.shown.iter().zip(&self.spots) {
+            // What was given away is shown until the other shows it.
+            let is_own = shown.entity.is_some() || shown.until > tick;
+            if is_own && spot.id != 0 && region.is_near(&areas, spot) {
+                picture.records.push(Record {
+                    spot: *spot,
+                    moves: shown.moves,
+                    owner: shown.owner,
+                    allies: shown.allies,
+                    present: shown.present,
+                    start: picture.bytes.len() as u32,
+                });
+                picture.bytes.extend_from_slice(&shown.bytes);
+                picture.ends.extend_from_slice(&shown.ends);
+            }
+        }
+        picture
+    }
+
+    fn free_place(&mut self, place: u32) {
+        let shown = &mut self.shown[place as usize];
+        self.places.remove(&shown.id);
+        self.spots[place as usize] = Spot::default();
+        *shown = Shown {
+            bytes: std::mem::take(&mut shown.bytes),
+            ends: std::mem::take(&mut shown.ends),
+            changed: std::mem::take(&mut shown.changed),
+            ..Shown::default()
+        };
+        self.free.push(place);
+    }
+
+    /// A free place in the list of entities, for one with this name.
+    fn place_for(&mut self, id: u32, registry: &Registry) -> u32 {
         let place = self.free.pop().unwrap_or_else(|| {
             self.shown.push(Shown::default());
             self.spots.push(Spot::default());
             self.shown.len() as u32 - 1
         });
         let shown = &mut self.shown[place as usize];
-        shown.entity = Some(entity);
         shown.id = id;
+        self.places.insert(id, place);
         shown.bytes.clear();
         shown.present = 0;
         shown.ends.clear();
@@ -479,6 +720,8 @@ impl Server {
         shown.changed.clear();
         shown.changed.resize(registry.kinds.len(), 0);
         shown.newest = 0;
+        shown.moves = 0;
+        shown.until = 0;
         place
     }
 
@@ -523,34 +766,42 @@ impl Server {
     }
 
     /// Brings `shown` up to date with the world.
-    fn collect(&mut self, world: &mut World, registry: &Registry, tick: u32, delta: f32) {
+    fn collect(
+        &mut self,
+        world: &mut World,
+        registry: &Registry,
+        mut region: Option<&mut Region>,
+        tick: u32,
+        delta: f32,
+    ) {
         self.born.clear();
         let mut fresh = std::mem::take(&mut self.fresh);
         let mut new = world.query_filtered::<Entity, (With<Replicated>, Without<NetId>)>();
         fresh.extend(new.iter(world));
         for entity in fresh.drain(..) {
-            self.last_id += 1;
-            world.entity_mut(entity).insert(NetId(self.last_id));
-            let place = self.place_for(entity, self.last_id, registry);
+            let id = match &mut region {
+                Some(region) => region.name(),
+                None => {
+                    self.last_id += 1;
+                    self.last_id
+                }
+            };
+            world.entity_mut(entity).insert(NetId(id));
+            let place = self.place_for(id, registry);
+            self.shown[place as usize].entity = Some(entity);
             self.born.push(place);
         }
         self.fresh = fresh;
 
         let [everyone, ..] = registry.circles();
         let now = world.increment_change_tick();
-        for (place, shown) in self.shown.iter_mut().enumerate() {
+        for place in 0..self.shown.len() {
+            let shown = &mut self.shown[place];
             let Some(entity) = shown.entity else { continue };
             let there = world.get_entity(entity).ok();
             let Some(entity) = there.filter(|e| e.contains::<Replicated>()) else {
                 self.hidden.push(entity);
-                self.spots[place] = Spot::default();
-                *shown = Shown {
-                    bytes: std::mem::take(&mut shown.bytes),
-                    ends: std::mem::take(&mut shown.ends),
-                    changed: std::mem::take(&mut shown.changed),
-                    ..Shown::default()
-                };
-                self.free.push(place as u32);
+                self.free_place(place as u32);
                 continue;
             };
             let spot = &mut self.spots[place];
@@ -626,5 +877,73 @@ impl Server {
             }
         }
         self.last_run = Some(now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ae_gem_net::{Conditions, Rehearsal, Worlds};
+
+    use super::*;
+    use crate::region::{Area, Map};
+
+    /// A region that is too slow goes on to show what it has already given away.
+    #[test]
+    fn an_old_picture_does_not_count() {
+        let mut app = App::new();
+        app.add_gem(WorldGem).add_gem(crate::ReplicationGem);
+        app.run_ticks(0).unwrap();
+        let registry = app.world_mut().remove_resource::<Registry>().unwrap();
+        let mut worlds = Worlds::new(Rehearsal::new(Conditions::default()).1);
+        worlds.kind("any", 1, App::new);
+        for is_first in [true, false] {
+            let map = Map::new(100.0);
+            let mut regions = [0; 3].map(|_| {
+                let mut region = Region::new(&map, Area::EVERYWHERE);
+                region.join(worlds.open("any").unwrap(), &registry);
+                region
+            });
+            if is_first {
+                regions.swap(0, 1);
+            }
+            let [old, new, here] = regions;
+            let picture = |moves: u32, x: f32| {
+                let at = Vec3::new(x, 0.0, 0.0);
+                let spot = Spot {
+                    id: 5,
+                    has_place: true,
+                    at: Point::from(Position::new(Sector::default(), at)),
+                    ..Spot::default()
+                };
+                let record = Record {
+                    spot,
+                    moves,
+                    owner: None,
+                    allies: 0,
+                    present: 0,
+                    start: 0,
+                };
+                Picture {
+                    tick: 1,
+                    records: vec![record],
+                    bytes: Vec::new(),
+                    ends: vec![0; registry.kinds.len()],
+                }
+            };
+            old.publish(picture(1, 10.0));
+            new.publish(picture(2, 20.0));
+            let mut server = Server::default();
+            for tick in 1..4 {
+                server.look_over(&here, &registry, tick);
+                let place = server.places[&5] as usize;
+                let expected = picture(2, 20.0).records[0].spot.at;
+                assert_eq!(server.spots[place].at, expected);
+                assert_eq!(server.foreign.len(), 1);
+            }
+            // Nothing is left of regions that have stopped.
+            drop((old, new));
+            (4..6).for_each(|tick| server.look_over(&here, &registry, tick));
+            assert!(server.places.is_empty() && server.free.len() == 1);
+        }
     }
 }
