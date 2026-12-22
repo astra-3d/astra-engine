@@ -11,7 +11,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use ae_gem_net::{Certificate, Congestion, Host, HostConfig, PlayerId};
+use ae_gem_net::{Certificate, Congestion, Host, HostConfig, PlayerId, StopGem};
 use ae_gem_replication::Player;
 use astra_engine::prelude::*;
 use skirmish_shared::{CERTIFICATE, RulesGem, SERVER_NAME, app, argument, protocol};
@@ -44,6 +44,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let wanderers = argument("--wanderers", 300)?;
     let mut app = app();
     app.add_gem(RulesGem { wanderers })
+        .add_gem(StopGem)
         .insert_resource(link)
         .add_systems(FixedUpdate, report);
     let exit = app.run();

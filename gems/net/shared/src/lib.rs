@@ -46,6 +46,7 @@ mod frame;
 mod host;
 mod line;
 mod rehearsal;
+mod stop;
 mod transport;
 mod worlds;
 
@@ -53,6 +54,7 @@ pub use bytes::Bytes;
 pub use client::{ClientConfig, ClientEvent, ClientLink};
 pub use host::{Host, HostConfig, Limits, ServerEvent, ServerLink};
 pub use rehearsal::{Conditions, Rehearsal, Traffic};
+pub use stop::{StopGem, StopSignal};
 pub use transport::{Certificate, Congestion};
 pub use worlds::{OpenError, WorldId, WorldStatus, Worlds};
 

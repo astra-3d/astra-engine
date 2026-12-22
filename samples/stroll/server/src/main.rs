@@ -8,7 +8,7 @@
 
 use std::net::SocketAddr;
 
-use ae_gem_net::{Certificate, Host, HostConfig, PlayerId};
+use ae_gem_net::{Certificate, Host, HostConfig, PlayerId, StopSignal};
 use astra_engine::prelude::*;
 use stroll_shared::{CERTIFICATE, SERVER_NAME, argument, protocol, worlds};
 
@@ -28,8 +28,13 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     });
     let (host, link) = Host::start(config)?;
     log::info!(address = %host.address(), "waiting for players");
-    // The town never closes, and rooms come and go.
-    worlds(link).run(|_| {});
+    let stop = StopSignal::listen()?;
+    // The town only closes when the server stops, and rooms come and go.
+    worlds(link).run(|worlds| {
+        if stop.is_asked() {
+            worlds.close_all("the server has stopped");
+        }
+    });
     drop(host);
-    Ok(AppExit::ERROR)
+    Ok(AppExit::Success)
 }

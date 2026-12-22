@@ -515,6 +515,15 @@ impl Worlds {
         true
     }
 
+    /// Closes all worlds, for example when a [`StopSignal`](crate::StopSignal) says so. After
+    /// that, [`run`](Self::run) returns.
+    pub fn close_all(&mut self, reason: &str) {
+        let all: Vec<_> = self.open.keys().copied().collect();
+        for id in all {
+            self.close(id, reason);
+        }
+    }
+
     fn remove(&mut self, id: WorldId, reason: &str) {
         let Some(open) = self.open.remove(&id) else {
             return;

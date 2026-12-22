@@ -236,6 +236,8 @@ cargo run --release -p stroll-client -- --delay 100 --loss 2
 
 Every five seconds it says how many ticks it is ahead and how large the largest correction was. There, it was 17 ticks ahead and needed none. With `stroll-server` and `--player` it works like the other sample. Characters walk through each other.
 
+**Stopping.** `StopGem` ends a server after the current tick on Ctrl+C or `SIGTERM`, and its clients are told. With several worlds, `StopSignal` and `Worlds::close_all` do that. Asked a second time, the process ends at once.
+
 ### Many worlds
 
 `Worlds` in the `net` gem runs several worlds behind one `Host`. It takes all connections and gives each world a `ServerLink` with its own players, so a world and its gems do not know that there are others. A game with one world does not use it, and nothing changes for it.
@@ -271,7 +273,7 @@ The byte in each datagram is the only cost for a game with one world.
 
 From four threads on, no tick was skipped. All rooms are due at nearly the same time here, which is the worst case. Many rooms with real players and real connections are not measured yet.
 
-Not there yet: a border on a map that nobody notices.
+Not there yet: a border on a map that nobody notices. `cargo bench -p ae-gem-replication --bench border` shows what one would see at a border today, with 50 ms each way and 2% loss, on 2026-12-22: nothing at all for 100 ms, and then 95% of what is near after 0.1 s with 200 entities, 0.65 s with 1,000 and 2.5 s with 3,000. For the door of a dungeon that is fine.
 
 ## Terrain
 
