@@ -1,0 +1,22 @@
+[package]
+name = "ae-gem-terrain"
+description = "A gem with land made of heights: its files, its import from Astra Terrain, and questions about it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-engine.workspace = true
+bytemuck = "1.25.2"
+png = "0.18.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+tempfile = "3.27.0"

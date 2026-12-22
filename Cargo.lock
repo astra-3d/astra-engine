@@ -189,6 +189,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-terrain"
+version = "0.0.0"
+dependencies = [
+ "astra-engine",
+ "bytemuck",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ae-platform"
 version = "0.0.0"
 dependencies = [
