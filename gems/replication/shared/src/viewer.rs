@@ -172,7 +172,8 @@ impl Viewer {
             known: Vec::new(),
             slots: Vec::new(),
             phase,
-            has_more: false,
+            // It sees nothing yet, so it looks at once.
+            has_more: true,
             messages: 0,
             messages_confirmed: 0,
             datagrams: 0,
@@ -184,6 +185,16 @@ impl Viewer {
             message: Vec::new(),
             datagram: Vec::new(),
         }
+    }
+
+    /// How many more commands of each type it may send. Goes along to other worlds, or going
+    /// back and forth would allow more.
+    pub fn allowed(&self) -> &[f32] {
+        &self.allowed
+    }
+
+    pub fn set_allowed(&mut self, allowed: Vec<f32>) {
+        self.allowed = allowed;
     }
 
     /// Lets it send as many commands as it may in so many seconds.

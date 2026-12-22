@@ -317,7 +317,7 @@ impl Server {
         let viewer = self.viewers.remove(i);
         let mut bytes = Vec::new();
         if let Ok(player) = world.get_entity_mut(viewer.entity) {
-            luggage::pack(EntityRef::from(&player), registry, &mut bytes);
+            bytes = luggage::pack(EntityRef::from(&player), registry, viewer.allowed());
             player.despawn();
         }
         let mut link = world.resource_mut::<ServerLink>();
@@ -328,13 +328,21 @@ impl Server {
         match event {
             ServerEvent::Joined(client, id, luggage) => {
                 let mut player = world.spawn(Player { client, id });
-                luggage::unpack(&mut player, registry, &luggage);
+                let luggage = luggage::read(&luggage);
+                let allowed = luggage.map(|luggage| {
+                    luggage::unpack(&mut player, registry, luggage.pieces);
+                    luggage.allowed
+                });
                 let entity = player.id();
                 let (Ok(i) | Err(i)) = self.find(client);
                 let mut viewer = Viewer::new(client, id, entity, self.next_phase);
                 self.next_phase = self.next_phase.wrapping_add(1);
-                // A second's worth, as for the others.
-                viewer.allow_commands(registry, 1.0);
+                match allowed {
+                    Some(allowed) => viewer.set_allowed(allowed),
+                    // A second's worth, as for the others.
+                    None => viewer.allow_commands(registry, 1.0),
+                }
+                viewer.allow_commands(registry, 0.0);
                 self.viewers.insert(i, viewer);
             }
             ServerEvent::Left(client, _) => self.let_go(world, registry, client),

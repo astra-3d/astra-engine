@@ -479,3 +479,47 @@ fn it_is_the_same_on_many_threads_in_real_time() {
         "nobody has lost anything"
     );
 }
+
+#[test]
+fn going_back_and_forth_does_not_allow_more_commands() {
+    #[derive(Serialize, Deserialize)]
+    struct Shout;
+    #[derive(Resource, Clone, Default)]
+    struct Heard(Arc<AtomicU64>);
+    fn hear(mut shouts: MessageReader<FromPlayer<Shout>>, heard: Res<Heard>) {
+        heard
+            .0
+            .fetch_add(shouts.read().count() as u64, Ordering::Relaxed);
+    }
+    let with_shouts = || {
+        let mut app = app();
+        // Two per second.
+        app.command::<Shout>("test/shout", 1, 2);
+        app
+    };
+    let heard = Heard::default();
+    let (mut network, link) = Rehearsal::new(Conditions::default());
+    let mut worlds = Worlds::new(link);
+    let for_worlds = heard.clone();
+    worlds.kind("place", 5, move || {
+        let mut app = with_shouts();
+        app.insert_resource(for_worlds.clone())
+            .add_systems(FixedUpdate, (go, hear).after(ReplicationSet::Receive));
+        app
+    });
+    worlds.open("place").unwrap();
+    worlds.open("place").unwrap();
+    let mut client = with_shouts();
+    client.insert_resource(network.connect(PlayerId(1)));
+    for i in 0..200 {
+        let mut commands = client.world_mut().resource_mut::<ToServer>();
+        commands.send(&Shout);
+        commands.send(&Go((i / 8 % 2) as u8));
+        network.step();
+        worlds.step(TICK);
+        client.run_ticks(1).unwrap();
+    }
+    // Ten seconds, and what it had at the start.
+    let heard = heard.0.load(Ordering::Relaxed);
+    assert!((15..=22).contains(&heard), "{heard}");
+}

@@ -173,10 +173,10 @@ The budget decides how old the things are that a client sees. After joining, 95%
 
 | Distance | Entities | Age, median | 95% |
 |---|---|---|---|
-| up to 64 m | 15 | 101 ms | 201 ms |
-| up to 128 m | 47 | 151 ms | 301 ms |
-| up to 256 m | 189 | 250 ms | 501 ms |
-| up to 512 m | 756 | 449 ms | 900 ms |
+| up to 64 m | 15 | 51 ms | 198 ms |
+| up to 128 m | 47 | 102 ms | 299 ms |
+| up to 256 m | 189 | 201 ms | 451 ms |
+| up to 512 m | 756 | 398 ms | 849 ms |
 
 A tick still allocates: one buffer per datagram and message, and the tasks for the threads.
 
@@ -195,7 +195,7 @@ A tick still allocates: one buffer per datagram and message, and the tasks for t
 - **Cheating.** Each input is for one tick, and the server takes one step per tick, whatever arrives. So sending more, sending faster or holding inputs back makes nobody faster. `Drive::check` makes an input safe before it is used. The server never uses a place that a client names.
 - **Not included:** other characters are shown a little in the past and cannot be predicted, so two of them can seem to overlap. Vehicles with several parts, and rewinding the server to check a hit, are not there yet.
 
-In tests with 80 to 100 ms each way and 2% loss, a character moves in the tick of the key press and needs no correction in ten seconds. The client repeats 9 steps per tick at 20 ticks per second, and 18 at 60. A clock that is 2% too slow is made up for.
+In tests with 80 to 100 ms each way and 2% loss, a character moves in the tick of the key press and needs no correction in ten seconds. The client repeats 9 steps per tick at 20 ticks per second, and 17 at 60. A clock that is 2% too slow is made up for.
 
 **Smooth movement.** A client shows an entity between the last two places that it got, a little behind the server. This runs once per tick; `Smooth` of the renderer adds the frames between ticks.
 
@@ -204,7 +204,7 @@ In tests with 80 to 100 ms each way and 2% loss, a character moves in the tick o
 - **Standing and jumping.** One that stood still starts at once when it moves. A way of more than 256 m between two updates is a jump.
 - **Simulated clients** switch it off with `ClientSettings`.
 
-With 2% loss, 100 to 200 ms each way and a quarter of the usual budget, a walking unit stops in fewer than 1% of the ticks, and is shown 9 ticks behind the server, of which 3 are the network. Commands take effect as late as that too; what a player moves directly is predicted.
+With 2% loss, 100 to 200 ms each way and a quarter of the usual budget, a walking unit stops in fewer than 1% of the ticks, and what is near is shown 6 ticks behind the server, of which 3 are the network. Commands take effect as late as that too; what a player moves directly is predicted.
 
 **The sample `samples/skirmish`** has a server, a client and simulated players around shared rules. Each player has five units and sends them around, between others that wander.
 
@@ -273,7 +273,7 @@ The byte in each datagram is the only cost for a game with one world.
 
 From four threads on, no tick was skipped. All rooms are due at nearly the same time here, which is the worst case. Many rooms with real players and real connections are not measured yet.
 
-Not there yet: a border on a map that nobody notices. `cargo bench -p ae-gem-replication --bench border` shows what one would see at a border today, with 50 ms each way and 2% loss, on 2026-12-22: nothing at all for 100 ms, and then 95% of what is near after 0.1 s with 200 entities, 0.65 s with 1,000 and 2.5 s with 3,000. For the door of a dungeon that is fine.
+Not there yet: a border on a map that nobody notices. `cargo bench -p ae-gem-replication --bench border` shows what one would see at a border today, with 50 ms each way and 2% loss, on 2026-12-22: nothing at all for 50 ms, and then 95% of what is near after 0.1 s with 200 entities, 0.75 s with 1,000 and 2.6 s with 3,000. It is the budget of bytes that takes this time. For the door of a dungeon that is fine.
 
 ## Terrain
 

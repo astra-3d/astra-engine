@@ -3,8 +3,8 @@
 use ae_gem_net::WorldId;
 use astra_engine::ecs::world::EntityRef;
 use astra_engine::prelude::*;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::registry::Registry;
 use crate::wire::{Read, Reader};
@@ -50,14 +50,22 @@ where
     }
 }
 
-type Piece = (String, u32, Vec<u8>);
+pub type Piece = (String, u32, Vec<u8>);
 
 /// What this world does not know. It goes along when the player leaves, so that a bag is not
 /// lost in a dungeon that has no bags.
 #[derive(Component)]
 struct Unknown(Vec<Piece>);
 
-pub fn pack(player: EntityRef, registry: &Registry, bytes: &mut Vec<u8>) {
+/// Everything that goes to the next world.
+#[derive(Serialize, Deserialize)]
+pub struct Luggage {
+    /// How many more commands of each type the player may send.
+    pub allowed: Vec<f32>,
+    pub pieces: Vec<Piece>,
+}
+
+pub fn pack(player: EntityRef, registry: &Registry, allowed: &[f32]) -> Vec<u8> {
     let kinds = registry.luggage.iter();
     let pieces = kinds.filter_map(|kind| {
         let piece = (kind.write)(player)?;
@@ -67,18 +75,24 @@ pub fn pack(player: EntityRef, registry: &Registry, bytes: &mut Vec<u8>) {
     if let Some(unknown) = player.get::<Unknown>() {
         pieces.extend(unknown.0.iter().cloned());
     }
-    if !pieces.is_empty() {
-        postcard::to_io(&pieces, bytes).expect("writing to memory does not fail");
-    }
+    let allowed = allowed.to_vec();
+    let luggage = Luggage { allowed, pieces };
+    postcard::to_stdvec(&luggage).expect("writing to memory does not fail")
 }
 
-pub fn unpack(player: &mut EntityWorldMut, registry: &Registry, bytes: &[u8]) {
+/// None for a newcomer.
+pub fn read(bytes: &[u8]) -> Option<Luggage> {
     if bytes.is_empty() {
-        return;
+        return None;
     }
-    let Ok(pieces) = Reader(bytes).value::<Vec<Piece>>() else {
-        return log::error!("what a player brings along is damaged");
-    };
+    let luggage = Reader(bytes).value().ok();
+    if luggage.is_none() {
+        log::error!("what a player brings along is damaged");
+    }
+    luggage
+}
+
+pub fn unpack(player: &mut EntityWorldMut, registry: &Registry, pieces: Vec<Piece>) {
     let mut unknown = Vec::new();
     for (name, version, piece) in pieces {
         let mut kinds = registry.luggage.iter();

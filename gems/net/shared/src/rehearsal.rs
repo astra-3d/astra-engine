@@ -15,7 +15,7 @@ use crate::{ClientId, PlayerId};
 /// How bad a [`Rehearsal`] is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Conditions {
-    /// Steps from one side to the other.
+    /// Steps from one side to the other. It takes at least one, so 0 is the same as 1.
     pub delay: u32,
     /// Up to so many more steps, by chance. Datagrams overtake each other.
     pub jitter: u32,
@@ -161,8 +161,7 @@ impl Rehearsal {
         self.now += 1;
         let (now, conditions, dice) = (self.now, self.conditions, &mut self.dice);
         let events = &self.events;
-        // One more, because what is sent in a step arrives after it.
-        let trip = self.step * (2 * conditions.delay + conditions.jitter + 1);
+        let trip = self.step * (2 * conditions.delay.max(1) + conditions.jitter);
         let mut from_client = Traffic::default();
         let to_clients = &mut self.to_clients;
         self.lines.retain_mut(|line| {
@@ -236,6 +235,8 @@ fn go(
         jitter,
         loss,
     } = conditions;
+    // What is sent in a step is found in the next, so one step has passed already.
+    let (delay, trip) = (delay.max(1) - 1, 2 * delay.max(1));
     let late = |dice: &mut u64| (roll(dice) * (jitter + 1) as f32) as u32;
     let mut count = |bytes: &Bytes| {
         traffic.count += 1;
@@ -246,7 +247,7 @@ fn go(
         let mut at = now + delay + late(dice);
         // Each time it is lost, noticing that and sending it again takes a round trip.
         while roll(dice) < loss {
-            at += 2 * delay + 1;
+            at += trip;
         }
         let before = way.messages_under_way.back().map_or(0, |(at, _)| *at);
         way.messages_under_way.push_back((at.max(before), message));

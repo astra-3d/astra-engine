@@ -48,3 +48,35 @@ fn messages_survive_what_datagrams_do_not() {
     assert!(!datagrams.is_sorted(), "some overtake others");
     assert_eq!(run(bad), (messages, datagrams), "the same every time");
 }
+
+#[test]
+fn a_delay_is_as_long_as_it_says() {
+    for (delay, there_and_back) in [(0, 2), (1, 2), (3, 6)] {
+        let conditions = Conditions {
+            delay,
+            ..Conditions::default()
+        };
+        let (mut network, mut server) = Rehearsal::new(conditions);
+        let mut client = network.connect(PlayerId(1));
+        let mut answered = None;
+        for step in 0..20 {
+            network.step();
+            while let Some(event) = server.receive() {
+                if let ServerEvent::Message(id, bytes) = event {
+                    server.send(id, bytes).unwrap();
+                }
+            }
+            while let Some(event) = client.receive() {
+                if let ClientEvent::Message(_) = event {
+                    answered = Some(step);
+                }
+            }
+            if step == 0 {
+                client.send(Bytes::from_static(b"?")).unwrap();
+            }
+        }
+        assert_eq!(answered, Some(there_and_back));
+        let trip = client.round_trip().unwrap();
+        assert_eq!(trip, std::time::Duration::from_millis(50) * there_and_back);
+    }
+}
