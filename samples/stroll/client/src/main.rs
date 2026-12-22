@@ -16,6 +16,9 @@
 //! The gold gate leads to a room of your own, or of up to four players, and back. Gold that
 //! you find there comes along, and is stacked over your head.
 //!
+//! A red line on the ground of the town shows where one region ends and the next begins. They
+//! are two worlds on the server, and apart from the line nobody should notice.
+//!
 //! W, A, S and D walk, Space jumps, and holding the right mouse button looks around.
 
 use std::net::SocketAddr;
@@ -26,8 +29,8 @@ use ae_gem_replication::{Driven, Pilot, ReplicationSet};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Picture, SceneGem};
 use stroll_shared::{
-    CERTIFICATE, GATE, Gold, PILLAR, Person, Place, SERVER_NAME, Shown, Walker, app, argument,
-    protocol, worlds,
+    BORDER, CERTIFICATE, GATE, Gold, PILLAR, Person, Place, SERVER_NAME, Shown, Walker, app,
+    argument, protocol, worlds,
 };
 
 /// Runs a server in this program, behind a bad network.
@@ -74,6 +77,7 @@ struct Looks {
     grounds: [[MeshId; 2]; 2],
     pillar: MeshId,
     gate: MeshId,
+    border: MeshId,
     gold: MeshId,
 }
 
@@ -108,6 +112,7 @@ fn set_the_scene(mut commands: Commands, mut scene: ResMut<Scene>) -> Result {
     let tiles = [[0.20, 0.13, 0.10], [0.15, 0.09, 0.07]].map(&mut material);
     let stone = material([0.40, 0.38, 0.35]);
     let yellow = material([1.0, 0.65, 0.05]);
+    let red = material([0.60, 0.03, 0.02]);
     let clothes = [
         [0.55, 0.55, 0.60],
         [0.70, 0.06, 0.05],
@@ -129,6 +134,7 @@ fn set_the_scene(mut commands: Commands, mut scene: ResMut<Scene>) -> Result {
         grounds,
         pillar: cuboid(PILLAR, 6.0, PILLAR, stone)?,
         gate: cuboid(GATE * 2.0, 0.1, GATE * 2.0, yellow)?,
+        border: cuboid(0.15, 0.1, Place::Town.edge() * 2.0, red)?,
         gold: cuboid(0.35, 0.35, 0.35, yellow)?,
     });
     // It moves with the ticks, like the character, so both are drawn at the same time.
@@ -164,6 +170,10 @@ fn build_the_place(
     }
     let at = Transform::at(place.gate() - Vec3::Y * (FEET - 0.05));
     commands.spawn((Scenery, MeshInstance(looks.gate), at));
+    if place == Place::Town {
+        let at = Transform::at(Vec3::new(BORDER, 0.05 - FEET, 0.0));
+        commands.spawn((Scenery, MeshInstance(looks.border), at));
+    }
 }
 
 fn dress(

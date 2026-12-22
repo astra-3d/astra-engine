@@ -1,16 +1,17 @@
 //! The rules of a sample in which players walk, run into pillars and jump, and go through a
-//! gate from a town to rooms with gold.
+//! gate from a town to rooms with gold. The town consists of two regions, and nobody should
+//! notice the border between them.
 
 use ae_gem_net::{Protocol, ServerLink, WorldId, Worlds};
 use ae_gem_replication::{
-    Body, Drive, DrivenBy, Leaving, Player, Preset, Presets, Refused, Replicate, Replicated,
-    ReplicationGem, ReplicationSet, Viewpoint,
+    Area, Body, Crossed, Drive, DrivenBy, Leaving, Map, Player, Preset, Presets, Refused, Region,
+    Replicate, Replicated, ReplicationGem, ReplicationSet, Roams, Viewpoint,
 };
 use astra_engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// Raised when old clients can no longer play.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// Metres per second.
 const SPEED: f32 = 6.0;
@@ -25,6 +26,12 @@ pub const GATE: f32 = 1.5;
 const REACH: f32 = 1.2;
 /// Pieces of gold in a new room.
 const PIECES: usize = 6;
+/// Where the two regions of the town meet, in metres to the east.
+pub const BORDER: f32 = 21.0;
+/// How far everyone sees, in metres.
+const SIGHT: f32 = 250.0;
+/// They walk to and fro in the town, over the border.
+const VILLAGERS: u64 = 12;
 /// The side of a pillar.
 pub const PILLAR: f32 = 3.0;
 /// The name in the certificate of the server.
@@ -105,7 +112,13 @@ impl Keys {
     }
 }
 
-/// The number of the player, from which clients choose a colour.
+/// Where someone without a player walks, in metres per second to the east. Only the server
+/// knows it.
+#[derive(Component, Clone, Copy, Debug, Serialize, Deserialize)]
+#[require(Roams)]
+pub struct Errand(f32);
+
+/// The number of the player, from which clients choose a colour. Villagers have one too.
 #[derive(Component, Clone, Copy, Debug, Serialize, Deserialize)]
 #[require(Replicated, Transform)]
 pub struct Person(pub u64);
@@ -186,18 +199,27 @@ pub fn protocol() -> Protocol {
 ///
 /// If the gems do not fit together.
 pub fn worlds(link: ServerLink) -> Worlds {
-    let build = |place| {
+    let build = |place, region: Option<(Map, Area)>| {
         move || {
+            let area = region.as_ref().map(|(_, area)| *area);
             let mut app = app();
-            app.add_gem(RulesGem { place });
+            app.add_gem(RulesGem { place, area });
+            if let Some((map, area)) = &region {
+                app.insert_resource(Region::new(map, *area));
+            }
             app
         }
     };
+    let map = Map::new(SIGHT);
+    let border = Position::default() + Vec3::X * BORDER;
+    let (west, east) = Area::EVERYWHERE.cut_x(border);
     let mut worlds = Worlds::new(link);
     worlds
-        .kind("town", 100, build(Place::Town))
-        .kind("room", 4, build(Place::Room));
+        .kind("town", 100, build(Place::Town, Some((map.clone(), west))))
+        .kind("town, east", 100, build(Place::Town, Some((map, east))))
+        .kind("room", 4, build(Place::Room, None));
     let town = worlds.open("town").expect("the gems fit together");
+    worlds.open("town, east").expect("the gems fit together");
     worlds.entry(move |_, _| Some(town));
     worlds
 }
@@ -207,6 +229,8 @@ pub fn worlds(link: ServerLink) -> Worlds {
 pub struct RulesGem {
     /// What this world is.
     pub place: Place,
+    /// Which part of it, if it has several.
+    pub area: Option<Area>,
 }
 
 impl Gem for RulesGem {
@@ -220,8 +244,27 @@ impl Gem for RulesGem {
 
     fn build(&self, app: &mut App) {
         app.travels::<Purse>("stroll/purse", 1);
-        app.world_mut().spawn((Replicated, self.place));
-        let before = (welcome, clear_up).chain().after(ReplicationSet::Receive);
+        app.crosses::<Errand>("stroll/errand", 1);
+        let is_here = |x, z| {
+            let at = Position::default() + Vec3::new(x, 0.0, z);
+            self.area.is_none_or(|area| area.contains(at))
+        };
+        // Only one region has it, and everyone on the map sees it.
+        if is_here(0.0, 0.0) {
+            app.world_mut().spawn((Replicated, self.place));
+        }
+        for i in 0..VILLAGERS {
+            // Between the pillars.
+            let (x, z) = (i as f32 * 8.0 - 44.0, (i % 6) as f32 * 14.0 - 35.0);
+            if self.place == Place::Town && is_here(x, z) {
+                let speed = if i % 2 == 0 { 2.5 } else { -3.5 };
+                let at = Transform::at(Vec3::new(x, 0.0, z));
+                app.world_mut().spawn((Person(100 + i), Errand(speed), at));
+            }
+        }
+        let before = (welcome, clear_up, run_errands)
+            .chain()
+            .after(ReplicationSet::Receive);
         app.add_systems(FixedUpdate, before.before(ReplicationSet::Drive));
         let after = (collect, go).chain().after(ReplicationSet::Drive);
         app.add_systems(FixedUpdate, after);
@@ -236,18 +279,23 @@ impl Gem for RulesGem {
     }
 }
 
-type New<'a> = (Entity, &'a Player, Option<&'a Purse>);
+type New<'a> = (Entity, &'a Player, Option<&'a Purse>, Has<Crossed>);
 
 /// The same for newcomers and for those who come from another world.
 fn welcome(mut commands: Commands, new: Query<New, Added<Player>>) {
-    for (player, &Player { client, id }, purse) in &new {
+    for (player, &Player { client, id }, purse, has_crossed) in &new {
+        if has_crossed {
+            // With their character, and they do not notice.
+            log::info!(player = id.0, "came over the border");
+            continue;
+        }
         let purse = purse.copied().unwrap_or_default();
         commands.entity(player).insert((
             purse,
             Viewpoint {
                 position: Position::default(),
                 // Everyone sees everyone here.
-                radius: 250.0,
+                radius: SIGHT,
             },
         ));
         // Next to each other, and away from the gate.
@@ -285,6 +333,17 @@ fn collect(
             shown.0 = purse.0;
             commands.entity(piece).despawn();
         }
+    }
+}
+
+fn run_errands(time: Res<TickTime>, mut people: Query<(&Sector, &mut Transform, &mut Errand)>) {
+    for (sector, mut transform, mut errand) in &mut people {
+        let at = Position::new(*sector, transform.translation) - Position::default();
+        if at.x.abs() > Place::Town.edge() - 5.0 {
+            errand.0 = errand.0.abs() * -at.x.signum();
+        }
+        transform.translation.x += errand.0 * time.delta.as_secs_f32();
+        transform.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
     }
 }
 
@@ -464,7 +523,7 @@ mod tests {
         game.walk(gate, |game| game.place() == Some(Place::Room));
         assert_eq!(
             game.worlds.list().len(),
-            2,
+            3,
             "one room, however long it takes"
         );
         let gold = |game: &mut Game| game.nearest_gold().unwrap_or_default();
@@ -475,10 +534,43 @@ mod tests {
         for _ in 0..6 * 60 {
             game.step(Vec3::ZERO);
         }
-        assert_eq!(game.worlds.list().len(), 1);
+        assert_eq!(game.worlds.list().len(), 2);
         let pilot = game.client.world().resource::<Pilot<Walker>>();
         assert!(pilot.last_correction() < 0.001);
         assert!(game.at().length() < 0.2, "{}", game.at());
+    }
+
+    #[test]
+    fn nobody_notices_the_border() {
+        let mut game = Game::new();
+        (0..60).for_each(|_| game.step(Vec3::ZERO));
+        let people = |game: &mut Game| -> Vec<(u64, Entity)> {
+            let world = game.client.world_mut();
+            let mut all = world.query::<(&Person, Entity)>();
+            let mut all: Vec<_> = all.iter(world).map(|(p, entity)| (p.0, entity)).collect();
+            all.sort_unstable();
+            all
+        };
+        let before = people(&mut game);
+        assert_eq!(before.len() as u64, VILLAGERS + 1);
+        let regions: Vec<_> = game.worlds.list().iter().map(|world| world.id).collect();
+        let mut was_in = [false; 2];
+        // Between two rows of pillars, to the east and back, twice.
+        for to in [50.0, 0.0, 50.0, 0.0] {
+            for _ in 0..700 {
+                game.step(Vec3::new(to, 0.0, 7.0));
+                assert_eq!(people(&mut game), before);
+                assert_eq!(game.place(), Some(Place::Town));
+                let pilot = game.client.world().resource::<Pilot<Walker>>();
+                assert!(pilot.last_correction() < 0.05);
+                for (was, id) in was_in.iter_mut().zip(&regions) {
+                    let world = game.worlds.app(*id).unwrap().world_mut();
+                    *was |= world.query::<&Player>().iter(world).count() == 1;
+                }
+            }
+            let is_east = to > BORDER;
+            assert!(std::mem::take(&mut was_in[usize::from(is_east)]));
+        }
     }
 
     #[test]

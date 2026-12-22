@@ -354,7 +354,11 @@ fn nobody_notices_the_borders_of_a_map() {
         // and one watches.
         let turn = tick as f32 / RATE as f32 * 0.4;
         game.walk(0, [turn.cos(), turn.sin()]);
-        let side = if tick / 100 % 2 == 0 { 1.0 } else { -1.0 };
+        let side = if (tick / 100).is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
         game.walk(1, [side, 0.0]);
         game.step();
         game.check(tick);
@@ -415,4 +419,80 @@ fn what_a_region_had_goes_when_it_stops() {
     (0..6 * RATE).for_each(|_| game.step());
     let own = game.truth()[&1_000];
     assert_eq!(own.0, 0);
+}
+
+/// As on a real server: each region on any thread, at its own moments, in real time.
+#[test]
+fn nor_when_regions_run_side_by_side() {
+    let game = Game::new(3);
+    let Game {
+        mut network,
+        mut worlds,
+        mut clients,
+        now,
+        ..
+    } = game;
+    let is_over = Arc::new(AtomicU32::new(0));
+    let stop = is_over.clone();
+    let players = std::thread::spawn(move || {
+        // Also when a check fails.
+        struct Stop(Arc<AtomicU32>);
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                self.0.store(1, Ordering::Relaxed);
+            }
+        }
+        let _stop = Stop(stop);
+        let start = std::time::Instant::now();
+        let mut before: Vec<BTreeMap<u32, Entity>> = vec![BTreeMap::new(); clients.len()];
+        let mut turns = 0;
+        for tick in 0..10 * RATE {
+            now.0.fetch_add(1, Ordering::Relaxed);
+            network.step();
+            for (i, client) in clients.iter_mut().enumerate() {
+                // To and fro over a border, and one at rest.
+                let side = if (tick / 60).is_multiple_of(2) {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let way = [[side, 0.0], [0.0, side], [0.0, 0.0]][i];
+                client.world_mut().resource_mut::<Pilot<Walker>>().input = Keys(way);
+                client.run_ticks(1).unwrap();
+                let own = client.world().resource::<Pilot<Walker>>().body().position;
+                let world = client.world_mut();
+                let mut all = world.query::<(Entity, &Name, &Sector, &Transform)>();
+                let mut seen = BTreeMap::new();
+                for (entity, name, sector, transform) in all.iter(world) {
+                    let at = Position::new(*sector, transform.translation);
+                    assert_eq!(seen.insert(name.0, entity), None, "{name:?} is there twice");
+                    let is_near = (at - own).length() < SIGHT - 15.0;
+                    if let Some(old) = before[i].get(&name.0).filter(|_| is_near) {
+                        assert_eq!(*old, entity, "tick {tick}, client {i}: {name:?} is another");
+                    }
+                }
+                for n in 0..STONES {
+                    let at = Vec3::new((n % 10) as f32, 0.0, (n / 10) as f32) * 14.0;
+                    let at = Position::default() + (at - Vec3::new(62.0, 0.0, 62.0));
+                    let far = (at - own).length();
+                    let is_right = far > SIGHT - 15.0 || seen.contains_key(&n);
+                    assert!(
+                        is_right,
+                        "tick {tick}, client {i}: {n} is {far} m away and not seen"
+                    );
+                }
+                assert!(seen.contains_key(&(1_000 + i as u32)), "its own character");
+                before[i] = seen;
+            }
+            turns += 1;
+            let next = Duration::from_secs(1) / RATE * turns;
+            std::thread::sleep(next.saturating_sub(start.elapsed()));
+        }
+    });
+    worlds.run(|worlds| {
+        if is_over.load(Ordering::Relaxed) == 1 {
+            worlds.close_all("the test is over");
+        }
+    });
+    players.join().unwrap();
 }

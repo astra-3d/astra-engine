@@ -234,7 +234,7 @@ No tick was skipped. The slowest ticks took longer: the 99th percentile was 20 t
 cargo run --release -p stroll-client -- --delay 100 --loss 2
 ```
 
-Every five seconds it says how many ticks it is ahead and how large the largest correction was. There, it was 17 ticks ahead and needed none. With `stroll-server` and `--player` it works like the other sample. Characters walk through each other.
+Every five seconds it says how many ticks it is ahead and how large the largest correction was. There, it was 17 ticks ahead and needed none. With `stroll-server` and `--player` it works like the other sample. Characters walk through each other. The town consists of two regions, with a red line on the ground where they meet, and villagers who walk over it.
 
 **Stopping.** `StopGem` ends a server after the current tick on Ctrl+C or `SIGTERM`, and its clients are told. With several worlds, `StopSignal` and `Worlds::close_all` do that. Asked a second time, the process ends at once.
 
@@ -289,7 +289,7 @@ A test walks between two regions for 20 seconds, with 2% loss, at 20 and 60 tick
 - **Crossing.** A character that is 8 m behind the border goes to the next region, at most once per second. Entities with `Roams`, such as monsters, do so as well. In the old region the entity becomes a part of the picture in the same step, so nobody sees a gap. Each crossing is counted, so an old picture never wins over a new one.
 - **A panic** ends one region. What it had disappears for the others, and the border to it becomes the end of the map.
 
-A test has four regions around one corner, two players who walk over the borders, one who watches, and 40 monsters. In 90 seconds there are 35 crossings by players and 240 by monsters, with 2% loss. In every tick, each client sees everything within its radius, no entity is replaced or jumps, and private values only reach their owner.
+A test has four regions around one corner, two players who walk over the borders, one who watches, and 40 monsters. In 90 seconds there are 35 crossings by players and 240 by monsters, with 2% loss. In every tick, each client sees everything within its radius, no entity is replaced or jumps, and private values only reach their owner. Another test runs the regions on several threads in real time for ten seconds.
 
 `cargo bench -p ae-gem-replication --bench regions` compares it with one large world: 10,000 walking entities on 4 km by 4 km and 500 clients who see 256 m far, with one thread for each world. On an Apple M4, on 2026-12-22, time per tick, median and 99%:
 
