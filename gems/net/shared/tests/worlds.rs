@@ -252,3 +252,72 @@ fn a_world_that_does_not_fit_is_not_opened() {
     game.steps(1);
     assert_eq!(game.ticks(room), 1);
 }
+
+#[test]
+fn a_slow_world_does_not_hold_up_the_others() {
+    let mut game = Game::new();
+    game.worlds.kind("stuck", 2, || {
+        let mut app = room();
+        app.add_systems(FixedUpdate, |time: Res<TickTime>| {
+            if time.tick == 2 {
+                std::thread::sleep(Duration::from_millis(1_500));
+            }
+        });
+        app
+    });
+    let quick = game.worlds.open("room").unwrap();
+    let stuck = game.worlds.open("stuck").unwrap();
+    let start = std::time::Instant::now();
+    let mut ticks = 0;
+    game.worlds.threads(2).run(|worlds| {
+        if let Some(app) = worlds.app(quick) {
+            ticks = app.world().resource::<TickTime>().tick;
+        }
+        if start.elapsed() > Duration::from_secs(1) {
+            // The one that is stuck closes when it can.
+            worlds.close(quick, "the end");
+            worlds.close(stuck, "the end");
+        }
+    });
+    assert!(start.elapsed() > Duration::from_millis(1_500));
+    // About 20 in that second, also on a machine that is busy.
+    assert!((12..=21).contains(&ticks), "{ticks}");
+}
+
+#[test]
+fn rooms_open_and_break_while_others_run() {
+    let mut game = Game::new();
+    game.worlds.kind("hall", 9, || {
+        let mut app = room();
+        app.add_systems(FixedUpdate, |time: Res<TickTime>, link: Res<ServerLink>| {
+            if time.tick <= 5 {
+                link.open(["room", "bad", "broken", "none"][time.tick as usize % 4]);
+            }
+        });
+        app
+    });
+    game.worlds.kind("broken", 9, || panic!("on purpose"));
+    game.worlds.kind("bad", 9, || {
+        let mut app = room();
+        app.add_systems(FixedUpdate, |time: Res<TickTime>| {
+            assert!(time.tick < 3, "on purpose");
+        });
+        app
+    });
+    let hall = game.worlds.open("hall").unwrap();
+    let start = std::time::Instant::now();
+    let mut left = Vec::new();
+    game.worlds.run(|worlds| {
+        if start.elapsed() > Duration::from_secs(1) {
+            let list = worlds.list();
+            if left.is_empty() {
+                left = list.iter().map(|world| world.kind).collect();
+            }
+            for world in &list {
+                worlds.close(world.id, "the end");
+            }
+        }
+    });
+    assert_eq!(left, ["hall", "room"]);
+    assert!(!game.worlds.close(hall, "again"));
+}

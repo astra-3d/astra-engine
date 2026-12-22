@@ -3,10 +3,12 @@
 //! All connections arrive here, and each world gets a [`ServerLink`] with its own players.
 //! So a world does not know that there are others, and its gems need nothing for that.
 
+use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
+use std::num::NonZero;
 use std::ops::Bound;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -120,24 +122,112 @@ impl Hub {
     }
 }
 
+type Build = dyn Fn() -> App + Send + Sync;
+
 struct Kind {
     places: usize,
-    build: Box<dyn Fn() -> App>,
+    build: Arc<Build>,
+}
+
+/// A world with its clock.
+struct Loaded {
+    app: App,
+    /// Until when its time has gone on.
+    last: Instant,
 }
 
 struct Open {
-    app: App,
+    /// None while a thread has it.
+    world: Option<Box<Loaded>>,
     kind: &'static str,
     places: usize,
+    /// None until it has started.
+    delta: Option<Duration>,
     inbox: Sender<Event>,
     /// What came while the inbox was full and must not get lost.
     owed: VecDeque<Event>,
     requests: mpsc::Receiver<Request>,
+    /// How often it has been run.
+    runs: u64,
+    /// In the run that goes on, it finds everything that came before.
+    is_told: bool,
+    /// It is closed as soon as it is back, and why.
+    closing: Option<String>,
 }
 
-impl Open {
-    fn tick(&self) -> u64 {
-        self.app.world().resource::<TickTime>().tick
+/// Something to do with a world, on any thread. The world itself is passed along, so only one
+/// thread can have it.
+enum Job {
+    Start(WorldId, Arc<Build>, Box<ServerLink>),
+    /// Without a time, the clock decides.
+    Run(WorldId, Box<Loaded>, Option<Duration>),
+    Drop(WorldId, Box<Loaded>),
+}
+
+/// How it went.
+struct Done {
+    id: WorldId,
+    world: Option<Box<Loaded>>,
+    outcome: Outcome,
+}
+
+enum Outcome {
+    Good,
+    HasTicked,
+    HasExited,
+    /// The world is gone.
+    Panicked,
+    Broken(String),
+}
+
+fn work(job: Job) -> Option<Done> {
+    match job {
+        Job::Start(id, build, link) => {
+            let start = || {
+                let mut app = build();
+                app.insert_resource(id).insert_resource(*link);
+                app.run_ticks(0).map(|_| app)
+            };
+            let (world, outcome) = match catch_unwind(AssertUnwindSafe(start)) {
+                Ok(Ok(app)) => {
+                    let last = Instant::now();
+                    (Some(Box::new(Loaded { app, last })), Outcome::Good)
+                }
+                Ok(Err(errors)) => (None, Outcome::Broken(errors.to_string())),
+                Err(_) => (None, Outcome::Broken("it panicked".into())),
+            };
+            Some(Done { id, world, outcome })
+        }
+        Job::Run(id, mut world, elapsed) => {
+            let tick = |world: &Loaded| world.app.world().resource::<TickTime>().tick;
+            let before = tick(&world);
+            let now = Instant::now();
+            let elapsed = elapsed.unwrap_or_else(|| now - world.last);
+            world.last = now;
+            let ended = catch_unwind(AssertUnwindSafe(|| world.app.advance(elapsed)));
+            let Ok(ended) = ended else {
+                work(Job::Drop(id, world));
+                return Some(Done {
+                    id,
+                    world: None,
+                    outcome: Outcome::Panicked,
+                });
+            };
+            let outcome = match ended {
+                Some(_) => Outcome::HasExited,
+                None if tick(&world) > before => Outcome::HasTicked,
+                None => Outcome::Good,
+            };
+            let world = Some(world);
+            Some(Done { id, world, outcome })
+        }
+        Job::Drop(id, world) => {
+            // After a panic, what is in it can be broken in any way.
+            if catch_unwind(AssertUnwindSafe(|| drop(world))).is_err() {
+                log::error!(world = id.0, "a world panicked while it was cleared away");
+            }
+            None
+        }
     }
 }
 
@@ -168,6 +258,8 @@ struct Seat {
     world: WorldId,
     until: Instant,
     left: ClientId,
+    /// How often the world had been run when it was told.
+    since: u64,
     /// None until the world has handed it over. Before that, the player cannot come back.
     luggage: Option<Bytes>,
     back: Option<Back>,
@@ -242,6 +334,11 @@ pub struct Worlds {
     most: usize,
     /// Someone has come or gone since the directory was written.
     is_changed: bool,
+    threads: usize,
+    /// The way to those threads, while they run.
+    jobs: Option<mpsc::Sender<Job>>,
+    /// When each world is due.
+    due: BinaryHeap<Reverse<(Instant, WorldId)>>,
 }
 
 impl Worlds {
@@ -268,6 +365,9 @@ impl Worlds {
             keep: Duration::from_secs(60),
             most: 1_000,
             is_changed: false,
+            threads: std::thread::available_parallelism().map_or(4, NonZero::get),
+            jobs: None,
+            due: BinaryHeap::new(),
         }
     }
 
@@ -276,9 +376,9 @@ impl Worlds {
         &mut self,
         name: &'static str,
         places: usize,
-        build: impl Fn() -> App + 'static,
+        build: impl Fn() -> App + Send + Sync + 'static,
     ) -> &mut Self {
-        let build = Box::new(build);
+        let build = Arc::new(build);
         self.kinds.insert(name, Kind { places, build });
         self
     }
@@ -299,6 +399,13 @@ impl Worlds {
         self
     }
 
+    /// On how many threads [`run`](Self::run) runs the worlds. Usually as many as there are
+    /// cores. A world that is slow only holds up its own thread.
+    pub fn threads(&mut self, threads: usize) -> &mut Self {
+        self.threads = threads.max(1);
+        self
+    }
+
     /// How many worlds can be open at once, so that a mistake in a rule cannot fill the
     /// memory. Usually 1,000.
     pub fn most(&mut self, worlds: usize) -> &mut Self {
@@ -306,17 +413,21 @@ impl Worlds {
         self
     }
 
-    /// Opens a world of this kind, and runs its [`Startup`].
+    /// Opens a world of this kind, and runs its [`Startup`]. This waits until it has started;
+    /// [`ServerLink::open`] does not.
     ///
     /// # Errors
     ///
     /// If it cannot be opened. The others go on.
     pub fn open(&mut self, kind: &'static str) -> Result<WorldId, OpenError> {
         let id = self.shared.name();
-        self.open_as(id, kind).map(|()| id)
+        let job = self.prepare(id, kind)?;
+        let done = work(job).expect("this job has a result");
+        self.has_started(done).map(|()| id)
     }
 
-    fn open_as(&mut self, id: WorldId, kind: &'static str) -> Result<(), OpenError> {
+    /// From now on there are places in it, and what is sent there waits.
+    fn prepare(&mut self, id: WorldId, kind: &'static str) -> Result<Job, OpenError> {
         if self.open.len() >= self.most {
             return Err(OpenError::TooMany);
         }
@@ -327,39 +438,86 @@ impl Worlds {
             requests: sender,
             shared: self.shared.clone(),
         };
-        let start = || {
-            let mut app = build();
-            app.insert_resource(id)
-                .insert_resource(ServerLink::in_hub(events, hub));
-            app.run_ticks(0).map(|_| app)
-        };
-        let app = catch_unwind(AssertUnwindSafe(start))
-            .map_err(|_| OpenError::Broken("it panicked".into()))?
-            .map_err(|errors| OpenError::Broken(errors.to_string()))?;
-        let delta = |app: &App| app.world().resource::<TickTime>().delta;
-        let mut others = self.open.values();
-        if others.next().is_some_and(|o| delta(&o.app) != delta(&app)) {
-            return Err(OpenError::TickRate);
-        }
-        log::info!(world = id.0, kind, "a world is open");
         let open = Open {
-            app,
+            world: None,
             kind,
             places,
+            delta: None,
             inbox,
             owed: VecDeque::new(),
             requests,
+            runs: 0,
+            is_told: false,
+            closing: None,
         };
+        let link = Box::new(ServerLink::in_hub(events, hub));
+        let job = Job::Start(id, build.clone(), link);
         self.open.insert(id, open);
         self.is_changed = true;
+        Ok(job)
+    }
+
+    fn has_started(&mut self, done: Done) -> Result<(), OpenError> {
+        let Done { id, world, outcome } = done;
+        let delta = |world: &Loaded| world.app.world().resource::<TickTime>().delta;
+        let delta = world.as_deref().map(delta);
+        let error = match outcome {
+            Outcome::Broken(reason) => Some(OpenError::Broken(reason)),
+            _ if self
+                .open
+                .values()
+                .any(|o| o.delta.is_some() && o.delta != delta) =>
+            {
+                Some(OpenError::TickRate)
+            }
+            _ => None,
+        };
+        if let Some(open) = self.open.get_mut(&id) {
+            (open.world, open.delta) = (world, delta);
+            if error.is_none() {
+                log::info!(world = id.0, kind = open.kind, "a world is open");
+            }
+        }
+        if let Some(error) = error {
+            self.remove(id, "the world could not be opened");
+            return Err(error);
+        }
+        self.is_back(id);
         Ok(())
     }
 
-    /// Closes a world at once. Its players are disconnected and told why. False if it is not
-    /// open.
+    /// Plans its next run, or closes it if that was asked for while it was away.
+    fn is_back(&mut self, id: WorldId) {
+        let Some(open) = self.open.get_mut(&id) else {
+            return;
+        };
+        if let Some(reason) = open.closing.take() {
+            self.remove(id, &reason);
+        } else if let Some(world) = open.world.as_ref().filter(|_| self.jobs.is_some()) {
+            let due = world.last + world.app.until_next_tick();
+            self.due.push(Reverse((due, id)));
+        }
+    }
+
+    /// Closes a world, at the end of its tick if it is in one. Its players are disconnected
+    /// and told why. False if it is not open.
     pub fn close(&mut self, id: WorldId, reason: &str) -> bool {
-        let Some(open) = self.open.remove(&id) else {
+        let Some(open) = self.open.get_mut(&id).filter(|open| open.closing.is_none()) else {
             return false;
+        };
+        if open.world.is_some() {
+            self.remove(id, reason);
+        } else {
+            // It may be letting someone go at this moment.
+            open.closing = Some(reason.into());
+            self.is_changed = true;
+        }
+        true
+    }
+
+    fn remove(&mut self, id: WorldId, reason: &str) {
+        let Some(open) = self.open.remove(&id) else {
+            return;
         };
         log::info!(world = id.0, kind = open.kind, reason, "a world is closed");
         let Self {
@@ -385,6 +543,7 @@ impl Worlds {
                     world,
                     until: Instant::now() + self.keep.max(RESCUED),
                     left: client,
+                    since: 0,
                     luggage: Some(luggage),
                     back: None,
                 };
@@ -392,11 +551,14 @@ impl Worlds {
             }
         }
         self.is_changed = true;
-        // After a panic, what is in it can be broken in any way.
-        if catch_unwind(AssertUnwindSafe(|| drop(open))).is_err() {
-            log::error!(world = id.0, "a world panicked while it was cleared away");
+        if let Some(world) = open.world {
+            let job = Job::Drop(id, world);
+            // Large worlds take a while.
+            match &self.jobs {
+                Some(jobs) => drop(jobs.send(job)),
+                None => drop(work(job)),
+            }
         }
-        true
     }
 
     /// The worlds that are open, the oldest first.
@@ -423,44 +585,129 @@ impl Worlds {
             players: players.get(&id).copied().unwrap_or(0),
             places: open.places,
         };
-        self.open.iter().map(status).collect()
+        let open = self.open.iter();
+        open.filter(|(_, open)| open.closing.is_none())
+            .map(status)
+            .collect()
     }
 
-    /// What is in a world, for tests and tools.
+    /// What is in a world, for tests and tools. While [`run`](Self::run) goes on, None if the
+    /// world is in a tick.
     pub fn app(&mut self, id: WorldId) -> Option<&mut App> {
-        self.open.get_mut(&id).map(|open| &mut open.app)
+        let open = self.open.get_mut(&id)?;
+        open.world.as_mut().map(|world| &mut world.app)
     }
 
-    /// Runs in real time until no world is open. `manage` is called before each step, to
-    /// open and close worlds. A world that has panicked is not opened again by itself: if a
-    /// player can cause it, they could do so for ever.
-    pub fn run(&mut self, mut manage: impl FnMut(&mut Self)) {
-        let mut before = Instant::now();
+    /// Runs in real time until no world is open, on several [`threads`](Self::threads). So no
+    /// world can have data that must stay on one thread. `manage` is called again and again,
+    /// to open and close worlds, and should be quick: everything waits for it.
+    ///
+    /// A world that has panicked is not opened again by itself: if a player can cause it,
+    /// they could do so for ever.
+    ///
+    /// # Panics
+    ///
+    /// If `manage` or the choice of the [`entry`](Self::entry) panics, or the system has no
+    /// threads left.
+    pub fn run(&mut self, manage: impl FnMut(&mut Self)) {
+        let (jobs, queue) = mpsc::channel();
+        let queue = Mutex::new(queue);
+        let (sender, results) = mpsc::channel();
+        self.jobs = Some(jobs);
+        self.due.clear();
+        let now = Instant::now();
+        for (&id, open) in &mut self.open {
+            if let Some(world) = &mut open.world {
+                world.last = now;
+                self.due.push(Reverse((now, id)));
+            }
+        }
+        let result = std::thread::scope(|scope| {
+            for i in 0..self.threads {
+                let (queue, sender) = (&queue, sender.clone());
+                let next = || queue.lock().expect("no panic while held").recv();
+                let run = move || {
+                    while let Ok(job) = next() {
+                        if let Some(done) = work(job) {
+                            let _ = sender.send(done);
+                        }
+                    }
+                };
+                let thread = std::thread::Builder::new().name(format!("worlds {i}"));
+                thread
+                    .spawn_scoped(scope, run)
+                    .expect("there are threads left");
+            }
+            let result = catch_unwind(AssertUnwindSafe(|| self.supervise(&results, manage)));
+            // The threads end when nobody can give them anything.
+            self.jobs = None;
+            result
+        });
+        if let Err(panic) = result {
+            resume_unwind(panic);
+        }
+    }
+
+    fn supervise(&mut self, results: &mpsc::Receiver<Done>, mut manage: impl FnMut(&mut Self)) {
+        /// The directory does not have to be newer than this.
+        const REFRESH: Duration = Duration::from_millis(20);
+        let mut refreshed = Instant::now();
         loop {
             manage(self);
             if self.open.is_empty() {
                 return;
             }
+            self.route();
             let now = Instant::now();
-            self.step(now - before);
-            before = now;
-            let next = self.open.values().map(|open| open.app.until_next_tick());
-            let next = next.min().unwrap_or_default();
-            std::thread::sleep(next.saturating_sub(before.elapsed()));
+            while let Some(&Reverse((due, id))) = self.due.peek()
+                && due <= now
+            {
+                self.due.pop();
+                if let (Some(job), Some(jobs)) = (self.next_run(id, None), &self.jobs) {
+                    let _ = jobs.send(job);
+                }
+            }
+            if now - refreshed >= REFRESH {
+                refreshed = now;
+                self.refresh();
+            }
+            let next = self.due.peek().map(|Reverse((due, _))| *due - now);
+            let wait = next.map_or(REFRESH, |next| next.min(REFRESH));
+            let mut done = results.recv_timeout(wait).ok();
+            while let Some(one) = done {
+                self.finish(one);
+                done = results.try_recv().ok();
+            }
         }
     }
 
-    /// Hands out what has arrived and runs the ticks that are due after `elapsed` real time.
+    fn next_run(&mut self, id: WorldId, elapsed: Option<Duration>) -> Option<Job> {
+        let open = self.open.get_mut(&id)?;
+        let world = open.world.take()?;
+        open.runs += 1;
+        open.is_told = open.owed.is_empty();
+        Some(Job::Run(id, world, elapsed))
+    }
+
+    /// Hands out what has arrived and runs the ticks that are due after `elapsed` real time,
+    /// one world after the other. For tests and programs with a loop of their own.
     pub fn step(&mut self, elapsed: Duration) {
         self.route();
         // Not those that are opened in this step.
         let end = WorldId(self.shared.next.load(Ordering::Relaxed));
         let mut next = self.open.keys().next().copied();
         while let Some(id) = next.filter(|id| *id < end) {
-            self.run_world(id, elapsed);
+            let job = self.next_run(id, Some(elapsed));
+            if let Some(done) = job.and_then(work) {
+                self.finish(done);
+            }
             let after = (Bound::Excluded(id), Bound::Unbounded);
             next = self.open.range(after).next().map(|(id, _)| *id);
         }
+        self.refresh();
+    }
+
+    fn refresh(&mut self) {
         // Places also become free as time goes by.
         if self.is_changed || !self.seats.is_empty() {
             self.is_changed = false;
@@ -469,30 +716,39 @@ impl Worlds {
         }
     }
 
-    fn run_world(&mut self, id: WorldId, elapsed: Duration) {
+    /// Takes a world back.
+    fn finish(&mut self, done: Done) {
+        let Done { id, world, outcome } = done;
         let Some(open) = self.open.get_mut(&id) else {
             return;
         };
-        let before = open.tick();
-        let ended = catch_unwind(AssertUnwindSafe(|| open.app.advance(elapsed)));
-        let Ok(ended) = ended else {
-            log::error!(world = id.0, kind = open.kind, "a world has panicked");
-            // What it has asked for in this step does not count. So nothing has left it since
-            // it took in those who are `Coming`, and they can go back.
-            self.close(id, "the world has stopped because of an error");
+        if open.runs == 0 {
+            let kind = open.kind;
+            if let Err(error) = self.has_started(Done { id, world, outcome }) {
+                log::error!(%error, kind, "a world could not be opened");
+            }
             return;
-        };
-        let has_run = open.tick() > before && open.owed.is_empty();
+        }
+        open.world = world;
+        if let Outcome::Panicked = outcome {
+            log::error!(world = id.0, kind = open.kind, "a world has panicked");
+            // What it has asked for in this run does not count. So nothing has left it since
+            // it took in those who are `Coming`, and they can go back.
+            return self.remove(id, "the world has stopped because of an error");
+        }
+        let (runs, is_told) = (open.runs, open.is_told);
         while let Some(open) = self.open.get(&id)
             && let Ok(request) = open.requests.try_recv()
         {
             self.is_changed = true;
             self.answer(id, request);
         }
-        if has_run && !self.seats.is_empty() {
-            // It knows who has left. If it did not hand anything over, there is nothing.
-            let seats = self.seats.iter_mut();
-            let seats = seats.filter(|(_, seat)| seat.world == id && seat.luggage.is_none());
+        if is_told && matches!(outcome, Outcome::HasTicked) && !self.seats.is_empty() {
+            // It knows who had left before this run. If it did not hand anything over, there
+            // is nothing.
+            let seats = self.seats.iter_mut().filter(|(_, seat)| {
+                seat.world == id && seat.luggage.is_none() && seat.since < runs
+            });
             let mut back = Vec::new();
             for (&player, seat) in seats {
                 seat.luggage = Some(Bytes::new());
@@ -500,18 +756,22 @@ impl Worlds {
             }
             back.into_iter().for_each(|player| self.come_back(player));
         }
-        if ended.is_some() {
-            self.close(id, "the world has closed");
+        if let Outcome::HasExited = outcome {
+            self.remove(id, "the world has closed");
+        } else {
+            self.is_back(id);
         }
     }
 
     fn answer(&mut self, id: WorldId, request: Request) {
         match request {
-            Request::Open(new, kind) => {
-                if let Err(error) = self.open_as(new, kind) {
-                    log::error!(%error, kind, "a world could not be opened");
-                }
-            }
+            Request::Open(new, kind) => match self.prepare(new, kind) {
+                Ok(job) => match &self.jobs {
+                    Some(jobs) => drop(jobs.send(job)),
+                    None => work(job).into_iter().for_each(|done| self.finish(done)),
+                },
+                Err(error) => log::error!(%error, kind, "a world could not be opened"),
+            },
             Request::Travel(client, to) => {
                 let is_free = |world: &WorldStatus| world.id == to && !world.is_full();
                 let is_free = to != id && self.list().iter().any(is_free);
@@ -706,6 +966,7 @@ impl Worlds {
             world: session.world,
             until: Instant::now() + self.keep,
             left: client,
+            since: self.open.get(&session.world).map_or(0, |open| open.runs),
             luggage: None,
             back: None,
         };

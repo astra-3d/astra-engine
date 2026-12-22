@@ -18,3 +18,7 @@ quinn = { version = "0.11.12", default-features = false, features = ["runtime-to
 rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+[[bench]]
+name = "worlds"
+harness = false

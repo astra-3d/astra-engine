@@ -1,8 +1,8 @@
 //! Players go from world to world, through a bad network, and nothing exists twice.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ae_gem_net::*;
@@ -385,4 +385,97 @@ fn a_world_without_bags_does_not_lose_them() {
     game.say(1, &Go(2));
     game.steps(10);
     assert_eq!(game.coins()[&1], (coin, 2));
+}
+
+/// Which world has which coin, told by the worlds themselves at the moment it changes.
+#[derive(Resource, Clone, Default)]
+struct Ledger(Arc<Mutex<BTreeMap<u64, WorldNumber>>>);
+
+fn came(it: On<Insert<Coin>>, coins: Query<&Coin>, ledger: Res<Ledger>, number: Res<Number>) {
+    let coin = coins.get(it.entity).unwrap().0;
+    let before = ledger.0.lock().unwrap().insert(coin, number.0);
+    if before.is_some() {
+        DOUBLES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn went(it: On<Remove<Coin>>, coins: Query<&Coin>, ledger: Res<Ledger>) {
+    let coin = coins.get(it.entity).unwrap().0;
+    ledger.0.lock().unwrap().remove(&coin);
+}
+
+/// A panic in a world would only end that world.
+static DOUBLES: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn it_is_the_same_on_many_threads_in_real_time() {
+    let mut game = Game::new(BAD, |_| true);
+    let Game { worlds, mint, .. } = &mut game;
+    let ledger = Ledger::default();
+    for world in worlds.list() {
+        let app = worlds.app(world.id).unwrap();
+        app.insert_resource(ledger.clone());
+        app.world_mut().add_observer(came);
+        app.world_mut().add_observer(went);
+    }
+    let mint = mint.clone();
+    let end = Arc::new(AtomicU64::new(0));
+    let is_over = end.clone();
+    let mut network = std::mem::replace(&mut game.network, Rehearsal::new(BAD).0);
+    let mut dice = 99_u64;
+    let players = std::thread::spawn(move || {
+        let mut clients = BTreeMap::<u64, App>::new();
+        let mut roll = |sides: u64| {
+            dice = dice
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695);
+            (dice >> 33) % sides
+        };
+        for i in 0..2_000 {
+            for player in 1..=9 {
+                let what = roll(100);
+                if !clients.contains_key(&player) || what == 16 {
+                    if i < 1_900 || !clients.contains_key(&player) {
+                        let mut client = app();
+                        client.insert_resource(network.connect(PlayerId(player)));
+                        clients.insert(player, client);
+                    }
+                } else if what < 15 && i < 1_900 {
+                    let world = clients.get_mut(&player).unwrap().world_mut();
+                    world.resource_mut::<ToServer>().send(&Go(roll(3) as u8));
+                } else if what == 15 && i < 1_900 {
+                    clients.remove(&player);
+                }
+            }
+            network.step();
+            clients
+                .values_mut()
+                .for_each(|client| drop(client.run_ticks(1)));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // Time for the last of them to arrive.
+        std::thread::sleep(Duration::from_millis(500));
+        end.store(1, Ordering::Relaxed);
+        clients
+    });
+    let mut last = Vec::new();
+    game.worlds.threads(4).run(|worlds| {
+        if is_over.load(Ordering::Relaxed) == 1 {
+            let list = worlds.list();
+            if last.is_empty() {
+                last = ledger.0.lock().unwrap().keys().copied().collect();
+            }
+            for world in &list {
+                worlds.close(world.id, "the end");
+            }
+        }
+    });
+    players.join().unwrap();
+    assert_eq!(DOUBLES.load(Ordering::Relaxed), 0);
+    assert_eq!(mint.load(Ordering::Relaxed), 10, "nobody was new twice");
+    assert_eq!(
+        last,
+        (1..=9).collect::<Vec<_>>(),
+        "nobody has lost anything"
+    );
 }

@@ -259,7 +259,19 @@ So what travels has one owner at every moment. It can be lost with a world that 
 
 The byte in each datagram is the only cost for a game with one world.
 
-Not there yet: worlds on several threads (they take turns now, so a slow one delays the others), and a border on a map that nobody notices.
+**Threads.** `Worlds::run` has one thread that owns all connections and plans, and as many others as there are cores. When a world is due, it is passed to a free thread as a value and comes back after its tick. So only one thread can ever have it, and there is no lock around a world. New worlds are also built there. A slow world only holds up the thread that has it; one that never returns keeps that thread for good. `Worlds::step` runs all worlds in turn, for tests.
+
+`cargo bench -p ae-gem-net --bench worlds` has 200 rooms that compute for 0.5 ms in each of 20 ticks per second, without players, and says how late their ticks begin. On an Apple M4 with 10 cores, on 2026-12-22, one run of 4 s each:
+
+| Threads | All quick: median, 99% | One more world with 200 ms per tick |
+|---|---|---|
+| 1 | Too slow, ticks are skipped | Too slow, ticks are skipped |
+| 4 | 1.6 ms, 4.9 ms | 6.9 ms, 11.3 ms |
+| 10 | 3.5 ms, 7.5 ms | 2.6 ms, 3.7 ms |
+
+From four threads on, no tick was skipped. All rooms are due at nearly the same time here, which is the worst case. Many rooms with real players and real connections are not measured yet.
+
+Not there yet: a border on a map that nobody notices.
 
 ## Terrain
 
