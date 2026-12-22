@@ -19,7 +19,7 @@ use ae_world::glam::{Affine3A, Vec3};
 use bytemuck::{Pod, Zeroable};
 
 pub use buffers::SceneBuffers;
-pub use draw::{OPAQUE_PASS, SceneGem};
+pub use draw::{DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup};
 pub use model::{Model, ModelError};
 pub use smooth::Smooth;
 pub use sync::MeshInstance;

@@ -13,6 +13,15 @@ use crate::{
 /// The name of the pass that draws solid surfaces.
 pub const OPAQUE_PASS: &str = "opaque";
 
+/// The name of the depth texture. It holds 1 close by and 0 at infinity, and the opaque
+/// pass clears it. A pass that draws more solid surfaces runs after that one and loads it.
+pub const DEPTH_TEXTURE: &str = "depth";
+
+/// The part of [`RenderStartup`] that adds the passes and the depth texture of the scene.
+/// What looks for them in the graph runs after it.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SceneStartup;
+
 /// The name of the pass in which the GPU finds what is visible.
 const CULL_PASS: &str = "cull";
 
@@ -31,7 +40,7 @@ impl Gem for SceneGem {
         app.init_resource::<Scene>()
             .init_resource::<Sun>()
             .init_resource::<Instances>()
-            .add_systems(RenderStartup, add_passes)
+            .add_systems(RenderStartup, add_passes.in_set(SceneStartup))
             .add_systems(
                 Render,
                 (sync::sync, smooth::show, send)
@@ -48,26 +57,25 @@ fn send(gpu: Res<Gpu>, mut scene: ResMut<Scene>, mut buffers: ResMut<SceneBuffer
     buffers.update(&gpu, &mut scene);
 }
 
-/// The view of the frame, or none without a camera.
-fn view(world: &World, size: [u32; 2]) -> Option<View> {
-    let mut cameras = world.try_query::<(&Camera, &Sector, &Transform, Option<&Smooth>)>()?;
-    let (camera, &sector, &transform, smooth) = cameras.iter(world).next()?;
-    let fraction = world.resource::<FrameTime>().fraction;
-    let now = (sector, transform);
-    let (sector, transform) = smooth.map_or(now, |smooth| smooth.seen(now, fraction));
-    Some(View::new(
-        camera,
-        (sector, &transform),
-        world.resource::<Sun>(),
-        size,
-    ))
+impl View {
+    /// The view that the scene is drawn with in this frame, or none without a camera. Every
+    /// pass that draws into the scene uses it, so that all of them agree.
+    pub fn of_frame(world: &World, size: [u32; 2]) -> Option<Self> {
+        let mut cameras = world.try_query::<(&Camera, &Sector, &Transform, Option<&Smooth>)>()?;
+        let (camera, &sector, &transform, smooth) = cameras.iter(world).next()?;
+        let fraction = world.resource::<FrameTime>().fraction;
+        let now = (sector, transform);
+        let (sector, transform) = smooth.map_or(now, |smooth| smooth.seen(now, fraction));
+        let sun = world.resource::<Sun>();
+        Some(Self::new(camera, (sector, &transform), sun, size))
+    }
 }
 
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
     let buffers = SceneBuffers::new(&gpu);
     let screen = graph.screen();
     let depth = graph.texture(
-        "depth",
+        DEPTH_TEXTURE,
         TextureDescription {
             format: wgpu::TextureFormat::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
@@ -79,7 +87,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             .before(OPAQUE_PASS)
             .always()
             .run(|world, cx| {
-                if let Some(view) = view(world, cx.size) {
+                if let Some(view) = View::of_frame(world, cx.size) {
                     let buffers = world.resource::<SceneBuffers>();
                     buffers.set_view(cx.gpu, &view);
                     buffers.cull(cx.encoder);

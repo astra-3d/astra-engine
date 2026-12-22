@@ -3,7 +3,7 @@
 use ae_ecs::prelude::*;
 use ae_world::glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use ae_world::glam::{Mat4, Vec3, Vec4};
-use ae_world::{Sector, Transform};
+use ae_world::{Position, Sector, Transform};
 use bytemuck::{Pod, Zeroable};
 
 /// Takes the picture, from the place of its [`Transform`] along its negative z axis.
@@ -108,6 +108,20 @@ impl View {
         Self { sector, uniform }
     }
 
+    /// Where the picture is taken from.
+    pub fn position(&self) -> Position {
+        Position {
+            sector: self.sector,
+            local: self.uniform.camera,
+        }
+    }
+
+    /// The bytes of `View` in [`SCENE_WGSL`](crate::SCENE_WGSL), for the uniform buffer of a
+    /// pass of your own. Its places are relative to the middle of the camera's sector.
+    pub fn uniform(&self) -> &[u8] {
+        bytemuck::bytes_of(&self.uniform)
+    }
+
     /// Whether any part of a sphere may be in the picture. The culling shader does the same.
     pub fn sees(&self, sector: Sector, center: Vec3, radius: f32) -> bool {
         let center = center - self.uniform.camera + sector.way_from(self.sector);
@@ -151,6 +165,7 @@ mod tests {
             &Sun::default(),
             [200, 100],
         );
+        assert_eq!(view.position().local, place.translation);
         let sees = |center, radius| view.sees(Sector::new(5, 5), center, radius);
         assert!(sees(Vec3::ZERO, 0.0));
         assert!(sees(Vec3::NEG_X * 1e6, 0.0));

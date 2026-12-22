@@ -22,9 +22,9 @@ pub use gpu::{Gpu, GpuError};
 pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDescription};
 pub use picture::Picture;
 pub use scene::{
-    Image, ImageError, ImageKind, InstanceId, Material, MaterialId, Mesh, MeshError, MeshId,
-    MeshInstance, Model, ModelError, OPAQUE_PASS, Primitive, SCENE_WGSL, Scene, SceneBuffers,
-    SceneGem, Smooth, TextureId, Vertex,
+    DEPTH_TEXTURE, Image, ImageError, ImageKind, InstanceId, Material, MaterialId, Mesh, MeshError,
+    MeshId, MeshInstance, Model, ModelError, OPAQUE_PASS, Primitive, SCENE_WGSL, Scene,
+    SceneBuffers, SceneGem, SceneStartup, Smooth, TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, configure};
 pub use shader::Wgsl;

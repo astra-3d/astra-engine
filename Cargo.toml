@@ -10,7 +10,7 @@ default-members = [
   "crates/ae-world",
   "crates/astra-engine",
   "crates/ae-cli",
-  "gems/*/*",
+  "gems/*/shared",
 ]
 # Stands for a gem and a game maintained elsewhere, so it must not be a member.
 exclude = ["tests/outside"]
