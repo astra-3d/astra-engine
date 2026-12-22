@@ -402,17 +402,20 @@ Each frame:
 3. **Kept picture**, as large as the screen. New rays go into the picture of the last frames, moved to where the clouds are now. How far away they are is decided for each pixel, smoothly between the rays; one distance for a whole cell tears edges in flight. What does not look like the new rays is dropped, so nothing trails behind.
 4. **Show.** Over the finished picture, in front of or behind things by their depth.
 
-Without clouds all of this is skipped. What says where a cloud is must be read from the same size of a texture at any distance. The rows of the high heaps once came from a smaller one further away, and heaps wandered when one flew towards them.
+Without clouds all of this is skipped. Heaps hang down from the bottom of clouds: a noise lifts it by up to a quarter of the layer. Without that, a cloud overhead is one smooth gray area.
+
+What says where a cloud is must be read from the same size of a texture at any distance. The rows of the high heaps once came from a smaller one further away, and heaps wandered when one flew towards them.
 
 The volume of light moves along in whole texels, counted in the clouds. This needs texels that are equally wide: with one map whose texels grew towards the edge, the light of far clouds and their shade on the land jumped every 104 metres of a flight. A test compares pictures from both sides of such a step.
 
 A ray must never run out of steps, or far clouds come and go in flight. With 64 steps they did. With 128, pictures are the same as with 192, and a test looks for lost clouds.
 
-`cargo run --release -p ae-gem-clouds-client --example weather` shows them. On an Apple M4 on 2026-12-23, whole frames with clouds took this much longer than without (medians, in turns, two runs that agree within 0.1 ms):
+`cargo run --release -p ae-gem-clouds-client --example weather` shows them. On an Apple M4 on 2026-12-23, whole frames with clouds took this much longer than without (medians, in turns; at 1280 × 720 two runs differ by up to 0.7 ms, else by up to 0.3):
 
 | ms | 2560 × 1440 | 1920 × 1080 | 1280 × 720 |
 | --- | --- | --- | --- |
-| Broken clouds, `High` | 4.3 | 3.4 | 2.8 |
+| Cumulus, `High` | 3.4 | 2.7 | 2.2 |
+| Broken clouds, `High` | 4.0 | 3.3 | 2.8 |
 | Overcast, `High` | 5.1 | 4.2 | 3.6 |
 | Altocumulus, `High` | 2.3 | 1.3 | 0.7 |
 | Broken clouds, `Low` | 2.1 | 1.4 | 0.7 |

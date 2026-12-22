@@ -201,7 +201,8 @@ impl Clouds {
 
     /// Single white heaps on a summer's day.
     pub const CUMULUS: Self = Self {
-        coverage: 0.52,
+        coverage: 0.61,
+        thick: 1_400.0,
         ..Self::CLEAR
     };
 

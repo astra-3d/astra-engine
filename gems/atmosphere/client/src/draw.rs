@@ -413,7 +413,7 @@ impl Drawing {
             ground: [r, g, b, 0.0],
             // With a low sun only the blue overhead gets brighter, or the horizon would be green.
             tint: wide(
-                (Vec3::ONE + (Vec3::from(atmosphere.tint) - Vec3::ONE) * Vec3::new(0.1, 0.45, 0.6))
+                (Vec3::ONE + (Vec3::from(atmosphere.tint) - Vec3::ONE) * Vec3::new(0.1, 0.24, 0.5))
                     .lerp(
                         atmosphere.tint.into(),
                         ((world.resource::<Sun>().direction.normalize_or(Vec3::Y).y - 0.05) / 0.3)

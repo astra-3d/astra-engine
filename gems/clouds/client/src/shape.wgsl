@@ -121,7 +121,9 @@ fn body(way: vec3f, h: f32, weather: vec3f, wide: f32) -> f32 {
     let level = log2(max(wide * 128.0 / SHAPE_PERIOD, 1.0));
     let noise = textureSampleLevel(shapes, repeat_sampler, place / SHAPE_PERIOD, level);
     let shape = mix(noise.g * 0.55 + noise.r * 0.45, noise.r, saturate(kind * 2.5));
-    return over(shape * full, 1.0 - coverage) * mix(coverage, 1.0, 0.3);
+    // Heaps hang down from the bottom, and light gets in between them.
+    let lift = saturate(noise.b * 2.6 - 0.75) * 0.27 * saturate(kind * 2.5);
+    return over(shape * full * smoothstep(lift - 0.04, lift + 0.08, h), 1.0 - coverage) * mix(coverage, 1.0, 0.3);
 }
 
 // Eats small pieces out of the edge. Below 0 there is no cloud, and the value says how far

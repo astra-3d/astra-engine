@@ -85,7 +85,7 @@ impl Default for Atmosphere {
             sun: [1.2, 1.2, 1.2],
             haze: 1.0,
             ground: [0.08, 0.10, 0.07],
-            tint: [2.0, 2.2, 1.9],
+            tint: [2.4, 2.8, 2.1],
             night: [0.004, 0.006, 0.012],
             adapt: 0.75,
             overcast: 0.0,
