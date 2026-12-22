@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use astra_engine_client::math::Mat3;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, PassContext, View, wgpu, wgsl,
@@ -9,7 +10,7 @@ use astra_engine_client::render::{
 use half::f16;
 
 use crate::air::{AGAIN_SIZE, Air, THROUGH_SIZE};
-use crate::{Atmosphere, Computed};
+use crate::{Atmosphere, Computed, SkyImage, Skybox, SkyboxPlace};
 
 /// As in `air.wgsl`.
 const SKY_SIZE: [u32; 2] = [192, 108];
@@ -27,6 +28,10 @@ struct Uniform {
     corner: [f32; 4],
     across: [f32; 4],
     down: [f32; 4],
+    turn: [[f32; 4]; 3],
+    skybox: u32,
+    skybox_brightness: f32,
+    padding: [f32; 2],
 }
 
 struct Drawing {
@@ -44,6 +49,8 @@ struct Drawing {
     show_layout: wgpu::BindGroupLayout,
     show_sky: wgpu::RenderPipeline,
     show_haze: wgpu::RenderPipeline,
+    /// The picture on the GPU, and what it was made from.
+    skybox: Mutex<(SkyImage, wgpu::TextureView)>,
 }
 
 pub fn start(gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
@@ -112,6 +119,7 @@ impl Drawing {
             label: Some("air"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
 
@@ -165,6 +173,7 @@ impl Drawing {
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
+                texture_binding(wgpu::TextureViewDimension::Cube, true),
             ],
         );
         let pipeline_layout = |group: &wgpu::BindGroupLayout| {
@@ -237,6 +246,8 @@ impl Drawing {
         };
         let show_haze = show("haze", wgpu::CompareFunction::Less, target);
 
+        let dark = SkyImage::dark();
+        let skybox = dark.upload(gpu);
         let tables = [&through, &again].map(|t| t.create_view(&Default::default()));
         let compute_group = group(
             gpu,
@@ -264,6 +275,7 @@ impl Drawing {
             show_layout,
             show_sky,
             show_haze,
+            skybox: Mutex::new((dark, skybox)),
         }
     }
 
@@ -279,6 +291,16 @@ impl Drawing {
             fill(cx.gpu, &self.again, &tables.again);
             *haze = Some(atmosphere.haze);
         }
+        let skybox = world.get_resource::<Skybox>();
+        if let Some(skybox) = skybox {
+            let mut shown = self.skybox.lock().expect("no panic while held");
+            if !shown.0.is(&skybox.image) {
+                *shown = (skybox.image.clone(), skybox.image.upload(cx.gpu));
+            }
+        }
+        let turn = skybox.map_or(Mat3::IDENTITY, |skybox| {
+            Mat3::from_quat(skybox.rotation.normalize().inverse())
+        });
         let rays = view.rays();
         let wide = |v: Vec3| v.extend(0.0).to_array();
         let sun = Vec3::from(atmosphere.sun) * std::f32::consts::PI;
@@ -298,6 +320,13 @@ impl Drawing {
             corner: wide(rays.corner),
             across: wide(rays.across),
             down: wide(rays.down),
+            turn: turn.to_cols_array_2d().map(|[x, y, z]| [x, y, z, 0.0]),
+            skybox: skybox.map_or(0, |skybox| match skybox.place {
+                SkyboxPlace::Behind => 1,
+                SkyboxPlace::Instead => 2,
+            }),
+            skybox_brightness: skybox.map_or(0.0, |skybox| skybox.brightness),
+            padding: [0.0; 2],
         };
         let bytes = bytemuck::bytes_of(&values);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
@@ -324,6 +353,7 @@ impl Drawing {
             return;
         }
         let tables = [&self.through, &self.again].map(|t| t.create_view(&Default::default()));
+        let skybox = self.skybox.lock().expect("no panic while held");
         // The depth is another texture after the window has changed its size.
         let group = group(
             cx.gpu,
@@ -336,6 +366,7 @@ impl Drawing {
                 wgpu::BindingResource::TextureView(&self.sky),
                 wgpu::BindingResource::TextureView(&self.haze_volume),
                 wgpu::BindingResource::TextureView(depth),
+                wgpu::BindingResource::TextureView(&skybox.1),
             ],
         );
         let timing = cx.timing();

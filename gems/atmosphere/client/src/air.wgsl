@@ -17,6 +17,11 @@ struct Air {
     corner: vec3f,
     across: vec3f,
     down: vec3f,
+    // From directions in the world to those of the skybox.
+    turn: mat3x3f,
+    // 0 without one, 1 behind the air, 2 in place of the sky.
+    skybox: u32,
+    skybox_brightness: f32,
 }
 
 @group(0) @binding(0) var<uniform> air: Air;
@@ -64,16 +69,22 @@ fn sun_at(height: f32, sun_up: f32) -> vec3f {
     let rho = sqrt(max(height * (2.0 * GROUND + height), 0.0));
     let horizon = -rho / (GROUND + height);
     let visible = smoothstep(-SUN_RADIUS, SUN_RADIUS, sun_up - horizon);
-    let edge = sqrt(TOP * (2.0 * GROUND + TOP));
-    let least = TOP - height;
-    let x = (to_top(height, sun_up) - least) / (rho + edge - least);
-    let at = texel_middles(vec2f(x, rho / edge), vec2f(256.0, 64.0));
-    return visible * textureSampleLevel(through_table, smooth_sampler, at, 0.0).rgb;
+    return visible * through_all(height, sun_up);
 }
 
 fn again_at(height: f32, sun_up: f32) -> vec3f {
     let at = texel_middles(vec2f(sun_up * 0.5 + 0.5, height / TOP), vec2f(32.0));
     return textureSampleLevel(again_table, smooth_sampler, at, 0.0).rgb;
+}
+
+// What gets through all of the air above a height.
+fn through_all(height: f32, up: f32) -> vec3f {
+    let rho = sqrt(max(height * (2.0 * GROUND + height), 0.0));
+    let edge = sqrt(TOP * (2.0 * GROUND + TOP));
+    let least = TOP - height;
+    let x = (to_top(height, up) - least) / (rho + edge - least);
+    let at = texel_middles(vec2f(x, rho / edge), vec2f(256.0, 64.0));
+    return textureSampleLevel(through_table, smooth_sampler, at, 0.0).rgb;
 }
 
 fn sun_after(direction: vec3f, way: f32) -> f32 {

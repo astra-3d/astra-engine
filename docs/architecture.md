@@ -379,8 +379,9 @@ No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because 
 - **On the GPU**, every frame: a picture of the whole sky with 192 × 108 pixels, and haze in a volume of 32 × 32 × 32 between the camera and 128 km.
 - **One pass over the picture** draws the sky where the depth is 0, and haze over everything else. No other gem needs to know about it. What is transparent does not write depth and will need haze of its own.
 - **Exposure** follows the light, as eyes do, by `Atmosphere::adapt`.
+- **A `Skybox`** is a picture around the world, from a panorama, a Radiance file (`.hdr`) or six faces. `Behind` puts it outside of the air: stars that show at night and fade at the horizon. `Instead` replaces the computed sky, and then light on the ground and the colour of far things come from the picture too. It is a cube on the GPU with 4 bytes per texel, so 2,048 pixels per side take 134 MB. Files are read without trusting them.
 
-The planet is round for the light and flat for the land. So from 20 km up, one can see where the land ends, though haze hides most of it. There are no clouds, stars or moon yet.
+The planet is round for the light and flat for the land. So from 20 km up, one can see where the land ends, though haze hides most of it. There is no moon yet, and stars only with a `Skybox`.
 
 `cargo run --release -p ae-gem-atmosphere-client --example day` shows a day over mountains, and with `--times` how long the GPU needs. On an Apple M4 at 2560 × 1440, on 2026-12-22, five frames each in two runs: computing takes 0.10 to 0.17 ms, and the picture is done 0.3 to 0.6 ms later with sky and haze after the land. With tone mapping the GPU is done after 2.7 to 4.1 ms. On the CPU, a sun that has moved costs 0.05 ms. Other haze costs 33 ms once, so it cannot change in every frame yet.
 

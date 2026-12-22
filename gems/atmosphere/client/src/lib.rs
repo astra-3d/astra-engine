@@ -26,11 +26,13 @@
 
 mod air;
 mod draw;
+mod skybox;
 
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Look, RenderSet, SceneStartup};
 
 use air::{Air, Tables};
+pub use skybox::{SkyImage, SkyImageError, Skybox, SkyboxPlace};
 
 /// Adds sky, sun and haze.
 #[derive(Clone, Copy, Debug, Default)]
@@ -110,20 +112,25 @@ fn light(
     mut computed: ResMut<Computed>,
     mut sun: ResMut<Sun>,
     mut look: ResMut<Look>,
-    mut last: Local<Option<(Vec3, Atmosphere)>>,
+    skybox: Option<Res<Skybox>>,
+    mut last: Local<Option<(Vec3, Atmosphere, Option<Vec3>)>>,
 ) {
     let direction = sun.direction.normalize_or(Vec3::Y);
-    let now = (direction, *atmosphere);
+    // The light of a picture that replaces the sky.
+    let shown = skybox.filter(|skybox| skybox.place == SkyboxPlace::Instead);
+    let shown = shown.map(|skybox| skybox.ambient());
+    let now = (direction, *atmosphere, shown);
     if *last == Some(now) {
         return;
     }
-    if last.is_some_and(|(_, last)| last.haze != atmosphere.haze) {
+    if last.is_some_and(|(_, last, _)| last.haze != atmosphere.haze) {
         computed.0 = Tables::new(Air::with_haze(atmosphere.haze.max(0.0)));
     }
     *last = Some(now);
     let outside = Vec3::from(atmosphere.sun);
     let color = outside * computed.0.sun(0.0, direction.y);
-    let ambient = outside * computed.0.sky(0.0, direction) + Vec3::from(atmosphere.night);
+    let ambient = shown
+        .unwrap_or_else(|| outside * computed.0.sky(0.0, direction) + Vec3::from(atmosphere.night));
     sun.color = color.to_array();
     sun.ambient = ambient.to_array();
     if atmosphere.adapt > 0.0 {
