@@ -14,7 +14,7 @@ A 3D game engine in pure Rust for large, persistent, online worlds. It has a sma
 
 ## Related projects
 
-- [Astra](https://github.com/astra-3d/astra), the GUI framework that the editor will be built with.
+- [Astra](https://github.com/astra-3d/astra-gui), the GUI framework that the editor will be built with.
 - [Astra Terrain](https://github.com/astra-3d/astra-terrain), a terrain editor whose exports the engine will read.
 
 ## Licence

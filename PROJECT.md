@@ -402,7 +402,7 @@ Outputs are addressed by the hash of their content. Unchanged inputs are not com
 
 ### Editor
 
-The editor is an application built with the [Astra](https://github.com/astra-3d/astra) GUI framework. It is a **library that each project builds into its own editor program**, together with that project's gems. The editor therefore knows the project's component types without loading foreign binaries, and gems add panels through the same `Gem` contract.
+The editor is an application built with the [Astra](https://github.com/astra-3d/astra-gui) GUI framework. It is a **library that each project builds into its own editor program**, together with that project's gems. The editor therefore knows the project's component types without loading foreign binaries, and gems add panels through the same `Gem` contract.
 
 First version: scene view, entity tree, properties generated from types, asset browser, terrain and object placement, running the game inside the editor, undo for everything, and a profiler view.
 
