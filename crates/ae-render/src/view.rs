@@ -64,6 +64,24 @@ pub struct View {
     /// Everything is drawn relative to the middle of this sector.
     pub(crate) sector: Sector,
     pub(crate) uniform: ViewUniform,
+    rays: Rays,
+}
+
+/// The directions in which the pixels of a picture look, for passes that cover the screen.
+///
+/// `corner + across * x + down * y` is the way through a place of the picture that counts
+/// from 0 to 1 from the top left. Something with depth `d` is `near / d` times this way from
+/// the camera.
+#[derive(Clone, Copy, Debug)]
+pub struct Rays {
+    /// The way through the top left corner.
+    pub corner: Vec3,
+    /// From there to the top right corner.
+    pub across: Vec3,
+    /// From there to the bottom left corner.
+    pub down: Vec3,
+    /// The distance in metres at which depth is 1.
+    pub near: f32,
 }
 
 /// The view as the shaders read it. `scene.wgsl` has the same layout.
@@ -105,7 +123,24 @@ impl View {
             sun_color: with_padding(sun.color),
             ambient: with_padding(sun.ambient),
         };
-        Self { sector, uniform }
+        let turn = |x, y, z| transform.rotation * Vec3::new(x, y, z);
+        let up = (camera.fov_y / 2.0).tan();
+        let rays = Rays {
+            corner: turn(-up * aspect, up, -1.0),
+            across: turn(2.0 * up * aspect, 0.0, 0.0),
+            down: turn(0.0, -2.0 * up, 0.0),
+            near: camera.near,
+        };
+        Self {
+            sector,
+            uniform,
+            rays,
+        }
+    }
+
+    /// The directions in which its pixels look.
+    pub fn rays(&self) -> Rays {
+        self.rays
     }
 
     /// Where the picture is taken from.
@@ -153,6 +188,14 @@ mod tests {
                 (x - pixel[0]).abs() < 0.01 && (y - pixel[1]).abs() < 0.01,
                 "{x} {y}"
             );
+            let Rays {
+                corner,
+                across,
+                down,
+                near,
+            } = view.rays();
+            let ray = corner + across * (pixel[0] / 400.0) + down * (pixel[1] / 300.0);
+            assert!((ray * (near / on_screen.z) - way).length() < 0.01);
         }
     }
 

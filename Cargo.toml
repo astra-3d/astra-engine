@@ -39,12 +39,14 @@ all = { level = "warn", priority = -1 }
 # Internal crates only. External dependencies are added with `cargo add` in the milestone
 # that first needs them.
 [workspace.dependencies]
+ae-gem-atmosphere-client = { path = "gems/atmosphere/client", version = "0.0.0" }
 ae-gem-net = { path = "gems/net/shared", version = "0.0.0" }
 ae-gem-replication = { path = "gems/replication/shared", version = "0.0.0" }
 ae-gem-status = { path = "gems/status/shared", version = "0.0.0" }
 stroll-shared = { path = "samples/stroll/shared", version = "0.0.0" }
 skirmish-shared = { path = "samples/skirmish/shared", version = "0.0.0" }
 ae-gem-strategic-camera-client = { path = "gems/strategic-camera/client", version = "0.0.0" }
+ae-gem-terrain-client = { path = "gems/terrain/client", version = "0.0.0" }
 ae-gem-terrain = { path = "gems/terrain/shared", version = "0.0.0" }
 ae-app = { path = "crates/ae-app", version = "0.0.0" }
 ae-core = { path = "crates/ae-core", version = "0.0.0" }

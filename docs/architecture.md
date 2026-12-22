@@ -371,6 +371,19 @@ So regions cost a little more, and are worth it when one thread is not enough. A
 
 No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because the driver finishes its shaders then; it is not in the table. The files had just been written, so they came from memory and not from the disk. The run draws land alone, without a window.
 
+## Sky and haze
+
+`gems/atmosphere` computes what air does to the light of the sun, after Hillaire (2020). The game moves `Sun::direction`, for example with `sun_direction(hour, latitude, season)`, and everything else follows from it: the colour of the sun, the light of the sky on the ground, the sky itself and the haze in front of distant things. `Atmosphere` sets how much dust there is.
+
+- **On the CPU** (`air.rs`): two small tables, for the light that gets through and for light that is turned aside more than once. They change only with the haze. The colours of `Sun` come from them, when the sun moves. Tests check them without a GPU.
+- **On the GPU**, every frame: a picture of the whole sky with 192 × 108 pixels, and haze in a volume of 32 × 32 × 32 between the camera and 128 km.
+- **One pass over the picture** draws the sky where the depth is 0, and haze over everything else. No other gem needs to know about it. What is transparent does not write depth and will need haze of its own.
+- **Exposure** follows the light, as eyes do, by `Atmosphere::adapt`.
+
+The planet is round for the light and flat for the land. So from 20 km up, one can see where the land ends, though haze hides most of it. There are no clouds, stars or moon yet.
+
+`cargo run --release -p ae-gem-atmosphere-client --example day` shows a day over mountains, and with `--times` how long the GPU needs. On an Apple M4 at 2560 × 1440, on 2026-12-22, five frames each in two runs: computing takes 0.10 to 0.17 ms, and the picture is done 0.3 to 0.6 ms later with sky and haze after the land. With tone mapping the GPU is done after 2.7 to 4.1 ms. On the CPU, a sun that has moved costs 0.05 ms. Other haze costs 33 ms once, so it cannot change in every frame yet.
+
 ## Picking
 
 `Picker` gives the ray through a pixel and the first entity on it. It uses the places that the last frame showed, tests the spheres of all instances and then the triangles of those that the ray meets. A test draws 124 boxes and compares every pixel with the picker. In the bench of the scene it takes 0.33 ms with 100,000 instances, which is fine for a few rays per frame. Rules on a server have no such question yet; they need a spatial index in `ae-world`.

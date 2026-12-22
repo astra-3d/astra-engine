@@ -1,0 +1,416 @@
+//! The passes that compute and show sky and haze.
+
+use std::sync::{Arc, Mutex};
+
+use astra_engine_client::prelude::*;
+use astra_engine_client::render::{
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, PassContext, View, wgpu, wgsl,
+};
+use half::f16;
+
+use crate::air::{AGAIN_SIZE, Air, THROUGH_SIZE};
+use crate::{Atmosphere, Computed};
+
+/// As in `air.wgsl`.
+const SKY_SIZE: [u32; 2] = [192, 108];
+const HAZE_SIZE: [u32; 3] = [32, 32, 32];
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniform {
+    air: Air,
+    sun: [f32; 3],
+    height: f32,
+    to_sun: [f32; 3],
+    near: f32,
+    ground: [f32; 4],
+    corner: [f32; 4],
+    across: [f32; 4],
+    down: [f32; 4],
+}
+
+struct Drawing {
+    uniform: wgpu::Buffer,
+    sampler: wgpu::Sampler,
+    through: wgpu::Texture,
+    again: wgpu::Texture,
+    /// The haze that the tables on the GPU are for.
+    haze: Mutex<Option<f32>>,
+    sky: wgpu::TextureView,
+    haze_volume: wgpu::TextureView,
+    compute_group: wgpu::BindGroup,
+    compute_sky: wgpu::ComputePipeline,
+    compute_haze: wgpu::ComputePipeline,
+    show_layout: wgpu::BindGroupLayout,
+    show_sky: wgpu::RenderPipeline,
+    show_haze: wgpu::RenderPipeline,
+}
+
+pub fn start(gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
+    let [color, depth] = [COLOR_TEXTURE, DEPTH_TEXTURE]
+        .map(|name| graph.find(name).expect("the scene has this texture"));
+    let drawing = Arc::new(Drawing::new(&gpu));
+    let computing = drawing.clone();
+    graph.add(
+        Pass::new("air")
+            .before("sky")
+            .always()
+            .run(move |world, cx| computing.compute(world, cx)),
+    );
+    graph.add(
+        Pass::new("sky")
+            .reads(depth)
+            .writes(color)
+            .run(move |world, cx| {
+                let targets = [color, depth].map(|id| cx.view(id).clone());
+                drawing.show(world, cx, &targets);
+            }),
+    );
+}
+
+impl Drawing {
+    fn new(gpu: &Gpu) -> Self {
+        let device = &gpu.device;
+        let texture = |label, [width, height, depth]: [u32; 3], usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: depth,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: match depth {
+                    1 => wgpu::TextureDimension::D2,
+                    _ => wgpu::TextureDimension::D3,
+                },
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let table = |label, [width, height]: [usize; 2]| {
+            let size = [width as u32, height as u32, 1];
+            texture(label, size, wgpu::TextureUsages::COPY_DST)
+        };
+        let through = table("light through air", THROUGH_SIZE);
+        let again = table("light turned aside again", AGAIN_SIZE);
+        let [width, height] = SKY_SIZE;
+        let stored = wgpu::TextureUsages::STORAGE_BINDING;
+        let sky = texture("sky", [width, height, 1], stored);
+        let haze_volume = texture("haze", HAZE_SIZE, stored);
+        let [sky, haze_volume] = [sky, haze_volume].map(|t| t.create_view(&Default::default()));
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("air"),
+            size: size_of::<Uniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("air"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let layout = |label, stages, last: &[wgpu::BindingType]| {
+            let picture = |view_dimension| texture_binding(view_dimension, true);
+            let first = [
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                picture(wgpu::TextureViewDimension::D2),
+                picture(wgpu::TextureViewDimension::D2),
+            ];
+            let entries: Vec<_> = (0..)
+                .zip(first.iter().chain(last))
+                .map(|(binding, &ty)| wgpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility: stages,
+                    ty,
+                    count: None,
+                })
+                .collect();
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries: &entries,
+            })
+        };
+        let storage = |view_dimension| wgpu::BindingType::StorageTexture {
+            access: wgpu::StorageTextureAccess::WriteOnly,
+            format: wgpu::TextureFormat::Rgba16Float,
+            view_dimension,
+        };
+        let compute_layout = layout(
+            "air",
+            wgpu::ShaderStages::COMPUTE,
+            &[
+                storage(wgpu::TextureViewDimension::D2),
+                storage(wgpu::TextureViewDimension::D3),
+            ],
+        );
+        let show_layout = layout(
+            "sky",
+            wgpu::ShaderStages::FRAGMENT,
+            &[
+                texture_binding(wgpu::TextureViewDimension::D2, true),
+                texture_binding(wgpu::TextureViewDimension::D3, true),
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ],
+        );
+        let pipeline_layout = |group: &wgpu::BindGroupLayout| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("air"),
+                bind_group_layouts: &[Some(group)],
+                immediate_size: 0,
+            })
+        };
+
+        let module = gpu.shader("air", &[wgsl!("air.wgsl"), wgsl!("prepare.wgsl")]);
+        let layout = pipeline_layout(&compute_layout);
+        let compute = |entry| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let (compute_sky, compute_haze) = (compute("sky"), compute("haze"));
+
+        let module = gpu.shader("sky", &[wgsl!("air.wgsl"), wgsl!("show.wgsl")]);
+        let layout = pipeline_layout(&show_layout);
+        let show = |entry, depth_compare, target| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(depth_compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(target)],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        // Where the depth is 0 there is nothing.
+        let show_sky = show("sky", wgpu::CompareFunction::Equal, COLOR_FORMAT.into());
+        let over = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::SrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let target = wgpu::ColorTargetState {
+            format: COLOR_FORMAT,
+            blend: Some(wgpu::BlendState {
+                color: over,
+                alpha: over,
+            }),
+            write_mask: wgpu::ColorWrites::COLOR,
+        };
+        let show_haze = show("haze", wgpu::CompareFunction::Less, target);
+
+        let tables = [&through, &again].map(|t| t.create_view(&Default::default()));
+        let compute_group = group(
+            gpu,
+            &compute_layout,
+            [
+                uniform.as_entire_binding(),
+                wgpu::BindingResource::Sampler(&sampler),
+                wgpu::BindingResource::TextureView(&tables[0]),
+                wgpu::BindingResource::TextureView(&tables[1]),
+                wgpu::BindingResource::TextureView(&sky),
+                wgpu::BindingResource::TextureView(&haze_volume),
+            ],
+        );
+        Self {
+            uniform,
+            sampler,
+            through,
+            again,
+            haze: Mutex::new(None),
+            sky,
+            haze_volume,
+            compute_group,
+            compute_sky,
+            compute_haze,
+            show_layout,
+            show_sky,
+            show_haze,
+        }
+    }
+
+    fn compute(&self, world: &World, cx: &mut PassContext<'_>) {
+        let Some(view) = View::of_frame(world, cx.size) else {
+            return;
+        };
+        let atmosphere = world.resource::<Atmosphere>();
+        let mut haze = self.haze.lock().expect("no panic while held");
+        if *haze != Some(atmosphere.haze) {
+            let tables = &world.resource::<Computed>().0;
+            fill(cx.gpu, &self.through, &tables.through);
+            fill(cx.gpu, &self.again, &tables.again);
+            *haze = Some(atmosphere.haze);
+        }
+        let rays = view.rays();
+        let wide = |v: Vec3| v.extend(0.0).to_array();
+        let sun = Vec3::from(atmosphere.sun) * std::f32::consts::PI;
+        let [r, g, b] = atmosphere.ground;
+        let values = Uniform {
+            air: Air::with_haze(atmosphere.haze.max(0.0)),
+            sun: sun.to_array(),
+            // In kilometres. The lowest place that is not in the ground.
+            height: (view.position().local.y * 0.001).clamp(0.001, 99.0),
+            to_sun: world
+                .resource::<Sun>()
+                .direction
+                .normalize_or(Vec3::Y)
+                .to_array(),
+            near: rays.near,
+            ground: [r, g, b, 0.0],
+            corner: wide(rays.corner),
+            across: wide(rays.across),
+            down: wide(rays.down),
+        };
+        let bytes = bytemuck::bytes_of(&values);
+        cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
+        let timing = cx.compute_timing();
+        let mut pass = cx.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("air"),
+            timestamp_writes: timing,
+        });
+        pass.set_bind_group(0, &self.compute_group, &[]);
+        pass.set_pipeline(&self.compute_sky);
+        let [width, height] = SKY_SIZE.map(|side| side.div_ceil(8));
+        pass.dispatch_workgroups(width, height, 1);
+        pass.set_pipeline(&self.compute_haze);
+        pass.dispatch_workgroups(HAZE_SIZE[0] / 8, HAZE_SIZE[1] / 8, 1);
+    }
+
+    fn show(
+        &self,
+        world: &World,
+        cx: &mut PassContext<'_>,
+        [color, depth]: &[wgpu::TextureView; 2],
+    ) {
+        if View::of_frame(world, cx.size).is_none() {
+            return;
+        }
+        let tables = [&self.through, &self.again].map(|t| t.create_view(&Default::default()));
+        // The depth is another texture after the window has changed its size.
+        let group = group(
+            cx.gpu,
+            &self.show_layout,
+            [
+                self.uniform.as_entire_binding(),
+                wgpu::BindingResource::Sampler(&self.sampler),
+                wgpu::BindingResource::TextureView(&tables[0]),
+                wgpu::BindingResource::TextureView(&tables[1]),
+                wgpu::BindingResource::TextureView(&self.sky),
+                wgpu::BindingResource::TextureView(&self.haze_volume),
+                wgpu::BindingResource::TextureView(depth),
+            ],
+        );
+        let timing = cx.timing();
+        let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sky"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            // Without operations it is only read, so the shader may read it too.
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: None,
+                stencil_ops: None,
+            }),
+            timestamp_writes: timing,
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &group, &[]);
+        for pipeline in [&self.show_haze, &self.show_sky] {
+            pass.set_pipeline(pipeline);
+            pass.draw(0..3, 0..1);
+        }
+    }
+}
+
+fn texture_binding(
+    view_dimension: wgpu::TextureViewDimension,
+    filterable: bool,
+) -> wgpu::BindingType {
+    wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable },
+        view_dimension,
+        multisampled: false,
+    }
+}
+
+fn group<const N: usize>(
+    gpu: &Gpu,
+    layout: &wgpu::BindGroupLayout,
+    resources: [wgpu::BindingResource<'_>; N],
+) -> wgpu::BindGroup {
+    let mut binding = 0;
+    let entries = resources.map(|resource| {
+        binding += 1;
+        wgpu::BindGroupEntry {
+            binding: binding - 1,
+            resource,
+        }
+    });
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("air"),
+        layout,
+        entries: &entries,
+    })
+}
+
+fn fill(gpu: &Gpu, texture: &wgpu::Texture, values: &[Vec3]) {
+    let texels: Vec<[u16; 4]> = values
+        .iter()
+        .map(|v| [v.x, v.y, v.z, 1.0].map(|c| f16::from_f32(c).to_bits()))
+        .collect();
+    gpu.queue.write_texture(
+        texture.as_image_copy(),
+        bytemuck::cast_slice(&texels),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(texture.width() * 8),
+            rows_per_image: None,
+        },
+        texture.size(),
+    );
+}

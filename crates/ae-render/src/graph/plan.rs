@@ -89,10 +89,10 @@ pub(super) struct TextureNode<K> {
 ///
 /// 1. `after` and `before` always hold. Names of absent passes are ignored, since the gem
 ///    that brings them may be left out.
-/// 2. Passes that write the same texture run in the order they were added.
-/// 3. A pass that only reads a texture runs after all that write it.
+/// 2. A pass that only reads a texture runs after all that write it.
+/// 3. Passes that write the same texture run in the order they were added.
 ///
-/// The second and third give way where the first says the opposite.
+/// Each gives way where one before it says the opposite.
 pub(super) fn plan<K: PartialEq + Copy>(
     passes: &[PassNode],
     textures: &[TextureNode<K>],
@@ -125,13 +125,6 @@ pub(super) fn plan<K: PartialEq + Copy>(
         let writers: Vec<_> = (0..count)
             .filter(|&i| passes[i].writes.contains(&id))
             .collect();
-        for (n, &first) in writers.iter().enumerate() {
-            for &second in &writers[n + 1..] {
-                if !reach[second][first] {
-                    connect(&mut reach, first, second);
-                }
-            }
-        }
         for reader in
             (0..count).filter(|&i| passes[i].reads.contains(&id) && !passes[i].writes.contains(&id))
         {
@@ -149,6 +142,18 @@ pub(super) fn plan<K: PartialEq + Copy>(
         }
     }
 
+    for id in (0..textures.len()).map(TargetId) {
+        let writers: Vec<_> = (0..count)
+            .filter(|&i| passes[i].writes.contains(&id))
+            .collect();
+        for (n, &first) in writers.iter().enumerate() {
+            for &second in &writers[n + 1..] {
+                if !reach[second][first] {
+                    connect(&mut reach, first, second);
+                }
+            }
+        }
+    }
     // Explicit orders can put a reader before every pass that would fill what it reads.
     for (reader, pass) in passes.iter().enumerate() {
         for &id in pass.reads.iter().filter(|id| textures[id.0].key.is_some()) {
@@ -328,6 +333,18 @@ mod tests {
         ];
         let apart = plan(&passes, &textures()).unwrap();
         assert_ne!(apart.slots[A.0], apart.slots[B.0]);
+    }
+
+    #[test]
+    fn what_reads_the_depth_waits_for_passes_that_were_added_later() {
+        // Sky goes over the picture where nothing solid is, so it has to be the last.
+        let passes = [
+            pass("opaque", &[], &[SCREEN, A]),
+            pass("sky", &[A], &[SCREEN]),
+            pass("terrain", &[], &[SCREEN, A]),
+        ];
+        let plan = plan(&passes, &textures()).unwrap();
+        assert_eq!(names(&passes, &plan), ["opaque", "terrain", "sky"]);
     }
 
     #[test]
