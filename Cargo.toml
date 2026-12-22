@@ -8,6 +8,7 @@ default-members = [
   "crates/ae-ecs",
   "crates/ae-app",
   "crates/astra-engine",
+  "crates/ae-cli",
   "gems/*/*",
 ]
 # Stands for a gem and a game maintained elsewhere, so it must not be a member.

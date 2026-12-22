@@ -1,0 +1,9 @@
+//! The headless server of {{name}}.
+
+use astra_engine::prelude::*;
+use {{ident}}_shared::GameGem;
+
+fn main() -> AppExit {
+    log::init();
+    App::new().add_gem(GameGem).run()
+}
