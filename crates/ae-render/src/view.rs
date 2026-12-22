@@ -24,6 +24,19 @@ impl Default for Camera {
     }
 }
 
+impl Camera {
+    /// The direction in which a pixel of the picture is seen, relative to the camera. Turn
+    /// it by the camera's rotation to get one in the world. `pixel` counts from the top
+    /// left corner.
+    pub fn ray(&self, size: [u32; 2], pixel: [f32; 2]) -> Vec3 {
+        let [width, height] = size.map(|side| side.max(1) as f32);
+        let up = (self.fov_y / 2.0).tan();
+        let x = (2.0 * pixel[0] / width - 1.0) * up * width / height;
+        let y = (1.0 - 2.0 * pixel[1] / height) * up;
+        Vec3::new(x, y, -1.0).normalize()
+    }
+}
+
 /// The light of the sun and the sky.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct Sun {
@@ -110,6 +123,24 @@ fn with_padding([r, g, b]: [f32; 3]) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rays_go_through_the_pixels_they_name() {
+        let camera = Camera::default();
+        let place = Transform::at(Vec3::new(3.0, 4.0, 5.0)).looking_at(Vec3::X);
+        let size = [400, 300];
+        let view = View::new(&camera, (Sector::ORIGIN, &place), &Sun::default(), size);
+        for pixel in [[200.0, 150.0], [0.0, 0.0], [390.0, 20.0]] {
+            let way = place.rotation * camera.ray(size, pixel) * 50.0;
+            let on_screen = view.uniform.view_projection.project_point3(way);
+            let x = (on_screen.x + 1.0) * 200.0;
+            let y = (1.0 - on_screen.y) * 150.0;
+            assert!(
+                (x - pixel[0]).abs() < 0.01 && (y - pixel[1]).abs() < 0.01,
+                "{x} {y}"
+            );
+        }
+    }
 
     #[test]
     fn a_camera_sees_what_is_in_front_of_it() {

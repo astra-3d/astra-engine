@@ -118,6 +118,10 @@ On the GPU an instance names its sector in a list, and each frame gets the way f
 
 `Input` has the state of keyboard, mouse and gamepads in this frame. Each gamepad has a place, counted from 0, and one that is connected again gets the first free place. All input is let go when the window loses focus. The gamepad code comes from `gilrs` and has not been tried with a real gamepad yet.
 
+## Strategic camera
+
+`gems/strategic-camera` is the first gem with only a client side. Its camera has a pose: a focus on the ground, a distance and a direction. Input changes the goal, and what is shown moves towards it at a speed that does not depend on the frame rate. Zooming and dragging keep the ground under the pointer. It looks down more steeply from higher up. The ground is level at the height of the focus until there is terrain.
+
 ## Scene
 
 `Scene` describes what there is to draw: meshes, materials and instances. It lives on the CPU, exists before there is a device and records what has changed. `SceneBuffers` keeps the GPU's copy. Entities with a `MeshInstance` and a `Transform` are carried over to it in `RenderSet::Prepare`, by change detection.
