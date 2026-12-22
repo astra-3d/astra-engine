@@ -128,6 +128,18 @@ On the GPU an instance names its sector in a list, and each frame gets the way f
 - **Limits.** Clients, bytes per message, messages and datagrams per second, and the time for the greeting. An address has to prove itself before it costs memory.
 - **Certificates.** A client trusts one certificate that it was given. Public certificate authorities are not supported yet.
 
+- **Rehearsal.** Connects the same links without a network, with delay, jitter and loss. The same steps always have the same result, so tests of a bad network can be repeated.
+
+`gems/replication` shows entities with `Replicated` to clients. A game names the components that travel, with `app.replicate::<Health>("game/health", 1)`; `app.protocol(1)` hashes the names and versions for the greeting.
+
+- **Appearing and disappearing** go by message. Changes go by datagram, but only after the client has confirmed the message that showed the entity.
+- **Until it is confirmed.** The server keeps the newest values once, and for each client and entity 16 bytes: which tick the client has confirmed. It sends what has changed since then, again after a round trip without an answer. There is no history of old values.
+- **Per component.** A client remembers for each component which tick it is from. What does not fit into a datagram goes by message, and newer datagrams can overtake that.
+- **Places** are rounded to 8 mm sideways and in height, relative to the sector.
+- **Nobody is trusted.** Reading returns errors. A client that sends something damaged is disconnected.
+
+Every client sees everything for now, up to two datagrams per tick. What each one may see, and what matters most to it, follow.
+
 One `Host` serves one world for now. Moving clients between regions follows.
 
 ## Terrain
