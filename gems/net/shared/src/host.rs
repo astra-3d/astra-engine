@@ -46,7 +46,7 @@ impl Default for Limits {
             message_bytes: 16 * 1024,
             messages_per_second: 100,
             datagrams_per_second: 250,
-            greeting: Duration::from_secs(5),
+            greeting: Duration::from_secs(10),
         }
     }
 }

@@ -53,7 +53,7 @@ pub enum ClientEvent {
     Datagram(Bytes),
 }
 
-const GREETING: Duration = Duration::from_secs(5);
+const GREETING: Duration = Duration::from_secs(10);
 const WAITING: usize = 1024;
 
 /// The connection to a server, as the world of a client sees it. Dropping it leaves the
@@ -264,7 +264,7 @@ async fn run(
         token: settings.token,
     };
     frame::write(&mut send, hello.encode()).await?;
-    let answer = timeout(GREETING * 2, frame::read_answer(&mut receive)).await;
+    let answer = timeout(GREETING, frame::read_answer(&mut receive)).await;
     let answer = match answer.map_err(late)? {
         Ok(answer) => answer,
         Err(error) => {

@@ -188,6 +188,7 @@ dependencies = [
  "astra-engine",
  "bytes",
  "quinn",
+ "quinn-proto",
  "rcgen",
  "rustls",
  "tokio",

@@ -8,12 +8,17 @@ use quinn::congestion::{BbrConfig, CubicConfig};
 use quinn::{IdleTimeout, TransportConfig, VarInt};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
+use crate::steady::SteadyConfig;
+
 /// How fast a connection sends when packets get lost.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Congestion {
+    /// Like [`Cubic`](Self::Cubic), but never slower than a game needs. The budget of the
+    /// game says how much is sent.
+    #[default]
+    Steady,
     /// The usual way in the internet. It takes every loss for a full line and slows down, so
     /// state arrives late on lines that lose packets.
-    #[default]
     Cubic,
     /// Goes by the measured speed of the line. It is steady when packets get lost, but quinn
     /// calls its version experimental.
@@ -86,9 +91,15 @@ pub fn config(congestion: Congestion) -> Arc<TransportConfig> {
         // One stream is all there is.
         .max_concurrent_bidi_streams(VarInt::from_u32(1))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
+        // Until it is measured. A packet that gets lost while connecting is sent again after
+        // three times this, and not after a second as usual.
+        .initial_rtt(Duration::from_millis(100))
         .max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(10_000))))
         .keep_alive_interval(Some(Duration::from_secs(3)));
     match congestion {
+        Congestion::Steady => {
+            config.congestion_controller_factory(Arc::new(SteadyConfig::default()));
+        }
         Congestion::Cubic => {
             config.congestion_controller_factory(Arc::new(CubicConfig::default()));
         }

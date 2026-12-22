@@ -12,7 +12,7 @@
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use ae_gem_net::{ClientConfig, ClientLink};
+use ae_gem_net::{ClientConfig, ClientLink, Congestion};
 use ae_gem_replication::{ClientSettings, Known, Pilot};
 use astra_engine::prelude::*;
 use stroll_shared::{
@@ -149,6 +149,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let seconds: u64 = argument("--seconds", 60)?;
     let certificate = std::fs::read(argument("--certificate", CERTIFICATE.to_owned())?)
         .map_err(|error| format!("the certificate of the server cannot be read: {error}"))?;
+    let congestion = match std::env::args().any(|argument| argument == "--bbr") {
+        true => Congestion::Bbr,
+        false => Congestion::default(),
+    };
     let protocol = protocol();
     let mut bots = Vec::new();
     for number in FIRST..FIRST + players {
@@ -158,7 +162,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             certificate: certificate.clone(),
             protocol,
             token: number.to_le_bytes().to_vec(),
-            congestion: Default::default(),
+            congestion,
         })?;
         let mut app = app();
         app.insert_resource(link)

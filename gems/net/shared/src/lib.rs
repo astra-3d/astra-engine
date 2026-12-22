@@ -46,6 +46,7 @@ mod frame;
 mod host;
 mod line;
 mod rehearsal;
+mod steady;
 mod stop;
 mod transport;
 mod worlds;

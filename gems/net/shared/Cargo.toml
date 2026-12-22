@@ -15,10 +15,19 @@ workspace = true
 astra-engine.workspace = true
 bytes = "1.12.2"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+# Only for one type that quinn does not pass on. The same version as quinn uses.
+quinn-proto = { version = "0.11", default-features = false }
 rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "signal", "sync", "time", "macros"] }
 
+[dev-dependencies]
+tokio = { version = "1.55.0", features = ["net"] }
+
 [[bench]]
 name = "worlds"
+harness = false
+
+[[bench]]
+name = "join"
 harness = false
