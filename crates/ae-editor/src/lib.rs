@@ -120,7 +120,10 @@ mod tests {
         let gpu = match GpuContext::new_headless() {
             Ok(gpu) => gpu,
             Err(e) => {
-                assert!(std::env::var_os("AE_REQUIRE_GPU").is_none(), "{e}");
+                assert!(
+                    !std::env::var("AE_REQUIRE_GPU").is_ok_and(|v| !v.is_empty()),
+                    "{e}"
+                );
                 eprintln!("skipping GPU test: {e}");
                 return;
             }
