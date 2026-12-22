@@ -1,4 +1,4 @@
-// Follows rays through the clouds: one for each 2 x 2 pixels of the kept picture.
+// Follows rays through the clouds: one for each cell of the kept picture.
 
 @group(1) @binding(6) var lights: texture_3d<f32>;
 @group(1) @binding(7) var depths: texture_depth_2d;
@@ -51,31 +51,36 @@ struct Seen {
     through: f32,
 }
 
-// Ice high up: a thin sheet, so one place on it is enough.
-fn ice_at(direction: vec3f, limit: f32, sun: vec3f, along: f32) -> vec4f {
-    if clouds.ice <= 0.0 {
-        return vec4f(0.0, 0.0, 0.0, 1.0);
-    }
+// The high layer: one place on it is enough, and one closer to the sun for its shade.
+fn high_layer(direction: vec3f, limit: f32, sun: vec3f, along: f32) -> vec4f {
     let height = clouds.altitude * 0.001;
-    let ways = to_height(height, direction.y, clouds.ice_altitude * 0.001);
+    let ways = to_height(height, direction.y, clouds.high_altitude * 0.001);
     let way = select(ways.y, ways.x, ways.x > 0.0) * 1000.0;
-    if ways.x > ways.y || way <= 0.0 || way > min(limit, END) || (direction.y < 0.0 && ways.x <= 0.0) {
+    if clouds.high <= 0.0 || ways.x > ways.y || way <= 0.0 || way > min(limit, END) || (direction.y < 0.0 && ways.x <= 0.0) {
         return vec4f(0.0, 0.0, 0.0, 1.0);
     }
     let place = clouds.origin.xz + direction.xz * way;
-    let steep = max(abs(direction.y), 0.05);
-    let wide = way * clouds.pixel * 2.6;
-    let level = log2(max(wide * 512.0 / PERIOD, 1.0));
-    // Two sizes of the same streaks, turned a little, so that no pattern repeats.
-    let large = textureSampleLevel(weathers, repeat_sampler, place / PERIOD * 1.0, level).a;
-    let turned = vec2f(place.x * 0.96 + place.y * 0.28, place.y * 0.96 - place.x * 0.28);
-    let small = textureSampleLevel(weathers, repeat_sampler, turned / PERIOD * 5.0, level + 2.3).a;
-    let dense = over(large * 0.6 + small * 0.55, 1.0 - clouds.ice * 0.75);
-    let lost = dense * dense * 0.5 / max(steep, 0.15);
-    let through = exp(-lost);
-    let bright = sun * (0.75 * aside(along, 0.75) + 0.25 / (4.0 * PI)) * 1.6 + clouds.sky * 0.6;
+    let steep = max(abs(direction.y), 0.15);
+    let wide = way * clouds.pixel * 1.6 / sqrt(max(abs(direction.y), 0.05));
+    let dense = high_at(place, wide);
+    if dense <= 0.0 {
+        return vec4f(0.0, 0.0, 0.0, 1.0);
+    }
+    // Heaps are about as thick as a third of their width.
+    let thick = PERIOD / clouds.high_count * 0.03;
+    var before = dense;
+    if clouds.high_heaps > 0.0 {
+        before = mix(dense, high_at(place + shade_slope(air.to_sun) * min(1.0, 2.0 * air.to_sun.y + 0.2) * thick, wide), 0.75);
+    }
+    // Seen from below, the thick middle of a heap is its dark side.
+    let shaded = before * clouds.high_dense * (1.0 + clouds.high_heaps * 1.5);
+    let through = exp(-dense * clouds.high_dense / steep);
+    // Ice sends most light on nearly straight.
+    let once = (0.75 * aside(along, 0.75) + 0.25 / (4.0 * PI)) * exp(-shaded * 0.6);
+    let often = 0.9 / (4.0 * PI) * (1.0 - exp(-shaded * 3.0)) / (1.0 + shaded * 0.35);
+    let light = sun * (once + often) * 1.5 + clouds.sky * 0.5;
     let faded = 1.0 - smoothstep(60000.0, END, way);
-    return vec4f(bright * (1.0 - through) * faded, 1.0 - (1.0 - through) * faded);
+    return vec4f(light * (1.0 - through) * faded, 1.0 - (1.0 - through) * faded);
 }
 
 @compute @workgroup_size(8, 8)
@@ -86,7 +91,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     }
     // The furthest thing in the part of the screen that this ray stands for.
     let screen = vec2f(textureDimensions(depths));
-    let cell = clouds.scale * 2u;
+    let cell = clouds.scale * clouds.cell;
     var depth = 1.0;
     for (var y = 0u; y < cell; y++) {
         for (var x = 0u; x < cell; x++) {
@@ -94,7 +99,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
             depth = min(depth, textureLoad(depths, pixel, 0));
         }
     }
-    let place = (vec2f(id.xy * 2u + clouds.offset) + 0.5) * f32(clouds.scale) / screen;
+    let place = (vec2f(id.xy * clouds.cell + clouds.offset) + 0.5) * f32(clouds.scale) / screen;
     let ray = ray_through(place);
     let direction = normalize(ray);
     let limit = select(END * 4.0, air.near / max(depth, 1e-12) * length(ray), depth > 0.0);
@@ -179,7 +184,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
             }
             let lost = loss(dense, h, weather.z);
             // Large parts come from the volume, and small ones from two places close by.
-            let base = way.xz - slope * (h * clouds.thick);
+            let base = way.xz - slope * (h * clouds.thick) - air.shade.center;
             // Moved a little up or down, so that its layers do not show with a low sun.
             let layer = h + (grained - 0.5) / f32(textureDimensions(lights).z);
             let found = textureSampleLevel(lights, smooth_sampler, vec3f(shade_place(base, clouds.spread), layer), 0.0).rg;
@@ -206,9 +211,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
             let once = round.x * exp(-shaded);
             // The last part fades slowly, as light does that wanders through a thick cloud.
             let often = round.y * 0.85 * exp(-shaded * 0.34) + round.z * 0.85 / (1.0 + shaded * 0.3);
-            let from_sky = clouds.sky * mix(0.22, 1.0, h) * (0.25 + 0.75 * exp(-found.g * 0.12));
+            let from_sky = clouds.sky * mix(0.5, 1.0, h) * (0.45 + 0.55 * exp(-found.g * 0.08));
             let from_ground = clouds.ground * (1.0 - h) * 0.5;
-            let light = sun * (once + often) * 1.5 + (from_sky + from_ground) * mix(1.4, 0.7, dense) * mix(1.0, 0.85, weather.z);
+            let light = sun * (once + often) * 1.3 + (from_sky + from_ground) * mix(1.4, 0.7, dense) * mix(1.0, 0.6, weather.z);
             let after = exp(-lost * fine);
             let taken = seen.through * (1.0 - after);
             seen.light += light * taken;
@@ -229,25 +234,25 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
         seen.through = 1.0 - (1.0 - seen.through) * faded;
     }
 
-    let ice_height = clouds.ice_altitude * 0.001;
-    let ice_sun = air.sun * sun_at(ice_height, sun_after(direction, 0.0));
-    let ice = ice_at(direction, limit, ice_sun, along);
+    let high_height = clouds.high_altitude * 0.001;
+    let high_sun = air.sun * sun_at(high_height, sun_after(direction, 0.0));
+    let sheet = high_layer(direction, limit, high_sun, along);
     var away = middle / max(weight, 1e-6);
     if weight <= 0.0 {
         away = END;
-        if ice.a < 1.0 {
-            let ways = to_height(height, direction.y, ice_height) * 1000.0;
+        if sheet.a < 1.0 {
+            let ways = to_height(height, direction.y, high_height) * 1000.0;
             away = select(ways.y, ways.x, ways.x > 0.0);
             front = away * 0.99;
             back = away;
         }
     }
-    if clouds.altitude < clouds.ice_altitude {
-        seen.light += seen.through * ice.rgb;
+    if clouds.altitude < clouds.high_altitude {
+        seen.light += seen.through * sheet.rgb;
     } else {
-        seen.light = ice.rgb + ice.a * seen.light;
+        seen.light = sheet.rgb + sheet.a * seen.light;
     }
-    seen.through *= ice.a;
+    seen.through *= sheet.a;
 
     // Air in front of the clouds.
     let haze = haze_before(place, ray, away);

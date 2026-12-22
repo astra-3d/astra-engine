@@ -13,18 +13,19 @@ struct Clouds {
     // The light that a metre of the densest cloud takes away.
     density: f32,
     rain: f32,
-    ice: f32,
-    ice_altitude: f32,
+    // How much of the sky the high layer has, and where it is.
+    high: f32,
+    high_altitude: f32,
     // Of the smallest steps.
     step: f32,
     steps: u32,
     frame: u32,
-    // Pixels of the kept picture along a side of a ray's cell on the screen.
+    // Pixels of the screen along a side of a pixel of the kept picture.
     scale: u32,
     // The light of the clear sky.
     sky: vec3f,
     spread: f32,
-    // Which of each 2 x 2 pixels of the kept picture has a ray in this frame.
+    // Which pixel of each cell of the kept picture has a ray in this frame.
     offset: vec2u,
     // 0 if nothing can be kept from the last frame.
     is_kept: u32,
@@ -42,6 +43,16 @@ struct Clouds {
     pixel: f32,
     // The light that the ground sends back up.
     ground: vec3f,
+    // Pixels of the kept picture along a side of a cell, which has one ray in each frame.
+    cell: u32,
+    // Of the high layer: how much of it is small heaps, and how much an even veil. The rest
+    // is streaks.
+    high_heaps: f32,
+    high_veil: f32,
+    // The light that it takes where it is densest, straight through.
+    high_dense: f32,
+    // How often the pattern of small heaps repeats within `PERIOD`.
+    high_count: f32,
 }
 
 const PERIOD = 131072.0;
@@ -117,10 +128,10 @@ fn carve(body: f32, way: vec3f, h: f32, kind: f32, wide: f32, away: f32) -> f32 
         return over(body, 0.12);
     }
     let rises = saturate(kind * 2.0);
-    let deep = mix(0.25, 0.55, rises);
+    let deep = mix(0.25, 0.42, rises);
     // Heads have a hard edge, so little body is enough for a full cloud. But crumbs that hang
     // alone in the air have less body than that, and fade.
-    let hard = mix(1.5, 4.5, rises) * smoothstep(0.0, 0.14, body);
+    let hard = mix(1.5, 2.6, rises) * smoothstep(0.0, 0.2, body);
     // Nothing that is eaten here can change the middle of a cloud.
     if (body - deep) * hard >= 1.0 - deep {
         return 1.0;
@@ -149,4 +160,35 @@ fn carve(body: f32, way: vec3f, h: f32, kind: f32, wide: f32, away: f32) -> f32 
 fn loss(dense: f32, h: f32, rain: f32) -> f32 {
     // Water gathers further up in a cloud.
     return dense * clouds.density * mix(0.45, 1.25, saturate(h * 1.6)) * (1.0 + rain * 0.6);
+}
+
+// The high layer is so thin that it counts as a sheet. This is how dense it is at a place in
+// the pattern of the clouds, from 0 to 1. `wide` is how much of the world a sample stands for.
+fn high_at(place: vec2f, wide: f32) -> f32 {
+    let level = max(log2(wide * 512.0 / PERIOD), 0.0);
+    var dense = 0.0;
+    if clouds.high_heaps < 1.0 {
+        // Two sizes of the same streaks, turned a little, so that no pattern repeats.
+        let large = textureSampleLevel(weathers, repeat_sampler, place / PERIOD, level).a;
+        let turned = vec2f(4.0 * place.x + place.y, 4.0 * place.y - place.x);
+        let small = textureSampleLevel(weathers, repeat_sampler, turned / PERIOD, level + 2.0).a;
+        let tiny = textureSampleLevel(weathers, repeat_sampler, turned.yx * 4.0 / PERIOD, level + 4.0).a;
+        let streaks = over(large * 0.5 + small * 0.4 + tiny * 0.25, 0.85 - clouds.high * 0.75);
+        let veil = clouds.high * (0.55 + 0.45 * smoothstep(0.2, 0.8, large * 0.5 + small * 0.35 + tiny * 0.15));
+        dense = mix(streaks * streaks, veil, clouds.high_veil);
+    }
+    if clouds.high_heaps > 0.0 {
+        // Groups of heaps, which are smaller and thinner towards the edge.
+        let group = textureSampleLevel(weathers, repeat_sampler, place * 2.0 / PERIOD, level + 1.0);
+        let full = smoothstep(0.0, 0.6, group.r * 0.55 + group.g * 0.45 + clouds.high * 1.2 - 0.97);
+        // They stand in rows, which are bent.
+        let bend = (group.gb - 0.5) * 2600.0;
+        let q = (place + bend) * vec2f(clouds.high_count, round(clouds.high_count * 1.6)) / PERIOD;
+        let heap_level = max(log2(wide * clouds.high_count * 128.0 / PERIOD), 0.0);
+        let heap = textureSampleLevel(shapes, repeat_sampler, vec3f(q.x, 0.31, q.y), heap_level).b;
+        let finer = textureSampleLevel(shapes, repeat_sampler, vec3f(q.y, 0.77, q.x) * 3.0, heap_level + 1.6).b;
+        let heaps = saturate((heap + (finer - 0.45) * 0.3 - mix(0.72, 0.3, full)) * 1.7) * smoothstep(0.0, 0.3, full);
+        dense = mix(dense, heaps, clouds.high_heaps);
+    }
+    return dense;
 }

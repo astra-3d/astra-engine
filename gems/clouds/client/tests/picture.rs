@@ -81,7 +81,7 @@ const NORTH: Vec3 = Vec3::new(0.0, 0.25, -1.0);
 
 const NONE: Clouds = Clouds {
     coverage: 0.0,
-    ice: 0.0,
+    high: HighClouds::NONE,
     ..Clouds::CLEAR
 };
 
@@ -218,10 +218,72 @@ fn any_size_and_quality_works() {
             Picture::take(&mut app, size);
         }
     }
-    let mut all = qualities.map(|quality| {
+    // The same clouds show in all, also far away. Rays that stop too early lose those.
+    let all = qualities.map(|quality| {
         app.insert_resource(quality);
-        rows(&take(&mut app, 24, &format!("{quality:?}")), 0..120)
+        take(&mut app, 40, &format!("{quality:?}"))
     });
-    all.sort_by(f32::total_cmp);
-    assert!(all[2] - all[0] < 6.0, "{all:?}");
+    for (picture, most, most_much) in [(&all[0], 6.5, 0.02), (&all[1], 4.0, 0.008)] {
+        let (mean, much) = difference(picture, &all[2]);
+        println!("quality: {mean} {much}");
+        assert!(mean < most && much < most_much, "{mean} {much}");
+    }
+}
+
+#[test]
+fn far_clouds_behind_others_are_not_lost() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let from = Vec3::Y * 900.0;
+    let mut app = app(&gpu, from, from - Vec3::Z, Some(Clouds::BROKEN));
+    let mut worst = 0.0_f32;
+    for i in 0..6 {
+        let around = Quat::from_rotation_y(f32::from(i as u8) * 1.05);
+        move_camera(&mut app, |place| {
+            place.rotation = around * Quat::from_rotation_x(0.12);
+        });
+        let [high, film] = [CloudQuality::High, CloudQuality::Film].map(|quality| {
+            app.insert_resource(quality);
+            take(&mut app, 32, &format!("far-{i}-{quality:?}"))
+        });
+        worst = worst.max(difference(&high, &film).1);
+    }
+    println!("lost: {worst}");
+    assert!(worst < 0.012, "{worst}");
+}
+
+#[test]
+fn all_types_of_clouds_show() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu, EYE, EYE + NORTH, Some(NONE));
+    let clear = take(&mut app, 2, "type-none");
+    let low = [
+        Clouds::CUMULUS,
+        Clouds::STRATOCUMULUS,
+        Clouds::STRATUS,
+        Clouds::NIMBOSTRATUS,
+        Clouds::CUMULONIMBUS,
+    ];
+    let high = [
+        HighClouds::CIRRUS,
+        HighClouds::CIRROSTRATUS,
+        HighClouds::CIRROCUMULUS,
+        HighClouds::ALTOCUMULUS,
+        HighClouds::ALTOSTRATUS,
+    ];
+    let mut last = clear.clone();
+    for (i, clouds) in low
+        .into_iter()
+        .chain(high.map(|high| NONE.under(high)))
+        .enumerate()
+    {
+        app.insert_resource(clouds);
+        let picture = take(&mut app, 20, &format!("type-{i}"));
+        let (from_clear, _) = difference(&picture, &clear);
+        let (from_last, _) = difference(&picture, &last);
+        assert!(
+            from_clear > 2.0 && from_last > 2.0,
+            "{i}: {from_clear} {from_last}"
+        );
+        last = picture;
+    }
 }

@@ -7,7 +7,7 @@
 @group(1) @binding(10) var color_out: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(11) var ways_out: texture_storage_2d<rgba16float, write>;
 
-// One run for each ray, which fills the 2 x 2 pixels around it.
+// One run for each ray, which fills the cell around it.
 @compute @workgroup_size(8, 8)
 fn keep(@builtin(global_invocation_id) id: vec3u) {
     let rays = vec2i(textureDimensions(new_color));
@@ -18,55 +18,79 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
     let size = textureDimensions(color_out);
     let fresh = textureLoad(new_color, ray, 0);
     let ways = textureLoad(new_ways, ray, 0);
-    // What is kept has to look like the new rays around it. Rays that end at something else,
-    // like the sky next to a mountain, tell nothing.
-    var count = 1.0;
-    var sum = fresh;
-    var squares = fresh * fresh;
+    textureStore(ways_out, ray, ways);
+    // The rays around. Those that end at something else, like the sky next to a mountain, tell
+    // nothing.
+    var colors: array<vec4f, 9>;
+    var nears: array<f32, 9>;
+    var fits: array<f32, 9>;
+    var count = 0.0;
+    var hidden = 0.0;
     for (var i = 0; i < 9; i++) {
-        if i != 4 {
-            let next = clamp(ray + vec2i(i % 3, i / 3) - 1, vec2i(0), rays - 1);
-            let limit = textureLoad(new_ways, next, 0).w;
-            if max(limit, ways.w) < 2.0 * min(limit, ways.w) {
-                let texel = textureLoad(new_color, next, 0);
-                sum += texel;
-                squares += texel * texel;
-                count += 1.0;
-            }
-        }
+        let next = clamp(ray + vec2i(i % 3, i / 3) - 1, vec2i(0), rays - 1);
+        let there = textureLoad(new_ways, next, 0);
+        colors[i] = textureLoad(new_color, next, 0);
+        nears[i] = 1.0 / max(there.y, 0.001);
+        fits[i] = select(0.0, 1.0, max(there.w, ways.w) < 2.0 * min(there.w, ways.w));
+        count += fits[i];
+        hidden += fits[i] * (1.0 - colors[i].a);
     }
-    let mean = sum / count;
-    let spread = sqrt(max(squares / count - mean * mean, vec4f(0.0))) * 2.0 + 0.004 * mean;
+    let is_empty = hidden < 1e-4;
 
-    for (var i = 0u; i < 4u; i++) {
-        let corner = vec2u(i & 1u, i >> 1u);
-        let pixel = id.xy * 2u + corner;
+    let cell = clouds.cell;
+    for (var i = 0u; i < cell * cell; i++) {
+        let corner = vec2u(i % cell, i / cell);
+        let pixel = id.xy * cell + corner;
         if any(pixel >= size) {
             continue;
         }
+        if is_empty {
+            textureStore(color_out, pixel, vec4f(0.0, 0.0, 0.0, 1.0));
+            continue;
+        }
+        // What the rays say about this pixel. Their shares change smoothly from one pixel to
+        // the next, also from cell to cell. Otherwise edges would tear when things move.
+        let f = (vec2f(corner) + 0.5) / f32(cell);
+        let x = vec3f(0.5 * (1.0 - f.x) * (1.0 - f.x), 0.5 + f.x - f.x * f.x, 0.5 * f.x * f.x);
+        let y = vec3f(0.5 * (1.0 - f.y) * (1.0 - f.y), 0.5 + f.y - f.y * f.y, 0.5 * f.y * f.y);
+        var sum = vec4f(0.0);
+        var squares = vec4f(0.0);
+        var weight = 0.0;
+        var near = 0.0;
+        var clouded = 0.0;
+        for (var j = 0; j < 9; j++) {
+            let share = x[j % 3] * y[j / 3] * fits[j];
+            sum += colors[j] * share;
+            squares += colors[j] * colors[j] * share;
+            weight += share;
+            near += nears[j] * share * (1.0 - colors[j].a);
+            clouded += share * (1.0 - colors[j].a);
+        }
+        let mean = sum / weight;
+        let spread = sqrt(max(squares / weight - mean * mean, vec4f(0.0))) * 2.0 + 0.004 * mean;
+        let away = select(clouded / max(near, 1e-9), ways.y, clouded < 1e-5);
+
+        let from_ray = vec2f(corner) - vec2f(clouds.offset);
+        // Between the new rays, if they belong together.
         var color = fresh;
-        let place = (vec2f(pixel) + 0.5) / vec2f(size);
-        let last = place_before(place, ways.y);
+        if count == 9.0 {
+            let at = (vec2f(ray) + 0.5 + from_ray / f32(cell)) / vec2f(rays);
+            color = textureSampleLevel(new_color, smooth_sampler, at, 0.0);
+        }
+        let last = place_before((vec2f(pixel) + 0.5) / vec2f(size), away);
         var is_found = clouds.is_kept != 0u && all(last > vec2f(0.0)) && all(last < vec2f(1.0));
         if is_found {
-            let there = textureLoad(old_ways, vec2i(last * vec2f(size)), 0);
+            let there = textureLoad(old_ways, vec2i(last * vec2f(rays)), 0);
             // If not, something solid was in the way there, and no longer is.
             is_found = there.w >= min(ways.w, ways.z) * 0.9;
         }
-        let is_new = all(corner == clouds.offset);
         if is_found {
-            let old = sharp(last, vec2f(size));
-            color = clamp(old, mean - spread, mean + spread);
-            if is_new {
-                color = mix(color, fresh, 0.12);
-            }
-        } else if !is_new && count == 9.0 {
-            // The new rays are in one corner of their 2 x 2 pixels.
-            let at = (vec2f(pixel) - vec2f(clouds.offset)) * 0.5 + 0.5;
-            color = textureSampleLevel(new_color, smooth_sampler, at / vec2f(rays), 0.0);
+            let old = clamp(sharp(last, vec2f(size)), mean - spread, mean + spread);
+            // The closer a pixel is to its ray, the more the ray says about it.
+            let part = select(0.02 + 0.25 * exp(-dot(from_ray, from_ray)), 0.12, cell == 1u);
+            color = mix(old, color, part);
         }
         textureStore(color_out, pixel, color);
-        textureStore(ways_out, pixel, ways);
     }
 }
 

@@ -95,6 +95,10 @@ const OVERCAST_LIGHT: f32 = 0.22;
 /// Exposure is never raised further than this.
 const MOST_EXPOSURE: f32 = 16.0;
 
+/// A white surface that faces a sun at noon would be this bright. Hardly anything is that
+/// white, so the picture as a whole is as light as a photograph.
+const BRIGHT: f32 = 1.6;
+
 /// How much things face the sun at least, on average, for the exposure.
 const LEAST_FACING: f32 = 0.35;
 
@@ -190,7 +194,9 @@ fn light(
         let facing = direction.y.max(LEAST_FACING);
         let all = color * (facing * (1.0 - overcast)) + ambient;
         let brightness = all.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-6);
-        look.exposure = brightness.powf(-atmosphere.adapt).min(MOST_EXPOSURE);
+        // A closed gray sky has no bright spots and should stay gray.
+        let bright = BRIGHT + (0.95 - BRIGHT) * overcast;
+        look.exposure = (bright * brightness.powf(-atmosphere.adapt)).min(MOST_EXPOSURE);
     }
 }
 

@@ -13,8 +13,8 @@ fn light(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let place = (vec2f(id.xy) + 0.5) / vec2f(size.xy);
-    let way = shade_way(place, clouds.spread);
-    let next = shade_way(place + vec2f(1.0, 0.0) / vec2f(size.xy), clouds.spread);
+    let way = shade_way(place, clouds.spread) + air.shade.center;
+    let next = shade_way(place + vec2f(1.0, 0.0) / vec2f(size.xy), clouds.spread) + air.shade.center;
     // A step may be long, and then it stands for much of the world.
     let wide = max(length(next - way), min(clouds.thick / f32(size.z) * length(vec3f(shade_slope(air.to_sun), 1.0)), 300.0) * 0.7);
     let slope = shade_slope(air.to_sun);
@@ -22,7 +22,13 @@ fn light(@builtin(global_invocation_id) id: vec3u) {
     let step = layer * sqrt(1.0 + dot(slope, slope));
     // With a low sun, one layer is a long way, so more places of it count.
     let parts = clamp(i32(ceil(step / 300.0)), 1, 4);
+    // What the high layer has already taken. Most of that comes down anyway, from all sides.
     var sum = 0.0;
+    if clouds.high > 0.0 {
+        let up = clouds.high_altitude - clouds.bottom;
+        let place = clouds.origin.xz + way + slope * max(up, 0.0);
+        sum = high_at(place, wide) * clouds.high_dense * 0.5;
+    }
     // What is straight above, for the light of the sky.
     var above = 0.0;
     for (var i = i32(size.z) - 1; i >= 0; i--) {

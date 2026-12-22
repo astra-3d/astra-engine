@@ -387,7 +387,7 @@ The planet is round for the light and flat for the land. So from 20 km up, one c
 
 ## Clouds
 
-`gems/clouds` draws clouds with a volume, from the ground, from above and from within. `Clouds` is the weather, with `CLEAR`, `FAIR`, `BROKEN`, `OVERCAST` and `STORM` to begin with, and `blend` goes from one to another. `CloudDrift` is how far the wind has come; a game sends both for the same sky everywhere. `CloudMap` paints clouds at places of a level.
+`gems/clouds` draws clouds with a volume, from the ground, from above and from within. `Clouds` is the weather: one layer with a volume, and `HighClouds` over it, a thin sheet of small heaps, a veil or streaks. All common types are there by their names, such as `Clouds::STRATOCUMULUS` or `HighClouds::ALTOCUMULUS`; `under` puts one over the other, and `blend` goes from one weather to another. `CloudDrift` is how far the wind has come; a game sends both for the same sky everywhere. `CloudMap` paints clouds at places of a level.
 
 The parts that other gems share:
 
@@ -398,20 +398,17 @@ The parts that other gems share:
 Each frame:
 
 1. **Light.** A volume of 192 × 192 × 32 holds how much cloud there is towards the sun. It leans along the light, so each column is one ray of the sun, and one walk down it is exact for all heights. Its lowest layer becomes the `SunShade`.
-2. **Rays.** One for each 4 × 4 pixels of the screen, in a different corner in each frame. Steps are long in clear air and short in a cloud, which hides everything behind it after about 100 metres.
-3. **Kept picture**, with half the width and height. New rays go into the picture of the last frames, moved to where the clouds are now. What does not look like the new rays is dropped, so nothing trails behind.
+2. **Rays.** One for each 4 × 4 pixels of the screen, through another one of them in each of 16 frames. Steps are long in clear air and short in a cloud, which hides everything behind it after about 100 metres.
+3. **Kept picture**, as large as the screen. New rays go into the picture of the last frames, moved to where the clouds are now. How far away they are is decided for each pixel, smoothly between the rays; one distance for a whole cell tears edges in flight. What does not look like the new rays is dropped, so nothing trails behind.
 4. **Show.** Over the finished picture, in front of or behind things by their depth.
 
-Without clouds and ice all of this is skipped.
+Without clouds all of this is skipped. The volume of light moves along in whole texels, counted in the clouds.
 
-`cargo run --release -p ae-gem-clouds-client --example weather` shows them. On an Apple M4 on 2026-12-23, whole frames with clouds took this much longer than without (median of 56 each, in turns). The numbers of two runs differ by up to 0.4 ms:
+A ray must never run out of steps, or far clouds come and go in flight. With 64 steps they did. With 128, pictures are the same as with 192, and a test looks for lost clouds.
 
-| | 2560 × 1440 | 1920 × 1080 |
-| --- | --- | --- |
-| `High` | 2.4 to 3.4 ms | 1.7 to 2.8 ms |
-| `Low` | 2.0 to 2.3 ms | 1.6 to 1.7 ms |
+`cargo run --release -p ae-gem-clouds-client --example weather` shows them. On an Apple M4 at 2560 × 1440 on 2026-12-23, whole frames with clouds took 2.5 to 3.0 ms longer than without in `High`, and 1.3 ms in `Low` (medians of 56 frames each, in turns; runs differ by up to 0.4 ms). The goal of 1.0 to 1.5 ms is reached only by `Low`.
 
-The goal was 1.0 to 1.5 ms, so this is not reached. Things that were tried and did not help: volumes with one or two channels instead of four were slower by about 0.9 ms or more, half the size of the noise and fewer steps gained nothing certain. The finest noise is what costs most, so it is read only where it decides something.
+Things that were tried and did not help: volumes with one or two channels instead of four were slower by about 0.9 ms or more, half the size of the noise and fewer steps gained nothing certain. The finest noise is what costs most, so it is read only where it decides something.
 
 What is missing: rain that falls, lightning, and clouds in reflections. What is transparent and in a cloud is drawn before or after all of it. The pattern repeats after 131 km.
 

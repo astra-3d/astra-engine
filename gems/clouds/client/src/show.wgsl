@@ -26,36 +26,26 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         return textureSampleLevel(kept_color, smooth_sampler, in.place, 0.0);
     }
     let away = air.near / depth * length(ray_through(in.place)) * 0.001;
-    // How much of the clouds in the four pixels around is in front of this thing.
+    // How much of the clouds is in front of this thing, from the four rays around.
     let fronts = textureGather(0, kept_ways, smooth_sampler, in.place);
     let backs = textureGather(2, kept_ways, smooth_sampler, in.place);
     let limits = textureGather(3, kept_ways, smooth_sampler, in.place);
-    // A ray that has met no cloud up to this thing. If it ended elsewhere, it says nothing.
-    let ends_here = select(vec4f(0.0), vec4f(1.0), limits < vec4f(away * 2.0));
-    let parts = select(
-        saturate((away - fronts) / max(backs - fronts, vec4f(0.001))),
-        ends_here,
-        fronts >= vec4f(NOTHING),
-    );
-    if all(parts >= vec4f(1.0)) {
-        return textureSampleLevel(kept_color, smooth_sampler, in.place, 0.0);
+    let parts = saturate((away - fronts) / max(backs - fronts, vec4f(0.001)));
+    let f = fract(in.place * vec2f(textureDimensions(kept_ways)) - 0.5);
+    // The order in which `textureGather` returns them.
+    var shares = vec4f((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+    shares *= select(vec4f(1.0), vec4f(0.0), fronts >= vec4f(NOTHING));
+    let known = dot(shares, vec4f(1.0));
+    // Without a cloud on any ray, what is left of one can only be in front of things that the
+    // rays have reached.
+    var part = select(0.0, 1.0, all(limits < vec4f(away * 2.0)));
+    if known > 0.0 {
+        part = dot(parts, shares) / known;
     }
-    if all(parts <= vec4f(0.0)) {
+    if part <= 0.0 {
         return vec4f(0.0, 0.0, 0.0, 1.0);
     }
-    let size = vec2f(textureDimensions(kept_color));
-    let at = in.place * size - 0.5;
-    let first = vec2i(floor(at));
-    let f = fract(at);
-    var sum = vec4f(0.0);
-    for (var i = 0; i < 4; i++) {
-        let next = vec2i(i & 1, i >> 1);
-        let found = textureLoad(kept_color, clamp(first + next, vec2i(0), vec2i(size) - 1), 0);
-        // The order in which `textureGather` returns them.
-        let part = parts[array(3, 2, 0, 1)[i]];
-        let through = pow(max(found.a, 1e-4), part);
-        let share = mix(1.0 - f, f, vec2f(next));
-        sum += vec4f(found.rgb * (1.0 - through) / max(1.0 - found.a, 1e-4), through) * share.x * share.y;
-    }
-    return sum;
+    let found = textureSampleLevel(kept_color, smooth_sampler, in.place, 0.0);
+    let through = pow(max(found.a, 1e-4), part);
+    return vec4f(found.rgb * (1.0 - through) / max(1.0 - found.a, 1e-4), through);
 }

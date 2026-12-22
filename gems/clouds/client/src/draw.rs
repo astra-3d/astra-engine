@@ -15,7 +15,7 @@ use crate::{CloudDrift, CloudMap, CloudQuality, Clouds, SPREAD};
 /// As in `shape.wgsl`.
 const PERIOD: f64 = 131_072.0;
 const SHAPE: Wgsl = wgsl!("shape.wgsl");
-const LIGHT_SIZE: [u32; 3] = [192, 192, 32];
+pub const LIGHT_SIZE: [u32; 3] = [192, 192, 32];
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Clouds rise through their pattern so fast, in metres per second, which changes their shape.
 const RISE: f64 = 1.5;
@@ -31,8 +31,8 @@ struct Uniform {
     kind: f32,
     density: f32,
     rain: f32,
-    ice: f32,
-    ice_altitude: f32,
+    high: f32,
+    high_altitude: f32,
     step: f32,
     steps: u32,
     frame: u32,
@@ -51,16 +51,22 @@ struct Uniform {
     last_down: [f32; 3],
     pixel: f32,
     ground: [f32; 3],
-    padding: f32,
+    cell: u32,
+    high_heaps: f32,
+    high_veil: f32,
+    high_dense: f32,
+    high_count: f32,
 }
 
 /// The textures that a size of the screen needs.
 struct Targets {
     size: [u32; 2],
     scale: u32,
+    cell: u32,
     /// Light and distances of the new rays.
     new: [wgpu::TextureView; 2],
-    /// The same for the kept picture, which is read from one and written to the other.
+    /// The same for the kept picture, which is read from one and written to the other. Its
+    /// distances have one pixel for each ray.
     kept: [[wgpu::TextureView; 2]; 2],
 }
 
@@ -182,6 +188,20 @@ pub fn bring_map(gpu: Res<Gpu>, map: Option<Res<CloudMap>>, mut on_gpu: ResMut<M
         texture.size(),
     );
     on_gpu.0 = whole(&texture);
+}
+
+/// Which pixel of a cell gets its ray in this frame. Pixels that follow each other are far
+/// apart, so that the picture is even at any time.
+fn place_in_cell(frame: u32, cell: u32) -> [u32; 2] {
+    const THREE: [u32; 9] = [4, 0, 8, 2, 6, 1, 7, 3, 5];
+    const FOUR: [u32; 16] = [0, 10, 2, 8, 5, 15, 7, 13, 1, 11, 3, 9, 4, 14, 6, 12];
+    let i = frame % (cell * cell);
+    let place = match cell {
+        3 => THREE[i as usize],
+        4 => FOUR[i as usize],
+        _ => i,
+    };
+    [place % cell, place / cell]
 }
 
 /// How long the ray through the middle of the screen is.
@@ -516,20 +536,20 @@ impl Drawing {
         let clouds = world.resource::<Clouds>();
         let map = world.get_resource::<CloudMap>();
         let view = View::of_frame(world, cx.size)
-            .filter(|_| clouds.coverage > 0.0 || clouds.ice > 0.0 || map.is_some());
+            .filter(|_| clouds.coverage > 0.0 || clouds.high.coverage > 0.0 || map.is_some());
         state.is_on = view.is_some();
         let Some(view) = view else {
             state.last = None;
             return false;
         };
-        let (scale, steps, step) = match world.resource::<CloudQuality>() {
-            CloudQuality::Low => (3, 64, 1.5),
-            CloudQuality::High => (2, 64, 1.0),
-            CloudQuality::Film => (1, 256, 0.5),
+        let (scale, cell, steps, step) = match world.resource::<CloudQuality>() {
+            CloudQuality::Low => (2, 3, 96, 1.5),
+            CloudQuality::High => (1, 4, 128, 1.0),
+            CloudQuality::Film => (1, 1, 400, 0.5),
         };
-        let is_other = |t: &Targets| t.size != cx.size || t.scale != scale;
+        let is_other = |t: &Targets| t.size != cx.size || t.scale != scale || t.cell != cell;
         if state.targets.as_ref().is_none_or(is_other) {
-            state.targets = Some(Targets::new(cx.gpu, cx.size, scale));
+            state.targets = Some(Targets::new(cx.gpu, cx.size, scale, cell));
             state.last = None;
         }
         let drift = *world.resource::<CloudDrift>();
@@ -554,7 +574,8 @@ impl Drawing {
         let clear = world.resource::<ClearLight>();
         let sun = world.resource::<Sun>().direction.normalize_or(Vec3::Y);
         let (sky, bright) = (Vec3::from(clear.sky), Vec3::from(clear.sun));
-        let lit = 1.0 - 0.8 * clouds.hidden();
+        let hidden = clouds.hidden();
+        let lit = 1.0 - 0.8 * hidden;
         let ground = Vec3::new(0.13, 0.14, 0.11) * (bright * sun.y.max(0.0) + sky) * lit;
         let origin = |sector: i32, local: f32, moved: f64| {
             (f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local) - moved)
@@ -574,15 +595,18 @@ impl Drawing {
             kind: clouds.kind.clamp(0.0, 1.0),
             density: clouds.density.max(0.0),
             rain: clouds.rain.clamp(0.0, 1.0),
-            ice: clouds.ice.clamp(0.0, 1.0),
-            ice_altitude: clouds.ice_altitude.max(100.0),
+            high: clouds.high.coverage.clamp(0.0, 1.0),
+            high_altitude: clouds.high.altitude.max(100.0),
             step: (clouds.thick / 40.0).clamp(25.0, 90.0) * step,
             steps,
             frame: state.frame,
             scale,
-            sky: sky.to_array(),
+            // Between closed clouds, light has lost the blue of the sky.
+            sky: sky
+                .lerp(Vec3::splat(sky.element_sum() / 3.0), hidden * 0.7)
+                .to_array(),
             spread: SPREAD,
-            offset: [[0, 0], [1, 1], [1, 0], [0, 1]][state.frame as usize % 4],
+            offset: place_in_cell(state.frame, cell),
             is_kept: u32::from(last.is_some()),
             has_map: u32::from(map.is_some()),
             moved: blown(&before).to_array(),
@@ -594,11 +618,16 @@ impl Drawing {
             last_down: before.rays.down.to_array(),
             pixel: rays.down.length() / size_of_middle(&rays) * scale as f32 / cx.size[1] as f32,
             ground: ground.to_array(),
-            ..Uniform::default()
+            cell,
+            high_heaps: clouds.high.heaps.clamp(0.0, 1.0),
+            high_veil: clouds.high.veil.clamp(0.0, 1.0),
+            high_dense: clouds.high.density.max(0.0),
+            // The texture has ten heaps along a side.
+            high_count: (PERIOD as f32 / (clouds.high.size.max(20.0) * 10.0)).round(),
         };
         let bytes = bytemuck::bytes_of(&uniform);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
-        clouds.coverage > 0.0 || map.is_some()
+        clouds.makes_shade() || map.is_some()
     }
 
     fn light(&self, world: &World, cx: &mut PassContext<'_>) {
@@ -739,16 +768,19 @@ const SHAPE_SLOTS: [Slot; 6] = [
 ];
 
 impl Targets {
-    fn new(gpu: &Gpu, size: [u32; 2], scale: u32) -> Self {
-        let pair = |label, scale: u32| {
+    fn new(gpu: &Gpu, size: [u32; 2], scale: u32, cell: u32) -> Self {
+        let make = |label, scale: u32| {
             let [width, height] = size.map(|side| side.div_ceil(scale).max(1));
-            [(); 2].map(|()| whole(&texture(gpu, label, [width, height, 1], FORMAT, 1)))
+            whole(&texture(gpu, label, [width, height, 1], FORMAT, 1))
         };
+        let rays = scale * cell;
+        let kept = || [make("kept clouds", scale), make("kept ways", rays)];
         Self {
             size,
             scale,
-            new: pair("cloud rays", scale * 2),
-            kept: [pair("kept clouds", scale), pair("kept clouds", scale)],
+            cell,
+            new: [make("cloud rays", rays), make("cloud ways", rays)],
+            kept: [kept(), kept()],
         }
     }
 
@@ -759,6 +791,24 @@ impl Targets {
             (a, b)
         } else {
             (b, a)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_pixel_of_a_cell_gets_its_turn() {
+        for cell in 1..=4 {
+            let mut all: Vec<_> = (7..7 + cell * cell)
+                .map(|i| place_in_cell(i, cell))
+                .collect();
+            all.sort_unstable();
+            all.dedup();
+            assert_eq!(all.len() as u32, cell * cell);
+            assert!(all.iter().flatten().all(|i| *i < cell));
         }
     }
 }

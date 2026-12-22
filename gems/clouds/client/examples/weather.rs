@@ -2,12 +2,14 @@
 //!
 //! ```sh
 //! cargo run --release -p ae-gem-clouds-client --example weather
-//! cargo run --release -p ae-gem-clouds-client --example weather -- --weather storm --hour 18.5
+//! cargo run --release -p ae-gem-clouds-client --example weather -- --weather cumulonimbus --hour 18.5
 //! cargo run --release -p ae-gem-clouds-client --example weather -- --height 9000 --up -20 --screenshot clouds.png
 //! cargo run --release -p ae-gem-clouds-client --example weather -- --times
 //! ```
 //!
-//! Keys 1 to 5 change the weather, which takes ten seconds, and the arrow keys left and right
+//! Keys 1 to 9, 0, I, O and P change the weather, which takes ten seconds: clear, cumulus,
+//! broken, stratocumulus, overcast, cumulonimbus, altocumulus, cirrocumulus, cirrus,
+//! cirrostratus, altostratus, stratus and nimbostratus. The arrow keys left and right change
 //! the time of the day. Drag with the right mouse button to look around. W, A, S, D, Q and E
 //! fly, and Shift makes it fast. `--times` says how long the GPU needs.
 
@@ -22,13 +24,23 @@ use ae_gem_terrain_client::*;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Picture, SceneGem};
 
-const WEATHERS: [(&str, Clouds); 5] = [
+const WEATHERS: [(&str, Clouds); 13] = [
     ("clear", Clouds::CLEAR),
-    ("fair", Clouds::FAIR),
+    ("cumulus", Clouds::CUMULUS),
     ("broken", Clouds::BROKEN),
+    ("stratocumulus", Clouds::STRATOCUMULUS),
     ("overcast", Clouds::OVERCAST),
-    ("storm", Clouds::STORM),
+    ("cumulonimbus", Clouds::CUMULONIMBUS),
+    ("altocumulus", CLEAR.under(HighClouds::ALTOCUMULUS)),
+    ("cirrocumulus", CLEAR.under(HighClouds::CIRROCUMULUS)),
+    ("cirrus", CLEAR.under(HighClouds::CIRRUS)),
+    ("cirrostratus", CLEAR.under(HighClouds::CIRROSTRATUS)),
+    ("altostratus", CLEAR.under(HighClouds::ALTOSTRATUS)),
+    ("stratus", Clouds::STRATUS),
+    ("nimbostratus", Clouds::NIMBOSTRATUS),
 ];
+
+const CLEAR: Clouds = Clouds::CLEAR;
 
 /// The weather that was, the one that comes, and how far it is.
 #[derive(Resource)]
@@ -63,6 +75,14 @@ fn change(
         KeyCode::Digit3,
         KeyCode::Digit4,
         KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+        KeyCode::Digit0,
+        KeyCode::KeyI,
+        KeyCode::KeyO,
+        KeyCode::KeyP,
     ];
     for (key, (_, weather)) in keys.into_iter().zip(WEATHERS) {
         if input.key(key) && change.to != weather {
@@ -133,7 +153,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let (_, clouds) = WEATHERS
         .into_iter()
         .find(|(known, _)| *known == name)
-        .ok_or("the weather is clear, fair, broken, overcast or storm")?;
+        .ok_or("there is no weather with this name")?;
     let quality = match value("--quality").as_deref() {
         Some("low") => CloudQuality::Low,
         Some("film") => CloudQuality::Film,

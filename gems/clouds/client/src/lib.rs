@@ -7,7 +7,7 @@
 //! use astra_engine_client::prelude::*;
 //!
 //! fn weather(mut clouds: ResMut<Clouds>) {
-//!     *clouds = Clouds::STORM;
+//!     *clouds = Clouds::CUMULONIMBUS;
 //! }
 //!
 //! App::new()
@@ -32,6 +32,7 @@ mod draw;
 use ae_gem_atmosphere_client::{AirLight, AirStartup, Atmosphere, AtmosphereGem};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Image, RenderSet, ShadeArea, SunShade, View};
+use astra_engine_client::world::SECTOR_SIZE;
 
 /// Adds clouds. Needs the sky from [`AtmosphereGem`].
 #[derive(Clone, Copy, Debug, Default)]
@@ -68,16 +69,117 @@ pub struct Clouds {
     pub bottom: f32,
     /// How far they reach up from there at most, in metres.
     pub thick: f32,
-    /// How much thin ice there is high over them.
-    pub ice: f32,
-    /// How high that is, in metres.
-    pub ice_altitude: f32,
+    /// A second, thin layer high over them.
+    pub high: HighClouds,
     /// Metres per second along x and z.
     pub wind: [f32; 2],
 }
 
+/// A thin layer of clouds high up. It is one of three things, or something between them: small
+/// heaps, an even veil, or streaks of ice if both are 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HighClouds {
+    /// How much of the sky it has. At 0 there is none.
+    pub coverage: f32,
+    /// How high it is, in metres.
+    pub altitude: f32,
+    /// How much of it is small heaps that stand in groups and rows.
+    pub heaps: f32,
+    /// How wide one of these heaps is, in metres.
+    pub size: f32,
+    /// How much of it is an even veil.
+    pub veil: f32,
+    /// How much light it takes: 0.5 is thin ice, and with 5 the sun does not show any more.
+    pub density: f32,
+}
+
+impl HighClouds {
+    /// No clouds high up.
+    pub const NONE: Self = Self {
+        coverage: 0.0,
+        ..Self::CIRRUS
+    };
+
+    /// Streaks of ice.
+    pub const CIRRUS: Self = Self {
+        coverage: 0.6,
+        altitude: 8_500.0,
+        heaps: 0.0,
+        size: 900.0,
+        veil: 0.0,
+        density: 1.0,
+    };
+
+    /// A thin veil of ice, through which the sun shines.
+    pub const CIRROSTRATUS: Self = Self {
+        coverage: 0.8,
+        altitude: 7_500.0,
+        veil: 0.85,
+        density: 0.45,
+        ..Self::CIRRUS
+    };
+
+    /// Many tiny white heaps.
+    pub const CIRROCUMULUS: Self = Self {
+        coverage: 0.6,
+        altitude: 7_000.0,
+        heaps: 1.0,
+        size: 380.0,
+        density: 1.0,
+        ..Self::CIRRUS
+    };
+
+    /// Rows of small heaps with a gray side.
+    pub const ALTOCUMULUS: Self = Self {
+        coverage: 0.65,
+        altitude: 4_200.0,
+        heaps: 1.0,
+        size: 800.0,
+        density: 2.6,
+        ..Self::CIRRUS
+    };
+
+    /// A gray sheet, through which the sun is a pale spot at most.
+    pub const ALTOSTRATUS: Self = Self {
+        coverage: 1.0,
+        altitude: 4_000.0,
+        veil: 1.0,
+        density: 3.0,
+        ..Self::CIRRUS
+    };
+
+    /// Between two layers of the same form, all values go over. Other forms fade out and in.
+    fn blend(&self, other: &Self, part: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * part;
+        let coverage = mix(self.coverage, other.coverage);
+        let is_same = self.heaps == other.heaps && self.size == other.size;
+        if is_same || self.coverage <= 0.0 || other.coverage <= 0.0 {
+            let form = if self.coverage > 0.0 { self } else { other };
+            let is_one = self.coverage <= 0.0 || other.coverage <= 0.0;
+            let value = |a: f32, b: f32, of: f32| if is_one { of } else { mix(a, b) };
+            return Self {
+                coverage,
+                altitude: value(self.altitude, other.altitude, form.altitude),
+                heaps: form.heaps,
+                size: form.size,
+                veil: value(self.veil, other.veil, form.veil),
+                density: value(self.density, other.density, form.density),
+            };
+        }
+        let (form, left) = if part < 0.5 {
+            (self, 1.0 - 2.0 * part)
+        } else {
+            (other, 2.0 * part - 1.0)
+        };
+        Self {
+            coverage: form.coverage * left,
+            ..*form
+        }
+    }
+}
+
 impl Clouds {
-    /// Only a little ice high up.
+    /// Nothing but a little ice high up.
     pub const CLEAR: Self = Self {
         coverage: 0.0,
         kind: 0.45,
@@ -85,15 +187,16 @@ impl Clouds {
         density: 0.05,
         bottom: 1_600.0,
         thick: 1_600.0,
-        ice: 0.35,
-        ice_altitude: 8_500.0,
+        high: HighClouds {
+            coverage: 0.3,
+            ..HighClouds::CIRRUS
+        },
         wind: [8.0, 3.0],
     };
 
     /// Single white heaps on a summer's day.
-    pub const FAIR: Self = Self {
-        coverage: 0.5,
-        ice: 0.45,
+    pub const CUMULUS: Self = Self {
+        coverage: 0.52,
         ..Self::CLEAR
     };
 
@@ -102,33 +205,82 @@ impl Clouds {
         coverage: 0.64,
         kind: 0.5,
         thick: 2_200.0,
-        ice: 0.5,
         ..Self::CLEAR
     };
 
-    /// A closed gray layer.
+    /// A low layer of wide gray heaps.
+    pub const STRATOCUMULUS: Self = Self {
+        coverage: 0.74,
+        kind: 0.26,
+        rain: 0.15,
+        bottom: 1_300.0,
+        thick: 1_500.0,
+        high: HighClouds::NONE,
+        ..Self::CLEAR
+    };
+
+    /// A low, even and gray layer.
+    pub const STRATUS: Self = Self {
+        coverage: 1.0,
+        kind: 0.0,
+        rain: 0.35,
+        density: 0.07,
+        bottom: 700.0,
+        thick: 1_100.0,
+        high: HighClouds::NONE,
+        ..Self::CLEAR
+    };
+
+    /// A closed layer with darker and lighter parts.
     pub const OVERCAST: Self = Self {
         coverage: 0.88,
         kind: 0.12,
         rain: 0.5,
         density: 0.08,
         thick: 2_600.0,
-        ice: 0.0,
+        high: HighClouds::NONE,
         ..Self::CLEAR
     };
 
-    /// Dark towers.
-    pub const STORM: Self = Self {
+    /// A thick dark layer on a day when the rain does not stop.
+    pub const NIMBOSTRATUS: Self = Self {
+        coverage: 0.97,
+        kind: 0.2,
+        rain: 0.85,
+        density: 0.08,
+        bottom: 800.0,
+        thick: 3_800.0,
+        high: HighClouds::NONE,
+        ..Self::CLEAR
+    };
+
+    /// Dark towers: a storm.
+    pub const CUMULONIMBUS: Self = Self {
         coverage: 0.68,
         kind: 0.9,
         rain: 0.8,
         density: 0.07,
         bottom: 1_100.0,
         thick: 6_500.0,
-        ice: 0.3,
-        ice_altitude: 10_000.0,
+        high: HighClouds {
+            coverage: 0.3,
+            altitude: 10_000.0,
+            ..HighClouds::CIRRUS
+        },
         wind: [16.0, 6.0],
     };
+
+    /// The same weather with other clouds high up.
+    ///
+    /// ```
+    /// use ae_gem_clouds_client::{Clouds, HighClouds};
+    ///
+    /// let evening = Clouds::CUMULUS.under(HighClouds::ALTOCUMULUS);
+    /// ```
+    #[must_use]
+    pub const fn under(self, high: HighClouds) -> Self {
+        Self { high, ..self }
+    }
 
     /// The weather between this and another one, which is reached at `part` 1.
     #[must_use]
@@ -141,8 +293,7 @@ impl Clouds {
             density: mix(self.density, other.density),
             bottom: mix(self.bottom, other.bottom),
             thick: mix(self.thick, other.thick),
-            ice: mix(self.ice, other.ice),
-            ice_altitude: mix(self.ice_altitude, other.ice_altitude),
+            high: self.high.blend(&other.high, part.clamp(0.0, 1.0)),
             wind: [
                 mix(self.wind[0], other.wind[0]),
                 mix(self.wind[1], other.wind[1]),
@@ -153,13 +304,20 @@ impl Clouds {
     /// Roughly how much of the sky is hidden behind them.
     fn hidden(&self) -> f32 {
         let part = ((self.coverage + self.rain * 0.12 - 0.5) / 0.35).clamp(0.0, 1.0);
-        part * part * (3.0 - 2.0 * part)
+        let high = &self.high;
+        let veiled = high.coverage * high.veil * (high.density / 3.0).min(1.0);
+        (part * part * (3.0 - 2.0 * part)).max(veiled * 0.8)
+    }
+
+    /// Whether the ground has any shade from them. That of thin ice does not show.
+    fn makes_shade(&self) -> bool {
+        self.coverage > 0.0 || self.high.coverage * self.high.density > 0.6
     }
 }
 
 impl Default for Clouds {
     fn default() -> Self {
-        Self::FAIR
+        Self::CUMULUS
     }
 }
 
@@ -205,9 +363,7 @@ impl Gem for CloudGem {
             .add_systems(
                 Render,
                 (
-                    drift,
-                    hide_sky.before(AirLight),
-                    place_shade,
+                    (drift, hide_sky.before(AirLight), place_shade).chain(),
                     draw::bring_map,
                 )
                     .in_set(RenderSet::Prepare),
@@ -247,8 +403,21 @@ fn place_shade(world: &mut World) {
         return;
     };
     let clouds = *world.resource::<Clouds>();
-    let has_clouds = clouds.coverage > 0.0 || world.contains_resource::<CloudMap>();
+    let has_clouds = clouds.makes_shade() || world.contains_resource::<CloudMap>();
     let mut center = view.position();
+    // It goes along in whole texels, counted in the clouds. Otherwise the light in them and
+    // their shade would tremble while the camera or the wind moves.
+    let drift = world.resource::<CloudDrift>().moved;
+    let texel = f64::from(2.0 * SPREAD) / f64::from(draw::LIGHT_SIZE[0]);
+    let beyond = |sector: i32, local: f32, moved: f64| {
+        let place = f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local) - moved;
+        place.rem_euclid(texel) as f32
+    };
+    let [x, z] = [
+        beyond(center.sector.x, center.local.x, drift[0]),
+        beyond(center.sector.z, center.local.z, drift[1]),
+    ];
+    center = center + Vec3::new(-x, 0.0, -z);
     center.local.y = clouds.bottom;
     world.resource_mut::<SunShade>().area = has_clouds.then_some(ShadeArea {
         center,
@@ -263,12 +432,18 @@ mod tests {
 
     #[test]
     fn weather_changes_smoothly() {
-        let (a, b) = (Clouds::FAIR, Clouds::STORM);
+        let (a, b) = (Clouds::CUMULUS, Clouds::CUMULONIMBUS);
         assert_eq!(a.blend(&b, 0.0), a);
         assert_eq!(a.blend(&b, 1.0).thick, b.thick);
         assert_eq!(a.blend(&b, 7.0).coverage, b.coverage);
         let half = a.blend(&b, 0.5);
         assert!((half.bottom - 1_350.0).abs() < 0.01 && half.kind > a.kind);
+        // High clouds of another form fade out before the others come.
+        let (a, b) = (HighClouds::ALTOCUMULUS, HighClouds::CIRRUS);
+        assert_eq!(a.blend(&b, 0.0), a);
+        assert_eq!(a.blend(&b, 1.0), b);
+        assert_eq!(a.blend(&b, 0.5).coverage, 0.0);
+        assert_eq!(HighClouds::NONE.blend(&a, 0.5).altitude, a.altitude);
         assert_eq!(Clouds::CLEAR.hidden(), 0.0);
         assert!(Clouds::OVERCAST.hidden() > 0.95);
     }
