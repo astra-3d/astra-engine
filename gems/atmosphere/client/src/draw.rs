@@ -31,6 +31,7 @@ struct Uniform {
     to_sun: [f32; 3],
     near: f32,
     ground: [f32; 4],
+    tint: [f32; 4],
     corner: [f32; 4],
     across: [f32; 4],
     down: [f32; 4],
@@ -410,6 +411,14 @@ impl Drawing {
                 .to_array(),
             near: rays.near,
             ground: [r, g, b, 0.0],
+            // With a low sun the colours of the air are as they are.
+            tint: wide(
+                Vec3::ONE.lerp(
+                    atmosphere.tint.into(),
+                    ((world.resource::<Sun>().direction.normalize_or(Vec3::Y).y - 0.05) / 0.3)
+                        .clamp(0.0, 1.0),
+                ),
+            ),
             corner: wide(rays.corner),
             across: wide(rays.across),
             down: wide(rays.down),

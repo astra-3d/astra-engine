@@ -1,11 +1,11 @@
 // Puts the new rays into the picture that is kept from frame to frame.
 
-@group(1) @binding(6) var new_color: texture_2d<f32>;
-@group(1) @binding(7) var new_ways: texture_2d<f32>;
-@group(1) @binding(8) var old_color: texture_2d<f32>;
-@group(1) @binding(9) var old_ways: texture_2d<f32>;
-@group(1) @binding(10) var color_out: texture_storage_2d<rgba16float, write>;
-@group(1) @binding(11) var ways_out: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(7) var new_color: texture_2d<f32>;
+@group(1) @binding(8) var new_ways: texture_2d<f32>;
+@group(1) @binding(9) var old_color: texture_2d<f32>;
+@group(1) @binding(10) var old_ways: texture_2d<f32>;
+@group(1) @binding(11) var color_out: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(12) var ways_out: texture_storage_2d<rgba16float, write>;
 
 // One run for each ray, which fills the cell around it.
 @compute @workgroup_size(8, 8)
@@ -87,7 +87,7 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
         if is_found {
             let old = clamp(sharp(last, vec2f(size)), mean - spread, mean + spread);
             // The closer a pixel is to its ray, the more the ray says about it.
-            let part = select(0.02 + 0.25 * exp(-dot(from_ray, from_ray)), 0.12, cell == 1u);
+            let part = select(0.02 + 0.0625 * f32(cell) * exp(-dot(from_ray, from_ray)), 0.12, cell == 1u);
             color = mix(old, color, part);
         }
         textureStore(color_out, pixel, color);

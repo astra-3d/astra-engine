@@ -112,10 +112,12 @@ struct Drawing {
     shapes: wgpu::TextureView,
     details: wgpu::TextureView,
     weathers: wgpu::TextureView,
+    sheets: wgpu::TextureView,
     lights: wgpu::TextureView,
     light: wgpu::ComputePipeline,
     shade: wgpu::RenderPipeline,
-    trace: wgpu::ComputePipeline,
+    /// For weather with nothing but ice, and with 1 for a volume and 2 for small heaps added.
+    trace: [wgpu::ComputePipeline; 4],
     keep: wgpu::ComputePipeline,
     show: wgpu::RenderPipeline,
     state: Mutex<State>,
@@ -397,6 +399,7 @@ impl Drawing {
         let shapes = noise(("shape", "shrink_volume"), [128; 3]);
         let details = noise(("detail", "shrink_volume"), [64; 3]);
         let weathers = noise(("weather", "shrink_map"), [512, 512, 1]);
+        let sheets = noise(("sheet", "shrink_map"), [1024, 1024, 1]);
         gpu.queue.submit([encoder.finish()]);
 
         let sampler = |label, address| {
@@ -411,25 +414,30 @@ impl Drawing {
                 ..Default::default()
             })
         };
-        let compute = |name: &'static str, last: Wgsl, more: &[Slot]| {
-            let slots = [&SHAPE_SLOTS[..], more].concat();
-            let own = layout(gpu, name, wgpu::ShaderStages::COMPUTE, &slots);
-            let parts = [&AIR_WGSL[..], &[SHAPE, last]].concat();
-            let module = gpu.shader(name, &parts);
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(name),
-                bind_group_layouts: &[Some(&air.layout), Some(&own)],
-                immediate_size: 0,
-            });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(name),
-                layout: Some(&layout),
-                module: &module,
-                entry_point: Some(name),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
+        let compute_with =
+            |name: &'static str, last: Wgsl, more: &[Slot], constants: &[(&str, f64)]| {
+                let slots = [&SHAPE_SLOTS[..], more].concat();
+                let own = layout(gpu, name, wgpu::ShaderStages::COMPUTE, &slots);
+                let parts = [&AIR_WGSL[..], &[SHAPE, last]].concat();
+                let module = gpu.shader(name, &parts);
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(name),
+                    bind_group_layouts: &[Some(&air.layout), Some(&own)],
+                    immediate_size: 0,
+                });
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&layout),
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants,
+                        ..Default::default()
+                    },
+                    cache: None,
+                })
+            };
+        let compute = |name, last, more: &[Slot]| compute_with(name, last, more, &[]);
         let draw = |name, parts: &[Wgsl], groups: &[Option<&wgpu::BindGroupLayout>], target| {
             let module = gpu.shader(name, parts);
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -499,14 +507,21 @@ impl Drawing {
             shapes,
             details,
             weathers,
+            sheets,
             lights: whole(&texture(gpu, "cloud light", LIGHT_SIZE, FORMAT, 1)),
             light: compute("light", wgsl!("light.wgsl"), &[Slot::VolumeOut]),
             shade,
-            trace: compute(
-                "trace",
-                wgsl!("trace.wgsl"),
-                &[Slot::Volume, Slot::Depth, Slot::FlatOut, Slot::FlatOut],
-            ),
+            trace: [0, 1, 2, 3].map(|kind| {
+                compute_with(
+                    "trace",
+                    wgsl!("trace.wgsl"),
+                    &[Slot::Volume, Slot::Depth, Slot::FlatOut, Slot::FlatOut],
+                    &[
+                        ("HAS_VOLUME", f64::from(kind & 1)),
+                        ("HAS_HEAPS", f64::from(kind >> 1)),
+                    ],
+                )
+            }),
             keep: compute(
                 "keep",
                 wgsl!("keep.wgsl"),
@@ -537,7 +552,13 @@ impl Drawing {
             self.uniform.as_entire_binding(),
             wgpu::BindingResource::Sampler(&self.repeat),
         ];
-        let textures = [&self.shapes, &self.details, &self.weathers, map];
+        let textures = [
+            &self.shapes,
+            &self.details,
+            &self.weathers,
+            map,
+            &self.sheets,
+        ];
         let textures = textures.into_iter().chain(more.iter().copied());
         resources.extend(textures.map(wgpu::BindingResource::TextureView));
         group(gpu, &pipeline.get_bind_group_layout(1), resources)
@@ -559,7 +580,15 @@ impl Drawing {
         };
         let (scale, cell, steps, step) = match world.resource::<CloudQuality>() {
             CloudQuality::Low => (2, 3, 96, 1.5),
-            CloudQuality::High => (1, 4, 128, 1.0),
+            // A small picture gets more rays per pixel, for about the same cost.
+            CloudQuality::High => {
+                let cell = match cx.size[0] * cx.size[1] {
+                    0..=1_100_000 => 2,
+                    1_100_001..=2_400_000 => 3,
+                    _ => 4,
+                };
+                (1, cell, 128, 1.0)
+            }
             CloudQuality::Film => (1, 1, 400, 0.5),
         };
         let is_other = |t: &Targets| t.size != cx.size || t.scale != scale || t.cell != cell;
@@ -661,8 +690,10 @@ impl Drawing {
             high_heaps: clouds.high.heaps.clamp(0.0, 1.0),
             high_veil: clouds.high.veil.clamp(0.0, 1.0),
             high_dense: clouds.high.density.max(0.0),
-            // The texture has ten heaps along a side.
-            high_count: (PERIOD as f32 / (clouds.high.size.max(20.0) * 10.0)).round(),
+            // The texture has 16 heaps along a side.
+            high_count: (PERIOD as f32 / (clouds.high.size.max(20.0) * 16.0))
+                .round()
+                .max(1.0),
             level: state.level,
             padding: [0; 3],
         };
@@ -729,8 +760,12 @@ impl Drawing {
         };
         let depth = cx.view(depth).clone();
         let more = [&self.lights, &depth, &targets.new[0], &targets.new[1]];
-        let own = self.group(world, cx.gpu, &self.trace, &more);
-        self.dispatch(world, cx, (&self.trace, &own), &targets.new[0]);
+        let clouds = world.resource::<Clouds>();
+        let has_volume = clouds.coverage > 0.0 || world.contains_resource::<CloudMap>();
+        let has_heaps = clouds.high.coverage > 0.0 && clouds.high.heaps > 0.0;
+        let trace = &self.trace[usize::from(has_volume) + 2 * usize::from(has_heaps)];
+        let own = self.group(world, cx.gpu, trace, &more);
+        self.dispatch(world, cx, (trace, &own), &targets.new[0]);
     }
 
     fn keep(&self, world: &World, cx: &mut PassContext<'_>) {
@@ -806,11 +841,12 @@ impl Drawing {
 }
 
 /// What all compute shaders of clouds bind, as in `shape.wgsl`.
-const SHAPE_SLOTS: [Slot; 6] = [
+const SHAPE_SLOTS: [Slot; 7] = [
     Slot::Uniform,
     Slot::Sampler,
     Slot::Volume,
     Slot::Volume,
+    Slot::Flat,
     Slot::Flat,
     Slot::Flat,
 ];

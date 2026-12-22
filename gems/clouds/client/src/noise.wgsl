@@ -124,6 +124,33 @@ fn weather(@builtin(global_invocation_id) id: vec3u) {
     textureStore(map_out, id.xy, vec4f(saturate(vec3f(red, green, blue)), alpha));
 }
 
+// What the high layer is made of. Red: heaps, 16 along a side. Green: what frays them. Blue:
+// fine streaks along x.
+@compute @workgroup_size(8, 8)
+fn sheet(@builtin(global_invocation_id) id: vec3u) {
+    let p = vec3f((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(map_out)), 0.43);
+    let bend = vec3f(waves(p * 24.0, 24, 171u), waves(p * 24.0, 24, 172u), 0.0);
+    let q = p + bend * 0.012;
+    // Round heads: they are steep at the edge and flat in the middle.
+    let large = bubbles(vec3f(q.xy * 16.0, 0.5), 16, 173u);
+    let head = sqrt(saturate(large * 1.25));
+    let small = bubbles(vec3f(q.xy * 43.0, 0.5), 43, 174u) * 0.6 + bubbles(vec3f(q.xy * 97.0, 0.5), 97, 175u) * 0.4;
+    let soft = many_waves(p, 11, 5, 176u) + 0.5;
+    let red = head * 0.62 + small * 0.16 + soft * 0.22;
+    let green = many_waves(p + bend * 0.01, 37, 4, 180u) * 0.9 + 0.5;
+    let wide = vec3f(waves(p * 5.0, 5, 185u), waves(p * 5.0, 5, 186u), 0.0) * 0.05
+        + vec3f(waves(p * 13.0, 13, 187u), waves(p * 13.0, 13, 188u), 0.0) * 0.012;
+    let r = p + wide;
+    var blue = 0.0;
+    var part = 0.5;
+    for (var i = 0; i < 5; i++) {
+        let across = f32(20 << u32(i));
+        blue += wave_streak(r.xy, vec2f(across * 0.2, across), 190u + u32(i)) * part;
+        part *= 0.62;
+    }
+    textureStore(map_out, id.xy, vec4f(saturate(vec3f(red, green, blue * 0.62 + 0.5)), 1.0));
+}
+
 // Waves with other numbers of cells along x and y.
 fn wave_streak(p: vec2f, cells: vec2f, seed: u32) -> f32 {
     let q = p * cells;

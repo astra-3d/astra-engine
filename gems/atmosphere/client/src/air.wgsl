@@ -14,6 +14,8 @@ struct Air {
     // How far away things are that are drawn with a depth of 1, in metres.
     near: f32,
     ground: vec3f,
+    // Makes the light of the molecules brighter, for the eye only. 1 is real air.
+    tint: vec3f,
     // The way through the top left corner of the picture, and from there to the others.
     corner: vec3f,
     across: vec3f,
@@ -124,8 +126,9 @@ fn go_on(so_far: Light, direction: vec3f, start: f32, end: f32, reached: f32) ->
     // Light that was turned aside before comes from everywhere, so single clouds do not
     // matter to it, but a closed layer does.
     let around = 1.0 - air.overcast * 0.75 * (1.0 - reached);
-    let light = (molecules * round + dust * forward) * sun_at(height, sun_up) * reached
-        + (molecules + dust) * again_at(height, sun_up) * around;
+    let seen = molecules * air.tint;
+    let light = (seen * round + dust * forward) * sun_at(height, sun_up) * reached
+        + (seen + dust) * again_at(height, sun_up) * around;
     let after = exp(-lost * (end - start));
     var out: Light;
     out.light = so_far.light + so_far.through * light * air.sun * (1.0 - after) / max(lost, vec3f(1e-9));

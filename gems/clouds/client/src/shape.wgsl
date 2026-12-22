@@ -51,7 +51,7 @@ struct Clouds {
     high_veil: f32,
     // The light that it takes where it is densest, straight through.
     high_dense: f32,
-    // How often the pattern of small heaps repeats within `PERIOD`.
+    // How often the texture of small heaps repeats within `PERIOD`.
     high_count: f32,
     // The level of the light that is made in this frame together with the finest, or 0 for all.
     level: u32,
@@ -67,6 +67,7 @@ const DETAIL_PERIOD = 1024.0;
 @group(1) @binding(3) var details: texture_3d<f32>;
 @group(1) @binding(4) var weathers: texture_2d<f32>;
 @group(1) @binding(5) var painted: texture_2d<f32>;
+@group(1) @binding(6) var sheets: texture_2d<f32>;
 
 // The part of `v` over `low`, from 0 to 1.
 fn over(v: f32, low: f32) -> f32 {
@@ -164,33 +165,73 @@ fn loss(dense: f32, h: f32, rain: f32) -> f32 {
     return dense * clouds.density * mix(0.45, 1.25, saturate(h * 1.6)) * (1.0 + rain * 0.6);
 }
 
-// The high layer is so thin that it counts as a sheet. This is how dense it is at a place in
-// the pattern of the clouds, from 0 to 1. `wide` is how much of the world a sample stands for.
-fn high_at(place: vec2f, wide: f32) -> f32 {
+// The high layer. `wide` is how much of the world a sample stands for. Only fine patterns get
+// coarser with it. Those that say where something is must not, or it would wander when one
+// comes closer.
+
+// How many metres one small heap is wide.
+fn heap_size() -> f32 {
+    return PERIOD / (clouds.high_count * 16.0);
+}
+
+// Bends the rows of heaps. Whole numbers of waves, so that it repeats after `PERIOD`.
+fn bent(place: vec2f) -> vec2f {
+    let t = place * (2.0 * PI / PERIOD);
+    return place + vec2f(
+        900.0 * sin(t.y * 7.0 + 1.0) + 420.0 * sin(t.x * 11.0 + t.y * 5.0),
+        1100.0 * sin(t.x * 5.0 + 2.0) + 520.0 * sin(t.x * 9.0 - t.y * 8.0 + 0.5) + 160.0 * sin(t.x * 31.0 + t.y * 17.0),
+    );
+}
+
+// How full of heaps the sky is around a place, from 0 to 1.
+fn heaps_around(place: vec2f, wide: f32) -> f32 {
+    let level = max(log2(wide * 1024.0 / PERIOD), 1.0);
+    let group = textureSampleLevel(weathers, repeat_sampler, place * 2.0 / PERIOD, level);
+    return smoothstep(0.0, 0.75, group.g * 0.6 + group.b * 0.5 + clouds.high * 1.3 - 1.05);
+}
+
+// How thick the heap at a bent place is, from 0 to 1.
+fn heap_at(place: vec2f, full: f32, wide: f32, is_fine: bool) -> f32 {
+    let counts = vec2f(clouds.high_count, round(clouds.high_count * 1.45));
+    let level = max(log2(wide * counts.y * 1024.0 / PERIOD), 0.0);
+    let found = textureSampleLevel(sheets, repeat_sampler, place * counts / PERIOD, level).rg;
+    let low = mix(0.80, 0.30, full);
+    var frayed = (found.g - 0.35) * 0.22;
+    if is_fine && level < 2.5 {
+        // Turned, with whole numbers, so that it is not the same pattern again.
+        let turned = vec2f(3.0 * place.x + 2.0 * place.y, 3.0 * place.y - 2.0 * place.x) * clouds.high_count / PERIOD;
+        let finer = textureSampleLevel(sheets, repeat_sampler, turned, level + 1.5).g;
+        frayed += (finer - 0.5) * 0.3 * (1.0 - level / 2.5);
+    }
+    let left = found.r - frayed - low;
+    return saturate(left / (0.95 - low)) * smoothstep(0.0, 0.6, full);
+}
+
+// Streaks and veils: how dense they are, from 0 to 1.
+fn ice_at(place: vec2f, wide: f32) -> f32 {
     let level = max(log2(wide * 512.0 / PERIOD), 0.0);
+    let large = textureSampleLevel(weathers, repeat_sampler, place / PERIOD, level);
+    // Two sizes of the same streaks, turned a little, so that no pattern repeats.
+    let one = vec2f(6.0 * place.x + place.y, 6.0 * place.y - place.x) / PERIOD;
+    let two = vec2f(17.0 * place.x + 5.0 * place.y, 17.0 * place.y - 5.0 * place.x) / PERIOD;
+    let fine = max(log2(wide * 6.0 * 1024.0 / PERIOD), 0.0);
+    let fibres = textureSampleLevel(sheets, repeat_sampler, one, fine).b * 0.62
+        + textureSampleLevel(sheets, repeat_sampler, two, fine + 1.5).b * 0.38;
+    let around = smoothstep(0.25, 0.85, large.a * 0.6 + large.g * 0.55 + clouds.high * 0.5 - 0.3);
+    let streaks = smoothstep(0.75 - around * 0.5, 1.15 - around * 0.35, fibres) * around;
+    let veil = clouds.high * (0.45 + 0.55 * smoothstep(0.2, 0.8, large.a * 0.4 + fibres * 0.6));
+    return mix(streaks, veil, clouds.high_veil);
+}
+
+// All of the high layer over a place in the pattern of the clouds, from 0 to 1.
+fn high_at(place: vec2f, wide: f32) -> f32 {
     var dense = 0.0;
     if clouds.high_heaps < 1.0 {
-        // Two sizes of the same streaks, turned a little, so that no pattern repeats.
-        let large = textureSampleLevel(weathers, repeat_sampler, place / PERIOD, level).a;
-        let turned = vec2f(4.0 * place.x + place.y, 4.0 * place.y - place.x);
-        let small = textureSampleLevel(weathers, repeat_sampler, turned / PERIOD, level + 2.0).a;
-        let tiny = textureSampleLevel(weathers, repeat_sampler, turned.yx * 4.0 / PERIOD, level + 4.0).a;
-        let streaks = over(large * 0.5 + small * 0.4 + tiny * 0.25, 0.85 - clouds.high * 0.75);
-        let veil = clouds.high * (0.55 + 0.45 * smoothstep(0.2, 0.8, large * 0.5 + small * 0.35 + tiny * 0.15));
-        dense = mix(streaks * streaks, veil, clouds.high_veil);
+        dense = ice_at(place, wide);
     }
     if clouds.high_heaps > 0.0 {
-        // Groups of heaps, which are smaller and thinner towards the edge.
-        let group = textureSampleLevel(weathers, repeat_sampler, place * 2.0 / PERIOD, level + 1.0);
-        let full = smoothstep(0.0, 0.6, group.r * 0.55 + group.g * 0.45 + clouds.high * 1.2 - 0.97);
-        // They stand in rows, which are bent.
-        let bend = (group.gb - 0.5) * 2600.0;
-        let q = (place + bend) * vec2f(clouds.high_count, round(clouds.high_count * 1.6)) / PERIOD;
-        let heap_level = max(log2(wide * clouds.high_count * 128.0 / PERIOD), 0.0);
-        let heap = textureSampleLevel(shapes, repeat_sampler, vec3f(q.x, 0.31, q.y), heap_level).b;
-        let finer = textureSampleLevel(shapes, repeat_sampler, vec3f(q.y, 0.77, q.x) * 3.0, heap_level + 1.6).b;
-        let heaps = saturate((heap + (finer - 0.45) * 0.3 - mix(0.72, 0.3, full)) * 1.7) * smoothstep(0.0, 0.3, full);
-        dense = mix(dense, heaps, clouds.high_heaps);
+        let heap = heap_at(bent(place), heaps_around(place, wide), wide, false);
+        dense = mix(dense, saturate(heap * 1.4), clouds.high_heaps);
     }
     return dense;
 }

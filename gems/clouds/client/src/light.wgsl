@@ -4,7 +4,7 @@
 // down a column gives the exact value for all its heights, and its lowest texel is the shade
 // on the ground. It has the levels of `shade.wgsl` side by side.
 
-@group(1) @binding(6) var light_out: texture_storage_3d<rgba16float, write>;
+@group(1) @binding(7) var light_out: texture_storage_3d<rgba16float, write>;
 
 @compute @workgroup_size(8, 8)
 fn light(@builtin(global_invocation_id) id: vec3u) {

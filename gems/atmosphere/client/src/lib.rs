@@ -66,6 +66,9 @@ pub struct Atmosphere {
     pub haze: f32,
     /// The colour of the ground that is seen where nothing is drawn, below the horizon.
     pub ground: [f32; 3],
+    /// Makes the blue of the sky and of the haze brighter by day, but not the light that comes
+    /// from it. With [1, 1, 1] the sky is as dark a blue as over high mountains.
+    pub tint: [f32; 3],
     /// Light that is there at night too.
     pub night: [f32; 3],
     /// How far exposure follows the light: 0 leaves [`Look::exposure`] alone, and with 1 all
@@ -82,6 +85,7 @@ impl Default for Atmosphere {
             sun: [1.2, 1.2, 1.2],
             haze: 1.0,
             ground: [0.08, 0.10, 0.07],
+            tint: [2.0, 2.2, 1.9],
             night: [0.004, 0.006, 0.012],
             adapt: 0.75,
             overcast: 0.0,
@@ -100,7 +104,7 @@ const MOST_EXPOSURE: f32 = 16.0;
 const BRIGHT: f32 = 1.6;
 
 /// How much things face the sun at least, on average, for the exposure.
-const LEAST_FACING: f32 = 0.35;
+const LEAST_FACING: f32 = 0.7;
 
 /// The direction to the sun, for [`Sun::direction`].
 ///
