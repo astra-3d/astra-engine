@@ -4,7 +4,7 @@ Astra Engine is a 3D game engine in pure Rust for large, persistent, online worl
 
 It is a separate project from the games made with it. Nothing in this repository may know about a particular game.
 
-**Status:** M0 is done. M1 is built, and its test with 100,000 instances passes on macOS with a real GPU and in CI on Linux (Vulkan) and Windows (Direct3D 12). It is done once windowed runs on a real Windows and a real Linux machine confirm that. M2 is built: sector coordinates, terrain with its import and streaming, the strategic camera and picking. Both of its conditions are met on an M4; the M1 Pro, Windows and Linux machines are still to be measured. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
+**Status:** M0 is done. M1 is built, and its test with 100,000 instances passes on macOS with a real GPU and in CI on Linux (Vulkan) and Windows (Direct3D 12). It is done once windowed runs on a real Windows and a real Linux machine confirm that. M2 is built: sector coordinates, terrain with its import and streaming, the strategic camera and picking. Both of its conditions are met on an M4; the M1 Pro, Windows and Linux machines are still to be measured. M3 has begun with the `net` gem. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
 
 ## Contents
 
@@ -555,6 +555,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Gems share WGSL as Rust constants that are joined | Cargo handles versions and missing parts. `naga_oil` has real imports, but its newest version needs naga 30 while wgpu 31 is in use, so it would delay every upgrade |
 | 2026-12-22 | Proposed | Direct3D 12 first on Windows, Vulkan if it fails | The system's own API. wgpu would choose Vulkan first |
 | 2026-12-22 | Proposed | Hot patching with `subsecond`, as a feature that is off by default | Works in the trial for all crates of a game, needs no change to systems, and leaves ordinary builds untouched |
+| 2026-12-22 | Proposed | Our own replication, not `bevy_replicon` | That needs the `bevy` crate and with it `bevy_app`, selects its side by Cargo features, and has no budget of bytes per client |
+| 2026-12-22 | Proposed | QUIC with `ring`, on threads of its own; ticks only use queues | A tick must not wait for a lock that sending holds. `ring` needs no other tools than a C compiler |
+| 2026-12-22 | Proposed | Cubic by default, BBR as a setting | Measured with 500 connections at 32 KB/s and 2% loss. At a round trip of 100 ms the slowest 1% of datagrams take 95 ms with Cubic and 67 ms with BBR; at 200 ms it is 428 ms and 117 ms. quinn calls its BBR experimental |
 | 2026-12-22 | Proposed | The CPU chooses which pieces of terrain are drawn, unlike for meshes | There are only a few hundred, and the same walk decides what to load |
 | 2026-12-22 | Proposed | Two threads of the terrain gem read its files | There is no asset crate yet. They move to its pool when there is one |
 | 2026-12-22 | Proposed | Offsets count from the middle of a sector, not from a corner | Half the largest number, so twice the precision, and a small scene around the origin stays in one sector |

@@ -1,0 +1,488 @@
+//! The side of the server.
+
+use std::collections::HashMap;
+use std::io::{Error, Result};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use astra_engine::prelude::*;
+use bytes::Bytes;
+use quinn::{Connection, Endpoint, Incoming, VarInt};
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::mpsc::{Receiver, Sender, channel};
+use tokio::time::{Instant, timeout};
+
+use crate::frame::{self, Answer, Hello};
+use crate::transport::{config, reason};
+use crate::{Certificate, ClientId, Congestion, PlayerId, Protocol, SendError};
+
+/// What a client may do before it is disconnected.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// How many can be connected at once. Others are refused.
+    pub clients: usize,
+    /// Bytes in one message from a client.
+    pub message_bytes: usize,
+    /// Messages from one client per second, on average over a few seconds.
+    pub messages_per_second: u32,
+    /// Datagrams from one client per second. Any more are ignored.
+    pub datagrams_per_second: u32,
+    /// The time to say who they are.
+    pub greeting: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            clients: 1_000,
+            message_bytes: 16 * 1024,
+            messages_per_second: 100,
+            datagrams_per_second: 100,
+            greeting: Duration::from_secs(5),
+        }
+    }
+}
+
+/// Decides from its token who a client is, or says why it cannot play. Runs on a thread of
+/// the network and may take its time, for example to ask a database.
+pub type Check = Box<dyn Fn(&[u8]) -> std::result::Result<PlayerId, String> + Send + Sync>;
+
+/// How a [`Host`] is set up.
+pub struct HostConfig {
+    /// Where it listens. Port 0 takes any that is free.
+    pub address: SocketAddr,
+    /// What clients recognise it by.
+    pub certificate: Certificate,
+    /// What clients have to agree on.
+    pub protocol: Protocol,
+    /// Who is let in. Nobody, unless this is changed.
+    pub check: Check,
+    /// What clients may do.
+    pub limits: Limits,
+    /// How it sends when packets get lost.
+    pub congestion: Congestion,
+}
+
+impl HostConfig {
+    /// The usual limits, and nobody is let in: set [`check`](Self::check).
+    pub fn new(address: SocketAddr, certificate: Certificate, protocol: Protocol) -> Self {
+        Self {
+            address,
+            certificate,
+            protocol,
+            check: Box::new(|_| Err("this server lets nobody in".into())),
+            limits: Limits::default(),
+            congestion: Congestion::default(),
+        }
+    }
+}
+
+/// Accepts clients, on threads of its own. Dropping it disconnects everyone.
+#[derive(Debug)]
+pub struct Host {
+    endpoint: Endpoint,
+    address: SocketAddr,
+    /// Taken when it is dropped.
+    runtime: Option<Runtime>,
+}
+
+/// What happens to the clients of a server.
+#[derive(Debug)]
+pub enum ServerEvent {
+    /// A client is connected.
+    Joined(ClientId, PlayerId),
+    /// A client is gone, and why.
+    Left(ClientId, String),
+    /// A message, in the order in which the client sent them.
+    Message(ClientId, Bytes),
+    /// A datagram.
+    Datagram(ClientId, Bytes),
+}
+
+enum Event {
+    Joined(ClientId, PlayerId, Outbox),
+    Other(ServerEvent),
+}
+
+/// Messages that wait for a client. When there are more, it does not keep up.
+const WAITING_MESSAGES: usize = 1024;
+const WAITING_DATAGRAMS: usize = 16;
+/// Events that wait for the next tick.
+const WAITING_EVENTS: usize = 16 * 1024;
+
+#[derive(Debug)]
+struct Outbox {
+    messages: Sender<Bytes>,
+    datagrams: Sender<Bytes>,
+    connection: Connection,
+}
+
+/// The clients of a server, as its world sees them.
+#[derive(Resource)]
+pub struct ServerLink {
+    events: Receiver<Event>,
+    clients: HashMap<ClientId, Outbox>,
+}
+
+struct Shared {
+    protocol: Protocol,
+    check: Check,
+    limits: Limits,
+    events: Sender<Event>,
+    count: AtomicUsize,
+    next: AtomicU64,
+}
+
+impl Host {
+    /// Starts to accept clients.
+    ///
+    /// # Errors
+    ///
+    /// If the address is taken, or the certificate and its key do not fit.
+    pub fn start(settings: HostConfig) -> Result<(Self, ServerLink)> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("network")
+            .enable_all()
+            .build()?;
+        let mut server = settings.certificate.into_server()?;
+        server.transport_config(config(settings.congestion));
+        let endpoint = {
+            let _inside = runtime.enter();
+            Endpoint::server(server, settings.address)?
+        };
+        let (sender, events) = channel(WAITING_EVENTS);
+        let shared = Arc::new(Shared {
+            protocol: settings.protocol,
+            check: settings.check,
+            limits: settings.limits,
+            events: sender,
+            count: AtomicUsize::new(0),
+            next: AtomicU64::new(1),
+        });
+        runtime.spawn(accept(endpoint.clone(), shared));
+        let host = Self {
+            address: endpoint.local_addr()?,
+            endpoint,
+            runtime: Some(runtime),
+        };
+        let link = ServerLink {
+            events,
+            clients: HashMap::new(),
+        };
+        Ok((host, link))
+    }
+
+    /// Where it listens.
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.endpoint
+            .close(VarInt::from_u32(0), b"the server has stopped");
+        if let Some(runtime) = self.runtime.take() {
+            // The time to tell the clients.
+            let told =
+                async { timeout(Duration::from_millis(500), self.endpoint.wait_idle()).await };
+            // Not inside of another runtime, where blocking would panic.
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let _ = runtime.block_on(told);
+                });
+            });
+            runtime.shutdown_background();
+        }
+    }
+}
+
+async fn accept(endpoint: Endpoint, shared: Arc<Shared>) {
+    while let Some(incoming) = endpoint.accept().await {
+        // Those who only pretend to be at their address cost nothing yet.
+        if !incoming.remote_address_validated() && incoming.may_retry() {
+            let _ = incoming.retry();
+            continue;
+        }
+        tokio::spawn(serve(incoming, shared.clone()));
+    }
+}
+
+/// Counts a client for as long as it exists.
+struct Place(Arc<Shared>);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.count.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+async fn serve(incoming: Incoming, shared: Arc<Shared>) {
+    let _place = Place(shared.clone());
+    let is_full = shared.count.fetch_add(1, Ordering::Relaxed) >= shared.limits.clients;
+    let Ok(Ok(connection)) = timeout(shared.limits.greeting, incoming).await else {
+        return;
+    };
+    let greeted = timeout(shared.limits.greeting, greet(&connection, &shared, is_full)).await;
+    let (player, streams) = match greeted {
+        Ok(Ok(greeted)) => greeted,
+        Ok(Err(error)) => {
+            return connection.close(VarInt::from_u32(1), error.to_string().as_bytes());
+        }
+        Err(_) => return connection.close(VarInt::from_u32(1), b"no greeting arrived"),
+    };
+    let client = ClientId(shared.next.fetch_add(1, Ordering::Relaxed));
+    let (messages, message_queue) = channel(WAITING_MESSAGES);
+    let (datagrams, datagram_queue) = channel(WAITING_DATAGRAMS);
+    let outbox = Outbox {
+        messages,
+        datagrams,
+        connection: connection.clone(),
+    };
+    if shared
+        .events
+        .send(Event::Joined(client, player, outbox))
+        .await
+        .is_err()
+    {
+        return connection.close(VarInt::from_u32(0), b"the server has stopped");
+    }
+    let (send, receive) = streams;
+    // Whichever ends first, ends the others.
+    let ended = tokio::select! {
+        ended = receive_messages(receive, client, &shared) => ended,
+        ended = receive_datagrams(&connection, client, &shared) => ended,
+        ended = send_messages(send, message_queue) => ended,
+        () = send_datagrams(&connection, datagram_queue) => Ok(()),
+    };
+    // Closed by now, unless it ended because of what this side found.
+    let reason = match (connection.close_reason(), ended) {
+        (None, Err(error)) => error.to_string(),
+        _ => reason(&connection),
+    };
+    connection.close(VarInt::from_u32(1), reason.as_bytes());
+    let left = ServerEvent::Left(client, reason);
+    let _ = shared.events.send(Event::Other(left)).await;
+}
+
+type Streams = (quinn::SendStream, quinn::RecvStream);
+
+async fn greet(
+    connection: &Connection,
+    shared: &Arc<Shared>,
+    is_full: bool,
+) -> Result<(PlayerId, Streams)> {
+    let (mut send, mut receive) = connection.accept_bi().await?;
+    let Hello { protocol, token } = Hello::read(&mut receive).await?;
+    let answer: Answer = if protocol.version != shared.protocol.version {
+        Err(format!(
+            "the server has version {} and this client has version {}",
+            shared.protocol.version, protocol.version
+        ))
+    } else if protocol.types != shared.protocol.types {
+        Err("the server and this client were built from different types".into())
+    } else if is_full {
+        Err("the server is full".into())
+    } else {
+        // It may block, and the other clients should not wait for it.
+        let shared = shared.clone();
+        let check = tokio::task::spawn_blocking(move || (shared.check)(&token));
+        check
+            .await
+            .unwrap_or_else(|_| Err("the server could not check the token".into()))
+    };
+    frame::write(&mut send, frame::encode_answer(&answer)).await?;
+    match answer {
+        Ok(player) => Ok((player, (send, receive))),
+        Err(reason) => {
+            // The client closes when it has read the answer.
+            let _ = timeout(Duration::from_secs(1), connection.closed()).await;
+            Err(Error::other(reason))
+        }
+    }
+}
+
+/// Allows so many per second, and a few seconds' worth at once.
+struct Rate {
+    per_second: f32,
+    left: f32,
+    last: Instant,
+}
+
+impl Rate {
+    const SECONDS: f32 = 3.0;
+
+    fn new(per_second: u32) -> Self {
+        let per_second = per_second as f32;
+        Self {
+            per_second,
+            left: per_second * Self::SECONDS,
+            last: Instant::now(),
+        }
+    }
+
+    fn take(&mut self) -> bool {
+        let now = Instant::now();
+        let more = (now - self.last).as_secs_f32() * self.per_second;
+        self.left = (self.left + more).min(self.per_second * Self::SECONDS);
+        self.last = now;
+        let is_allowed = self.left >= 1.0;
+        self.left -= f32::from(u8::from(is_allowed));
+        is_allowed
+    }
+}
+
+fn stopped() -> Error {
+    Error::other("the server has stopped")
+}
+
+async fn receive_messages(
+    mut stream: quinn::RecvStream,
+    client: ClientId,
+    shared: &Shared,
+) -> Result<()> {
+    let mut rate = Rate::new(shared.limits.messages_per_second);
+    loop {
+        let message = frame::read(&mut stream, shared.limits.message_bytes).await?;
+        if !rate.take() {
+            return Err(Error::other("too many messages"));
+        }
+        let event = Event::Other(ServerEvent::Message(client, message));
+        // When the world is behind, this waits, and QUIC lets the client wait in turn.
+        shared.events.send(event).await.map_err(|_| stopped())?;
+    }
+}
+
+async fn receive_datagrams(
+    connection: &Connection,
+    client: ClientId,
+    shared: &Shared,
+) -> Result<()> {
+    let mut rate = Rate::new(shared.limits.datagrams_per_second);
+    loop {
+        let datagram = connection.read_datagram().await?;
+        if rate.take() {
+            let event = Event::Other(ServerEvent::Datagram(client, datagram));
+            if let Err(TrySendError::Closed(_)) = shared.events.try_send(event) {
+                return Err(stopped());
+            }
+        }
+    }
+}
+
+pub(crate) async fn send_messages(
+    mut stream: quinn::SendStream,
+    mut queue: Receiver<Bytes>,
+) -> Result<()> {
+    while let Some(message) = queue.recv().await {
+        frame::write(&mut stream, message).await?;
+    }
+    // Nobody can send any more. What is under way still arrives.
+    let _ = stream.finish();
+    let _ = timeout(Duration::from_secs(1), stream.stopped()).await;
+    Ok(())
+}
+
+pub(crate) async fn send_datagrams(connection: &Connection, mut queue: Receiver<Bytes>) {
+    while let Some(datagram) = queue.recv().await {
+        // Full or too large for the path of today: the next one replaces it.
+        let _ = connection.send_datagram(datagram);
+    }
+    // The messages decide when the connection ends.
+    std::future::pending::<()>().await;
+}
+
+/// Messages from a server can be larger than those of clients, which are not trusted.
+pub(crate) const MAX_FROM_SERVER: usize = 1 << 20;
+
+impl ServerLink {
+    /// The next thing that happened, or none until the next tick.
+    pub fn receive(&mut self) -> Option<ServerEvent> {
+        match self.events.try_recv().ok()? {
+            Event::Joined(client, player, outbox) => {
+                self.clients.insert(client, outbox);
+                Some(ServerEvent::Joined(client, player))
+            }
+            Event::Other(event) => {
+                if let ServerEvent::Left(client, _) = event {
+                    self.clients.remove(&client);
+                }
+                Some(event)
+            }
+        }
+    }
+
+    /// Sends a message.
+    ///
+    /// # Errors
+    ///
+    /// If it is larger than a megabyte, or the client is gone or does not keep up.
+    pub fn send(&self, client: ClientId, message: Bytes) -> std::result::Result<(), SendError> {
+        if message.len() > MAX_FROM_SERVER {
+            return Err(SendError::TooLarge);
+        }
+        let outbox = self.clients.get(&client).ok_or(SendError::Closed)?;
+        outbox
+            .messages
+            .try_send(message)
+            .map_err(|error| match error {
+                TrySendError::Closed(_) => SendError::Closed,
+                TrySendError::Full(_) => {
+                    let reason = b"the client does not keep up";
+                    outbox.connection.close(VarInt::from_u32(1), reason);
+                    SendError::Full
+                }
+            })
+    }
+
+    /// Sends a datagram.
+    ///
+    /// # Errors
+    ///
+    /// If it is larger than [`max_datagram`](Self::max_datagram), or the client is gone or
+    /// does not keep up. It can get lost without an error.
+    pub fn send_datagram(
+        &self,
+        client: ClientId,
+        datagram: Bytes,
+    ) -> std::result::Result<(), SendError> {
+        let outbox = self.clients.get(&client).ok_or(SendError::Closed)?;
+        if self
+            .max_datagram(client)
+            .is_none_or(|max| datagram.len() > max)
+        {
+            return Err(SendError::TooLarge);
+        }
+        outbox
+            .datagrams
+            .try_send(datagram)
+            .map_err(|error| match error {
+                TrySendError::Closed(_) => SendError::Closed,
+                TrySendError::Full(_) => SendError::Full,
+            })
+    }
+
+    /// The largest datagram that a client can get now. It can change while connected.
+    pub fn max_datagram(&self, client: ClientId) -> Option<usize> {
+        self.clients.get(&client)?.connection.max_datagram_size()
+    }
+
+    /// Disconnects a client at once and tells it why. Messages that are still under way may
+    /// not arrive. [`ServerEvent::Left`] follows.
+    pub fn disconnect(&self, client: ClientId, reason: &str) {
+        if let Some(outbox) = self.clients.get(&client) {
+            outbox
+                .connection
+                .close(VarInt::from_u32(0), reason.as_bytes());
+        }
+    }
+
+    /// Everyone who is connected.
+    pub fn clients(&self) -> impl Iterator<Item = ClientId> {
+        self.clients.keys().copied()
+    }
+}

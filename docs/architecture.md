@@ -118,6 +118,18 @@ On the GPU an instance names its sector in a list, and each frame gets the way f
 
 `Input` has the state of keyboard, mouse and gamepads in this frame. Each gamepad has a place, counted from 0, and one that is connected again gets the first free place. All input is let go when the window loses focus. The gamepad code comes from `gilrs` and has not been tried with a real gamepad yet.
 
+## Network
+
+`gems/net` connects clients and a server over QUIC. It has one crate, without graphics, because simulated clients run without a window too.
+
+- **Links.** A `Host` runs on two threads of its own. The world of the server has a `ServerLink` and that of a client a `ClientLink`; both are bounded queues, and nothing in a tick waits.
+- **Messages** arrive once and in order, on one stream. A client that lets 1,024 of them pile up is disconnected, because none may get lost. **Datagrams** can get lost, and are dropped when they pile up.
+- **Greeting.** A client sends the version of the protocol, a hash of the types and a token. The game's own check turns the token into a `PlayerId`. Whoever is refused is told why, and the world never sees them. Nobody is let in until a game sets the check.
+- **Limits.** Clients, bytes per message, messages and datagrams per second, and the time for the greeting. An address has to prove itself before it costs memory.
+- **Certificates.** A client trusts one certificate that it was given. Public certificate authorities are not supported yet.
+
+One `Host` serves one world for now. Moving clients between regions follows.
+
 ## Terrain
 
 `gems/terrain/shared` has the files, the import and questions about heights; `gems/terrain/client` loads and draws.
