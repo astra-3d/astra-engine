@@ -373,7 +373,7 @@ impl Gem for CloudGem {
 
 /// Around the camera, texels of the shade and of the light in clouds are this many metres
 /// wide, times 2 and divided by their number along a side.
-const SPREAD: f32 = 10_000.0;
+const SPREAD: f32 = 6_400.0;
 
 fn drift(time: Res<FrameTime>, clouds: Res<Clouds>, mut drift: ResMut<CloudDrift>) {
     let seconds = time.delta.as_secs_f64();
@@ -405,13 +405,13 @@ fn place_shade(world: &mut World) {
     let clouds = *world.resource::<Clouds>();
     let has_clouds = clouds.makes_shade() || world.contains_resource::<CloudMap>();
     let mut center = view.position();
-    // It goes along in whole texels, counted in the clouds. Otherwise the light in them and
-    // their shade would tremble while the camera or the wind moves.
+    // It goes along in whole texels of the widest level, counted in the clouds. Otherwise the
+    // light in them and their shade would tremble while the camera or the wind moves.
     let drift = world.resource::<CloudDrift>().moved;
-    let texel = f64::from(2.0 * SPREAD) / f64::from(draw::LIGHT_SIZE[0]);
+    let grid = SunShade::grid(SPREAD, draw::LIGHT_SIZE[1]);
     let beyond = |sector: i32, local: f32, moved: f64| {
         let place = f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local) - moved;
-        place.rem_euclid(texel) as f32
+        (place - (place / grid).round() * grid) as f32
     };
     let [x, z] = [
         beyond(center.sector.x, center.local.x, drift[0]),

@@ -35,7 +35,7 @@ An `App` is one ECS world, its schedules and the gems both came from.
 2. `build` sorts them, requirements first and otherwise by type path, so the order of adding never matters. Everything wrong is reported at once: missing, duplicate and circular requirements.
 3. Each gem's `build` adds systems and resources.
 4. `Startup` runs once, then `FixedUpdate` every tick, and `FixedLast` at the end of each for what records the result.
-5. With a window, `Update` and then `Render` run every frame, after the ticks that were due. `FrameTime::fraction` says how far to blend between the last two ticks.
+5. With a window, `Update` and then `Render` run every frame, after the ticks that were due. `FrameTime::fraction` says how far to blend between the last two ticks. `FrameTime::delta` in a window is not the measured time but an even one: screens show pictures at even distances, while frames start unevenly.
 
 A gem can replace the loop with `set_runner`; `ae-platform` does, because the system's event loop has to be in charge. A hidden window is not paced by the screen, so the loop then waits about 16 ms per frame by itself.
 
@@ -397,12 +397,12 @@ The parts that other gems share:
 
 Each frame:
 
-1. **Light.** A volume of 192 × 192 × 32 holds how much cloud there is towards the sun. It leans along the light, so each column is one ray of the sun, and one walk down it is exact for all heights. Its lowest layer becomes the `SunShade`.
+1. **Light.** A volume with three levels of 128 × 128 × 32 holds how much cloud there is towards the sun. They go 6.4, 32 and 160 km to each side. The finest is made in each frame, and the other two in turns. It leans along the light, so each column is one ray of the sun, and one walk down it is exact for all heights. Its lowest layer becomes the `SunShade`.
 2. **Rays.** One for each 4 × 4 pixels of the screen, through another one of them in each of 16 frames. Steps are long in clear air and short in a cloud, which hides everything behind it after about 100 metres.
 3. **Kept picture**, as large as the screen. New rays go into the picture of the last frames, moved to where the clouds are now. How far away they are is decided for each pixel, smoothly between the rays; one distance for a whole cell tears edges in flight. What does not look like the new rays is dropped, so nothing trails behind.
 4. **Show.** Over the finished picture, in front of or behind things by their depth.
 
-Without clouds all of this is skipped. The volume of light moves along in whole texels, counted in the clouds.
+Without clouds all of this is skipped. The volume of light moves along in whole texels, counted in the clouds. This needs texels that are equally wide: with one map whose texels grew towards the edge, the light of far clouds and their shade on the land jumped every 104 metres of a flight. A test compares pictures from both sides of such a step.
 
 A ray must never run out of steps, or far clouds come and go in flight. With 64 steps they did. With 128, pictures are the same as with 192, and a test looks for lost clouds.
 

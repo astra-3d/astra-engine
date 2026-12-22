@@ -252,6 +252,39 @@ fn far_clouds_behind_others_are_not_lost() {
 }
 
 #[test]
+fn light_does_not_jump_in_flight() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let from = Vec3::Y * 500.0;
+    let still = Clouds {
+        wind: [0.0, 0.0],
+        ..Clouds::BROKEN
+    };
+    let mut app = app(&gpu, from, from - Vec3::Z, Some(still));
+    app.insert_resource(CloudQuality::Film);
+    let mut much = |x: f32| {
+        let [a, b] = [-0.05, 0.05].map(|more| {
+            let now = Position::new(Sector::default(), Vec3::new(x + more, 500.0, 3.0));
+            let world = app.world_mut();
+            let mut cameras = world.query_filtered::<(&mut Sector, &mut Transform), With<Camera>>();
+            let (mut sector, mut place) = cameras.single_mut(world).expect("one camera");
+            *sector = now.sector;
+            place.translation = now.local;
+            place.rotation = Quat::from_rotation_y(1.05) * Quat::from_rotation_x(0.14);
+            take(&mut app, 32, &format!("step-{x}-{more}"))
+        });
+        difference(&a, &b).0
+    };
+    // The volume of light moves along at some of these places. That must not show more than
+    // such a small step does elsewhere.
+    let usual = much(150.0).max(much(700.0));
+    for x in [52.084, 104.167, 156.25, 1_250.0] {
+        let mean = much(x);
+        println!("step: {mean}, elsewhere {usual}");
+        assert!(mean < usual * 1.4 + 0.05, "{x}: {mean} {usual}");
+    }
+}
+
+#[test]
 fn all_types_of_clouds_show() {
     let Some(gpu) = Gpu::for_test() else { return };
     let mut app = app(&gpu, EYE, EYE + NORTH, Some(NONE));

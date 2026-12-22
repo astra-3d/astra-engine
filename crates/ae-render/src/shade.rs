@@ -5,8 +5,10 @@
 //! shows. All surfaces read it, and so can haze and water.
 //!
 //! The map lies at the bottom of the layer. A place finds its texel by going along the light
-//! up to there. The middle of the map is the finest part: `spread` metres from it, a texel is
-//! already about 4 times as wide, and the edge is some 19 times `spread` away.
+//! up to there. The map has three square levels side by side, all around the same middle. The
+//! first goes `spread` metres to each side, and each other one 5 times as far as the one before
+//! it. Within a level all texels are equally wide. So when the middle moves by whole texels of
+//! the last level, see [`SunShade::grid`], all texels are where others were, and nothing jumps.
 
 use ae_ecs::prelude::*;
 use ae_world::Position;
@@ -21,7 +23,7 @@ pub const SHADE_WGSL: crate::Wgsl = crate::wgsl!("shade.wgsl");
 #[derive(Resource, Clone, Debug)]
 pub struct SunShade {
     /// What gets through: 1 is all of it. Render targets of the format
-    /// [`FORMAT`](Self::FORMAT) and size [`SIDE`](Self::SIDE) draw into it.
+    /// [`FORMAT`](Self::FORMAT) and size [`SIZE`](Self::SIZE) draw into it.
     pub map: wgpu::TextureView,
     /// For reading the map.
     pub sampler: wgpu::Sampler,
@@ -37,7 +39,7 @@ pub struct ShadeArea {
     /// The thickness of that layer in metres. Things in it get part of the shade, and things
     /// over it none.
     pub thick: f32,
-    /// In the middle, a texel is this wide times 2 / [`SunShade::SIDE`].
+    /// How far the finest level goes from there to each side, in metres.
     pub spread: f32,
 }
 
@@ -55,16 +57,18 @@ pub struct ShadeUniform {
 impl SunShade {
     /// The format of the map.
     pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
-    /// Texels along a side of the map.
-    pub const SIDE: u32 = 512;
+    /// How many levels there are, side by side.
+    pub const LEVELS: u32 = 3;
+    /// Width and height of the map in texels.
+    pub const SIZE: [u32; 2] = [256 * Self::LEVELS, 256];
 
     /// A map without any shade.
     pub fn new(gpu: &Gpu) -> Self {
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shade"),
             size: wgpu::Extent3d {
-                width: Self::SIDE,
-                height: Self::SIDE,
+                width: Self::SIZE[0],
+                height: Self::SIZE[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -87,6 +91,13 @@ impl SunShade {
             }),
             area: None,
         }
+    }
+
+    /// The distance in metres that the middle has to move by, if one level has `texels` along a
+    /// side and the finest goes `spread` metres to each side.
+    pub fn grid(spread: f32, texels: u32) -> f64 {
+        let grows = 5.0_f64.powi(Self::LEVELS as i32 - 1);
+        2.0 * f64::from(spread) * grows / f64::from(texels)
     }
 
     /// The values for the shader, for a camera at this place.

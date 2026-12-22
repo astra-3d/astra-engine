@@ -83,6 +83,20 @@ fn high_layer(direction: vec3f, limit: f32, sun: vec3f, along: f32) -> vec4f {
     return vec4f(light * (1.0 - through) * faded, 1.0 - (1.0 - through) * faded);
 }
 
+// How much cloud there is between a place and the sun, and straight above it. `base` is where
+// its light comes out at the bottom, relative to the camera.
+fn light_before(base: vec2f, layer: f32) -> vec2f {
+    let level = shade_level(length(base), clouds.spread);
+    let fine = floor(level);
+    let way = base - air.shade.center;
+    let found = textureSampleLevel(lights, smooth_sampler, vec3f(shade_place(way, clouds.spread, fine), layer), 0.0).rg;
+    if level == fine {
+        return found;
+    }
+    let next = textureSampleLevel(lights, smooth_sampler, vec3f(shade_place(way, clouds.spread, fine + 1.0), layer), 0.0).rg;
+    return mix(found, next, level - fine);
+}
+
 @compute @workgroup_size(8, 8)
 fn trace(@builtin(global_invocation_id) id: vec3u) {
     let size = textureDimensions(color_out);
@@ -184,10 +198,10 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
             }
             let lost = loss(dense, h, weather.z);
             // Large parts come from the volume, and small ones from two places close by.
-            let base = way.xz - slope * (h * clouds.thick) - air.shade.center;
+            let base = way.xz - slope * (h * clouds.thick);
             // Moved a little up or down, so that its layers do not show with a low sun.
             let layer = h + (grained - 0.5) / f32(textureDimensions(lights).z);
-            let found = textureSampleLevel(lights, smooth_sampler, vec3f(shade_place(base, clouds.spread), layer), 0.0).rg;
+            let found = light_before(base, layer);
             var shaded = found.r;
             if t < 20000.0 && seen.through > 0.3 && shaded < 12.0 {
                 let near = 35.0 + t * 0.004;

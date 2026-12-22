@@ -15,7 +15,7 @@ use crate::{CloudDrift, CloudMap, CloudQuality, Clouds, SPREAD};
 /// As in `shape.wgsl`.
 const PERIOD: f64 = 131_072.0;
 const SHAPE: Wgsl = wgsl!("shape.wgsl");
-pub const LIGHT_SIZE: [u32; 3] = [192, 192, 32];
+pub const LIGHT_SIZE: [u32; 3] = [128 * SunShade::LEVELS, 128, 32];
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Clouds rise through their pattern so fast, in metres per second, which changes their shape.
 const RISE: f64 = 1.5;
@@ -56,6 +56,8 @@ struct Uniform {
     high_veil: f32,
     high_dense: f32,
     high_count: f32,
+    level: u32,
+    padding: [u32; 3],
 }
 
 /// The textures that a size of the screen needs.
@@ -78,8 +80,20 @@ struct Last {
     drift: CloudDrift,
 }
 
+/// What the light in the clouds was made for.
+#[derive(Clone, Copy, PartialEq)]
+struct Lit {
+    clouds: Clouds,
+    map: Option<(Position, f32)>,
+    /// The middle of its volume, counted in the clouds, in steps of the widest level.
+    step: [i64; 2],
+}
+
 #[derive(Default)]
 struct State {
+    lit: Option<Lit>,
+    /// The level of the light that is made in this frame with the finest, or 0 for all.
+    level: u32,
     targets: Option<Targets>,
     last: Option<Last>,
     frame: u32,
@@ -540,6 +554,7 @@ impl Drawing {
         state.is_on = view.is_some();
         let Some(view) = view else {
             state.last = None;
+            state.lit = None;
             return false;
         };
         let (scale, cell, steps, step) = match world.resource::<CloudQuality>() {
@@ -581,6 +596,30 @@ impl Drawing {
             (f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local) - moved)
                 .rem_euclid(PERIOD) as f32
         };
+        let has_light = clouds.makes_shade() || map.is_some();
+        let area = world.resource::<SunShade>().area;
+        let lit = area.filter(|_| has_light).map(|area| {
+            let grid = SunShade::grid(SPREAD, LIGHT_SIZE[1]);
+            let step = |sector: i32, local: f32, moved: f64| {
+                let place = f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local) - moved;
+                (place / grid).round() as i64
+            };
+            let (sector, local) = (area.center.sector, area.center.local);
+            Lit {
+                clouds: *clouds,
+                map: map.map(|map| (map.middle, map.size)),
+                step: [
+                    step(sector.x, local.x, drift.moved[0]),
+                    step(sector.z, local.z, drift.moved[1]),
+                ],
+            }
+        });
+        state.level = if lit.is_some() && state.lit == lit {
+            1 + state.frame % (SunShade::LEVELS - 1)
+        } else {
+            0
+        };
+        state.lit = lit;
         let map_way = map.map_or(Vec3::ZERO, |map| map.middle - camera);
         let uniform = Uniform {
             origin: [
@@ -624,10 +663,12 @@ impl Drawing {
             high_dense: clouds.high.density.max(0.0),
             // The texture has ten heaps along a side.
             high_count: (PERIOD as f32 / (clouds.high.size.max(20.0) * 10.0)).round(),
+            level: state.level,
+            padding: [0; 3],
         };
         let bytes = bytemuck::bytes_of(&uniform);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
-        clouds.makes_shade() || map.is_some()
+        has_light
     }
 
     fn light(&self, world: &World, cx: &mut PassContext<'_>) {
@@ -640,7 +681,14 @@ impl Drawing {
         pass.set_pipeline(&self.light);
         pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
         pass.set_bind_group(1, &own, &[]);
-        pass.dispatch_workgroups(LIGHT_SIZE[0].div_ceil(8), LIGHT_SIZE[1].div_ceil(8), 1);
+        // One level is as wide as it is high.
+        let level = self.state.lock().expect("no panic while held").level;
+        let width = if level == 0 {
+            LIGHT_SIZE[0]
+        } else {
+            2 * LIGHT_SIZE[1]
+        };
+        pass.dispatch_workgroups(width.div_ceil(8), LIGHT_SIZE[1].div_ceil(8), 1);
         drop(pass);
 
         let own = group(

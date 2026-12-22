@@ -66,8 +66,8 @@ fn shade_falls_along_the_light_and_not_on_what_is_over_it() {
         thick: 500.0,
         spread: 8_000.0,
     });
-    let side = SunShade::SIDE;
-    let texels: Vec<u8> = (0..side * side)
+    let [width, side] = SunShade::SIZE;
+    let texels: Vec<u8> = (0..width * side)
         .map(|i| if i % side < side / 2 { 0 } else { 255 })
         .collect();
     let map = shade.map.texture().clone();
@@ -76,7 +76,7 @@ fn shade_falls_along_the_light_and_not_on_what_is_over_it() {
         &texels,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(side),
+            bytes_per_row: Some(width),
             rows_per_image: None,
         },
         map.size(),

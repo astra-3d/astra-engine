@@ -53,6 +53,8 @@ struct Clouds {
     high_dense: f32,
     // How often the pattern of small heaps repeats within `PERIOD`.
     high_count: f32,
+    // The level of the light that is made in this frame together with the finest, or 0 for all.
+    level: u32,
 }
 
 const PERIOD = 131072.0;
