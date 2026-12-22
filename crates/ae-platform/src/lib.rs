@@ -14,6 +14,7 @@
 
 mod gamepad;
 mod input;
+mod pace;
 mod runner;
 
 pub use gamepad::Gamepad;

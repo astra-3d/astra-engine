@@ -15,6 +15,7 @@ use winit::window::{Window, WindowId};
 
 use crate::Input;
 use crate::gamepad::Gamepads;
+use crate::pace::Pace;
 
 /// Opens the main window, collects [`Input`], and runs frames.
 ///
@@ -91,6 +92,7 @@ struct Handler<'a> {
     gamepads: Gamepads,
     has_focus: bool,
     before: Option<Instant>,
+    pace: Pace,
     frames_left: u64,
     exit: AppExit,
 }
@@ -117,6 +119,7 @@ fn run(app: &mut App, options: WindowGem) -> AppExit {
         gamepads: Gamepads::new(),
         has_focus: true,
         before: None,
+        pace: Pace::default(),
         frames_left,
         exit: AppExit::Success,
     };
@@ -146,7 +149,7 @@ impl Handler<'_> {
         self.gamepads.update(&mut input, self.has_focus);
         let now = Instant::now();
         let elapsed = self.before.replace(now).map_or(Duration::ZERO, |b| now - b);
-        let exit = self.app.frame(elapsed);
+        let exit = self.app.frame(self.pace.step(elapsed));
         self.input().end_frame();
         if let Some(exit) = exit {
             return self.end(event_loop, exit);

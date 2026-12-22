@@ -42,7 +42,8 @@ pub struct Render;
 pub struct FrameTime {
     /// The number of the frame, starting with 1.
     pub frame: u64,
-    /// Real time since the previous frame.
+    /// Time since the previous frame. A window evens it out, and over many frames it is real
+    /// time.
     pub delta: Duration,
     /// How far real time is between the last tick and the next, from 0 up to 1.
     pub fraction: f32,
