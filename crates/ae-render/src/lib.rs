@@ -18,11 +18,11 @@ mod surface;
 mod view;
 
 pub use gpu::{Gpu, GpuError};
-pub use graph::{GraphError, Pass, PassContext, RenderGraph, TextureDescription, TextureId};
+pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDescription};
 pub use picture::Picture;
 pub use scene::{
-    InstanceId, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, OPAQUE_PASS,
-    Primitive, Scene, SceneBuffers, SceneGem, Vertex,
+    Image, ImageError, InstanceId, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance,
+    OPAQUE_PASS, Primitive, Scene, SceneBuffers, SceneGem, TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, configure};
 pub use surface::{Frame, WindowSurface};

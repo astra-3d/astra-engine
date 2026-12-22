@@ -6,6 +6,7 @@
 mod buffers;
 mod draw;
 mod sync;
+mod texture;
 
 use std::ops::Range;
 
@@ -16,6 +17,8 @@ use bytemuck::{Pod, Zeroable};
 pub use buffers::SceneBuffers;
 pub use draw::{OPAQUE_PASS, SceneGem};
 pub use sync::MeshInstance;
+pub(crate) use texture::MAX_TEXTURES;
+pub use texture::{Image, ImageError};
 
 /// A corner of a triangle.
 #[repr(C)]
@@ -76,14 +79,23 @@ impl Mesh {
 /// How a surface looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Material {
-    /// Linear red, green, blue and opacity.
+    /// Linear red, green, blue and opacity. Opacity has no effect yet.
     pub base_color: [f32; 4],
+    /// Multiplied with the base colour.
+    pub base_color_texture: Option<TextureId>,
+    /// From 0 for a mirror to 1 for a dull surface.
+    pub roughness: f32,
+    /// 1 for bare metal, 0 for everything else.
+    pub metallic: f32,
 }
 
 impl Default for Material {
     fn default() -> Self {
         Self {
             base_color: [1.0; 4],
+            base_color_texture: None,
+            roughness: 0.9,
+            metallic: 0.0,
         }
     }
 }
@@ -95,6 +107,10 @@ pub struct MeshId(u32);
 /// A material of a [`Scene`]. The default one is white.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct MaterialId(u32);
+
+/// A texture of a [`Scene`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TextureId(u32);
 
 /// An instance of a [`Scene`]. It is reused after the instance is removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -166,6 +182,31 @@ struct MeshRecord {
     padding: [u32; 2],
 }
 
+/// A material as the shaders read it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct MaterialRecord {
+    base_color: [f32; 4],
+    /// The place in the table of textures. The first is white.
+    texture: u32,
+    roughness: f32,
+    metallic: f32,
+    padding: u32,
+}
+
+impl From<&Material> for MaterialRecord {
+    fn from(material: &Material) -> Self {
+        Self {
+            base_color: material.base_color,
+            texture: material.base_color_texture.map_or(0, |t| t.0),
+            // A perfect mirror would show the sun as a point of infinite brightness.
+            roughness: material.roughness.clamp(0.05, 1.0),
+            metallic: material.metallic.clamp(0.0, 1.0),
+            padding: 0,
+        }
+    }
+}
+
 /// The draw of one primitive, for all instances of its mesh.
 #[derive(Clone, Debug)]
 struct Bucket {
@@ -192,6 +233,9 @@ pub struct Scene {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
     materials: Vec<Material>,
+    /// Taken out when they are sent, since they are large.
+    new_images: Vec<Image>,
+    texture_count: u32,
     meshes: Vec<MeshRecord>,
     buckets: Vec<Bucket>,
     /// Live instances of each mesh.
@@ -207,6 +251,8 @@ impl Default for Scene {
             vertices: Vec::new(),
             indices: Vec::new(),
             materials: vec![Material::default()],
+            new_images: vec![Image::WHITE],
+            texture_count: 1,
             meshes: Vec::new(),
             buckets: Vec::new(),
             counts: Vec::new(),
@@ -221,6 +267,21 @@ impl Default for Scene {
 }
 
 impl Scene {
+    /// Adds a texture for colours.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an image of the wrong size, and more images than there is room for.
+    pub fn add_texture(&mut self, image: Image) -> Result<TextureId, ImageError> {
+        image.check()?;
+        if self.texture_count == MAX_TEXTURES {
+            return Err(ImageError::TooMany);
+        }
+        self.new_images.push(image);
+        self.texture_count += 1;
+        Ok(TextureId(self.texture_count - 1))
+    }
+
     /// Adds a material.
     pub fn add_material(&mut self, material: Material) -> MaterialId {
         self.changes.materials = true;

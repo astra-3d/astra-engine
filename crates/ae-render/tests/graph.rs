@@ -3,7 +3,7 @@
 use ae_ecs::prelude::*;
 use ae_render::{Gpu, Pass, PassContext, Picture, RenderGraph, TextureDescription, wgpu};
 
-fn clear(cx: &mut PassContext<'_>, target: ae_render::TextureId, color: wgpu::Color) {
+fn clear(cx: &mut PassContext<'_>, target: ae_render::TargetId, color: wgpu::Color) {
     let view = cx.view(target).clone();
     cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {

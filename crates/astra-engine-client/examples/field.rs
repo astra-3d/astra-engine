@@ -18,6 +18,7 @@ fn plant(mut commands: Commands, mut scene: ResMut<Scene>) {
         let [r, g, b] = color;
         let material = scene.add_material(Material {
             base_color: [r, g, b, 1.0],
+            ..Material::default()
         });
         scene
             .add_mesh(&Mesh::cuboid(size, material))

@@ -113,13 +113,17 @@ fn pipeline(
     buffers: &SceneBuffers,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    let source = concat!(include_str!("scene.wgsl"), include_str!("opaque.wgsl"));
+    let source = concat!(
+        "enable wgpu_binding_array;\n",
+        include_str!("scene.wgsl"),
+        include_str!("opaque.wgsl")
+    );
     let module = gpu.shader(OPAQUE_PASS, source);
     let layout = gpu
         .device
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(OPAQUE_PASS),
-            bind_group_layouts: &[Some(buffers.draw_layout())],
+            bind_group_layouts: &buffers.draw_layouts().map(Some),
             immediate_size: 0,
         });
     gpu.device

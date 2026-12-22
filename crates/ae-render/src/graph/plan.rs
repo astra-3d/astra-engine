@@ -4,14 +4,14 @@ use std::fmt;
 
 /// A texture as the graph sees it, before one is created.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextureId(pub(super) usize);
+pub struct TargetId(pub(super) usize);
 
 /// What a pass does with textures and where it stands.
 #[derive(Clone, Debug, Default)]
 pub(super) struct PassNode {
     pub name: &'static str,
-    pub reads: Vec<TextureId>,
-    pub writes: Vec<TextureId>,
+    pub reads: Vec<TargetId>,
+    pub writes: Vec<TargetId>,
     pub after: Vec<&'static str>,
     pub before: Vec<&'static str>,
     /// Runs even if nobody uses what it writes.
@@ -27,7 +27,7 @@ pub(super) struct Plan {
     /// or comes from outside.
     pub slots: Vec<Option<usize>>,
     /// For each real texture, one of the declared ones it holds. All have equal descriptions.
-    pub slot_examples: Vec<TextureId>,
+    pub slot_examples: Vec<TargetId>,
 }
 
 /// Why the passes cannot be put in order.
@@ -110,7 +110,7 @@ pub(super) fn plan<K: PartialEq + Copy>(
         return Err(GraphError::Cycle(names));
     }
     // Implied edges are only added where they contradict nothing, so no circle can form.
-    for id in (0..textures.len()).map(TextureId) {
+    for id in (0..textures.len()).map(TargetId) {
         let writers: Vec<_> = (0..count)
             .filter(|&i| passes[i].writes.contains(&id))
             .collect();
@@ -169,12 +169,12 @@ pub(super) fn plan<K: PartialEq + Copy>(
     };
     // The last step at which each real texture is in use.
     let mut busy_until: Vec<usize> = Vec::new();
-    let uses = |step: usize, id: TextureId| {
+    let uses = |step: usize, id: TargetId| {
         let pass: &PassNode = &passes[order[step]];
         pass.reads.contains(&id) || pass.writes.contains(&id)
     };
     for step in 0..order.len() {
-        for id in (0..textures.len()).map(TextureId) {
+        for id in (0..textures.len()).map(TargetId) {
             let Some(key) = textures[id.0].key else {
                 continue;
             };
@@ -219,10 +219,10 @@ fn connect(reach: &mut [Vec<bool>], a: usize, b: usize) {
 mod tests {
     use super::*;
 
-    const SCREEN: TextureId = TextureId(0);
-    const A: TextureId = TextureId(1);
-    const B: TextureId = TextureId(2);
-    const C: TextureId = TextureId(3);
+    const SCREEN: TargetId = TargetId(0);
+    const A: TargetId = TargetId(1);
+    const B: TargetId = TargetId(2);
+    const C: TargetId = TargetId(3);
 
     fn textures() -> Vec<TextureNode<u32>> {
         [
@@ -235,7 +235,7 @@ mod tests {
         .to_vec()
     }
 
-    fn pass(name: &'static str, reads: &[TextureId], writes: &[TextureId]) -> PassNode {
+    fn pass(name: &'static str, reads: &[TargetId], writes: &[TargetId]) -> PassNode {
         PassNode {
             name,
             reads: reads.to_vec(),

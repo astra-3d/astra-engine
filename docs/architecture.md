@@ -117,16 +117,19 @@ Things to know before changing it:
 - Places are made relative to the camera in the shader, translation first. Depth is reversed, 1 close by and 0 at infinity.
 - Culling is by view only. Hidden objects are still drawn. Slots are stable, so that culling against the depth of earlier frames can be added.
 - Matrices that mirror are not supported yet.
+- All textures are in one table of 1,024 places, bound once, and a material names its place. White fills the empty places, because Metal does not allow empty ones. The table has a bind group of its own, because wgpu does not allow one next to a uniform buffer. This needs `TEXTURE_BINDING_ARRAY` and non-uniform indexing; a device without them is refused.
+- Smaller versions of textures are made on the CPU when a texture is added, averaging light and not sRGB numbers. The asset pipeline takes this over later.
+- The sun is the only light, plus the same ambient light from everywhere. Opacity has no effect yet.
 - `Gpu::shader` names the line of a mistake in a shader, which wgpu's own message does not.
 
 `crates/ae-render/tests/scene.rs` proves it with 100,000 instances: the GPU counts the same ones as the CPU, and each visible one reaches the picture. Measured with `cargo bench -p ae-render` on an Apple M4 on 2026-12-22, boxes of 12 triangles at 2560 × 1440, medians:
 
 | Instances | Visible | Moving | CPU | GPU done after | Sent per frame |
 |---|---|---|---|---|---|
-| 10,000 | 8,014 | 250 | 0.09 ms | 0.61 ms | 17 KB |
-| 100,000 | 83,888 | 0 | 0.12 ms | 1.61 ms | 0 |
-| 100,000 | 83,888 | 2,500 | 0.19 ms | 1.68 ms | 170 KB |
-| 200,000 | 168,443 | 5,000 | 0.32 ms | 2.66 ms | 340 KB |
+| 10,000 | 8,014 | 250 | 0.10 ms | 0.62 ms | 17 KB |
+| 100,000 | 83,888 | 0 | 0.13 ms | 1.70 ms | 0 |
+| 100,000 | 83,888 | 2,500 | 0.21 ms | 1.77 ms | 170 KB |
+| 200,000 | 168,443 | 5,000 | 0.34 ms | 2.90 ms | 340 KB |
 
 Real models have many more triangles, so this says little about the `overland` target.
 

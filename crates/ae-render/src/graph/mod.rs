@@ -7,7 +7,7 @@
 mod plan;
 
 use ae_ecs::prelude::*;
-pub use plan::{GraphError, TextureId};
+pub use plan::{GraphError, TargetId};
 use plan::{PassNode, Plan, TextureNode};
 
 use crate::Gpu;
@@ -58,7 +58,7 @@ impl Pass {
 
     /// Reads a texture, so it runs after the passes that write it.
     #[must_use]
-    pub fn reads(mut self, texture: TextureId) -> Self {
+    pub fn reads(mut self, texture: TargetId) -> Self {
         self.node.reads.push(texture);
         self
     }
@@ -66,7 +66,7 @@ impl Pass {
     /// Writes a texture, replacing its content or drawing over it. Passes that write the
     /// same texture run in the order they were added.
     #[must_use]
-    pub fn writes(mut self, texture: TextureId) -> Self {
+    pub fn writes(mut self, texture: TargetId) -> Self {
         self.node.writes.push(texture);
         self
     }
@@ -123,7 +123,7 @@ impl PassContext<'_> {
     /// # Panics
     ///
     /// If no pass of this frame has declared it.
-    pub fn view(&self, texture: TextureId) -> &wgpu::TextureView {
+    pub fn view(&self, texture: TargetId) -> &wgpu::TextureView {
         if texture == RenderGraph::SCREEN {
             return self.screen;
         }
@@ -149,7 +149,7 @@ pub struct RenderGraph {
 }
 
 impl RenderGraph {
-    const SCREEN: TextureId = TextureId(0);
+    const SCREEN: TargetId = TargetId(0);
 
     /// A graph without passes that draws to a screen of this format.
     pub fn new(screen_format: wgpu::TextureFormat) -> Self {
@@ -165,7 +165,7 @@ impl RenderGraph {
     }
 
     /// The picture that the frame is for: the window, or a texture in tests and tools.
-    pub fn screen(&self) -> TextureId {
+    pub fn screen(&self) -> TargetId {
         Self::SCREEN
     }
 
@@ -175,21 +175,21 @@ impl RenderGraph {
     }
 
     /// Declares a texture that passes can write and read.
-    pub fn texture(&mut self, name: &'static str, description: TextureDescription) -> TextureId {
+    pub fn texture(&mut self, name: &'static str, description: TextureDescription) -> TargetId {
         self.ready = None;
         self.textures.push(TextureNode {
             name,
             key: Some(description),
         });
-        TextureId(self.textures.len() - 1)
+        TargetId(self.textures.len() - 1)
     }
 
     /// The texture with this name, declared by any gem.
-    pub fn find(&self, name: &str) -> Option<TextureId> {
+    pub fn find(&self, name: &str) -> Option<TargetId> {
         self.textures
             .iter()
             .position(|t| t.name == name)
-            .map(TextureId)
+            .map(TargetId)
     }
 
     /// Adds a pass.

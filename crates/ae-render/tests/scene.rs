@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Gpu, Material, Mesh, MeshInstance, Picture, Primitive, Scene, SceneBuffers, SceneGem,
-    Sun, Vertex, View, wgpu,
+    Camera, Gpu, Image, Material, Mesh, MeshInstance, Picture, Primitive, Scene, SceneBuffers,
+    SceneGem, Sun, Vertex, View, wgpu,
 };
 use ae_world::Transform;
 use ae_world::glam::{Quat, Vec3};
@@ -54,6 +54,7 @@ fn cube(sides: Material, ends: Material, scene: &mut Scene) -> Mesh {
 fn color(r: f32, g: f32, b: f32) -> Material {
     Material {
         base_color: [r, g, b, 1.0],
+        ..Material::default()
     }
 }
 
@@ -221,7 +222,7 @@ fn draw_slots(gpu: &Gpu, buffers: &SceneBuffers) -> HashSet<u32> {
     let device = &gpu.device;
     let module = gpu.shader("slots", source);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        bind_group_layouts: &[Some(buffers.draw_layout())],
+        bind_group_layouts: &buffers.draw_layouts().map(Some),
         ..Default::default()
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -353,7 +354,79 @@ fn surfaces_have_their_material_and_hide_what_is_behind() {
     };
     world.spawn((MeshInstance(blue), behind));
     let picture = Picture::take(&mut app, [101, 101]);
-    assert_eq!(picture.at(50, 50), [255, 0, 0, 255]);
-    assert_eq!(picture.at(10, 50), [0, 0, 255, 255]);
+    // Facing sun and eye. A little white shine is on top of the colour.
+    let is = |pixel: [u8; 4], strong: usize| {
+        (0..3).all(|c| {
+            if c == strong {
+                pixel[c] > 245
+            } else {
+                pixel[c] < 60
+            }
+        })
+    };
+    assert!(is(picture.at(50, 50), 0), "{:?}", picture.at(50, 50));
+    assert!(is(picture.at(10, 50), 2), "{:?}", picture.at(10, 50));
     assert_eq!(picture.at(50, 5), [0, 0, 0, 0]);
+}
+
+#[test]
+fn textures_arrive_the_right_way_up_and_blend_when_small() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu);
+    // Only light from everywhere, so that colours arrive as they are.
+    app.insert_resource(Sun {
+        color: [0.0; 3],
+        ambient: [1.0; 3],
+        ..Sun::default()
+    });
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let [red, green, blue, white] = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [255, 255, 255, 255],
+    ];
+    // Several textures, so that the test sees whether each material gets its own.
+    for color in [red, green, blue] {
+        let image = Image {
+            size: [1, 1],
+            pixels: vec![color],
+        };
+        scene.add_texture(image).unwrap();
+    }
+    let image = Image {
+        size: [2, 2],
+        pixels: vec![red, green, blue, white],
+    };
+    let texture = scene.add_texture(image).unwrap();
+    let material = scene.add_material(Material {
+        base_color_texture: Some(texture),
+        ..Material::default()
+    });
+    let mesh = scene.add_mesh(&Mesh::cuboid(Vec3::ONE, material)).unwrap();
+    let world = app.world_mut();
+    world.spawn((MeshInstance(mesh), Transform::at(Vec3::Z * -0.5)));
+    let camera = world
+        .spawn((Camera::default(), Transform::at(Vec3::Z * 1.5)))
+        .id();
+    let picture = Picture::take(&mut app, [200, 200]);
+    // The square covers 161 pixels in the middle; its quarters' centres are 40 away.
+    let corners = [(60, 60), (140, 60), (60, 140), (140, 140)];
+    let found = corners.map(|(x, y)| picture.at(x, y));
+    // The pixels are half a pixel beside the middle of a quarter, so about 1% of the light
+    // comes from its neighbours. That is 22 of 255 in sRGB.
+    for (found, wanted) in found.iter().zip([red, green, blue, white]) {
+        let near = found.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) < 32);
+        assert!(near, "{found:?} is not {wanted:?}");
+    }
+
+    // From far away it is the average: half the light in each channel, 188 in sRGB.
+    let mut transform = app.world_mut().get_mut::<Transform>(camera).unwrap();
+    transform.translation.z = 200.0;
+    let picture = Picture::take(&mut app, [201, 201]);
+    let center = picture.at(100, 100);
+    assert!(
+        center[..3].iter().all(|c| c.abs_diff(188) < 3),
+        "{center:?}"
+    );
 }

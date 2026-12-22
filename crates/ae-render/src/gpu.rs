@@ -79,11 +79,23 @@ impl Gpu {
         if !downlevel.contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION) {
             return Err(GpuError::Unsupported("draws that the GPU prepares itself"));
         }
-        let needed = wgpu::Features::INDIRECT_FIRST_INSTANCE;
-        if !adapter.features().contains(needed) {
-            return Err(GpuError::Unsupported(
+        let textures = wgpu::Features::TEXTURE_BINDING_ARRAY
+            | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING;
+        let needed = wgpu::Features::INDIRECT_FIRST_INSTANCE | textures;
+        for (feature, name) in [
+            (
+                wgpu::Features::INDIRECT_FIRST_INSTANCE,
                 "indirect draws with a first instance",
-            ));
+            ),
+            (textures, "tables of textures"),
+        ] {
+            if !adapter.features().contains(feature) {
+                return Err(GpuError::Unsupported(name));
+            }
+        }
+        let room = adapter.limits().max_binding_array_elements_per_shader_stage;
+        if room < crate::scene::MAX_TEXTURES {
+            return Err(GpuError::Unsupported("enough textures at once"));
         }
         let device = wgpu::DeviceDescriptor {
             label: Some("astra-engine"),

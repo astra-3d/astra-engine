@@ -4,7 +4,8 @@ use ae_ecs::prelude::*;
 use bytemuck::Pod;
 use wgpu::util::DrawIndexedIndirectArgs;
 
-use super::{InstanceRecord, Scene, Vertex};
+use super::texture::{self, MAX_TEXTURES};
+use super::{InstanceRecord, MaterialRecord, Scene, Vertex};
 use crate::Gpu;
 use crate::view::View;
 
@@ -52,6 +53,10 @@ impl Growing {
 /// Words per entry in the list of changes: the slot and the record.
 const CHANGE_WORDS: usize = 1 + size_of::<InstanceRecord>() / 4;
 
+fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry { binding, resource }
+}
+
 /// The GPU's copy of a [`Scene`], and the lists that culling writes.
 #[derive(Resource)]
 pub struct SceneBuffers {
@@ -72,11 +77,17 @@ pub struct SceneBuffers {
     /// Kept to reuse its memory.
     change_words: Vec<u32>,
     sent: u64,
+    /// All textures; the first is white and fills the empty places of the table.
+    textures: Vec<wgpu::TextureView>,
+    sampler: wgpu::Sampler,
     cull: wgpu::ComputePipeline,
     scatter: wgpu::ComputePipeline,
     cull_group: Option<wgpu::BindGroup>,
     draw_layout: wgpu::BindGroupLayout,
     draw_group: Option<wgpu::BindGroup>,
+    /// Apart from the rest, because a group cannot have both a table and a uniform buffer.
+    texture_layout: wgpu::BindGroupLayout,
+    texture_group: Option<wgpu::BindGroup>,
 }
 
 impl SceneBuffers {
@@ -128,6 +139,8 @@ impl SceneBuffers {
             instance_count: 0,
             change_words: Vec::new(),
             sent: 0,
+            textures: Vec::new(),
+            sampler: texture::sampler(gpu),
             cull: compute(
                 "cull",
                 "cull",
@@ -146,6 +159,30 @@ impl SceneBuffers {
                     ],
                 }),
             draw_group: None,
+            texture_layout: gpu
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("textures"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: std::num::NonZeroU32::new(MAX_TEXTURES),
+                        },
+                    ],
+                }),
+            texture_group: None,
         }
     }
 
@@ -153,6 +190,7 @@ impl SceneBuffers {
     /// has.
     pub fn update(&mut self, gpu: &Gpu, scene: &mut Scene) {
         let mut new = false;
+        let mut new_textures = false;
         let sent = &mut self.sent;
         if scene.changes.geometry {
             self.vertices.fill(gpu, "vertices", &scene.vertices, sent);
@@ -163,8 +201,16 @@ impl SceneBuffers {
             new |= buffer.fill(gpu, "bucket materials", &materials, sent);
         }
         if scene.changes.materials {
-            let colors: Vec<_> = scene.materials.iter().map(|m| m.base_color).collect();
-            new |= self.materials.fill(gpu, "materials", &colors, sent);
+            let records: Vec<MaterialRecord> = scene.materials.iter().map(Into::into).collect();
+            new |= self.materials.fill(gpu, "materials", &records, sent);
+        }
+        if !scene.new_images.is_empty() {
+            for image in scene.new_images.drain(..) {
+                let (view, bytes) = texture::upload(gpu, image);
+                self.textures.push(view);
+                *sent += bytes;
+            }
+            new_textures = true;
         }
         if scene.changes.counts {
             let mut room = 0;
@@ -191,6 +237,9 @@ impl SceneBuffers {
         scene.changes.counts = false;
         if new || self.cull_group.is_none() {
             self.bind(gpu);
+        }
+        if new_textures {
+            self.bind_textures(gpu);
         }
     }
 
@@ -261,36 +310,43 @@ impl SceneBuffers {
     }
 
     fn bind(&mut self, gpu: &Gpu) {
-        let group = |layout: &wgpu::BindGroupLayout, buffers: &[&wgpu::Buffer]| {
-            let entries: Vec<_> = buffers
-                .iter()
-                .enumerate()
-                .map(|(i, buffer)| wgpu::BindGroupEntry {
-                    binding: i as u32,
-                    resource: buffer.as_entire_binding(),
-                })
-                .collect();
-            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("scene"),
-                layout,
-                entries: &entries,
-            })
-        };
-        self.cull_group = Some(group(
-            &self.cull.get_bind_group_layout(0),
-            &[
-                &self.view,
-                &self.instances.buffer,
-                &self.meshes.buffer,
-                &self.bucket_materials.buffer,
-                &self.draws.buffer,
-                &self.visible.buffer,
+        self.cull_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cull"),
+            layout: &self.cull.get_bind_group_layout(0),
+            entries: &[
+                entry(0, self.view.as_entire_binding()),
+                entry(1, self.instances.buffer.as_entire_binding()),
+                entry(2, self.meshes.buffer.as_entire_binding()),
+                entry(3, self.bucket_materials.buffer.as_entire_binding()),
+                entry(4, self.draws.buffer.as_entire_binding()),
+                entry(5, self.visible.buffer.as_entire_binding()),
             ],
-        ));
-        self.draw_group = Some(group(
-            &self.draw_layout,
-            &[&self.view, &self.instances.buffer, &self.materials.buffer],
-        ));
+        }));
+        self.draw_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scene"),
+            layout: &self.draw_layout,
+            entries: &[
+                entry(0, self.view.as_entire_binding()),
+                entry(1, self.instances.buffer.as_entire_binding()),
+                entry(2, self.materials.buffer.as_entire_binding()),
+            ],
+        }));
+    }
+
+    fn bind_textures(&mut self, gpu: &Gpu) {
+        // Metal has no tables with empty places, so white fills them.
+        let white = &self.textures[0];
+        let table: Vec<_> = (0..MAX_TEXTURES as usize)
+            .map(|i| self.textures.get(i).unwrap_or(white))
+            .collect();
+        self.texture_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("textures"),
+            layout: &self.texture_layout,
+            entries: &[
+                entry(0, wgpu::BindingResource::Sampler(&self.sampler)),
+                entry(1, wgpu::BindingResource::TextureViewArray(&table)),
+            ],
+        }));
     }
 
     /// Sets the view that the next [`cull`](Self::cull) and [`draw`](Self::draw) use.
@@ -327,15 +383,16 @@ impl SceneBuffers {
     }
 
     /// Records the draws that culling prepared. The pass has a pipeline made with
-    /// [`draw_layout`](Self::draw_layout) and [`VERTEX_BUFFERS`](Self::VERTEX_BUFFERS).
+    /// [`draw_layouts`](Self::draw_layouts) and [`VERTEX_BUFFERS`](Self::VERTEX_BUFFERS).
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some(group) = &self.draw_group else {
+        let (Some(group), Some(textures)) = (&self.draw_group, &self.texture_group) else {
             return;
         };
         if self.draw_count == 0 {
             return;
         }
         pass.set_bind_group(0, group, &[]);
+        pass.set_bind_group(1, textures, &[]);
         pass.set_vertex_buffer(0, self.vertices.buffer.slice(..));
         pass.set_vertex_buffer(1, self.visible.buffer.slice(..));
         pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
@@ -356,9 +413,10 @@ impl SceneBuffers {
         },
     ];
 
-    /// Group 0 of pipelines that draw the scene: the view, the instances, the materials.
-    pub fn draw_layout(&self) -> &wgpu::BindGroupLayout {
-        &self.draw_layout
+    /// The groups of pipelines that draw the scene. 0 has the view, the instances and the
+    /// materials, 1 has the sampler and the textures.
+    pub fn draw_layouts(&self) -> [&wgpu::BindGroupLayout; 2] {
+        [&self.draw_layout, &self.texture_layout]
     }
 
     /// Bytes of scene data sent to the GPU so far. The view is not included.

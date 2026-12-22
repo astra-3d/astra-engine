@@ -550,6 +550,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Two facades: `astra-engine`, and `astra-engine-client` with window and renderer | The same reason as for the sides of a gem: a feature would be merged into the server |
 | 2026-12-22 | Proposed | The GPU appends visible instances to one range per mesh primitive, with an atomic counter | One draw per primitive on every system. A draw per instance would cost the CPU time for each, and a prefix sum needs more passes. Memory grows with instances × primitives × views, which is the reason to review it in M4 |
 | 2026-12-22 | Proposed | M1 culls by view only, not by what hides what | No dense scene to measure yet; the layout leaves room for it |
+| 2026-12-22 | Proposed | All textures in one table of 1,024, and devices without such tables are refused | Draws with different textures stay one draw call list. Vulkan, Direct3D 12 and Metal have them on desktop hardware |
 | 2026-12-22 | Proposed | `glam` 0.33 and not the newest | The version that Bevy's reflection uses, so there will be one set of vector types |
 | 2026-12-22 | Proposed | `tracing` and `tracing-subscriber` for logs, `bevy_tasks` for the thread pool, `serde_json`, `tempfile` and `stats_alloc` in tests | Structured logs are part of the headless runner; Bevy's `par_iter` needs its own pool |
 
