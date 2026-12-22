@@ -18,7 +18,7 @@ use crate::host::{MAX_FROM_SERVER, send_datagrams, send_messages};
 use crate::line::Line;
 use crate::rehearsal::Pretended;
 use crate::transport::{config, reason};
-use crate::{Congestion, PlayerId, Protocol, SendError};
+use crate::{Congestion, PlayerId, Protocol, SendError, Traffic};
 
 /// How a [`ClientLink`] finds its server.
 #[derive(Clone, Debug)]
@@ -202,6 +202,12 @@ impl ClientLink {
                 TrySendError::Closed(_) => SendError::Closed,
                 TrySendError::Full(_) => SendError::Full,
             })
+    }
+
+    /// Everything that has arrived from the server, with what QUIC adds but without the
+    /// headers of IP and UDP. None before it is connected.
+    pub fn received(&self) -> Option<Traffic> {
+        self.connection.get().map(Line::received)
     }
 
     /// The time for a packet to go to the server and back. None before it is connected.

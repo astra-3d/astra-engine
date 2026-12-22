@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "gems/*/*"]
+members = ["crates/*", "gems/*/*", "samples/*/*"]
 # The renderer, clients and the editor pull in wgpu. Leaving them out keeps `cargo run`, `cargo build`
 # and `cargo test` quick; the gate passes `--workspace` and covers them.
 default-members = [
@@ -11,6 +11,9 @@ default-members = [
   "crates/astra-engine",
   "crates/ae-cli",
   "gems/*/shared",
+  "samples/*/shared",
+  "samples/*/server",
+  "samples/*/bots",
 ]
 # Stands for a gem and a game maintained elsewhere, so it must not be a member.
 exclude = ["tests/outside"]
@@ -37,6 +40,8 @@ all = { level = "warn", priority = -1 }
 # that first needs them.
 [workspace.dependencies]
 ae-gem-net = { path = "gems/net/shared", version = "0.0.0" }
+ae-gem-replication = { path = "gems/replication/shared", version = "0.0.0" }
+skirmish-shared = { path = "samples/skirmish/shared", version = "0.0.0" }
 ae-gem-strategic-camera-client = { path = "gems/strategic-camera/client", version = "0.0.0" }
 ae-gem-terrain = { path = "gems/terrain/shared", version = "0.0.0" }
 ae-app = { path = "crates/ae-app", version = "0.0.0" }

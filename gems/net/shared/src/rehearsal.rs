@@ -35,10 +35,10 @@ pub struct Rehearsal {
     to_clients: Traffic,
 }
 
-/// What a side has been sent, with what gets lost on the way.
+/// How much has been sent or has arrived.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Traffic {
-    /// Messages and datagrams.
+    /// Messages and datagrams, or packets on a real network.
     pub count: u64,
     /// Bytes in them, without what the network adds.
     pub bytes: u64,

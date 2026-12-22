@@ -6,6 +6,8 @@
 .claude/settings.local.json
 # Copied from the root by the test that builds this.
 /tests/outside/Cargo.lock
+# Written by the server of the sample.
+skirmish-certificate.der
 
 # Unity
 /comparisons/unity/Library/

@@ -4068,6 +4068,47 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
 
 [[package]]
+name = "skirmish-bots"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-net",
+ "ae-gem-replication",
+ "astra-engine",
+ "skirmish-shared",
+]
+
+[[package]]
+name = "skirmish-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-net",
+ "ae-gem-replication",
+ "ae-gem-strategic-camera-client",
+ "astra-engine-client",
+ "skirmish-shared",
+]
+
+[[package]]
+name = "skirmish-server"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-net",
+ "ae-gem-replication",
+ "astra-engine",
+ "skirmish-shared",
+]
+
+[[package]]
+name = "skirmish-shared"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-net",
+ "ae-gem-replication",
+ "astra-engine",
+ "serde",
+]
+
+[[package]]
 name = "skrifa"
 version = "0.50.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

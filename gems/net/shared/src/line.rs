@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use quinn::{Connection, VarInt};
 
-use crate::rehearsal::Pretended;
+use crate::rehearsal::{Pretended, Traffic};
 
 #[derive(Clone, Debug)]
 pub enum Line {
@@ -37,6 +37,20 @@ impl Line {
         match self {
             Self::Quic(connection) => connection.max_datagram_size(),
             Self::Pretended(_) => Some(Pretended::MAX_DATAGRAM),
+        }
+    }
+
+    pub fn received(&self) -> Traffic {
+        match self {
+            Self::Quic(connection) => {
+                let received = connection.stats().udp_rx;
+                Traffic {
+                    count: received.datagrams,
+                    bytes: received.bytes,
+                }
+            }
+            // `Rehearsal` counts for all of them.
+            Self::Pretended(_) => Traffic::default(),
         }
     }
 

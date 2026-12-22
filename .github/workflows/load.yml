@@ -1,0 +1,50 @@
+name: Load
+
+# Started by hand: many simulated players on a Linux server, through a bad network. The
+# machine is shared and also runs the players, so the times say little about a real server.
+on:
+  workflow_dispatch:
+    inputs:
+      players:
+        description: Simulated players
+        default: "500"
+      wanderers:
+        description: Units that wander by themselves
+        default: "10000"
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    name: ${{ matrix.each_way }} ms each way, ${{ matrix.congestion || 'cubic' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # A delay of 100 ms can mean there and back, or each way.
+        each_way: [50, 100]
+        congestion: ["", --bbr]
+    env:
+      PLAYERS: ${{ inputs.players }}
+      WANDERERS: ${{ inputs.wanderers }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p skirmish-server -p skirmish-bots
+      - name: Make the network bad
+        run: |
+          sudo tc qdisc add dev lo root netem delay ${{ matrix.each_way }}ms loss 2% limit 200000
+          ping -c 3 127.0.0.1 || true
+      - name: Play
+        run: |
+          nproc
+          target/release/skirmish-server --wanderers "$WANDERERS" ${{ matrix.congestion }} &
+          server=$!
+          sleep 2
+          target/release/skirmish-bots --players "$PLAYERS" --seconds 60 ${{ matrix.congestion }}
+          kill $server
+          tc -s qdisc show dev lo

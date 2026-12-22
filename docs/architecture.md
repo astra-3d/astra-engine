@@ -12,6 +12,7 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 | 4 | `ae-world` | `Transform`, `Sector`, `Position` | yes |
 | 5 | `ae-platform` | The main window, keyboard and mouse, the event loop | no |
 | 5 | `ae-render` | GPU device, render graph, scene | no |
+| 6 | `samples/*` | Small games that show how to use the engine. Like gems, they use the facades, and gems too | unless the name ends in `-client` |
 | 6 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
 | 7 | `astra-engine` | Facade: what games and gems depend on | yes |
 | 8 | `astra-engine-client` | Facade for programs with a window; connects window and renderer | no |
@@ -176,6 +177,17 @@ A tick still allocates: one buffer per datagram and message, and the tasks for t
 - **Simulated clients** switch it off with `ClientSettings`.
 
 With 2% loss, 100 to 200 ms each way and a quarter of the usual budget, a walking unit stops in fewer than 1% of the ticks, and is shown 9 ticks behind the server, of which 3 are the network. A player's own commands take effect as late as that too: nothing is predicted.
+
+**The sample `samples/skirmish`** has a server, a client and simulated players around shared rules. Each player has five units and sends them around, between others that wander.
+
+```sh
+cargo run --release -p skirmish-server
+cargo run --release -p skirmish-client -- --player 1
+cargo run --release -p skirmish-client -- --player 2
+cargo run --release -p skirmish-bots -- --players 500
+```
+
+Measured on an Apple M4, on 2026-12-22, over QUIC on one machine, with 12,500 units and 500 players, who ran on the same machine: the tick of the server took 8.7 ms in the median and up to 14 ms in the 99th percentile, no tick was dropped, and each player got 31.8 KB/s with all headers. Nobody lost the connection. The workflow `Load` does the same on Linux, with delay and loss.
 
 One `Host` serves one world for now. Moving clients between regions follows.
 

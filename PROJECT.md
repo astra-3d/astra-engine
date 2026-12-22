@@ -4,7 +4,7 @@ Astra Engine is a 3D game engine in pure Rust for large, persistent, online worl
 
 It is a separate project from the games made with it. Nothing in this repository may know about a particular game.
 
-**Status:** M0 is done. M1 is built, and its test with 100,000 instances passes on macOS with a real GPU and in CI on Linux (Vulkan) and Windows (Direct3D 12). It is done once windowed runs on a real Windows and a real Linux machine confirm that. M2 is built: sector coordinates, terrain with its import and streaming, the strategic camera and picking. Both of its conditions are met on an M4; the M1 Pro, Windows and Linux machines are still to be measured. M3 has begun: the `net` and `replication` gems connect worlds and show entities. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
+**Status:** M0 is done. M1 is built, and its test with 100,000 instances passes on macOS with a real GPU and in CI on Linux (Vulkan) and Windows (Direct3D 12). It is done once windowed runs on a real Windows and a real Linux machine confirm that. M2 is built: sector coordinates, terrain with its import and streaming, the strategic camera and picking. Both of its conditions are met on an M4; the M1 Pro, Windows and Linux machines are still to be measured. M3 has begun: the `net` and `replication` gems connect worlds, show entities smoothly within a budget and carry commands, and `samples/skirmish` is a small game for several players. [docs/architecture.md](docs/architecture.md) describes what is built. Every number in this document is a target until a benchmark in this repository measures it.
 
 ## Contents
 

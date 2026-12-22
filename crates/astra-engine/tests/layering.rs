@@ -64,6 +64,8 @@ fn cargo(args: &[&str]) -> String {
 struct Package {
     name: String,
     is_gem: bool,
+    /// A game that shows how to use the engine.
+    is_sample: bool,
     /// Ordinary and build dependencies inside this workspace. Tests may use any layer.
     uses: Vec<String>,
 }
@@ -75,11 +77,11 @@ fn packages() -> Vec<Package> {
     let list = |value: &Value| value.as_array().expect("a list").clone();
     list(&metadata["packages"])
         .iter()
-        .map(|package| Package {
+        .map(|package| (package, text(&package["manifest_path"]).replace('\\', "/")))
+        .map(|(package, path)| Package {
             name: text(&package["name"]),
-            is_gem: text(&package["manifest_path"])
-                .replace('\\', "/")
-                .contains("/gems/"),
+            is_gem: path.contains("/gems/"),
+            is_sample: path.contains("/samples/"),
             uses: list(&package["dependencies"])
                 .iter()
                 .filter(|d| d["kind"] != "dev" && d["path"].is_string())
@@ -96,14 +98,19 @@ fn crates_only_depend_on_lower_layers() {
     let layer = |name: &str| CRATES.iter().find(|(n, ..)| *n == name).map(|c| c.1);
     for package in &packages {
         let name = &package.name;
-        let Some(own) = layer(name).or(package.is_gem.then_some(GEM_LAYER)) else {
+        // Like a gem, a sample uses what games can use. Only samples use samples.
+        let is_outside = package.is_gem || package.is_sample;
+        let Some(own) = layer(name).or(is_outside.then_some(GEM_LAYER)) else {
             wrong.push(format!("{name} is not in the table"));
             continue;
         };
         for used in &package.uses {
             let used_is_gem = packages.iter().any(|p| p.is_gem && p.name == *used);
-            let allowed = if package.is_gem {
-                FACADES.contains(&used.as_str()) || used_is_gem
+            let used_is_sample = packages.iter().any(|p| p.is_sample && p.name == *used);
+            let allowed = if is_outside {
+                FACADES.contains(&used.as_str())
+                    || used_is_gem
+                    || package.is_sample && used_is_sample
             } else {
                 !used_is_gem && layer(used).is_some_and(|used| used < own)
             };
@@ -135,7 +142,8 @@ fn a_server_has_no_graphics_windows_or_audio() {
     };
     let gems = packages()
         .into_iter()
-        .filter(|p| p.is_gem && !p.name.ends_with("-client") && !p.name.ends_with("-editor"));
+        .filter(|p| p.is_gem || p.is_sample)
+        .filter(|p| !p.name.ends_with("-client") && !p.name.ends_with("-editor"));
     let crates = CRATES.iter().filter(|c| c.2).map(|c| c.0.to_owned());
     for name in crates.chain(gems.map(|p| p.name)) {
         assert_eq!(forbidden_in(&name), Vec::<String>::new(), "{name}");
