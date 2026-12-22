@@ -1,7 +1,8 @@
 //! Land made of heights, in a world without an edge.
 //!
 //! [`cook`] turns a [`Source`] into files, and [`Land`] reads them. A source is a function,
-//! or an [`Export`] of Astra Terrain.
+//! or an [`Export`] of Astra Terrain. [`Relief`] answers how high the ground is, and where a
+//! ray meets it.
 //!
 //! The land is cut into square pages of 128 × 128 quads. At level 0 a quad is 2 m wide, and
 //! each level doubles that. The four pages of a level below a page cover the same ground.
@@ -15,8 +16,10 @@ mod cook;
 mod export;
 mod files;
 mod page;
+mod relief;
 
 pub use cook::{Area, Ground, Source, cook};
 pub use export::Export;
 pub use files::{Land, Scale};
 pub use page::{LAYERS, LEVELS, PAGE_QUADS, Page, PageId, SPACING, WEIGHT_QUADS};
+pub use relief::Relief;
