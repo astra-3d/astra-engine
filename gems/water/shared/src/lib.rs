@@ -89,12 +89,13 @@ mod refused;
 mod river;
 mod sea;
 mod shallow;
+mod surf;
 mod waters;
 mod waves;
 
 pub use bed::{
-    BED_HIGHEST, BED_LOWEST, BED_QUADS, BED_SIDE, BED_SPACING, BED_STEPS, Bed, BedFile, BedPoint,
-    Page, Shore,
+    BED_BEFORE, BED_HIGHEST, BED_LOWEST, BED_QUADS, BED_SIDE, BED_SPACING, BED_STEPS, Bed, BedFile,
+    BedPoint, Coast, Page, Shore,
 };
 pub use bodies::{Bodies, Body};
 pub use floating::{Drift, FloatGem, Forces, HULL_PARTS, Hull, HullPart, HullsMove, Ride};
@@ -104,6 +105,7 @@ pub use refused::Refused;
 pub use river::{RIVER_POINTS, River, RiverPoint};
 pub use sea::{Sea, Spectrum};
 pub use shallow::{SHALLOW_WGSL, STEEPEST, Shallow, held, held_more, longest_wave};
+pub use surf::{Lifted, Surf};
 pub use waters::{Calm, Kind, Water, WaterNow, Waters};
 pub use waves::{ACTIVE, Moment, SHORT, SLOTS, Surface, Wave, Waves};
 

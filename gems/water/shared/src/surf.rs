@@ -1,0 +1,348 @@
+//! Waves that run to the shore, break, and run up the beach.
+//!
+//! The open sea is a sum of waves that lose their height where the water gets shallow. Over the
+//! same depths another kind takes their place: one wave after the other, each a formula of the
+//! moment and the place. Nothing is stored and nothing is simulated, so all players and the
+//! server have the same surf.
+//!
+//! A wave has a number, and from it its height, its delay and its bends. The bed says how many
+//! seconds it still needs to the shore, so it follows the ground by itself. On its way it
+//!
+//! 1. gets higher as the water gets shallower (Green's law),
+//! 2. breaks when it is 0.78 times as high as the water is deep, with a crest that leans
+//!    forwards,
+//! 3. goes on as a step of white water, which gets lower with the depth,
+//! 4. and runs up the beach as a thin sheet, slower and slower, and back.
+//!
+//! `surf.wgsl` in the client does the same, and a test there compares both.
+
+use astra_engine::prelude::*;
+use astra_engine::world::SECTOR_SIZE;
+
+use crate::bed::Coast;
+use crate::shallow::held;
+use crate::waves::sin_cos;
+use crate::{Bed, Moment, Sea};
+
+/// The seconds between two waves on average. After 400 of them, time begins again.
+const BEAT: f32 = 8.192;
+/// How many waves are asked for at a place: the one that comes, and those before.
+const FRONTS: usize = 3;
+/// The distance between the points that are drawn close to a camera, in metres. A front is not
+/// steeper than they can show.
+const APART: f32 = 0.5;
+/// Thinner water on the beach is only wet sand, in metres.
+const THINNEST: f32 = 0.004;
+
+/// The surf that a [`Sea`] sends to its shores.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Surf {
+    /// How high waves are before they break, in metres. Single ones reach twice as much.
+    pub height: f32,
+    /// 2π divided by the length of the waves of the open sea with the most energy.
+    pub number: f32,
+    /// The direction of the wind, 1 long. Shores that it blows to have more surf.
+    pub wind: [f32; 2],
+}
+
+/// What surf does to the water at a place.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lifted {
+    /// How high the water is over its level, with the waves of the open sea.
+    pub height: f32,
+    /// How far it has moved towards the shore, in metres.
+    pub aside: f32,
+    /// How much of this place is in the thin water that runs up the beach, from 0 to 1.
+    pub sheet: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Front {
+    age: f32,
+    landed: f32,
+    height: f32,
+    before: f32,
+    behind: f32,
+    broken: f32,
+    lean: f32,
+    climbs: f32,
+    up: f32,
+}
+
+fn chance_of(wave: u32, kind: u32) -> f32 {
+    let mut x = (wave.wrapping_add(1).wrapping_mul(0x9E37_79B9))
+        .wrapping_add(kind.wrapping_mul(0x7F4A_7C15));
+    x = (x ^ (x >> 16)).wrapping_mul(0x85EB_CA6B);
+    x = (x ^ (x >> 13)).wrapping_mul(0xC2B2_AE35);
+    x ^= x >> 16;
+    (x >> 8) as f32 / 16_777_216.0
+}
+
+fn speed(depth: f32) -> f32 {
+    (9.81 * (depth.max(0.0) + 0.5)).sqrt()
+}
+
+fn mix(a: f32, b: f32, part: f32) -> f32 {
+    a * (1.0 - part) + b * part
+}
+
+fn smoothstep(from: f32, to: f32, v: f32) -> f32 {
+    let t = ((v - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The larger of two numbers, without a corner. Then the part of the first one.
+fn larger(a: f32, b: f32, soft: f32) -> [f32; 2] {
+    let part = (0.5 + 0.5 * (a - b) / soft).clamp(0.0, 1.0);
+    [mix(b, a, part) + soft * part * (1.0 - part), part]
+}
+
+/// The sine of a part of a full turn.
+fn sine_of(turn: f32) -> f32 {
+    let part = turn - turn.round();
+    sin_cos((f64::from(part) * 4_294_967_296.0) as i64 as u32).0
+}
+
+fn still_to_go(coast: &Coast) -> f32 {
+    larger(coast.time, 0.0, 1.0)[0]
+}
+
+impl Front {
+    fn shape(&self, since: f32) -> f32 {
+        let is_before = since < 0.0;
+        let x = since / if is_before { self.before } else { self.behind };
+        let y = 1.0 / (1.0 + x * x);
+        y * mix(y, if is_before { y } else { y.sqrt() }, self.broken)
+    }
+
+    fn lift(&self, speed: f32, since: f32) -> [f32; 2] {
+        let age = since / speed;
+        let kept = smoothstep(-5.8, -4.4, age) * (1.0 - smoothstep(9.5, 13.5, age));
+        let shape = self.shape(since) * kept;
+        let mean =
+            (self.before + self.behind) * 0.78 / (speed * BEAT) * (1.0 - 0.8 * self.broken);
+        [
+            self.height * (shape - mean * kept),
+            self.lean * shape * shape,
+        ]
+    }
+
+    fn climbed(&self) -> f32 {
+        if self.landed <= 0.0 {
+            return -9.0;
+        }
+        let takes = if self.landed < self.up { self.up } else { self.up * 1.45 };
+        let way = (self.landed - self.up) / takes;
+        self.climbs * (1.0 - way * way)
+    }
+
+    fn sheet(&self, inside: f32) -> f32 {
+        if inside <= 0.0 {
+            return inside;
+        }
+        let slow = self.landed / 1.8;
+        let thick = self.climbs * 0.32 / (1.0 + slow * slow) + 0.012;
+        thick * inside / (inside + 0.16 * self.climbs + 0.01)
+    }
+}
+
+/// The highest water over a place: where its water is at rest, and what moves it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Crest {
+    pub(crate) aside: Vec2,
+    pub(crate) lifted: Lifted,
+}
+
+impl Surf {
+    /// The surf of a sea whose waves have this significant height.
+    pub(crate) fn new(sea: &Sea, significant: f32) -> Self {
+        let wind = Vec2::from(sea.wind);
+        let speed = wind.length();
+        let speed = if speed.is_finite() { speed.min(60.0) } else { 0.0 };
+        // However long a weak wind blows, it makes no high waves.
+        let most = 0.0214 * speed * speed;
+        let height = (significant * 0.62).min(most).clamp(0.09, 2.6);
+        let peak = sea.spectrum().map_or(1.5, |spectrum| spectrum.peak) as f32;
+        Self {
+            height,
+            number: peak * peak / 9.81,
+            wind: wind.try_normalize().unwrap_or(Vec2::X).to_array(),
+        }
+    }
+
+    /// How high the water can be over its level because of surf, in metres.
+    pub fn highest(&self) -> f32 {
+        self.height * 2.8
+    }
+
+    fn front(&self, coast: &Coast, place: Vec2, moment: f64, number: f64) -> Front {
+        let wave = (number + 800.0) as u32 % 400;
+        let [a, b, c, d] = [0, 1, 2, 3].map(|kind| chance_of(wave, kind));
+        let at = place / SECTOR_SIZE;
+        let sine = |x: f32, z: f32, turn: f32| sine_of(at.x * x + at.y * z + turn);
+        let late = 0.50 * sine(5.0, 3.0, a)
+            + 0.34 * sine(-4.0, 9.0, b)
+            + 0.17 * sine(17.0, -11.0, c)
+            + 0.09 * sine(-23.0, -29.0, d)
+            + 0.045 * sine(71.0, -67.0, b + c)
+            + (c - 0.5) * 2.2;
+        let landed = ((moment / f64::from(BEAT) - number) * f64::from(BEAT)) as f32 + late;
+        let age = landed + still_to_go(coast);
+
+        let ends = 0.36 * sine(7.0, -4.0, d)
+            + 0.30 * sine(6.0, 11.0, a + b)
+            + 0.20 * sine(-19.0, 13.0, c);
+        let near = coast.towards.length().min(1.0);
+        let with_wind = coast.towards.dot(Vec2::from(self.wind)) / near.max(1e-3);
+        let set = 1.0 + 0.3 * sine_of(wave as f32 * 57.0 / 400.0);
+        let size = self.height
+            * set
+            * (0.62 + 0.55 * a)
+            * (1.0 + ends)
+            * (0.8 + 0.2 * with_wind)
+            * near;
+
+        let held = held(self.number, coast.depth, 1e6);
+        let grown = (1.0 - held * held).max(0.0).sqrt();
+        let depth = (coast.depth + 0.2 * self.height).max(0.01);
+        let shoal = (2.5 * self.height / depth).sqrt().sqrt().clamp(0.8, 1.4);
+        let swell = size * grown * shoal;
+        let full = swell / (0.78 * depth);
+        let square = full * full;
+        let height = swell / (1.0 + square * square).sqrt().sqrt();
+        let broken = smoothstep(0.8, 1.35, full);
+        let tips = smoothstep(0.5, 1.0, full) * (1.0 - 0.6 * smoothstep(1.1, 1.8, full));
+
+        let speed = speed(coast.depth);
+        let long = depth * (4.0 * depth / (3.0 * height.max(0.01))).sqrt() * 1.2;
+        let long = long.min(speed * 1.5);
+        let before = mix(long * (1.0 - 0.4 * tips), height * 0.8 + 0.12, broken);
+        let climbs = (0.04 + 0.5 * size).min(1.4)
+            * near
+            * (1.0 + 0.2 * sine(41.0, 23.0, a) + 0.12 * sine(-67.0, 61.0, d));
+        Front {
+            age,
+            landed,
+            height,
+            before: before.max(0.8 * APART),
+            behind: mix(long, speed * 1.5, broken).max(0.8 * APART),
+            broken,
+            lean: tips * height * 0.9,
+            climbs,
+            up: 2.5 + 1.7 * climbs.max(0.0).sqrt(),
+        }
+    }
+
+    /// What surf does to the water that is at rest at a place. `coast` is from
+    /// [`Bed::coast`], and `sea` how high the waves of the open sea lift the water there.
+    ///
+    /// On the beach the height is that of the thin water that runs up there, or somewhere in
+    /// the ground if there is none.
+    pub fn lift(&self, coast: &Coast, place: Position, moment: Moment, sea: f32) -> Lifted {
+        let mut out = Lifted {
+            height: sea,
+            aside: 0.0,
+            sheet: 0.0,
+        };
+        if !self.is_at(coast) {
+            return out;
+        }
+        let now = moment.seconds();
+        let last = ((now + f64::from(still_to_go(coast))) / f64::from(BEAT)).floor();
+        let at = Vec2::new(place.local.x, place.local.z);
+        let speed = speed(coast.depth);
+        let mut sheet = -9.0_f32;
+        for i in 0..FRONTS {
+            let front = self.front(coast, at, now, last + 1.0 - i as f64);
+            let [height, aside] = front.lift(speed, front.age * speed);
+            out.height += height;
+            out.aside += aside;
+            sheet = sheet.max(front.sheet(front.climbed() + coast.depth));
+        }
+        if coast.depth < 0.5 {
+            [out.height, out.sheet] = larger(sheet - coast.depth, out.height, 0.03);
+        }
+        out
+    }
+
+    /// The highest water over `position`, if the open sea has moved the water there that is at
+    /// rest `back` metres away, and lifts it by `sea`.
+    ///
+    /// Surf moves water only towards the shore, by less than a wave is high. So this looks at
+    /// the water that is at rest a little further out.
+    pub(crate) fn over(
+        &self,
+        bed: &Bed,
+        position: Position,
+        back: Vec2,
+        (level, sea): (f32, f32),
+        moment: Moment,
+    ) -> Crest {
+        let ask = |out: Vec2| {
+            let place = position + Vec3::new(out.x, 0.0, out.y);
+            let coast = bed.coast(place, level);
+            (coast, self.lift(&coast, place, moment, sea))
+        };
+        let (coast, here) = ask(back);
+        let near = coast.towards.length();
+        let still = Crest {
+            aside: Vec2::ZERO,
+            lifted: here,
+        };
+        // Only waves that are about to break lean, and none over water this deep.
+        let furthest = (coast.depth.max(0.0) + 0.5).min(self.height * 2.0);
+        if near < 1e-2 || coast.depth > self.height * 6.0 || coast.depth < -0.3 {
+            return still;
+        }
+        let ahead = coast.towards / near;
+        // How far water from there goes beyond the place.
+        let over = |off: f32| {
+            let (_, lifted) = ask(back - ahead * off);
+            (lifted.aside - off, lifted)
+        };
+        const STEPS: usize = 12;
+        let mut best: Option<(f32, Lifted)> = None;
+        let mut last = (0.0, here.aside);
+        for i in 1..=STEPS {
+            let off = furthest * i as f32 / STEPS as f32;
+            let (miss, _) = over(off);
+            if (last.1 >= 0.0) != (miss >= 0.0) {
+                let [mut low, mut high] = [last, (off, miss)];
+                for k in 0..12 {
+                    // The secant is fast, and halves make sure that it ends.
+                    let part = if k % 3 == 2 { 0.5 } else { low.1 / (low.1 - high.1) };
+                    let middle = low.0 + (high.0 - low.0) * part.clamp(0.02, 0.98);
+                    let (miss, _) = over(middle);
+                    if (miss >= 0.0) == (low.1 >= 0.0) {
+                        low = (middle, miss);
+                    } else {
+                        high = (middle, miss);
+                    }
+                    if miss.abs() < 0.002 {
+                        break;
+                    }
+                }
+                let off = if low.1.abs() < high.1.abs() { low.0 } else { high.0 };
+                let (_, lifted) = over(off);
+                if best.is_none_or(|(_, other)| lifted.height > other.height) {
+                    best = Some((off, lifted));
+                }
+            }
+            last = (off, miss);
+        }
+        best.map_or(still, |(off, lifted)| Crest {
+            aside: ahead * off,
+            lifted,
+        })
+    }
+
+    /// Whether waves run to the shore here.
+    pub(crate) fn is_at(&self, coast: &Coast) -> bool {
+        coast.towards.length_squared() > 1e-4 && coast.depth < 60.0 && coast.depth > -2.5
+    }
+
+    /// Whether there is water on the beach.
+    pub(crate) fn is_wet(&self, coast: &Coast, lifted: &Lifted) -> bool {
+        lifted.height + coast.depth > THINNEST
+    }
+}

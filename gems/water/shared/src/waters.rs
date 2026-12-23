@@ -7,7 +7,7 @@ use crate::bodies::Found;
 use crate::lake::InLake;
 use crate::river::InRiver;
 use crate::shallow::Shallow;
-use crate::{Bed, Bodies, Body, Moment, Waves};
+use crate::{Bed, Bodies, Body, Moment, Surface, Waves};
 
 /// Which water it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +200,10 @@ impl Waters<'_> {
 
     /// The water at a place and a moment, or none on land. The height of `position` does not
     /// matter.
+    ///
+    /// Waves that run to the shore are part of it, and so is the thin water that they send up
+    /// the beach: there, `depth` is 0. Where the crest of a breaking wave hangs over, this is
+    /// the highest of the surfaces above each other.
     pub fn at(&self, position: Position, moment: Moment) -> Option<Water> {
         self.look(position, moment, false).map(|(water, _)| water)
     }
@@ -210,8 +214,93 @@ impl Waters<'_> {
         self.look(position, moment, true)
     }
 
+    /// What surf makes of the sea at a place, if the open sea has moved its water there from
+    /// `back` and lifts it to `surface`. Then how fast it moves the water, if that is asked for.
+    fn with_surf(
+        &self,
+        position: Position,
+        moment: Moment,
+        (surface, back): (Surface, [f32; 2]),
+        moves: bool,
+    ) -> (Surface, Vec3) {
+        let (waves, bed) = (self.waves, self.bed);
+        let (surf, level) = (waves.surf(), waves.level());
+        let back = Vec2::from(back);
+        let coast = bed.coast(position, level);
+        if !surf.is_at(&coast) {
+            return (surface, Vec3::ZERO);
+        }
+        let mut sea = surface.height - level;
+        let mut crest = surf.over(bed, position, back, (level, sea), moment);
+        let mut back = back;
+        if crest.aside != Vec2::ZERO {
+            // The water that leans over to here is lifted by the open sea where it comes from.
+            let from = position + Vec3::new(-crest.aside.x, 0.0, -crest.aside.y);
+            let (there, off, _) = waves.find(from, moment, bed.under(from, level));
+            crest.lifted.height += there.height - surface.height;
+            sea = there.height - level;
+            back = Vec2::from(off) - crest.aside;
+        }
+        let ahead = coast.towards.normalize_or_zero();
+        let at = |off: f32, moment| {
+            let out = back + ahead * off;
+            let place = position + Vec3::new(out.x, 0.0, out.y);
+            surf.lift(&bed.coast(place, level), place, moment, sea)
+        };
+        const STEP: f32 = 0.2;
+        let (here, there) = (at(-STEP, moment), at(STEP, moment));
+        let way = (2.0 * STEP + there.aside - here.aside).max(0.1);
+        let steep = (there.height - here.height) / way;
+        let up = surface.normal / surface.normal.y.max(1e-3);
+        let normal = up - Vec3::new(ahead.x, 0.0, ahead.y) * steep;
+        let mut motion = Vec3::ZERO;
+        if moves {
+            const MEANWHILE: u32 = 1 << 17;
+            let seconds = Moment(MEANWHILE).seconds() as f32;
+            let before = at(0.0, Moment(moment.0.wrapping_sub(MEANWHILE)));
+            let now = at(0.0, moment);
+            // All of the water under a wave in shallow water goes along with it.
+            let depth = coast.depth.max(0.0) + 0.5;
+            let along = (9.81 * depth).sqrt() * (now.height - sea) / (depth + now.height.max(0.0));
+            motion = Vec3::new(ahead.x, 0.0, ahead.y) * along.clamp(-1.5, 2.5);
+            motion.y = ((now.height - before.height) / seconds).clamp(-2.0, 2.0);
+        }
+        let surface = Surface {
+            height: level + crest.lifted.height,
+            normal: normal.normalize(),
+        };
+        (surface, motion)
+    }
+
+    /// The water that has run up a beach.
+    fn on_beach(&self, position: Position, moment: Moment) -> Option<Water> {
+        let level = self.waves.level();
+        // Most of the land is much higher, and needs no more questions.
+        if self.bed.depth(position, level) < -2.5 {
+            return None;
+        }
+        let coast = self.bed.coast(position, level);
+        let surf = self.waves.surf();
+        if !surf.is_at(&coast) {
+            return None;
+        }
+        let lifted = surf.lift(&coast, position, moment, 0.0);
+        surf.is_wet(&coast, &lifted).then(|| Water {
+            kind: Kind::Sea,
+            height: level + lifted.height,
+            normal: Vec3::new(coast.slope.x, 1.0, coast.slope.y).normalize(),
+            flow: Vec3::ZERO,
+            depth: 0.0,
+            level,
+            white: 0.0,
+        })
+    }
+
     fn look(&self, position: Position, moment: Moment, moves: bool) -> Option<(Water, Vec3)> {
-        let (calm, ruler) = self.find(position)?;
+        let Some((calm, ruler)) = self.find(position) else {
+            let water = self.on_beach(position, moment)?;
+            return Some((water, Vec3::ZERO));
+        };
         let waves = self.waves;
         let none = Shallow {
             calm: 0.0,
@@ -222,7 +311,16 @@ impl Waters<'_> {
         let (surface, motion) = match ruler {
             Ruler::Sea => {
                 let under = self.bed.under(position, waves.level());
-                ask(waves, position, moment, moves, under)
+                let (surface, back, here) = waves.find(position, moment, under);
+                let motion = match moves {
+                    true => waves.motion(position, back, moment, here),
+                    false => Vec3::ZERO,
+                };
+                let (mut surface, more) =
+                    self.with_surf(position, moment, (surface, back), moves);
+                // Between two waves, the edge of the sea can be dry.
+                surface.height = surface.height.max(waves.level() - calm.depth);
+                (surface, motion + more)
             }
             Ruler::Lake(body) => ask(waves, position, moment, moves, |off| {
                 if off == [0.0; 2] {
@@ -264,10 +362,11 @@ impl Waters<'_> {
     /// How many metres a point is under the surface with its waves. None above it, and on
     /// land.
     pub fn under(&self, position: Position, moment: Moment) -> Option<f32> {
-        let calm = self.calm(position)?;
         let height = position.local.y;
-        // Most points are far above or below all waves, or in water without any.
-        if height >= calm.level + self.waves.highest() {
+        // Most points are far above all waves.
+        let level = self.calm(position).map(|calm| calm.level);
+        let highest = self.waves.highest() + self.waves.surf().highest();
+        if height >= level.unwrap_or(self.waves.level()) + highest {
             return None;
         }
         let water = self.at(position, moment)?;
@@ -331,7 +430,7 @@ mod tests {
             LEVEL + (way.x + way.z * 0.5) * 0.03
         };
         let first = Sector::new(middle.x - 2, middle.z - 2);
-        let bed = Bed::cook(first, [5, 5], LEVEL, ground).unwrap();
+        let mut bed = Bed::cook(first, [5, 5], LEVEL, ground).unwrap();
         let shape = LakeShape {
             outline: round([1_000.0, 200.0], 300.0, 120),
             islands: vec![round([1_100.0, 200.0], 40.0, 20)],
@@ -365,6 +464,11 @@ mod tests {
         let two = two.into_water(LEVEL, in_sea).unwrap();
         let two = two.out_of_water(30.0, |place| lake.distance(place) > 0.0);
         let rivers = [one, two.unwrap()];
+        for river in &rivers {
+            let mut line = river.line().map(|at| Position::new(river.sector(), at));
+            let mouth = line.find(|at| bed.depth(*at, LEVEL) > 0.0).unwrap();
+            bed.shelter(mouth, 600.0);
+        }
         let mut world = World::new();
         let names: Vec<Entity> = (0..3).map(|_| world.spawn_empty().id()).collect();
         let mut bodies = Bodies::default();

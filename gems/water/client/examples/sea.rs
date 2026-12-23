@@ -230,11 +230,13 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         // How deep the sea is, for waves that come to the beach.
         let first = -(land::SECTORS / 2);
         let size = [land::SECTORS as u32 + 1; 2];
-        let bed = Bed::cook(Sector::new(first, first), size, 0.0, |place| {
+        let mut bed = Bed::cook(Sector::new(first, first), size, 0.0, |place| {
             let way = place - Position::default();
             land::height(f64::from(way.x), f64::from(way.z)) as f32
         })?;
-        lake_and_river = Some(land::waters(&bed)?);
+        let (lake, river) = land::waters(&bed)?;
+        land::shelter(&mut bed, &river);
+        lake_and_river = Some((lake, river));
         app.insert_resource(bed);
     }
     app.add_gem(ClientGem::default())

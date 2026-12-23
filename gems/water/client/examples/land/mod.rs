@@ -81,13 +81,17 @@ pub fn height(x: f64, z: f64) -> f64 {
     let around = x.hypot(z);
     let coast = 1_150.0 + 700.0 * rough(x + 9_000.0, z + 5_000.0, 900.0);
     let inland = coast - around;
+    // Waves have made the sand smooth.
+    let bumps = (rough(x, z, 60.0) * 1.2 - 0.6) * (1.0 - 0.8 * (-(inland / 110.0).powi(2)).exp());
     let mut height = if inland < 0.0 {
-        let shelf = -9.0 * (1.0 - (inland / 170.0).exp());
-        let reef = 6.0 * (-((inland + 330.0) / 45.0).powi(2)).exp() * rough(x, z, 160.0) * 1.6;
-        shelf + reef - 90.0 * step(-380.0, -1_100.0, inland) + rough(x, z, 60.0) * 1.2 - 0.6
+        // Steep where waves run up and down, and gentle where they break.
+        let shelf = -0.8 * (1.0 - (inland / 15.0).exp()) - 8.6 * (1.0 - (inland / 420.0).exp());
+        let reef = 4.2 * (-((inland + 330.0) / 45.0).powi(2)).exp() * rough(x, z, 160.0) * 1.6;
+        shelf + reef - 90.0 * step(-380.0, -1_100.0, inland) + bumps
     } else {
         let hills = 40.0 + 190.0 * rough(x, z, 700.0).powi(2) * 1.6;
-        inland.min(90.0) / 24.0 + step(50.0, 800.0, inland) * hills + rough(x, z, 60.0) * 1.2 - 0.6
+        let beach = 0.8 * (1.0 - (-inland / 15.0).exp()) + inland.min(90.0) / 34.0;
+        beach + step(50.0, 800.0, inland) * hills + bumps
     };
     let ([lake_x, lake_z], level, wide) = LAKE;
     let away = (x - f64::from(lake_x)).hypot(z - f64::from(lake_z));
@@ -154,6 +158,14 @@ pub fn cook_island(folder: &std::path::Path) -> Result<Land> {
     // Outside of the land there is deep water, and not a floor as high as the sea.
     scale.empty = -120.0;
     cook(&Island, area, scale, folder)
+}
+
+/// Keeps the surf out of the mouth of the river.
+pub fn shelter(bed: &mut Bed, river: &River) {
+    let mut line = river.line().map(|at| Position::new(river.sector(), at));
+    if let Some(mouth) = line.find(|at| bed.depth(*at, 0.0) > 0.0) {
+        bed.shelter(mouth, 160.0);
+    }
 }
 
 /// The lake and the river of the island. Their banks are where the ground is as high as the

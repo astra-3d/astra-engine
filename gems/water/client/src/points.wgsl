@@ -1,5 +1,5 @@
 // Moves the points of the grid with the waves. Every point is computed once here, and not each
-// time that a triangle needs it. Needs `moved.wgsl`.
+// time that a triangle needs it. Needs `moved.wgsl` and `surf.wgsl`.
 
 @group(0) @binding(0) var<uniform> water: Water;
 @group(0) @binding(1) var<storage, read> waves: array<Wave>;
@@ -22,8 +22,15 @@ struct Ground {
     // What waves feel of it, and how that changes along x and z.
     calm: f32,
     slope: vec2f,
-    time: f32,
-    towards: vec2f,
+    // Whether waves run to the shore from any of the points around.
+    is_near: bool,
+}
+
+// `coast` of the shared crate.
+struct Beach {
+    coast: Coast,
+    // How the depth changes along x and z.
+    slope: vec2f,
 }
 
 fn towards_of(point: vec4u) -> vec2f {
@@ -67,13 +74,49 @@ fn ground_at(rest: vec2f) -> Ground {
         let bend = n.w - n.z - n.y + n.x;
         ground.slope = vec2f(n.y - n.x + bend * part.y, n.z - n.x + bend * part.x) / 1024.0;
     }
-    ground.time = found.z;
-    ground.towards = mix(
-        mix(towards_of(a), towards_of(b), part.x),
-        mix(towards_of(c), towards_of(d), part.x),
-        part.y,
-    );
+    ground.is_near = (a.w | b.w | c.w | d.w) != 0u;
     return ground;
+}
+
+// A point of the bed, counted from the lowest corner of the sector of the camera.
+fn bed_point(at: vec2i) -> vec4u {
+    let sector = vec2i(floor(vec2f(at) / 128.0));
+    let cell = sector - bottom.first;
+    if any(cell < vec2i(0)) || any(cell >= vec2i(9)) {
+        return bottom.outside;
+    }
+    let layer = bottom.layers[cell.y * 9 + cell.x];
+    if layer == 0u {
+        return bottom.outside;
+    }
+    return textureLoad(bed, at - sector * 128, layer - 1u, 0);
+}
+
+// The same as `Bed::coast` in the shared crate: a parabola over the nine closest points.
+fn beach_at(rest: vec2f) -> Beach {
+    let at = (rest + water.corner + 512.0) / 8.0;
+    let nearest = floor(at + 0.5);
+    let off = at - nearest;
+    let weights = array(0.5 * (0.5 - off) * (0.5 - off), 0.75 - off * off, 0.5 * (0.5 + off) * (0.5 + off));
+    let more = array(off - 0.5, -2.0 * off, off + 0.5);
+    var sums = vec4f(0.0);
+    var slope = vec2f(0.0);
+    for (var j = 0; j < 3; j++) {
+        for (var i = 0; i < 3; i++) {
+            let point = bed_point(vec2i(nearest) + vec2i(i, j) - 1);
+            // Copies, because shaders can only count through variables.
+            var w = weights;
+            var m = more;
+            // Heights are relative to the water here, as large numbers would lose their end.
+            let height = f32(point.x) - 32768.0;
+            sums += vec4f(height, f32(point.z), towards_of(point)) * (w[i].x * w[j].y);
+            slope += vec2f(m[i].x * w[j].y, w[i].x * m[j].y) * height;
+        }
+    }
+    return Beach(
+        Coast(bottom.raise - sums.x / 128.0, sums.y / 128.0 - 32.0, sums.zw),
+        slope / -1024.0,
+    );
 }
 
 @compute @workgroup_size(64)
@@ -95,21 +138,57 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
     let ground = ground_at(rest);
     let moved = move_by_waves(Still(rest, least, foot, ahead, near, ground.calm, 1e6, ground.slope));
     // No trough goes down to the ground.
-    let height = max(moved.height, -0.9 * ground.calm) + wash(ground.depth, ground.time);
+    var height = max(moved.height, -0.9 * ground.calm);
+    var aside = moved.aside;
+    var slope = slope_of(moved);
+    var coast = Coast(ground.depth, 0.0, vec2f(0.0));
+    if ground.is_near {
+        let beach = beach_at(rest);
+        if has_surf(beach.coast) {
+            coast = beach.coast;
+            let apart = 0.5 * least;
+            var fronts = fronts_at(coast, rest + water.corner, apart);
+            let lifted = lift(coast, &fronts, height, 0.0);
+            let to_shore = normalize(coast.towards);
+            height = lifted.height;
+            aside += to_shore * lifted.aside;
+            slope += to_shore * surf_slope(coast, &fronts, apart) * (1.0 - close_look(coast.depth));
+            slope = mix(slope, -beach.slope, lifted.sheet);
+            height = on_ground(coast, &fronts, height);
+        }
+    }
     let round_away = max(length(rest) - FLAT, 0.0);
     let scale = water.foam_scale;
     points[id.x] = Point(
         vec3f(
-            rest.x + moved.aside.x,
+            rest.x + aside.x,
             water.level + height - round_away * round_away / (2.0 * EARTH),
-            rest.y + moved.aside.y,
+            rest.y + aside.y,
         ),
-        pack2x16float(slope_of(moved)),
+        pack2x16float(slope),
         pack2x16float(moved.shown),
         pack2x16float(vec2f(height, 0.0)),
         pack2x16float(moved.push.xy * scale),
         pack2x16float(1.0 - moved.push.zw * scale * scale),
-        pack2x16float(vec2f(ground.depth, ground.time)),
-        pack2x16snorm(ground.towards),
+        pack2x16float(vec2f(coast.depth, 0.0)),
+        pack2x16snorm(coast.towards),
+        coast.time,
     );
+}
+
+// Sand stays wet for a while after the water has left it, and that is drawn as water without
+// any depth. So the points stay on the ground as far up as waves reach, and dive under it there.
+fn on_ground(coast: Coast, fronts: ptr<function, array<Front, FRONTS>>, height: f32) -> f32 {
+    let ground = -coast.depth;
+    if ground < -0.4 {
+        return height;
+    }
+    var highest = 0.0;
+    for (var i = 0; i < FRONTS; i++) {
+        highest = max(highest, fronts[i].climbs);
+    }
+    if ground < highest + 0.05 {
+        return max(height, ground);
+    }
+    return ground - 0.6;
 }
