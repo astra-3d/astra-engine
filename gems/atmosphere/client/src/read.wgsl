@@ -20,7 +20,8 @@ fn sky_light_below(direction: vec3f, ambient: vec3f) -> vec3f {
     let at = direction.xz / (1.0 + max(direction.y, 0.0)) * 0.5 + 0.5;
     let clear = textureSampleLevel(low_sky_picture, smooth_sampler, at, 0.0).rgb;
     // Such a layer is three times as bright overhead as at the horizon.
-    let closed = ambient * (3.0 + 6.0 * max(direction.y, 0.0)) / 7.0;
+    // Without a sun it is a little bluer than the light on the whole.
+    let closed = ambient * vec3f(0.9, 1.0, 1.12) * (3.0 + 6.0 * max(direction.y, 0.0)) / 7.0;
     return mix(clear, closed, air.overcast);
 }
 

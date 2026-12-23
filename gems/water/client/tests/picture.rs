@@ -131,8 +131,11 @@ fn a_moving_sea_does_not_flicker() {
         let mut last: Option<[Vec<[f32; 3]>; 2]> = None;
         let mut most = [0.0_f32; 2];
         for _ in 0..6 {
-            app.frame(Duration::from_millis(16));
+            // Taking a picture lets the time of the last frame pass again. Both pictures have to
+            // show the same moment, so none may pass.
+            app.frame(Duration::ZERO);
             let world = app.world_mut();
+            world.resource_mut::<SeaTime>().0 += Duration::from_millis(16);
             let mut cameras = world.query_filtered::<&mut Transform, With<Camera>>();
             let mut place = cameras.single_mut(world).unwrap();
             place.rotation = Quat::from_rotation_y(0.0004) * place.rotation;
@@ -153,6 +156,8 @@ fn a_moving_sea_does_not_flicker() {
             "{i}: {:.2} too much in the worst tile, {:.2} is real",
             most[0], most[1]
         );
+        // Edges of crests and foam still jump from pixel to pixel, which needs anti-aliasing.
+        assert!(most[0] < 11.0, "{i}: {most:?}");
     }
 }
 

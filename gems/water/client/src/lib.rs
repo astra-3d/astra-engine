@@ -27,6 +27,7 @@
 //! [`SeaTime`] to the time of the server, and [`Sea`] to its sea.
 
 mod draw;
+mod foam;
 mod select;
 mod slopes;
 
@@ -53,13 +54,19 @@ pub struct WaterLook {
     pub deep: [f32; 3],
     /// The light that comes through crests when the sun is behind them.
     pub crest: [f32; 3],
+    /// The colour of foam.
+    pub foam: [f32; 3],
+    /// How much foam there is, as a multiple of what is on real seas with this wind.
+    pub foam_amount: f32,
 }
 
 impl Default for WaterLook {
     fn default() -> Self {
         Self {
-            deep: [0.003, 0.018, 0.032],
+            deep: [0.003, 0.022, 0.038],
             crest: [0.010, 0.090, 0.080],
+            foam: [0.62, 0.65, 0.66],
+            foam_amount: 1.0,
         }
     }
 }

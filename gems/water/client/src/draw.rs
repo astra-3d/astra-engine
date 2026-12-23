@@ -10,6 +10,7 @@ use astra_engine_client::render::{
     View, wgpu, wgsl,
 };
 
+use crate::foam::{self, Foam};
 use crate::select::{QUADS, Reach, Square, select};
 use crate::slopes::{Ripples, ShortSlopes, is_short, part_of_turn};
 use crate::{SeaTime, WaterLook};
@@ -38,6 +39,10 @@ struct Uniform {
     high: f32,
     pixel: f32,
     root: f32,
+    foam_scale: [f32; 2],
+    foam_limit: [f32; 2],
+    foam: [f32; 3],
+    padding: f32,
 }
 
 #[repr(C)]
@@ -48,7 +53,7 @@ struct WaveOnGpu {
     height: f32,
     aside: [f32; 2],
     size: f32,
-    padding: f32,
+    late: f32,
 }
 
 struct Drawing {
@@ -142,6 +147,7 @@ impl Drawing {
         let squares = buffer("water squares", size, Usage::STORAGE);
         let short = ShortSlopes::new(gpu);
         let ripples = Ripples::new(gpu);
+        let threads = foam::picture(gpu);
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("waves"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -171,6 +177,10 @@ impl Drawing {
                 wgpu::BindGroupEntry {
                     binding: 8,
                     resource: wgpu::BindingResource::TextureView(&ripples.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::TextureView(&threads),
                 },
             ])
             .collect();
@@ -222,7 +232,7 @@ impl Drawing {
                     height: wave.height,
                     aside: (number.normalize() * wave.height * waves.aside()).to_array(),
                     size: std::f32::consts::TAU / number.length(),
-                    padding: 0.0,
+                    late: foam::turns_meanwhile(wave),
                 }
             })
             .collect();
@@ -246,7 +256,12 @@ impl Drawing {
             .sum();
         let long = waves.list().iter().filter(|wave| !is_short(number(wave)));
         let above = f64::from(waves.level() - position.local.y).abs();
+        let foam = Foam::new(waves.list(), waves.aside(), speed, look.foam_amount);
         let uniform = Uniform {
+            foam_scale: foam.scale,
+            foam_limit: foam.limit,
+            foam: look.foam,
+            padding: 0.0,
             short_rough: short_rough.to_array(),
             corner: [position.local.x, position.local.z],
             long_count: long.count() as u32,
@@ -352,11 +367,7 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
         .chain(SunShade::layout(4, ShaderStages::FRAGMENT))
         // Pictures and a sampler of the same types.
         .chain(SunShade::layout(6, ShaderStages::VERTEX_FRAGMENT))
-        .chain(
-            SunShade::layout(8, ShaderStages::VERTEX_FRAGMENT)
-                .into_iter()
-                .take(1),
-        )
+        .chain([8, 9].map(|first| SunShade::layout(first, ShaderStages::VERTEX_FRAGMENT)[0]))
         .collect();
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
