@@ -8,7 +8,7 @@ use astra_engine::prelude::*;
 use rapier3d::prelude as r;
 
 use crate::physics::{BodyEntry, ColliderEntry, entity_of, groups};
-use crate::{Body, Collider, Moves, PartOf, Physics, Pushes, Touch, Velocity};
+use crate::{Body, Character, Collider, Moves, PartOf, Physics, Pushes, Touch, Velocity};
 
 /// The longest step, in seconds. Longer ones let stacks tremble.
 const STEP: f32 = 1.0 / 60.0;
@@ -19,7 +19,7 @@ const SAME: f32 = 1e-3;
 /// Lighter bodies would fly away at the first touch.
 const LIGHTEST: f32 = 1e-3;
 /// Ticks in which a change is looked at. The second one is for what the first one woke.
-const STIR: u8 = 2;
+pub(crate) const STIR: u8 = 2;
 
 type Place = (Sector, Transform);
 type Moved<T> = Or<(Changed<Transform>, Changed<Sector>, Changed<T>)>;
@@ -38,12 +38,22 @@ pub(crate) struct Asked<'w, 's> {
     bodies: Query<'w, 's, At<'static, Body>, Moved<Body>>,
     colliders: Query<'w, 's, At<'static, Collider>, Moved<Collider>>,
     parts: Query<'w, 's, Entity, (Changed<PartOf>, With<Collider>)>,
+    characters: Query<'w, 's, (), With<Character>>,
     all_bodies: Query<'w, 's, (&'static Body, &'static Sector, &'static Transform)>,
     all_colliders: Query<'w, 's, Whole>,
     velocities: Query<'w, 's, (Entity, &'static Velocity), NewSpeed>,
     no_bodies: RemovedComponents<'w, 's, Body>,
     no_colliders: RemovedComponents<'w, 's, Collider>,
     no_parts: RemovedComponents<'w, 's, PartOf>,
+}
+
+/// Characters move by rules, whatever their body says.
+fn ruled(characters: &Query<(), With<Character>>, entity: Entity, body: &Body) -> Body {
+    let mut body = *body;
+    if characters.contains(entity) {
+        body.moves = Moves::ByRules;
+    }
+    body
 }
 
 /// Lists that are used again in every tick.
@@ -367,7 +377,8 @@ pub(crate) fn gather(
     for entity in asked.no_bodies.read() {
         physics.remove_body(entity, lists);
         if let Ok((body, sector, transform)) = asked.all_bodies.get(entity) {
-            physics.set_body(entity, body, (*sector, *transform), lists);
+            let body = ruled(&asked.characters, entity, body);
+            physics.set_body(entity, &body, (*sector, *transform), lists);
         }
     }
     lists.rebuild.extend(asked.no_parts.read());
@@ -378,7 +389,9 @@ pub(crate) fn gather(
 
     for (entity, body, sector, transform) in &asked.bodies {
         let place = (*sector, *transform);
-        if body.is_changed() || !physics.bodies.contains_key(&entity) {
+        let is_new = body.is_changed();
+        let body = ruled(&asked.characters, entity, &body);
+        if is_new || !physics.bodies.contains_key(&entity) {
             physics.set_body(entity, &body, place, lists);
         }
         let pose = physics.pose(place);

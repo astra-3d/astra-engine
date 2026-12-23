@@ -4,7 +4,9 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use ae_gem_physics::{Body, Collider, Locks, Look, Physics, PhysicsGem, Shape, Simulate, Velocity};
+use ae_gem_physics::{
+    Body, Character, Collider, Locks, Look, Physics, PhysicsGem, Shape, Simulate, Velocity, Walk,
+};
 use astra_engine::prelude::*;
 
 /// Median and 99th percentile of some ticks, in milliseconds.
@@ -55,11 +57,25 @@ fn chase(mut all: Query<(&Sector, &Transform, &mut Velocity), With<Monster>>) {
     }
 }
 
-fn crowd(count: u16) -> App {
+/// The same for those that are characters.
+fn stroll(mut all: Query<(&Sector, &Transform, &mut Walk)>) {
+    for (sector, transform, mut walk) in &mut all {
+        let place = Position {
+            sector: *sector,
+            local: transform.translation,
+        };
+        walk.velocity = (Position::default() - place)
+            .with_y(0.0)
+            .normalize_or_zero()
+            * 4.0;
+    }
+}
+
+fn crowd(count: u16, are_characters: bool) -> App {
     let mut app = App::new();
     app.add_gem(PhysicsGem);
     app.set_tick_rate(TickRate::new(60).unwrap());
-    app.add_systems(FixedUpdate, chase.before(Simulate));
+    app.add_systems(FixedUpdate, (chase, stroll).before(Simulate));
     let world = app.world_mut();
     let floor = Collider::new(Shape::Box(Vec3::new(900.0, 1.0, 900.0)));
     world.spawn((floor, Transform::at(Vec3::Y * -0.5)));
@@ -77,7 +93,11 @@ fn crowd(count: u16) -> App {
         let (sin, cos) = (f32::from(i) * 2.399_963).sin_cos();
         let far = 5.0 + f32::from(i).sqrt() * 0.7;
         let place = Transform::at(Vec3::new(cos * far, 0.9, sin * far));
-        world.spawn((Monster, body, form.clone(), place));
+        if are_characters {
+            world.spawn((Character::default(), form.clone(), place));
+        } else {
+            world.spawn((Monster, body, form.clone(), place));
+        }
     }
     app
 }
@@ -102,10 +122,12 @@ fn main() {
     let each = start.elapsed().as_secs_f64() * 1e6 / 10_000.0;
     println!("a ray into the pile: {each:.2} µs");
 
-    for count in [1000, 5000, 10_000] {
-        let mut app = crowd(count);
-        app.run_ticks(180).unwrap();
-        let [median, worst] = ticks(&mut app, 120);
-        println!("{count} monsters in a crowd: {median:.2} ms, 99 % below {worst:.2} ms");
+    for (are_characters, name) in [(false, "bodies"), (true, "characters")] {
+        for count in [1000, 5000, 10_000] {
+            let mut app = crowd(count, are_characters);
+            app.run_ticks(180).unwrap();
+            let [median, worst] = ticks(&mut app, 120);
+            println!("{count} {name} in a crowd: {median:.2} ms, 99 % below {worst:.2} ms");
+        }
     }
 }

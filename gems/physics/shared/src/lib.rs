@@ -11,6 +11,7 @@
 //! | [`Collider`] | A form that others cannot pass. Alone it never moves, like a floor |
 //! | [`Body`] | Makes it move: [freely](Moves::Freely), or [by rules](Moves::ByRules) like a lift |
 //! | [`Velocity`], [`Pushes`] | How a body moves now, and what acts on it |
+//! | [`Character`] | Walks like a person, over steps and slopes |
 //! | [`PartOf`] | A collider that belongs to the body of another entity |
 //! | [`Physics`] | Gravity, rays, and who touches whom |
 //!
@@ -54,6 +55,7 @@
 //! result to the last digit.
 
 mod body;
+mod character;
 mod cook;
 mod physics;
 mod step;
@@ -63,6 +65,7 @@ mod tests;
 use astra_engine::prelude::*;
 
 pub use body::{Body, Collider, Layers, Locks, Moves, PartOf, Pushes, Shape, Triangles, Velocity};
+pub use character::{Character, Footing, Walk};
 pub use physics::{Hit, Look, Physics, Touch};
 
 /// The part of [`FixedUpdate`] in which bodies move. What pushes them runs before it, and what
@@ -83,7 +86,9 @@ impl Gem for PhysicsGem {
         WorldGem.build(app);
         app.init_resource::<Physics>().add_systems(
             FixedUpdate,
-            (step::gather, step::advance).chain().in_set(Simulate),
+            (step::gather, character::walk, step::advance)
+                .chain()
+                .in_set(Simulate),
         );
     }
 }

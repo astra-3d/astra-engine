@@ -203,6 +203,7 @@ pub const CYLINDER: Icon = duotone("\u{e8fc}", "\u{e8fd}");
 pub const CONE: Icon = duotone("\u{e4b0}", "\u{e4b1}");
 pub const CAPSULE: Icon = duotone("\u{e700}", "\u{e701}");
 pub const PLANE: Icon = duotone("\u{e45e}", "\u{e45f}");
+pub const PERSON: Icon = duotone("\u{e73a}", "\u{e73b}"); // person-simple-walk
 pub const WEIGHT: Icon = duotone("\u{e0b6}", "\u{e0b7}"); // barbell
 pub const EDGES: Icon = duotone("\u{e6ce}", "\u{e6cf}"); // bounding-box
 pub const SPOT: Icon = duotone("\u{e246}", "\u{e247}");
@@ -268,6 +269,7 @@ pub fn part(key: &str) -> (Icon, Color) {
         "sun" => (duotone("\u{e472}", "\u{e473}"), hex(0xFFB43D)),
         "camera" => (duotone("\u{e4da}", "\u{e4db}"), hex(0x4DB2FF)), // video-camera
         "body" => (WEIGHT, hex(0xFF9466)),
+        "character" => (PERSON, hex(0xFFD166)),
         "collider" => (EDGES, hex(0x7BE08C)),
         // Types have capital letters, and only scripts are types.
         _ if key.starts_with(char::is_uppercase) => (RUST, RUST_COLOR),
@@ -288,9 +290,9 @@ mod tests {
             RESET, FIT, FULL, SMALL, MOVE, TURN, SIZE, GRID, SIGNS, WORLD, SNAP, LAYOUT,
             NEW_FOLDER, LIST, SEARCH, CROSS, TILES, NEW, OPEN, RECENT, SAVE, SAVE_AS, QUIT, UNDO,
             REDO, CUT, COPY, PASTE, DUPLICATE, RENAME, BIN, ALL, NONE, BALL, CYLINDER, CONE,
-            CAPSULE, PLANE, WEIGHT, EDGES, SPOT, SHAPES, GROUP, POWER, FROM_HERE, SHOW, EVERYTHING,
-            LOOK_FROM, TO_TOP, TO_BOTTOM, TO_LEFT, TO_RIGHT, FORWARD, TREE, CONSOLE, SETTINGS,
-            GAME, KEYS, CLOSE, MARK, ADD,
+            CAPSULE, PLANE, PERSON, WEIGHT, EDGES, SPOT, SHAPES, GROUP, POWER, FROM_HERE, SHOW,
+            EVERYTHING, LOOK_FROM, TO_TOP, TO_BOTTOM, TO_LEFT, TO_RIGHT, FORWARD, TREE, CONSOLE,
+            SETTINGS, GAME, KEYS, CLOSE, MARK, ADD,
         ];
         let parts = ["light", "sun", "camera"].map(|key| part(key).0);
         for icon in all.into_iter().chain(parts) {

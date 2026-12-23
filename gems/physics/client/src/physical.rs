@@ -1,6 +1,6 @@
 //! What scripts can do with bodies.
 
-use ae_gem_physics::{Hit, Look, Physics, Pushes, Velocity};
+use ae_gem_physics::{Footing, Hit, Look, Physics, Pushes, Velocity, Walk};
 use astra_engine_client::prelude::*;
 
 /// Physics for [`Me`]. What needs a body does nothing on an object without one.
@@ -18,6 +18,12 @@ pub trait Physical {
     fn push(&mut self, force: Vec3);
     /// Pushes it once, like a hit: a body of 1 kg is 1 m/s faster after 1.
     fn kick(&mut self, impulse: Vec3);
+    /// Lets a [`Character`](crate::Character) walk, in m/s along the axes of the world. It goes
+    /// on until it is told something else, so tell it to stop too.
+    fn go(&mut self, velocity: Vec3);
+    /// Lets a [`Character`](crate::Character) jump this high, in metres, as soon as it stands on
+    /// something.
+    fn jump(&mut self, height: f32);
     /// Whether it stands on something that is not too steep.
     fn is_on_ground(&self) -> bool;
     /// Everything solid that it touches.
@@ -60,7 +66,22 @@ impl Physical for Me<'_> {
         }
     }
 
+    fn go(&mut self, velocity: Vec3) {
+        if let Some(mut walk) = self.get_mut::<Walk>() {
+            walk.velocity = velocity;
+        }
+    }
+
+    fn jump(&mut self, height: f32) {
+        if let Some(mut walk) = self.get_mut::<Walk>() {
+            walk.jump(height);
+        }
+    }
+
     fn is_on_ground(&self) -> bool {
+        if let Some(footing) = self.get::<Footing>() {
+            return footing.ground().is_some();
+        }
         let physics = self.resource::<Physics>();
         // Up to 45 degrees.
         physics.is_some_and(|p| p.touching(self.entity()).any(|(_, up)| up.y > 0.7))

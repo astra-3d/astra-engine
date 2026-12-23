@@ -212,3 +212,50 @@ fn outlines_have_the_size_of_the_collider() {
     let keys: Vec<_> = kinds.company(SHAPE).map(|k| k.key).collect();
     assert_eq!(keys, [COLLIDER]);
 }
+
+#[test]
+fn a_character_of_a_scene_obeys_its_script() {
+    script! {
+        /// Walks and jumps once.
+        struct Hero { jumped: bool }
+    }
+    impl Script for Hero {
+        fn fixed_update(&mut self, me: &mut Me<'_>) {
+            me.go(Vec3::X * 2.0);
+            if !self.jumped && me.is_on_ground() && me.position().x > 1.0 {
+                me.jump(1.0);
+                self.jumped = true;
+            }
+        }
+    }
+    let mut app = app();
+    app.add_script::<Hero>();
+    let mut scene = SceneFile::default();
+    let s = &mut scene;
+    let floor = vec![shape("Plane"), part(COLLIDER)];
+    add(s, "Floor", None, [[0.0; 3], [40.0, 1.0, 40.0]], floor);
+    // Its body falls freely, which characters do not care about. It is in a group.
+    let group = add(s, "People", None, [[0.0; 3], ONE], vec![]);
+    let hero = ["Hero", CHARACTER, BODY, COLLIDER].map(part);
+    let hero = [vec![shape("Capsule")], hero.to_vec()].concat();
+    let hero = add(s, "Hero", Some(group), [[0.0, 1.0, 0.0], ONE], hero);
+    show(app.world_mut(), &scene, Path::new(""));
+    let mut highest = 0.0_f32;
+    for _ in 0..60 {
+        app.run_ticks(1).unwrap();
+        highest = highest.max(height(&app, hero));
+    }
+    assert!((highest - 2.0).abs() < 0.1, "{highest}");
+    assert!((height(&app, hero) - 1.01).abs() < 0.01);
+    let place = app.world().get::<Transform>(entity(&app, hero)).unwrap();
+    assert!(
+        (place.translation.x - 6.0).abs() < 0.4,
+        "{}",
+        place.translation
+    );
+    // Without the part it is a body like any other.
+    scene.get_mut(hero).unwrap().parts.remove(2);
+    show(app.world_mut(), &scene, Path::new(""));
+    app.run_ticks(5).unwrap();
+    assert!(app.world().get::<Character>(entity(&app, hero)).is_none());
+}

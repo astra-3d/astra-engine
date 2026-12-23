@@ -5,8 +5,8 @@ use std::sync::Arc;
 use astra_engine::prelude::*;
 
 use crate::{
-    Body, Collider, Layers, Locks, Look, PartOf, Physics, PhysicsGem, Pushes, Shape, Triangles,
-    Velocity,
+    Body, Character, Collider, Footing, Layers, Locks, Look, PartOf, Physics, PhysicsGem, Pushes,
+    Shape, Triangles, Velocity, Walk,
 };
 
 const FAR: Sector = Sector::new(976_563, -976_563);
@@ -445,4 +445,235 @@ fn numbers_that_are_none_do_no_harm() {
     ));
     app.run_ticks(60).unwrap();
     assert!((place(&app, good).y - 0.5).abs() < 0.02);
+}
+
+/// Its middle is 0.9 m above its feet.
+fn person(app: &mut App, place: Transform, velocity: Vec3) -> Entity {
+    let walk = Walk::to(velocity);
+    app.set_tick_rate(TickRate::new(60).unwrap());
+    app.world_mut()
+        .spawn((Character::default(), walk, place))
+        .id()
+}
+fn block(app: &mut App, size: Vec3, place: Transform) -> Entity {
+    let block = (Collider::new(Shape::Box(size)), place);
+    app.world_mut().spawn(block).id()
+}
+fn footing(app: &App, entity: Entity) -> Footing {
+    *app.world().get(entity).unwrap()
+}
+
+#[test]
+fn a_person_walks_as_fast_as_told_and_stops_at_walls() {
+    let mut app = app();
+    let ground = floor(&mut app);
+    let walks = person(&mut app, at(0.0, 0.95, 0.0), Vec3::X * 4.0);
+    app.run_ticks(120).unwrap();
+    let place_ = place(&app, walks);
+    assert!((place_.x - 8.0).abs() < 0.35, "{place_}");
+    assert!(
+        (place_.y - 0.91).abs() < 0.005 && place_.z.abs() < 1e-3,
+        "{place_}"
+    );
+    assert_eq!(footing(&app, walks).ground(), Some(ground));
+    // It slides along a wall that it does not walk straight into, and stops in a corner.
+    block(&mut app, Vec3::new(1.0, 3.0, 20.0), at(11.0, 1.5, 0.0));
+    app.world_mut().get_mut::<Walk>(walks).unwrap().velocity = Vec3::new(4.0, 0.0, 2.0);
+    app.run_ticks(120).unwrap();
+    let there = place(&app, walks);
+    assert!(
+        (there.x - 10.14).abs() < 0.02 && (there.z - 4.0).abs() < 0.3,
+        "{there}"
+    );
+    block(&mut app, Vec3::new(20.0, 3.0, 1.0), at(5.0, 1.5, 8.0));
+    app.run_ticks(180).unwrap();
+    let corner = place(&app, walks);
+    assert!(
+        (corner.x - 10.14).abs() < 0.02 && (corner.z - 7.14).abs() < 0.02,
+        "{corner}"
+    );
+    for _ in 0..60 {
+        app.run_ticks(1).unwrap();
+        assert!(place(&app, walks).distance(corner) < 1e-3, "it trembles");
+    }
+}
+
+#[test]
+fn a_person_walks_up_and_down_stairs_but_not_up_a_wall() {
+    let mut app = app();
+    floor(&mut app);
+    for i in 0..10_u8 {
+        let high = 0.25 * f32::from(i + 1);
+        let place = at(2.0 + 0.4 * f32::from(i), high / 2.0, 0.0);
+        block(&mut app, Vec3::new(0.4, high, 4.0), place);
+    }
+    let walks = person(&mut app, at(0.0, 0.91, 0.0), Vec3::X * 3.0);
+    let mut highest = 0.0_f32;
+    let mut before = 0.9;
+    for _ in 0..112 {
+        app.run_ticks(1).unwrap();
+        let y = place(&app, walks).y;
+        assert!(y > before - 0.02, "it falls back from {before} to {y}");
+        assert!(y - before < 0.2, "it jumps from {before} to {y}");
+        before = y;
+        highest = highest.max(y);
+    }
+    assert!((highest - 3.41).abs() < 0.02, "{highest}");
+    // Down again it stays on the steps.
+    app.world_mut().get_mut::<Walk>(walks).unwrap().velocity = Vec3::X * -3.0;
+    for _ in 0..110 {
+        app.run_ticks(1).unwrap();
+        assert!(
+            footing(&app, walks).ground().is_some(),
+            "{}",
+            place(&app, walks)
+        );
+    }
+    assert!((place(&app, walks).y - 0.91).abs() < 0.01);
+    // 0.5 m are too much.
+    block(&mut app, Vec3::new(1.0, 0.5, 4.0), at(-4.0, 0.25, 0.0));
+    app.run_ticks(120).unwrap();
+    let there = place(&app, walks);
+    assert!(
+        (there.x + 3.15).abs() < 0.03 && (there.y - 0.91).abs() < 0.01,
+        "{there}"
+    );
+}
+
+fn ramp(app: &mut App, degrees: f32) {
+    let mut place = Transform::default();
+    place.rotation = Quat::from_rotation_z(degrees.to_radians());
+    // The middle of its surface is at the origin.
+    place.translation = place.rotation * Vec3::Y * -0.5;
+    block(app, Vec3::new(40.0, 1.0, 10.0), place);
+}
+
+#[test]
+fn a_person_stands_on_a_slope_and_slides_down_a_steep_one() {
+    for (degrees, holds) in [(30.0_f32, true), (45.0, true), (60.0, false)] {
+        let mut app = app();
+        ramp(&mut app, degrees);
+        let stands = person(&mut app, at(0.0, 1.6, 0.0), Vec3::ZERO);
+        app.run_ticks(60).unwrap();
+        let first = place(&app, stands);
+        app.run_ticks(60).unwrap();
+        let far = place(&app, stands).distance(first);
+        assert_eq!(far < 1e-3, holds, "{degrees}: {far}");
+        assert_eq!(footing(&app, stands).ground().is_some(), holds);
+        // Up the slope it is as fast as on level ground, or it gets nowhere.
+        app.world_mut().get_mut::<Walk>(stands).unwrap().velocity = Vec3::X * 3.0;
+        let first = place(&app, stands);
+        app.run_ticks(60).unwrap();
+        let way = place(&app, stands) - first;
+        if holds {
+            assert!((way.x - 3.0).abs() < 0.2, "{degrees}: {way}");
+            assert!((way.y / way.x - degrees.to_radians().tan()).abs() < 0.02);
+        } else {
+            assert!(way.y < 0.0, "{degrees}: {way}");
+        }
+    }
+}
+
+#[test]
+fn a_jump_is_as_high_as_asked_for() {
+    let mut app = app();
+    floor(&mut app);
+    let jumps = person(&mut app, at(0.0, 0.95, 0.0), Vec3::ZERO);
+    app.run_ticks(20).unwrap();
+    let ground = place(&app, jumps).y;
+    let mut highest = 0.0_f32;
+    // It asks for another one in the air, long before it lands, which is forgotten.
+    for i in 0..90 {
+        if i == 0 || i == 10 {
+            app.world_mut().get_mut::<Walk>(jumps).unwrap().jump(1.2);
+        }
+        app.run_ticks(1).unwrap();
+        highest = highest.max(place(&app, jumps).y - ground);
+    }
+    assert!((highest - 1.2).abs() < 0.03, "{highest}");
+    assert!((place(&app, jumps).y - ground).abs() < 1e-3);
+    // A ceiling ends it early.
+    block(&mut app, Vec3::new(4.0, 1.0, 4.0), at(0.0, 2.8, 0.0));
+    app.world_mut().get_mut::<Walk>(jumps).unwrap().jump(1.2);
+    for _ in 0..60 {
+        app.run_ticks(1).unwrap();
+        assert!(place(&app, jumps).y < 1.41);
+    }
+    assert!((place(&app, jumps).y - ground).abs() < 1e-3);
+}
+
+#[test]
+fn a_person_goes_along_with_a_lift() {
+    let mut app = app();
+    let shape = Shape::Box(Vec3::new(4.0, 0.2, 4.0));
+    let lift = (Body::by_rules(), Collider::new(shape), at(0.0, 0.0, 0.0));
+    let lift = app.world_mut().spawn(lift).id();
+    let stands = person(&mut app, at(0.5, 1.05, 0.0), Vec3::ZERO);
+    app.run_ticks(10).unwrap();
+    let before = place(&app, stands) - place(&app, lift);
+    for way in [Vec3::new(0.05, 0.05, 0.0), Vec3::new(-0.02, -0.05, 0.03)] {
+        for _ in 0..60 {
+            app.world_mut()
+                .get_mut::<Transform>(lift)
+                .unwrap()
+                .translation += way;
+            app.run_ticks(1).unwrap();
+            let now = place(&app, stands) - place(&app, lift);
+            assert!(now.distance(before) < 0.02, "{before} {now}");
+        }
+    }
+}
+
+#[test]
+fn a_person_pushes_what_is_light_and_not_what_is_heavy() {
+    let mut app = app();
+    floor(&mut app);
+    let mut load = |mass, z| {
+        let body = Body {
+            mass,
+            ..Body::default()
+        };
+        let load = (body, cube(1.0), at(3.0, 0.5, z));
+        app.world_mut().spawn(load).id()
+    };
+    let (light, heavy) = (load(20.0, 0.0), load(2000.0, 5.0));
+    let one = person(&mut app, at(0.0, 0.95, 0.0), Vec3::X * 3.0);
+    let two = person(&mut app, at(0.0, 0.95, 5.0), Vec3::X * 3.0);
+    app.run_ticks(180).unwrap();
+    assert!(place(&app, light).x > 6.0, "{}", place(&app, light));
+    assert!(
+        (place(&app, heavy).x - 3.0).abs() < 0.1,
+        "{}",
+        place(&app, heavy)
+    );
+    assert!(place(&app, one).x > 5.0 && (place(&app, two).x - 2.14).abs() < 0.1);
+}
+
+#[test]
+fn people_do_not_walk_through_each_other() {
+    let mut app = app();
+    floor(&mut app);
+    let all: Vec<Entity> = (0..60_u8)
+        .map(|i| {
+            let (sin, cos) = (f32::from(i) * 2.4).sin_cos();
+            let far = 2.0 + f32::from(i) * 0.15;
+            person(&mut app, at(cos * far, 0.95, sin * far), Vec3::ZERO)
+        })
+        .collect();
+    for _ in 0..300 {
+        for entity in &all {
+            let way = -place(&app, *entity).with_y(0.0).normalize_or_zero();
+            app.world_mut().get_mut::<Walk>(*entity).unwrap().velocity = way * 3.0;
+        }
+        app.run_ticks(1).unwrap();
+    }
+    for (i, a) in all.iter().enumerate() {
+        let a = place(&app, *a);
+        assert!((a.y - 0.91).abs() < 0.02, "{a}");
+        assert!(a.length() < 6.0, "{a}");
+        for b in &all[..i] {
+            let far = a.distance(place(&app, *b));
+            assert!(far > 0.64, "{far}");
+        }
+    }
 }

@@ -703,6 +703,8 @@ fn spaced(unit: &'static str) -> &'static str {
         "s" => " s",
         "kg" => " kg",
         "m/s" => " m/s",
+        "m/s²" => " m/s²",
+        "N" => " N",
         "/s" => " /s",
         other => other,
     }

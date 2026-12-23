@@ -1577,18 +1577,11 @@
         {
           "kind": "body",
           "settings": {
-            "mass": 30.0,
-            "upright": true
+            "mass": 30.0
           }
         },
         {
-          "kind": "collider",
-          "settings": {
-            "friction": 0.0
-          }
-        },
-        {
-          "kind": "Walker"
+          "kind": "collider"
         }
       ]
     },
@@ -1716,6 +1709,305 @@
           "settings": {
             "bounce": 0.5
           }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "name": "Player",
+      "place": {
+        "position": [
+          0.0,
+          0.8,
+          6.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.7,
+          0.8,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.95,
+              0.75,
+              0.25
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Walker"
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "name": "Stairs",
+      "place": {
+        "position": [
+          5.2,
+          0.0,
+          4.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "name": "Step 1",
+      "parent": 50,
+      "place": {
+        "position": [
+          0.0,
+          0.12,
+          -0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.8,
+          0.24,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "name": "Step 2",
+      "parent": 50,
+      "place": {
+        "position": [
+          0.0,
+          0.24,
+          -0.4
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.8,
+          0.48,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "name": "Step 3",
+      "parent": 50,
+      "place": {
+        "position": [
+          0.0,
+          0.36,
+          -0.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.8,
+          0.72,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "name": "Step 4",
+      "parent": 50,
+      "place": {
+        "position": [
+          0.0,
+          0.48,
+          -1.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.8,
+          0.96,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "name": "Step 5",
+      "parent": 50,
+      "place": {
+        "position": [
+          0.0,
+          0.6,
+          -1.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.8,
+          1.2,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "name": "Landing",
+      "parent": 50,
+      "place": {
+        "position": [
+          0.0,
+          0.6,
+          -2.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.8,
+          1.2,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
         }
       ]
     }

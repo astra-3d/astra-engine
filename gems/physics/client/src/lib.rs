@@ -2,7 +2,7 @@
 //!
 //! # Owns
 //!
-//! - The parts `Body` and `Collider`, so that a scene can have them. New shapes get a collider
+//! - The parts `Body`, `Collider` and `Character`, so that a scene can have them. New shapes get a collider
 //!   by themselves.
 //! - A collider belongs to the body of the nearest object above it that has one.
 //! - Scripts are told when their object touches another one, and [`Physical`] gives them speed,
@@ -16,16 +16,17 @@
 //! script! {
 //!     /// Jumps, and dies in lava.
 //!     pub struct Hero {
-//!         #[unit("m/s")]
-//!         jump: f32 = 5.0,
+//!         #[unit("m")]
+//!         jump: f32 = 1.2,
 //!     }
 //! }
 //!
 //! impl Script for Hero {
 //!     fn update(&mut self, me: &mut Me) {
-//!         if me.key_pressed(KeyCode::Space) && me.is_on_ground() {
-//!             let speed = me.velocity();
-//!             me.set_velocity(speed.with_y(self.jump));
+//!         let ahead = f32::from(u8::from(me.key(KeyCode::KeyW)));
+//!         me.go(Vec3::NEG_Z * ahead * 4.0);
+//!         if me.key_pressed(KeyCode::Space) {
+//!             me.jump(self.jump);
 //!         }
 //!     }
 //!
@@ -59,7 +60,7 @@ use astra_engine_client::prelude::*;
 use astra_engine_client::scene::{Child, Follow, Loose};
 use astra_engine_client::script::{Meeting, Meetings, Reactions, Scripts};
 
-pub use parts::{BODY, COLLIDER};
+pub use parts::{BODY, CHARACTER, COLLIDER};
 pub use physical::Physical;
 
 /// [`PhysicsGem`], with everything that scenes, the editor and scripts need. It takes its place.
@@ -140,7 +141,13 @@ fn attach(
     }
 }
 
-type Settling = (Entity, &'static Body, Has<Smooth>, Has<Loose>);
+type Settling = (
+    Entity,
+    &'static Body,
+    Has<Character>,
+    Has<Smooth>,
+    Has<Loose>,
+);
 
 /// Bodies are drawn between ticks, and free ones do not follow the object above them.
 fn settle(
@@ -153,14 +160,14 @@ fn settle(
             entity.remove::<Loose>();
         }
     }
-    for (entity, body, is_smooth, is_loose) in &new {
+    for (entity, body, walks, is_smooth, is_loose) in &new {
         let mut entity = commands.entity(entity);
         if !is_smooth {
             entity.insert(Smooth::default());
         }
-        match (body.moves, is_loose) {
-            (Moves::Freely, false) => _ = entity.insert(Loose),
-            (Moves::ByRules, true) => _ = entity.remove::<Loose>(),
+        match (walks || body.moves == Moves::Freely, is_loose) {
+            (true, false) => _ = entity.insert(Loose),
+            (false, true) => _ = entity.remove::<Loose>(),
             _ => {}
         }
     }

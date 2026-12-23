@@ -137,17 +137,10 @@
           }
         },
         {
-          "kind": "body",
-          "settings": {
-            "mass": 300.0,
-            "upright": true
-          }
+          "kind": "character"
         },
         {
-          "kind": "collider",
-          "settings": {
-            "friction": 0.0
-          }
+          "kind": "collider"
         },
         {
           "kind": "Walker",
@@ -194,16 +187,10 @@
           }
         },
         {
-          "kind": "body",
-          "settings": {
-            "upright": true
-          }
+          "kind": "character"
         },
         {
-          "kind": "collider",
-          "settings": {
-            "friction": 0.0
-          }
+          "kind": "collider"
         },
         {
           "kind": "Chaser"

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
-use ae_gem_physics::{Body, Collider, Locks, Moves, Shape, Triangles};
+use ae_gem_physics::{Body, Character, Collider, Footing, Locks, Moves, Shape, Triangles, Walk};
 use astra_engine_client::prelude::*;
 use astra_engine_client::scene::{AddPart, Holds, Meshes, PartKind, Property, SHAPE, Settings};
 
@@ -11,6 +11,8 @@ use crate::outline::outline;
 
 /// The key of the part that lets an object move.
 pub const BODY: &str = "body";
+/// The key of the part that lets an object walk.
+pub const CHARACTER: &str = "character";
 /// The key of the part that others cannot pass.
 pub const COLLIDER: &str = "collider";
 
@@ -73,6 +75,65 @@ const BODY_PROPERTIES: &[Property] = &[
     .only("moves", &[FREELY]),
 ];
 const FREELY: &str = "Freely";
+
+const CHARACTER_PROPERTIES: &[Property] = &[
+    Property::number(
+        "step",
+        "Step",
+        "The highest step that it walks up without a jump.",
+        0.35,
+        (0.0, 10.0),
+        "m",
+    ),
+    Property::number(
+        "slope",
+        "Slope",
+        "The steepest ground that it can stand on.",
+        50.0,
+        (0.0, 89.0),
+        "°",
+    ),
+    Property::number(
+        "quickness",
+        "Quickness",
+        "How quickly it reaches its speed on the ground.",
+        50.0,
+        (0.0, 1000.0),
+        "m/s²",
+    ),
+    Property::number(
+        "air",
+        "In the air",
+        "How quickly it can change its way while it falls or jumps.",
+        12.0,
+        (0.0, 1000.0),
+        "m/s²",
+    ),
+    Property::number(
+        "gravity",
+        "Gravity",
+        "1 to fall as usual, and less to jump further.",
+        1.0,
+        (0.0, 10.0),
+        "",
+    ),
+    Property::number(
+        "strength",
+        "Strength",
+        "How hard it pushes what is in its way.",
+        400.0,
+        (0.0, 1e6),
+        "N",
+    ),
+    Property::number(
+        "grace",
+        "Grace",
+        "For how long a jump still works after a ledge, or is kept before landing.",
+        0.1,
+        (0.0, 1.0),
+        "s",
+    ),
+];
 
 const LIKE_SHAPE: &str = "Like the shape";
 const COLLIDER_PROPERTIES: &[Property] = &[
@@ -343,7 +404,38 @@ pub(crate) fn add(app: &mut App) {
             world.entity_mut(entity).remove::<(Described, Collider)>();
         },
     );
+    let character = PartKind::with(
+        CHARACTER,
+        "Character",
+        "Walks like a person, over steps and slopes. It needs a script that says where to.",
+        CHARACTER_PROPERTIES,
+        |world, entity, set, _| {
+            world.entity_mut(entity).insert(Character {
+                step: set.number("step"),
+                slope: set.number("slope"),
+                quickness: set.number("quickness"),
+                air: set.number("air"),
+                gravity: set.number("gravity"),
+                strength: set.number("strength"),
+                grace: set.number("grace"),
+            });
+        },
+        |world, entity| {
+            let mut entity = world.entity_mut(entity);
+            // Its body came with it, unless the scene gives it one.
+            let is_own = entity.get::<Body>() == Some(&Body::by_rules());
+            entity.remove::<(Character, Walk, Footing)>();
+            if is_own {
+                entity.remove::<Body>();
+            }
+        },
+    );
     app.init_resource::<Models>()
         .add_part(body)
-        .add_part(collider.along_with(&[SHAPE, BODY]).outlined(outline));
+        .add_part(character)
+        .add_part(
+            collider
+                .along_with(&[SHAPE, BODY, CHARACTER])
+                .outlined(outline),
+        );
 }
