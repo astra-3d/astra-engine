@@ -12,18 +12,23 @@ pub struct Detail {
     pub size: u32,
     /// Quads along a side of the net.
     pub net: u32,
+    /// Places that are looked at in each texel. Lines of light are narrower than a texel, and
+    /// with one place they would be rows of dots.
+    pub samples: u32,
 }
 
 /// For an eye over the water.
 pub const FROM_ABOVE: Detail = Detail {
     size: 512,
     net: 224,
+    samples: 1,
 };
 
 /// For an eye in the water, which is closer to the ground and sees the light on its way.
 pub const FROM_INSIDE: Detail = Detail {
     size: 1024,
     net: 352,
+    samples: 4,
 };
 
 /// The numbers in the buffer of arguments, as in `need.wgsl`: four to empty the picture
@@ -39,6 +44,8 @@ const APART: u32 = 8;
 pub struct Caustics {
     pub view: wgpu::TextureView,
     first: wgpu::TextureView,
+    /// Where the net is drawn, if texels have more than one sample.
+    sampled: Option<wgpu::TextureView>,
     wind: wgpu::Buffer,
     group: wgpu::BindGroup,
     empty: wgpu::RenderPipeline,
@@ -70,7 +77,7 @@ impl Caustics {
         gpu: &Gpu,
         slopes: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
-        Detail { size, net }: Detail,
+        Detail { size, net, samples }: Detail,
     ) -> Self {
         use wgpu::ShaderStages;
         let texture = picture(
@@ -151,7 +158,10 @@ impl Caustics {
                     },
                     primitive: Default::default(),
                     depth_stencil: None,
-                    multisample: Default::default(),
+                    multisample: wgpu::MultisampleState {
+                        count: samples,
+                        ..Default::default()
+                    },
                     fragment: Some(wgpu::FragmentState {
                         module: &module,
                         entry_point: Some(fragment),
@@ -172,6 +182,24 @@ impl Caustics {
         };
         let empty = make("everywhere", "nothing", None);
         let pipeline = make("vertex", "fragment", Some(sum));
+        let sampled = (samples > 1).then(|| {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("samples of caustics"),
+                size: wgpu::Extent3d {
+                    width: size,
+                    height: size,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            texture.create_view(&Default::default())
+        });
         let smaller = Smaller::new(gpu, &texture);
         let mut wanted = [0; COUNT];
         wanted[..9].copy_from_slice(&[3, 1, 0, 0, net * net * 6, 4, 0, 0, 0]);
@@ -203,6 +231,7 @@ impl Caustics {
         Self {
             view: texture.create_view(&Default::default()),
             first: level(&texture, 0),
+            sampled,
             wind,
             group,
             empty,
@@ -253,12 +282,20 @@ impl Caustics {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("caustics"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.first,
+                view: self.sampled.as_ref().unwrap_or(&self.first),
                 depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                resolve_target: self.sampled.as_ref().map(|_| &self.first),
+                ops: if self.sampled.is_some() {
+                    wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Discard,
+                    }
+                } else {
+                    // Without need the last picture stays.
+                    wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }
                 },
             })],
             ..Default::default()

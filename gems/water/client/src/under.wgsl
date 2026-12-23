@@ -1,4 +1,4 @@
-// The picture of an eye that is under water, or half under it. Needs `deep.wgsl`.
+// The picture of an eye that is under water, or half under it. Needs `deep.wgsl` and `sand.wgsl`.
 //
 // Two draws: the first takes light away, the second adds the light of the water. The line where
 // the water cuts the picture comes from the very triangles that were drawn there.
@@ -16,6 +16,8 @@ struct Line {
     // The way to the sun and two ways across it, as in `shafts.wgsl`.
     shafts: f32,
     sun: vec3f,
+    // How far it is used to that.
+    used: f32,
     first: vec3f,
     second: vec3f,
     triangles: array<vec4f, 36>,
@@ -65,6 +67,19 @@ fn how_deep(place: vec3f) -> f32 {
         }
     }
     return deep;
+}
+
+// How much more the eye sees, also under a cloud. `reached` is the part of the sun at the eye.
+fn eye_gain(reached: f32) -> vec3f {
+    let weights = vec3f(0.2126, 0.7152, 0.0722);
+    let sun = dot(view.sun_color, weights) * max(view.sun_direction.y, 0.0);
+    let sky = dot(view.ambient, weights);
+    let less = (sun * reached + sky) / max(sun + sky, 1e-6);
+    return line.gain * pow(max(less, 0.01), -0.6 * line.used);
+}
+
+fn reached_at_eye() -> f32 {
+    return sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, vec3f(0.0));
 }
 
 struct Way {
@@ -138,6 +153,7 @@ fn take(in: Out) -> @location(0) vec4f {
     let place = way.direction * way.long;
     let below = line.rest - place.y;
     var kept = exp(-water_takes() * way.long);
+    let normal = cross(dpdx(place), dpdy(place));
     // The ground and things in the water have less light, and the pattern of the waves.
     let in_water = line.depth - place.y;
     if in_water > 0.05 && way.long < 200.0 {
@@ -147,9 +163,16 @@ fn take(in: Out) -> @location(0) vec4f {
         let ahead = normalize(way.direction.xz + vec2f(1e-6, 0.0));
         let long = wide / max(abs(way.direction.y), 0.05);
         let bright = pattern_on(place, max(below, 0.0), ahead * long, across_of(ahead) * wide);
-        kept *= mix(vec3f(1.0), light_at(below, reached, bright), smoothstep(0.05, 0.3, in_water));
+        var light = light_at(below, reached, bright);
+        if water.sand > 0.0 && way.long < 60.0 {
+            let up = normal / max(length(normal), 1e-12);
+            let sun = bright * dot(view.sun_color, vec3f(0.33)) * reached * max(view.sun_direction.y, 0.0);
+            let part = sun / max(sun + dot(view.ambient, vec3f(0.33)), 1e-5);
+            light *= sand_shade(place, up * sign(up.y), ahead, vec2f(long, wide), line.sun, part);
+        }
+        kept *= mix(vec3f(1.0), light, smoothstep(0.05, 0.3, in_water));
     }
-    return vec4f(mix(vec3f(1.0), kept * line.gain, way.under) * (1.0 - 0.45 * way.edge), 1.0);
+    return vec4f(mix(vec3f(1.0), kept * eye_gain(reached_at_eye()), way.under) * (1.0 - 0.45 * way.edge), 1.0);
 }
 
 // What shafts add to the even light of the sun along a way, or take from it.
@@ -172,7 +195,7 @@ fn give(in: Out) -> @location(0) vec4f {
     if way.under <= 0.0 {
         discard;
     }
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, vec3f(0.0));
+    let reached = reached_at_eye();
     let depth = max(line.rest, 0.0);
     // To the surface at most, also where the picture has nothing.
     let surface = max(line.depth, 0.0) + 2.0 / water.high;
@@ -182,5 +205,5 @@ fn give(in: Out) -> @location(0) vec4f {
         let once = beam(reached) * phase(dot(way.direction, line.sun)) * 0.5;
         shine += water.glow * water_takes() * once * shafts_along(way.direction, long);
     }
-    return vec4f(max(shine, vec3f(0.0)) * line.gain * way.under, 0.0);
+    return vec4f(max(shine, vec3f(0.0)) * eye_gain(reached) * way.under, 0.0);
 }

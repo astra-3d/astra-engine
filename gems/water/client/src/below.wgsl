@@ -37,7 +37,9 @@ fn from_below(in: VertexOut) -> @location(0) vec4f {
     slope += (water.wind * fine.x + side * fine.y) * fine_clear;
     turned += max(fine.zw - fine.xy * fine.xy * fine_clear * fine_clear, vec2f(0.0));
     turned = max(turned, vec2f(LEAST_ROUGH * 0.2));
-    let rough = 0.5 * (turned.x + turned.y);
+    // Closer than this, the smallest waves of the picture are wider than a pixel. An edge that
+    // is sharp looks more like water than one that is blurred by waves that nobody sees.
+    let rough = 0.5 * (turned.x + turned.y) * mix(0.12, 1.0, saturate(foot.x / 0.04));
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, sun, in.place);
 
     // The window to the sky ends where light is bent so much that none gets out. Slopes that

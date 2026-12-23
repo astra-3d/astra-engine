@@ -109,7 +109,7 @@ struct Uniform {
     time: f32,
     surf: f32,
     scatter: [f32; 3],
-    padding: f32,
+    sand: f32,
 }
 
 /// The bytes from one [`Uniform`] to the next in a buffer that has many.
@@ -511,7 +511,7 @@ impl Drawing {
             time: moment.seconds() as f32,
             surf: surf(waves),
             scatter: look.scatter.map(|part| part.max(0.0)),
-            padding: 0.0,
+            sand: look.sand.clamp(0.0, 1.0),
             short_rough: short_rough.to_array(),
             corner: [position.local.x, position.local.z],
             long_count: long.count() as u32,
@@ -542,6 +542,8 @@ impl Drawing {
                 caustics: look.caustics,
                 shafts: look.shafts,
                 scatter: look.scatter.map(|part| part.max(0.0)),
+                // The bed is that of the sea.
+                sand: 0.0,
                 glow: look.glow,
                 deep: look.deep,
                 crest: look.crest,
@@ -728,7 +730,7 @@ impl Drawing {
         pass.set_bind_group(1, &self.groups[1], &[(place * LOOK) as u32]);
         let look = self.look_of(world, place);
         let line = near.line.lit(&look, world.resource::<Sun>());
-        let pictures = (depth, &self.shafts);
+        let pictures = (depth, &self.shafts, &self.bottom);
         self.under
             .draw(cx.gpu, &mut pass, pictures, &line, look.motes);
     }

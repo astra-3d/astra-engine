@@ -81,8 +81,8 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
             let wide = max(long * 0.5, far * TURN / f32(ANGLES)) * texels;
             let at = (eye + line * far) / 32.0;
             // The sun is not a point and water blurs, so what is deep is softer.
-            let sharp = textureSampleLevel(pattern, pattern_sampler, at, log2(max(wide, 1.5)));
-            let soft = textureSampleLevel(pattern, pattern_sampler, at, log2(max(wide, 5.0)));
+            let sharp = textureSampleLevel(pattern, pattern_sampler, at, log2(max(wide, 4.0)));
+            let soft = textureSampleLevel(pattern, pattern_sampler, at, log2(max(wide, 8.0)));
             found += 0.5 * vec4f(sharp.xyz, soft.w);
         }
         sum += (found - 1.0) * long;

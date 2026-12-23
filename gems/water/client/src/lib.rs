@@ -94,6 +94,9 @@ pub struct WaterLook {
     pub adapt: f32,
     /// How many small things float in the water, up to 1.
     pub motes: f32,
+    /// How strong the ripples and patches in the sand on the bed of the sea are, for an eye under
+    /// water. 0 leaves the land as it is, which is right if its own textures have them.
+    pub sand: f32,
 }
 
 impl Default for WaterLook {
@@ -105,12 +108,13 @@ impl Default for WaterLook {
             foam_amount: 1.0,
             see_through: true,
             absorb: [0.34, 0.064, 0.046],
-            glow: [0.020, 0.170, 0.235],
+            glow: [0.031, 0.112, 0.166],
             caustics: 1.0,
             shafts: 1.0,
-            scatter: [0.050, 0.055, 0.060],
-            adapt: 0.75,
+            scatter: [0.045, 0.048, 0.052],
+            adapt: 0.85,
             motes: 1.0,
+            sand: 1.0,
         }
     }
 }

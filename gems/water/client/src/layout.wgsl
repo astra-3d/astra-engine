@@ -53,7 +53,8 @@ struct Water {
     surf: f32,
     // How much light a metre of water turns aside.
     scatter: vec3f,
-    padding: f32,
+    // How strong ripples in the sand of the bed are.
+    sand: f32,
 }
 
 // Longest first.

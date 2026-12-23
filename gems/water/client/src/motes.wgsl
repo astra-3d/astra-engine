@@ -4,7 +4,7 @@
 // have a soft edge and are at least a pixel wide. Smaller ones get fainter and not smaller, so
 // they do not flicker.
 
-const MANY = 4096u;
+const MANY = 8192u;
 const LARGE = 1024u;
 
 struct Mote {
@@ -50,7 +50,7 @@ fn mote(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u32)
         return out;
     }
     // Half of a tenth of a millimetre up to a few.
-    let size = (0.0004 + 0.0011 * other.y * other.y * other.y) * select(1.0, 2.4, is_large);
+    let size = (0.0003 + 0.0011 * pow(other.y, 5.0)) * select(1.0, 2.4, is_large);
     let pixel = away * water.pixel;
     // Those close to the glass are out of focus.
     let blur = 0.0011 * abs(1.0 - away / 1.6) / max(away, 0.3);
@@ -62,13 +62,13 @@ fn mote(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u32)
     out.position = vec4f(clip.xy + glass, clip.z, clip.w);
     out.at = square;
     out.away = clip.w;
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, vec3f(0.0));
+    let reached = reached_at_eye();
     let direction = place / away;
     let at = (place.xz + water.corner + line.sun.xz / line.sun.y * depth) / 32.0;
     let bright = max(1.0 + layered(textureSampleLevel(caustic_picture, wave_sampler, at, 2.5), depth), 0.0);
     let sun = beam(reached) * bright * exp(-beam_takes() * depth) * min(phase(dot(direction, line.sun)), 5.0);
     let around = (beam(reached) + view.ambient) * exp(-depth_takes() * depth);
-    out.color = (sun * 0.5 + around * 0.5) * 0.5 * part * shown * exp(-water_takes() * away) * line.gain;
+    out.color = (sun * 0.5 + around * 0.5) * vec3f(0.28, 0.4, 0.4) * part * shown * exp(-water_takes() * away) * eye_gain(reached);
     return out;
 }
 

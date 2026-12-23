@@ -5,12 +5,14 @@ use astra_engine_client::prelude::*;
 use astra_engine_client::render::{COLOR_FORMAT, SCENE_WGSL, View, wgpu, wgsl};
 
 use crate::WaterLook;
+use crate::bottom::Bottom;
 use crate::shafts::{Shafts, ways};
+use crate::slopes::buffer_type;
 
 /// The most triangles that can lie on the glass of the camera. As in `under.wgsl`.
 const MOST: usize = 12;
 /// How many small and large things float around the camera. As in `motes.wgsl`.
-const MOTES: [u32; 2] = [4096, 1024];
+const MOTES: [u32; 2] = [8192, 1024];
 /// The distance between points of the grid at the camera. As in `select.rs`.
 const SPACING: f32 = 0.5;
 /// As in `layout.wgsl`.
@@ -58,7 +60,9 @@ impl Line {
         } else {
             0.0
         };
-        self.gain = gain(look, sun, self.rest).to_array();
+        let (gain, used) = gain(look, sun, self.rest);
+        self.gain = gain.to_array();
+        self.sun[3] = used;
         self
     }
 }
@@ -73,10 +77,12 @@ pub fn has_shafts(look: &WaterLook, sun: Vec3) -> bool {
 /// The picture is as bright as it should be for the land. Under water there is less light: some
 /// stays outside when the sun is low, and the water takes some, mostly red. Eyes and cameras
 /// get used to both, but not all the way.
-fn gain(look: &WaterLook, sun: &Sun, deep: f32) -> Vec3 {
+///
+/// The last number is how far the eye is used to it, from 0 to [`WaterLook::adapt`].
+fn gain(look: &WaterLook, sun: &Sun, deep: f32) -> (Vec3, f32) {
     const EYE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
     // How much of a change in colour an eye gets used to.
-    const COLOR: f32 = 0.22;
+    const COLOR: f32 = 0.6;
     let direction = sun.direction.normalize_or(Vec3::Y);
     let up = direction.y.max(0.0);
     let (color, ambient) = (Vec3::from(sun.color), Vec3::from(sun.ambient));
@@ -88,11 +94,12 @@ fn gain(look: &WaterLook, sun: &Sun, deep: f32) -> Vec3 {
     let land = color * up.max(0.7) + ambient;
     let less = here.dot(EYE) / land.dot(EYE).max(1e-6);
     // It begins at the surface, so nothing jumps when the eye dives.
-    let begun = (deep / 2.5).clamp(0.0, 1.0);
+    let begun = (deep / 1.5).clamp(0.0, 1.0);
     let part = look.adapt.clamp(0.0, 1.0) * begun * begun * (3.0 - 2.0 * begun);
     let bright = less.clamp(1e-4, 1.0).powf(-part).min(60.0);
     let turned = kept / kept.dot(EYE).max(1e-9);
-    bright * turned.max(Vec3::splat(1e-3)).map(|c| c.powf(-COLOR * part))
+    let color = turned.max(Vec3::splat(1e-3)).map(|c| c.powf(-COLOR * part));
+    (color * bright, part)
 }
 
 /// The water that is drawn around the camera.
@@ -301,6 +308,18 @@ impl Under {
                         3,
                         wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     ),
+                    entry(
+                        4,
+                        buffer_type(wgpu::BufferBindingType::Storage { read_only: true }),
+                    ),
+                    entry(
+                        5,
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Uint,
+                            view_dimension: wgpu::TextureViewDimension::D2Array,
+                            multisampled: false,
+                        },
+                    ),
                 ],
             });
         let [shade, air, read] = ae_gem_atmosphere_client::AIR_WGSL;
@@ -316,6 +335,7 @@ impl Under {
                 wgsl!("layers.wgsl"),
                 wgsl!("through.wgsl"),
                 wgsl!("deep.wgsl"),
+                wgsl!("sand.wgsl"),
                 wgsl!("under.wgsl"),
                 wgsl!("motes.wgsl"),
             ],
@@ -381,7 +401,7 @@ impl Under {
         &self,
         gpu: &Gpu,
         pass: &mut wgpu::RenderPass<'_>,
-        (depth, shafts): (&wgpu::TextureView, &Shafts),
+        (depth, shafts, bottom): (&wgpu::TextureView, &Shafts, &Bottom),
         line: &Line,
         motes: f32,
     ) {
@@ -407,6 +427,14 @@ impl Under {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::Sampler(&shafts.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: bottom.table.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&bottom.view),
                 },
             ],
         });

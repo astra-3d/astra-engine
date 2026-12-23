@@ -36,7 +36,7 @@ fn turned_aside(cosine: f32, narrow: f32) -> f32 {
 
 // How much light goes on in a direction, for the cosine to its old one. 1 on average.
 fn phase(cosine: f32) -> f32 {
-    return 0.42 * turned_aside(cosine, 0.76) + 0.58 * turned_aside(cosine, 0.25);
+    return 0.36 * turned_aside(cosine, 0.76) + 0.64 * turned_aside(cosine, 0.25);
 }
 
 // The sum over a way of light that gets less with the depth.
