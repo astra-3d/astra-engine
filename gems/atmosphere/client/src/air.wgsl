@@ -126,7 +126,10 @@ fn go_on(so_far: Light, direction: vec3f, start: f32, end: f32, reached: f32) ->
     // Light that was turned aside before comes from everywhere, so single clouds do not
     // matter to it, but a closed layer does.
     let around = 1.0 - air.overcast * 0.75 * (1.0 - reached);
-    let seen = molecules * air.tint;
+    // The tint is for the blue overhead. A long way through air takes the blue out of its
+    // light, and with the whole tint the horizon would be too bright, and green.
+    let near = dot(so_far.through, vec3f(1.0 / 3.0));
+    let seen = molecules * mix(min(air.tint, vec3f(1.7, 1.4, 1.6)), air.tint, near);
     let light = (seen * round + dust * forward) * sun_at(height, sun_up) * reached
         + (seen + dust) * again_at(height, sun_up) * around;
     let after = exp(-lost * (end - start));

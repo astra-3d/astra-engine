@@ -55,6 +55,20 @@ fn the_sky_is_blue_and_paler_at_the_horizon() {
 }
 
 #[test]
+fn the_horizon_is_not_green_by_day() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let from = Vec3::Y * 2.0;
+    for hour in [9.0, 11.0, 13.0, 15.0] {
+        let sun = sun_direction(hour, 45.0, 10.0);
+        let picture = take(&mut app(&gpu, from, from - Vec3::Z, sun), "horizon");
+        for y in 60..89 {
+            let color = row(&picture, y);
+            assert!(color.y - color.z < 3.0, "{hour} {y}: {color}");
+        }
+    }
+}
+
+#[test]
 fn the_sun_is_where_its_light_comes_from() {
     let Some(gpu) = Gpu::for_test() else { return };
     let from = Vec3::Y * 2.0;
