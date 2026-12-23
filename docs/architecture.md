@@ -433,6 +433,18 @@ The noise of rays was once visible as grain that boiled, also with a still camer
 
 What is missing: rain that falls, lightning, and clouds in reflections. What is transparent and in a cloud is drawn before or after all of it. The pattern repeats after 131 km.
 
+## Water
+
+`gems/water/shared` has the waves and the height of the water. Nothing draws them yet.
+
+- **A list of waves.** The sea is a sum of at most 96 waves out of 256 slots, from 1000 m down to 8 m. A slot has a fixed length, direction and speed; the wind only sets its height, from measured spectra (JONSWAP, and Donelan and Banner for directions). So a storm grows without a jump, and a server only has to send `Sea`.
+- **Whole numbers.** A wave fits a whole number of times into 65,536 m and into 3276.8 s. Places and moments are `u32` that wrap around, so the sea is as exact a million kilometres away as in the middle. Sine and cosine are our own, from sums and products, so that shaders can do the same.
+- **Heights.** Water also moves to the side, which makes crests sharp. `Waves::surface` searches for the point that has moved to a place, to within 0.5 mm. The movement is limited so that water never folds over itself.
+- **Time.** `Moment` comes from a clock that all regions share, never from ticks, which each region counts for itself.
+- **Short waves** are left to the drawing. At 10 m/s, waves below 8 m have 0.6% of the energy of the height, but 72% of the slopes, which are what light shows.
+
+`cargo bench -p ae-gem-water --bench ships` asks for 8 places for each of 200 ships. On an M4 on 2026-12-23 that took 0.55 ms at 10 m/s, with a 99th percentile of 0.59 ms, on one thread. A new wind takes about 0.03 ms.
+
 ## Picking
 
 `Picker` gives the ray through a pixel and the first entity on it. It uses the places that the last frame showed, tests the spheres of all instances and then the triangles of those that the ray meets. A test draws 124 boxes and compares every pixel with the picker. In the bench of the scene it takes 0.33 ms with 100,000 instances, which is fine for a few rays per frame. Rules on a server have no such question yet; they need a spatial index in `ae-world`.

@@ -265,6 +265,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-water"
+version = "0.0.0"
+dependencies = [
+ "astra-engine",
+]
+
+[[package]]
 name = "ae-platform"
 version = "0.0.0"
 dependencies = [

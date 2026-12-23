@@ -1,0 +1,19 @@
+[package]
+name = "ae-gem-water"
+description = "A gem with a sea: which waves the wind makes, and how high the water is at a place and a moment."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-engine.workspace = true
+
+[[bench]]
+name = "ships"
+harness = false
