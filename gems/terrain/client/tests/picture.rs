@@ -9,6 +9,28 @@ use astra_engine_client::render::{Picture, SceneGem};
 
 struct Hills;
 
+/// Small hills with snow on one side, as far pages show them only roughly.
+struct Snow;
+
+impl Ground for Snow {
+    fn height(&self, x: f64, z: f64) -> f32 {
+        Hills.height(x, z) + ((x / 9.0).sin() * (z / 11.0).sin() * 5.0) as f32
+    }
+
+    fn layers(&self, x: f64, z: f64) -> [f32; 8] {
+        let snow = f32::from(u8::from((x / 13.0).sin() * (z / 9.0).sin() > 0.3));
+        [1.0 - snow, 0.0, 0.0, snow, 0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+impl Source for Snow {
+    type Ground<'a> = Self;
+
+    fn ground(&self, _: [f64; 2], _: f64) -> Result<Self> {
+        Ok(Self)
+    }
+}
+
 impl Ground for Hills {
     fn height(&self, x: f64, z: f64) -> f32 {
         let wave = |v: f64, length: f64| (v / length).sin();
@@ -30,11 +52,15 @@ impl Source for Hills {
 }
 
 fn cook_at(folder: &Path, middle: Sector) -> Land {
+    cook_from(&Hills, folder, middle)
+}
+
+fn cook_from(source: &impl Source, folder: &Path, middle: Sector) -> Land {
     let area = Area {
         first: Sector::new(middle.x - 2, middle.z - 2),
         size: [5, 5],
     };
-    cook(&Hills, area, Scale::for_range(-100.0, 400.0), folder).unwrap()
+    cook(source, area, Scale::for_range(-100.0, 400.0), folder).unwrap()
 }
 
 fn app(gpu: &Gpu, land: Land, middle: Sector, from: Vec3, to: Vec3) -> App {
@@ -118,6 +144,41 @@ fn there_are_no_holes_from_the_first_page_on() {
         }
     }
     panic!("the land does not load");
+}
+
+#[test]
+fn nothing_jumps_when_pages_change_places() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let land = cook_from(&Snow, folder.path(), Sector::ORIGIN);
+    let from = Vec3::new(-900.0, 420.0, 900.0);
+    let to = from + Vec3::new(1.0, -0.2, -1.0);
+    let mut app = app(&gpu, land, Sector::ORIGIN, from, to);
+    let mut last = settled(&mut app);
+    let (mut worst, mut usual) = (0.0_f32, Vec::new());
+    for i in 1..300 {
+        let world = app.world_mut();
+        let mut cameras = world.query_filtered::<&mut Transform, With<Camera>>();
+        let step = Vec3::new(0.7, 0.0, -0.7) * 0.1 * i as f32;
+        cameras.single_mut(world).unwrap().translation = from + step;
+        let next = settled(&mut app);
+        // The largest change in a tile of 25 pixels.
+        for tile in 0..32 * 18 {
+            let [x, y] = [tile % 32, tile / 32].map(|n| n * 25);
+            let sum: u32 = (0..625)
+                .map(|n| [x + n % 25, y + n / 25])
+                .map(|[x, y]| u32::from(last.at(x, y)[1].abs_diff(next.at(x, y)[1])))
+                .sum();
+            let change = sum as f32 / 625.0;
+            worst = worst.max(change);
+            usual.push(change);
+        }
+        last = next;
+    }
+    usual.sort_by(f32::total_cmp);
+    let usual = usual[usual.len() * 99 / 100];
+    println!("jumps: {worst}, usual {usual}");
+    assert!(worst < 3.0, "{worst}");
 }
 
 #[test]

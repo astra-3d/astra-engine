@@ -16,6 +16,8 @@ struct Patch {
     morph: vec2f,
     slot: u32,
     quarter: u32,
+    next_slot: u32,
+    next_quarter: u32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -39,6 +41,28 @@ struct VertexOut {
     // In heights, from the corner of the page.
     @location(1) texel: vec2f,
     @location(2) @interpolate(flat) slot: u32,
+    // The same for the page of the next level, and how far this one has turned into it.
+    @location(3) next_texel: vec2f,
+    @location(4) @interpolate(flat) next_slot: u32,
+    @location(5) morph: f32,
+}
+
+// What the light and the colour of a place depend on.
+struct Ground {
+    slope: vec2f,
+    first: vec4f,
+    second: vec4f,
+}
+
+fn ground(texel: vec2f, slot: u32) -> Ground {
+    // The middle of a texel is on the place of a height.
+    let at = (texel + 0.5) / 129.0;
+    let at_weights = (texel * 0.5 + 0.5) / 65.0;
+    return Ground(
+        textureSampleLevel(normals, smooth_sampler, at, slot, 0.0).xy,
+        textureSampleLevel(weights_1, smooth_sampler, at_weights, slot, 0.0),
+        textureSampleLevel(weights_2, smooth_sampler, at_weights, slot, 0.0),
+    );
 }
 
 fn height(texel: vec2i, slot: u32) -> f32 {
@@ -71,19 +95,28 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) patch_index: u32) -> V
     out.position = view.view_projection * vec4f(out.place, 1.0);
     out.texel = vec2f(texel);
     out.slot = land.slot;
+    let next_corner = vec2f(vec2u(land.next_quarter & 1u, land.next_quarter >> 1u)) * f32(QUADS);
+    out.next_texel = next_corner + vec2f(texel) * 0.5;
+    out.next_slot = land.next_slot;
+    out.morph = morph;
     return out;
 }
 
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4f {
-    // The middle of a texel is on the place of a height.
-    let at = (in.texel + 0.5) / 129.0;
-    let slope = textureSampleLevel(normals, smooth_sampler, at, in.slot, 0.0).xy;
+    var here = ground(in.texel, in.slot);
+    // Light and colours go over with the shape, or they would jump when pages change places.
+    if in.morph > 0.0 {
+        let next = ground(in.next_texel, in.next_slot);
+        here.slope = mix(here.slope, next.slope, in.morph);
+        here.first = mix(here.first, next.first, in.morph);
+        here.second = mix(here.second, next.second, in.morph);
+    }
+    let slope = here.slope;
     let normal = normalize(vec3f(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y));
 
-    let at_weights = (in.texel * 0.5 + 0.5) / 65.0;
-    let first = textureSampleLevel(weights_1, smooth_sampler, at_weights, in.slot, 0.0);
-    let second = textureSampleLevel(weights_2, smooth_sampler, at_weights, in.slot, 0.0);
+    let first = here.first;
+    let second = here.second;
     var color = vec3f(0.0);
     for (var i = 0; i < 4; i++) {
         color += first[i] * terrain.colors[i].rgb + second[i] * terrain.colors[i + 4].rgb;

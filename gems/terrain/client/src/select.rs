@@ -103,6 +103,10 @@ pub struct Patch {
     pub slot: u32,
     /// Which quarter: 1 is the right half, and 2 is the lower.
     pub quarter: u32,
+    /// The page of the next level, whose light and layers this one turns into.
+    pub next_slot: u32,
+    /// Which quarter of that one this page is.
+    pub next_quarter: u32,
 }
 
 /// Lists what is drawn, the nearest first. Where a page is missing, the one above stays.
@@ -125,7 +129,8 @@ pub fn select(
         if eye.distance(root) < range(root.level)
             && let Some(page) = loaded(root)
         {
-            select.page(root, page, page.range[0]);
+            // The last level has nothing to turn into.
+            select.page(root, page, page.range[0], [page.slot, 0]);
         }
     }
     let near = |patch: &Patch| {
@@ -145,7 +150,7 @@ struct Select<'a, F> {
 }
 
 impl<F: Fn(PageId) -> Option<Loaded>> Select<'_, F> {
-    fn page(&mut self, id: PageId, page: Loaded, bottom: f32) {
+    fn page(&mut self, id: PageId, page: Loaded, bottom: f32, next: [u32; 2]) {
         let Position { sector, local } = self.eye.position;
         let from_sector = id.corner_from(sector);
         let corner = from_sector - local;
@@ -163,7 +168,7 @@ impl<F: Fn(PageId) -> Option<Loaded>> Select<'_, F> {
             let child = children.map(|children| children[quarter as usize]);
             let child = child.filter(|&id| self.eye.distance(id) < range(id.level));
             if let Some((id, child)) = child.and_then(|id| Some((id, (self.loaded)(id)?))) {
-                self.page(id, child, bottom);
+                self.page(id, child, bottom, [page.slot, quarter]);
                 continue;
             }
             // The last level has nothing to turn into.
@@ -182,6 +187,8 @@ impl<F: Fn(PageId) -> Option<Loaded>> Select<'_, F> {
                 morph,
                 slot: page.slot,
                 quarter,
+                next_slot: next[0],
+                next_quarter: next[1],
             });
         }
     }
