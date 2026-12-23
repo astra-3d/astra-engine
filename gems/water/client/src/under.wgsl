@@ -1,4 +1,4 @@
-// The picture of an eye that is under water, or half under it. Needs `through.wgsl`.
+// The picture of an eye that is under water, or half under it. Needs `deep.wgsl` and `sand.wgsl`.
 //
 // Two draws: the first takes light away, the second adds the light of the water. The line where
 // the water cuts the picture comes from the very triangles that were drawn there.
@@ -6,14 +6,32 @@
 struct Line {
     // How many triangles there are. If none, all of the picture is under water.
     count: u32,
-    // How deep the eye is under the water at rest around it.
+    // How deep the eye is under the water around it, and under the water at rest.
     depth: f32,
-    padding: vec2f,
+    rest: f32,
+    // The height of the eye in the world.
+    height: f32,
+    // How much more an eye under water sees, once it is used to the dark.
+    gain: vec3f,
+    // The way to the sun and two ways across it, as in `shafts.wgsl`.
+    shafts: f32,
+    sun: vec3f,
+    // How far it is used to that.
+    used: f32,
+    first: vec3f,
+    second: vec3f,
     triangles: array<vec4f, 36>,
 }
 
 @group(2) @binding(0) var scene_depth: texture_depth_2d;
 @group(2) @binding(1) var<uniform> line: Line;
+@group(2) @binding(2) var shaft_table: texture_3d<f32>;
+@group(2) @binding(3) var shaft_sampler: sampler;
+
+// As in `shafts.wgsl`.
+const SHAFT_TILTS = 48.0;
+const SHAFT_SLICES = 24.0;
+const SHAFTS_FAR = 40.0;
 
 struct Out {
     @builtin(position) position: vec4f,
@@ -51,6 +69,19 @@ fn how_deep(place: vec3f) -> f32 {
     return deep;
 }
 
+// How much more the eye sees, also under a cloud. `reached` is the part of the sun at the eye.
+fn eye_gain(reached: f32) -> vec3f {
+    let weights = vec3f(0.2126, 0.7152, 0.0722);
+    let sun = dot(view.sun_color, weights) * max(view.sun_direction.y, 0.0);
+    let sky = dot(view.ambient, weights);
+    let less = (sun * reached + sky) / max(sun + sky, 1e-6);
+    return line.gain * pow(max(less, 0.01), -0.6 * line.used);
+}
+
+fn reached_at_eye() -> f32 {
+    return sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, vec3f(0.0));
+}
+
 struct Way {
     // The part of the pixel that is under water, and the dark edge of the water on the glass.
     under: f32,
@@ -77,6 +108,42 @@ fn way_of(in: Out) -> Way {
     );
 }
 
+// The light that waves have gathered on the ground, for a pixel this wide and long. Where texels
+// are larger than pixels, a smooth curve goes through 16 of them.
+fn pattern_on(place: vec3f, depth: f32, along: vec2f, across: vec2f) -> f32 {
+    let size = f32(textureDimensions(caustic_picture).x);
+    let at = (place.xz + water.corner + line.sun.xz / line.sun.y * depth) / 32.0;
+    let texels = size / 32.0 * max(length(along), length(across));
+    // The sun is not a point, and small waves blur what is far below them.
+    let blurred = max(0.01 * depth * size / 32.0, 1.0);
+    var found = vec4f(0.0);
+    if texels > 0.5 || blurred > 1.0 {
+        let least = blurred / (size / 32.0);
+        let grow_along = max(least / max(length(along), 1e-6), 1.0);
+        let grow_across = max(least / max(length(across), 1e-6), 1.0);
+        found = textureSampleGrad(caustic_picture, wave_sampler, at, along * grow_along / 32.0, across * grow_across / 32.0);
+    }
+    if texels < 1.0 && blurred < 2.0 {
+        let texel = at * size - 0.5;
+        let corner = floor(texel);
+        let f = texel - corner;
+        let g = 1.0 - f;
+        let w0 = g * g * g / 6.0;
+        let w1 = (4.0 - 3.0 * f * f * (2.0 - f)) / 6.0;
+        let w3 = f * f * f / 6.0;
+        let low = w0 + w1;
+        let high = 1.0 - low;
+        let start = (corner - 0.5 + w1 / low) / size;
+        let end = (corner + 1.5 + w3 / high) / size;
+        let smooth_one = low.y * (low.x * textureSampleLevel(caustic_picture, wave_sampler, start, 0.0)
+            + high.x * textureSampleLevel(caustic_picture, wave_sampler, vec2f(end.x, start.y), 0.0))
+            + high.y * (low.x * textureSampleLevel(caustic_picture, wave_sampler, vec2f(start.x, end.y), 0.0)
+            + high.x * textureSampleLevel(caustic_picture, wave_sampler, end, 0.0));
+        found = mix(smooth_one, found, max(smoothstep(0.5, 1.0, texels), blurred - 1.0));
+    }
+    return max(1.0 + layered(found, depth) * water.caustics, 0.0);
+}
+
 @fragment
 fn take(in: Out) -> @location(0) vec4f {
     let way = way_of(in);
@@ -84,14 +151,42 @@ fn take(in: Out) -> @location(0) vec4f {
         discard;
     }
     let place = way.direction * way.long;
-    let below = line.depth - place.y;
-    var kept = exp(-water.absorb * way.long);
+    let below = line.rest - place.y;
+    var kept = exp(-water_takes() * way.long);
+    let normal = cross(dpdx(place), dpdy(place));
     // The ground and things in the water have less light, and the pattern of the waves.
-    if below > 0.05 && way.long < 200.0 {
+    let in_water = line.depth - place.y;
+    if in_water > 0.05 && way.long < 200.0 {
         let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, place);
-        kept *= wet(vec3f(1.0), place, below, reached);
+        // As on level ground, where a pixel is long. That does not jump at the edges of things.
+        let wide = way.long * water.pixel;
+        let ahead = normalize(way.direction.xz + vec2f(1e-6, 0.0));
+        let long = wide / max(abs(way.direction.y), 0.05);
+        let bright = pattern_on(place, max(below, 0.0), ahead * long, across_of(ahead) * wide);
+        var light = light_at(below, reached, bright);
+        if water.sand > 0.0 && way.long < 60.0 {
+            let up = normal / max(length(normal), 1e-12);
+            let sun = bright * dot(view.sun_color, vec3f(0.33)) * reached * max(view.sun_direction.y, 0.0);
+            let part = sun / max(sun + dot(view.ambient, vec3f(0.33)), 1e-5);
+            light *= sand_shade(place, up * sign(up.y), ahead, vec2f(long, wide), line.sun, part);
+        }
+        kept *= mix(vec3f(1.0), light, smoothstep(0.05, 0.3, in_water));
     }
-    return vec4f(mix(vec3f(1.0), kept, way.under) * (1.0 - 0.45 * way.edge), 1.0);
+    return vec4f(mix(vec3f(1.0), kept * eye_gain(reached_at_eye()), way.under) * (1.0 - 0.45 * way.edge), 1.0);
+}
+
+// What shafts add to the even light of the sun along a way, or take from it.
+fn shafts_along(direction: vec3f, long: f32) -> vec3f {
+    let cosine = clamp(dot(direction, line.sun), -1.0, 1.0);
+    let turn = atan2(dot(direction, line.second), dot(direction, line.first)) / TURN;
+    // The inverse of `tilt`.
+    let part = acos(cosine) / PI;
+    let from_sun = 0.5 - sin(asin(clamp(1.0 - 2.0 * part, -1.0, 1.0)) / 3.0);
+    let far = sqrt(min(long / SHAFTS_FAR, 1.0)) * SHAFT_SLICES;
+    let angles = f32(textureDimensions(shaft_table).x);
+    let at = vec3f(turn + 0.5 / angles, (from_sun * (SHAFT_TILTS - 1.0) + 0.5) / SHAFT_TILTS, (far - 0.5) / SHAFT_SLICES);
+    let near = min(far * far, 1.0);
+    return textureSampleLevel(shaft_table, shaft_sampler, at, 0.0).rgb * near;
 }
 
 @fragment
@@ -100,30 +195,15 @@ fn give(in: Out) -> @location(0) vec4f {
     if way.under <= 0.0 {
         discard;
     }
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, vec3f(0.0));
-    let up = way.direction.y > 0.0;
-    let long = select(way.long, min(way.long, max(line.depth, 0.0) / max(way.direction.y, 1e-3)), up);
-    var shine = glow_along(way.direction, max(line.depth, 0.0), long, reached);
-
-    // Shafts of light: the pattern of the waves, seen from the side.
-    if water.shafts > 0.0 && view.sun_direction.y > 0.05 {
-        var bright = 0.0;
-        var all = 1e-3;
-        for (var i = 0; i < 16; i++) {
-            let at = (f32(i) + 0.5) / 16.0;
-            let far = 0.4 + 22.0 * at * at;
-            let place = way.direction * far;
-            // The last step fades out, so that things in the water cut no edge into it.
-            let weight = at * smoothstep(0.0, 1.0 + 0.2 * far, long - far);
-            let depth = line.depth - place.y;
-            // Blurred more where steps are longer.
-            bright += (caustic_like(place.xz, depth, 0.03 + 0.12 * at, clamp(depth, 3.0, 11.0)) - 1.0) * weight;
-            all += weight;
-        }
-        let to_sun = max(dot(way.direction, sun_in_water()), 0.0);
-        let strength = water.shafts * reached * smoothstep(0.05, 0.3, view.sun_direction.y);
-        let less = exp(-0.08 * max(line.depth, 0.0));
-        shine *= max(1.0 + bright / all * strength * less * (0.6 + 1.4 * to_sun * to_sun), 0.35);
+    let reached = reached_at_eye();
+    let depth = max(line.rest, 0.0);
+    // To the surface at most, also where the picture has nothing.
+    let surface = max(line.depth, 0.0) + 2.0 / water.high;
+    let long = select(way.long, min(way.long, surface / max(way.direction.y, 1e-3)), way.direction.y > 0.0);
+    var shine = light_along(way.direction, depth, long, reached);
+    if line.shafts > 0.0 {
+        let once = beam(reached) * phase(dot(way.direction, line.sun)) * 0.5;
+        shine += water.glow * water_takes() * once * shafts_along(way.direction, long);
     }
-    return vec4f(shine * way.under, 0.0);
+    return vec4f(max(shine, vec3f(0.0)) * eye_gain(reached) * way.under, 0.0);
 }

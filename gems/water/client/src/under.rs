@@ -4,8 +4,16 @@ use ae_gem_water::{Bed, Moment, Waves, held};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{COLOR_FORMAT, SCENE_WGSL, View, wgpu, wgsl};
 
+use crate::WaterLook;
+use crate::bottom::Bottom;
+use crate::sand;
+use crate::shafts::{Shafts, ways};
+use crate::slopes::buffer_type;
+
 /// The most triangles that can lie on the glass of the camera. As in `under.wgsl`.
 const MOST: usize = 12;
+/// How many small and large things float around the camera. As in `motes.wgsl`.
+const MOTES: [u32; 2] = [8192, 1024];
 /// The distance between points of the grid at the camera. As in `select.rs`.
 const SPACING: f32 = 0.5;
 /// As in `layout.wgsl`.
@@ -17,8 +25,82 @@ const BEAT: f64 = 8.192;
 pub struct Line {
     count: u32,
     depth: f32,
-    padding: [f32; 2],
+    pub rest: f32,
+    height: f32,
+    gain: [f32; 3],
+    shafts: f32,
+    sun: [f32; 4],
+    across: [[f32; 4]; 2],
     triangles: [[f32; 4]; MOST * 3],
+}
+
+impl Line {
+    /// Without triangles, for an eye `deep` metres under the water at rest.
+    fn new(deep: f32, eye: Position) -> Self {
+        Self {
+            count: 0,
+            depth: deep,
+            rest: deep,
+            height: eye.local.y,
+            gain: [1.0; 3],
+            shafts: 0.0,
+            sun: [0.0; 4],
+            across: [[0.0; 4]; 2],
+            triangles: [[0.0; 4]; MOST * 3],
+        }
+    }
+
+    /// Adds what the light of the sun needs.
+    pub fn lit(mut self, look: &WaterLook, sun: &Sun) -> Self {
+        let direction = sun.direction.normalize_or(Vec3::Y);
+        let [way, first, second] = ways(direction);
+        self.sun = way.extend(0.0).to_array();
+        self.across = [first, second].map(|way| way.extend(0.0).to_array());
+        self.shafts = if has_shafts(look, direction) {
+            look.shafts
+        } else {
+            0.0
+        };
+        let (gain, used) = gain(look, sun, self.rest);
+        self.gain = gain.to_array();
+        self.sun[3] = used;
+        self
+    }
+}
+
+/// Whether there are any shafts of light.
+pub fn has_shafts(look: &WaterLook, sun: Vec3) -> bool {
+    look.shafts > 0.0 && sun.y > 0.0
+}
+
+/// How much more an eye sees that has been `deep` metres under water for a while.
+///
+/// The picture is as bright as it should be for the land. Under water there is less light: some
+/// stays outside when the sun is low, and the water takes some, mostly red. Eyes and cameras
+/// get used to both, but not all the way.
+///
+/// The last number is how far the eye is used to it, from 0 to [`WaterLook::adapt`].
+fn gain(look: &WaterLook, sun: &Sun, deep: f32) -> (Vec3, f32) {
+    const EYE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+    // How much of a change in colour an eye gets used to.
+    const COLOR: f32 = 0.6;
+    let direction = sun.direction.normalize_or(Vec3::Y);
+    let up = direction.y.max(0.0);
+    let (color, ambient) = (Vec3::from(sun.color), Vec3::from(sun.ambient));
+    // As in `mirrored` in `layout.wgsl`.
+    let inside = 1.0 - (0.02 + 0.98 * (1.0 - up).powi(5));
+    let kept = Vec3::from(look.absorb) * 1.15 + Vec3::from(look.scatter) * 0.06;
+    let kept = (kept * -deep.max(0.0)).exp();
+    let here = (color * (up * inside) + ambient * 0.93) * kept;
+    let land = color * up.max(0.7) + ambient;
+    let less = here.dot(EYE) / land.dot(EYE).max(1e-6);
+    // It begins at the surface, so nothing jumps when the eye dives.
+    let begun = (deep / 1.5).clamp(0.0, 1.0);
+    let part = look.adapt.clamp(0.0, 1.0) * begun * begun * (3.0 - 2.0 * begun);
+    let bright = less.clamp(1e-4, 1.0).powf(-part).min(60.0);
+    let turned = kept / kept.dot(EYE).max(1e-9);
+    let color = turned.max(Vec3::splat(1e-3)).map(|c| c.powf(-COLOR * part));
+    (color * bright, part)
 }
 
 /// The water that is drawn around the camera.
@@ -39,12 +121,7 @@ impl Near {
         let corners = [Vec3::ZERO, rays.across, rays.down, rays.across + rays.down]
             .map(|way| (rays.corner + way) * rays.near);
         let reach = corners.iter().map(|c| c.length()).fold(0.0, f32::max);
-        let mut line = Line {
-            count: 0,
-            depth: waves.level() - eye.local.y,
-            padding: [0.0; 2],
-            triangles: [[0.0; 4]; MOST * 3],
-        };
+        let mut line = Line::new(waves.level() - eye.local.y, eye);
         let highest = waves.significant_height() * 1.6 + 0.5;
         let calm = Self {
             wet: line.depth > 0.0,
@@ -118,12 +195,7 @@ impl Near {
         let corners = [Vec3::ZERO, rays.across, rays.down, rays.across + rays.down]
             .map(|way| (rays.corner + way) * rays.near);
         let reach = corners.iter().map(|c| c.length()).fold(0.0, f32::max) * 1.5;
-        let mut line = Line {
-            count: 0,
-            depth: deep,
-            padding: [0.0; 2],
-            triangles: [[0.0; 4]; MOST * 3],
-        };
+        let mut line = Line::new(deep, view.position());
         if deep.abs() <= reach {
             line.count = 1;
             let places = [[-50.0, -50.0], [-50.0, 100.0], [100.0, -50.0]];
@@ -194,6 +266,8 @@ pub struct Under {
     layout: wgpu::BindGroupLayout,
     take: wgpu::RenderPipeline,
     give: wgpu::RenderPipeline,
+    motes: wgpu::RenderPipeline,
+    chances: wgpu::TextureView,
 }
 
 impl Under {
@@ -206,7 +280,7 @@ impl Under {
         });
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty,
             count: None,
         };
@@ -224,6 +298,38 @@ impl Under {
                             min_binding_size: None,
                         },
                     ),
+                    entry(
+                        2,
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D3,
+                            multisampled: false,
+                        },
+                    ),
+                    entry(
+                        3,
+                        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ),
+                    entry(
+                        4,
+                        buffer_type(wgpu::BufferBindingType::Storage { read_only: true }),
+                    ),
+                    entry(
+                        5,
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Uint,
+                            view_dimension: wgpu::TextureViewDimension::D2Array,
+                            multisampled: false,
+                        },
+                    ),
+                    entry(
+                        6,
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                    ),
                 ],
             });
         let [shade, air, read] = ae_gem_atmosphere_client::AIR_WGSL;
@@ -236,8 +342,12 @@ impl Under {
                 SCENE_WGSL,
                 wgsl!("layout.wgsl"),
                 wgsl!("common.wgsl"),
+                wgsl!("layers.wgsl"),
                 wgsl!("through.wgsl"),
+                wgsl!("deep.wgsl"),
+                wgsl!("sand.wgsl"),
                 wgsl!("under.wgsl"),
+                wgsl!("motes.wgsl"),
             ],
         );
         let pipeline_layout = gpu
@@ -247,7 +357,7 @@ impl Under {
                 bind_group_layouts: &[Some(groups[0]), Some(groups[1]), Some(&layout)],
                 immediate_size: 0,
             });
-        let pipeline = |entry, source, target| {
+        let pipeline = |vertex, entry, source, target| {
             let color = wgpu::BlendComponent {
                 src_factor: source,
                 dst_factor: target,
@@ -265,7 +375,7 @@ impl Under {
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &module,
-                        entry_point: Some("vertex"),
+                        entry_point: Some(vertex),
                         compilation_options: Default::default(),
                         buffers: &[],
                     },
@@ -289,9 +399,11 @@ impl Under {
         use wgpu::BlendFactor::{One, Src, Zero};
         Self {
             uniform,
-            take: pipeline("take", Zero, Src),
-            give: pipeline("give", One, One),
+            take: pipeline("vertex", "take", Zero, Src),
+            give: pipeline("vertex", "give", One, One),
+            motes: pipeline("mote", "mote_light", One, One),
             layout,
+            chances: sand::picture(gpu),
         }
     }
 
@@ -300,8 +412,9 @@ impl Under {
         &self,
         gpu: &Gpu,
         pass: &mut wgpu::RenderPass<'_>,
-        depth: &wgpu::TextureView,
+        (depth, shafts, bottom): (&wgpu::TextureView, &Shafts, &Bottom),
         line: &Line,
+        motes: f32,
     ) {
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(line));
@@ -318,12 +431,39 @@ impl Under {
                     binding: 1,
                     resource: self.uniform.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&shafts.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&shafts.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: bottom.table.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&bottom.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&self.chances),
+                },
             ],
         });
         pass.set_bind_group(2, &group, &[]);
         for pipeline in [&self.take, &self.give] {
             pass.set_pipeline(pipeline);
             pass.draw(0..3, 0..1);
+        }
+        let [small, large] = MOTES.map(|many| (many as f32 * motes.clamp(0.0, 1.0)) as u32);
+        pass.set_pipeline(&self.motes);
+        for many in [0..small, MOTES[0]..MOTES[0] + large] {
+            if !many.is_empty() {
+                pass.draw(0..6, many);
+            }
         }
     }
 }
