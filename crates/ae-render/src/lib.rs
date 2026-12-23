@@ -33,6 +33,6 @@ pub use schedule::{RenderSet, RenderStartup, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};
 pub use shader::Wgsl;
 pub use surface::{Frame, WindowSurface};
-pub use tone::{Look, TONE_PASS, Tone};
+pub use tone::{Edges, Look, TONE_PASS, Tone};
 pub use view::{Camera, Rays, Sun, View};
 pub use wgpu;

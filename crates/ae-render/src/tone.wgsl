@@ -46,15 +46,39 @@ fn noise(pixel: vec2f) -> f32 {
     return fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
 }
 
-@fragment
-fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
+struct Shown {
+    // Linear, and multiplied by how much is covered.
+    color: vec4f,
+    // From 0 to 1, in even steps for the eye.
+    brightness: f32,
+}
+
+fn show(position: vec4f) -> Shown {
     let texel = textureLoad(colors, vec2i(position.xy), 0);
     let light = max(texel.rgb * look.exposure, vec3f(0.0));
     if look.is_plain != 0u {
-        return vec4f(light, texel.a);
+        return Shown(vec4f(light, texel.a), 0.0);
     }
     // Less than one step of the screen, so that skies have no visible bands.
     let grain = (noise(position.xy) - 0.5) / 255.0;
-    let shown = encode(saturate(neutral(light))) + grain;
-    return vec4f(decode(saturate(shown)) * texel.a, texel.a);
+    let shown = encode(saturate(neutral(light)));
+    let brightness = dot(shown, vec3f(0.299, 0.587, 0.114)) * texel.a;
+    return Shown(vec4f(decode(saturate(shown + grain)) * texel.a, texel.a), brightness);
+}
+
+@fragment
+fn to_screen(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    return show(position).color;
+}
+
+struct Stored {
+    @location(0) color: vec4f,
+    @location(1) brightness: f32,
+}
+
+// For the shader that smooths the edges.
+@fragment
+fn to_textures(@builtin(position) position: vec4f) -> Stored {
+    let shown = show(position);
+    return Stored(shown.color, shown.brightness);
 }
