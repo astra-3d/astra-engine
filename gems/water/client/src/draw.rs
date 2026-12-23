@@ -10,7 +10,7 @@ use astra_engine_client::render::{
     TONE_PASS, TextureDescription, View, wgpu, wgsl,
 };
 
-use crate::caustics::Caustics;
+use crate::caustics::{Caustics, Need};
 use crate::dry::Dry;
 use crate::foam::{self, Foam};
 use crate::select::{QUADS, Reach, Square, select};
@@ -119,11 +119,15 @@ pub fn start(
     let computing = drawing.clone();
     graph.add(
         Pass::new(WAVES_PASS)
+            .reads(depth)
+            .after(OPAQUE_PASS)
+            .after("terrain")
             .before(WATER_PASS)
             .always()
             .run(move |world, cx| {
+                let depth = cx.view(depth).clone();
                 let mut drawing = computing.lock().expect("no panic while held");
-                drawing.compute(world, cx);
+                drawing.compute(world, cx, &depth);
             }),
     );
     let copied = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -421,7 +425,7 @@ impl Drawing {
         write(&self.squares, bytemuck::cast_slice(&self.list));
     }
 
-    fn compute(&mut self, world: &World, cx: &mut PassContext<'_>) {
+    fn compute(&mut self, world: &World, cx: &mut PassContext<'_>, depth: &wgpu::TextureView) {
         let Some(view) = View::of_frame(world, cx.size) else {
             return;
         };
@@ -448,7 +452,19 @@ impl Drawing {
         let points = self.list.len() as u32 * (QUADS + 1).pow(2);
         pass.dispatch_workgroups(points.div_ceil(64), 1, 1);
         drop(pass);
-        self.caustics.run(cx.gpu, cx.encoder, wind);
+        let look = world.resource::<WaterLook>();
+        let need = if Near::of(&view, world.resource::<Waves>(), moment).wet {
+            Need::Yes
+        } else if look.see_through && look.caustics > 0.0 {
+            Need::IfSeen {
+                depth,
+                water: &self.uniform,
+                size: cx.size,
+            }
+        } else {
+            Need::No
+        };
+        self.caustics.run(cx.gpu, cx.encoder, wind, need);
     }
 
     fn run(

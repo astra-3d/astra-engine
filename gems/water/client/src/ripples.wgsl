@@ -1,6 +1,6 @@
 // Computes the slopes of waves shorter than 8 m for a square of 32 m, which repeats.
 //
-// Every frame gives each wave its height and its turn, and a Fourier transform adds them all
+// The wind gives each wave its height. Every frame gives it its turn, and a Fourier transform adds them all
 // up: first along the rows, then along the columns. One complex number holds both slopes.
 // `sea.rs` in the shared crate explains the formulas of the wind.
 
@@ -30,6 +30,8 @@ const LOOP = 3276.8;
 @group(0) @binding(1) var<storage, read> chance: array<vec2f>;
 @group(0) @binding(2) var<storage, read_write> between: array<vec2f>;
 @group(0) @binding(3) var slopes: texture_storage_2d<rgba16float, write>;
+// The slopes of the two waves of each place before they turn, one after the other.
+@group(0) @binding(4) var<storage, read_write> waves: array<vec4f>;
 
 var<workgroup> line: array<vec2f, 256>;
 
@@ -74,31 +76,51 @@ fn share(narrow: f32, direction: vec2f) -> f32 {
     return narrow / (2.0 * tanh(narrow * PI)) * far * far;
 }
 
-// Both slopes of a wave now: along the wind as the real part, across it as the imaginary one.
-fn wave_now(place: vec2u) -> vec2f {
+// How often a wave turns in the time that all repeat after.
+fn turns_of(size: f32) -> u32 {
+    return u32(round(sqrt(GRAVITY * TURN / size) * LOOP / TURN));
+}
+
+// What does not change until the wind does. The slope along the wind is the real part, and that
+// across it the imaginary one.
+@compute @workgroup_size(8, 8)
+fn follow_wind(@builtin(global_invocation_id) id: vec3u) {
+    let place = id.xy;
+    let index = place.y * SIZE + place.x;
     let often = signed(place);
     let far = length(often);
     let size = WIDE / max(far, 0.001);
     if size > LONGEST || size < SHORTEST {
-        return vec2f(0.0);
+        waves[index] = vec4f(0.0);
+        return;
     }
     let number = TURN / size;
     let frequency = sqrt(GRAVITY * number);
-    let turns = u32(round(frequency * LOOP / TURN)) * ripples.moment;
-    let angle = f32(turns >> 8u) / 16777216.0 * TURN;
-    let turned = vec2f(cos(angle), -sin(angle));
     let direction = often / far;
     let close = narrow(frequency);
     let part = smoothstep(SHORTEST, SHORTEST * 2.0, size);
     // Half for each of the two waves, and half for each of the two numbers.
     let high = sqrt(energy(number, frequency) * 0.25) * part;
     let there = (vec2u(SIZE) - place) % SIZE;
-    let mine = chance[place.y * SIZE + place.x] * sqrt(share(close, direction));
+    let mine = chance[index] * sqrt(share(close, direction));
     let other = chance[there.y * SIZE + there.x] * sqrt(share(close, -direction));
-    let height = high * (times(mine, turned) + times(vec2f(other.x, -other.y), vec2f(turned.x, -turned.y)));
     let along = dot(direction, ripples.wind) * number;
     let across = (direction.y * ripples.wind.x - direction.x * ripples.wind.y) * number;
-    return times(height, vec2f(-across, along));
+    let slope = high * vec2f(-across, along);
+    waves[index] = vec4f(times(mine, slope), times(vec2f(other.x, -other.y), slope));
+}
+
+// Both slopes of a wave now.
+fn wave_now(place: vec2u) -> vec2f {
+    let far = length(signed(place));
+    if far * LONGEST < WIDE || far * SHORTEST > WIDE {
+        return vec2f(0.0);
+    }
+    let turns = turns_of(WIDE / far) * ripples.moment;
+    let angle = f32(turns >> 8u) / 16777216.0 * TURN;
+    let turned = vec2f(cos(angle), -sin(angle));
+    let both = waves[place.y * SIZE + place.x];
+    return times(both.xy, turned) + times(both.zw, vec2f(turned.x, -turned.y));
 }
 
 // The order in which the transform wants its input: the four pairs of bits turned around.

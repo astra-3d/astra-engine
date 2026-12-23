@@ -1,5 +1,7 @@
 //! Computes pictures of the slopes of waves, which the light needs.
 
+use std::cell::Cell;
+
 use ae_gem_water::{ACTIVE, Moment, SHORT, Sea, Waves};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{wgpu, wgsl};
@@ -167,18 +169,29 @@ impl Smaller {
     pub fn new(gpu: &Gpu, texture: &wgpu::Texture) -> Self {
         let module = gpu.shader("smaller", &[wgsl!("smaller.wgsl")]);
         let pipeline = compute(gpu, &module, None, "halve");
-        let steps = (1..texture.mip_level_count())
+        let levels = texture.mip_level_count();
+        let steps = (1..levels)
+            .step_by(4)
             .map(|number| {
-                let views = [level(texture, number - 1), level(texture, number)];
-                let entries = [0, 1].map(|i| wgpu::BindGroupEntry {
-                    binding: i as u32,
-                    resource: wgpu::BindingResource::TextureView(&views[i]),
+                let views = [0, 1, 2, 3, 4].map(|i| {
+                    if number + i <= levels {
+                        return level(texture, number + i - 1);
+                    }
+                    let unused = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("no level"),
+                        size: Default::default(),
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: FORMAT,
+                        usage: wgpu::TextureUsages::STORAGE_BINDING,
+                        view_formats: &[],
+                        texture_binding_view_dimension: None,
+                    });
+                    unused.create_view(&Default::default())
                 });
-                let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("smaller"),
-                    layout: &pipeline.get_bind_group_layout(0),
-                    entries: &entries,
-                });
+                let resources = views.each_ref().map(wgpu::BindingResource::TextureView);
+                let group = group(gpu, &pipeline.get_bind_group_layout(0), &resources);
                 (group, (texture.width() >> number).div_ceil(8))
             })
             .collect();
@@ -190,6 +203,25 @@ impl Smaller {
         for (group, count) in &self.steps {
             pass.set_bind_group(0, group, &[]);
             pass.dispatch_workgroups(*count, *count, 1);
+        }
+    }
+
+    /// The arguments of the steps, for [`Self::run_indirect`].
+    pub fn arguments(&self) -> impl Iterator<Item = [u32; 3]> + '_ {
+        self.steps.iter().map(|(_, count)| [*count, *count, 1])
+    }
+
+    /// Reads from `arguments` how much there is to do, from the byte `first` on.
+    pub fn run_indirect(
+        &self,
+        pass: &mut wgpu::ComputePass<'_>,
+        arguments: &wgpu::Buffer,
+        first: u64,
+    ) {
+        pass.set_pipeline(&self.pipeline);
+        for (i, (group, _)) in (0..).zip(&self.steps) {
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups_indirect(arguments, first + i * 12);
         }
     }
 }
@@ -317,6 +349,9 @@ pub struct Ripples {
     pub view: wgpu::TextureView,
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
+    /// The wind of the waves that are in the buffer.
+    known: Cell<Option<[f32; 4]>>,
+    follow_wind: wgpu::ComputePipeline,
     rows: wgpu::ComputePipeline,
     columns: wgpu::ComputePipeline,
     smaller: Smaller,
@@ -369,11 +404,18 @@ impl Ripples {
         gpu.queue
             .write_buffer(&chance, 0, bytemuck::cast_slice(&numbers));
         let between = buffer("ripples in rows", count * 8, Usage::STORAGE);
+        let waves = buffer("ripples of the wind", count * 16, Usage::STORAGE);
         let uniform_type = buffer_type(wgpu::BufferBindingType::Uniform);
         let storage = |read_only| buffer_type(wgpu::BufferBindingType::Storage { read_only });
         let layout = layout(
             gpu,
-            &[uniform_type, storage(true), storage(false), written()],
+            &[
+                uniform_type,
+                storage(true),
+                storage(false),
+                written(),
+                storage(false),
+            ],
         );
         let first = level(&texture, 0);
         let group = group(
@@ -384,15 +426,18 @@ impl Ripples {
                 chance.as_entire_binding(),
                 between.as_entire_binding(),
                 wgpu::BindingResource::TextureView(&first),
+                waves.as_entire_binding(),
             ],
         );
         let module = gpu.shader("ripples", &[wgsl!("ripples.wgsl")]);
-        let [rows, columns] =
-            ["rows", "columns"].map(|entry| compute(gpu, &module, Some(&layout), entry));
+        let [follow_wind, rows, columns] = ["follow_wind", "rows", "columns"]
+            .map(|entry| compute(gpu, &module, Some(&layout), entry));
         Self {
             view: texture.create_view(&Default::default()),
             uniform,
             group,
+            known: Cell::new(None),
+            follow_wind,
             rows,
             columns,
             smaller: Smaller::new(gpu, &texture),
@@ -418,6 +463,12 @@ impl Ripples {
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         pass.set_bind_group(0, &self.group, &[]);
+        let [x, z] = uniform.wind;
+        let wind = Some([x, z, uniform.peak, uniform.strength]);
+        if self.known.replace(wind) != wind {
+            pass.set_pipeline(&self.follow_wind);
+            pass.dispatch_workgroups(RIPPLE_SIZE / 8, RIPPLE_SIZE / 8, 1);
+        }
         for pipeline in [&self.rows, &self.columns] {
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups(RIPPLE_SIZE, 1, 1);

@@ -45,3 +45,13 @@ fn fragment(in: Out) -> @location(0) vec4f {
     let gathered = min(abs(across.x * down.y - across.y * down.x) / (texel * texel), 12.0);
     return vec4f(select(vec3f(0.0), vec3f(gathered), vec3u(0u, 1u, 2u) == vec3u(in.layer)), 0.0);
 }
+
+@vertex
+fn everywhere(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(index & 1u) * 4.0 - 1.0, f32(index >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+
+@fragment
+fn nothing() -> @location(0) vec4f {
+    return vec4f(0.0);
+}
