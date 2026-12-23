@@ -324,3 +324,200 @@ fn the_water_is_where_its_height_says() {
         }
     }
 }
+
+/// A world without a sea, with a lake 200 m long that is 20 m high, and a river beside it.
+fn inland(gpu: &Gpu, shot: &Shot) -> App {
+    let mut app = app(gpu, shot, Sector::ORIGIN);
+    let world = app.world_mut();
+    world.insert_resource(Bed::dry());
+    // Behind the water there is a red ground.
+    world.resource_mut::<Atmosphere>().ground = [5.0, 0.0, 0.0];
+    let corners = [
+        [-100.0, -100.0],
+        [100.0, -100.0],
+        [100.0, 100.0],
+        [-100.0, 100.0],
+    ];
+    let shape = LakeShape {
+        outline: corners.map(Vec2::from).to_vec(),
+        level: 20.0,
+        ..LakeShape::default()
+    };
+    world.spawn(Lake::new(Sector::ORIGIN, shape).unwrap());
+    let points = [-150.0, 0.0, 150.0].map(|z| RiverPoint {
+        place: Vec3::new(200.0, 20.0 - z * 0.02, z),
+        width: 30.0,
+        depth: 2.0,
+        speed: 2.0,
+    });
+    world.spawn(River::new(Sector::ORIGIN, &points).unwrap());
+    app.run_ticks(1).unwrap();
+    app
+}
+
+fn move_camera(app: &mut App, place: Vec3) {
+    let world = app.world_mut();
+    let mut cameras = world.query_filtered::<&mut Transform, With<Camera>>();
+    cameras.single_mut(world).unwrap().translation = place;
+}
+
+/// Lakes and rivers are where questions find them, end at their banks, and there is no sea
+/// around them.
+#[test]
+fn lakes_and_rivers_are_where_questions_find_them() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = inland(&gpu, &shot(15.0, 14.0, 5.0, 0.0, 90.0));
+    let mut look = app.world_mut().resource_mut::<WaterLook>();
+    look.see_through = false;
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let green = scene.add_material(Material {
+        base_color: [0.0, 1.0, 0.0, 1.0],
+        ..Material::default()
+    });
+    let plate = scene.add_mesh(&Mesh::cuboid(Vec3::new(0.3, 0.001, 0.3), green));
+    let plate = MeshInstance(plate.unwrap());
+    let plate = app.world_mut().spawn((Transform::IDENTITY, plate)).id();
+    let middle = |app: &mut App| Picture::take(app, SIZE).at(SIZE[0] / 2, SIZE[1] / 2);
+    let is_ground = |[r, g, _, _]: [u8; 4]| r > g.saturating_add(60);
+    for [x, z] in [
+        [0.0, 0.0],
+        [61.0, -40.0],
+        [-93.0, 20.0],
+        [200.0, 0.0],
+        [203.0, 71.0],
+    ] {
+        for i in 0..4 {
+            app.world_mut().resource_mut::<SeaTime>().0 = Duration::from_millis(90_000 + i * 1_300);
+            let place = Vec3::new(x, 0.0, z);
+            let moment = Moment::after(app.world().resource::<SeaTime>().0);
+            let world = app.world();
+            let waters = Waters {
+                waves: world.resource::<Waves>(),
+                bed: world.resource::<Bed>(),
+                bodies: world.resource::<Bodies>(),
+            };
+            let water = waters.at(Position::new(Sector::ORIGIN, place), moment);
+            let water = water.expect("there is water");
+            for (off, is_seen) in [(0.08, true), (-0.08, false)] {
+                move_camera(&mut app, place.with_y(water.height + 6.0));
+                let mut plate = app.world_mut().get_mut::<Transform>(plate).unwrap();
+                plate.translation = place.with_y(water.height + off);
+                app.run_ticks(1).unwrap();
+                app.world_mut().resource_mut::<SeaTime>().0 =
+                    Duration::from_millis(90_000 + i * 1_300);
+                let found = middle(&mut app);
+                let [r, g, _, _] = found;
+                assert!(!is_ground(found), "{x} {z}: {found:?}");
+                assert_eq!(
+                    g > 100 && g > r.saturating_mul(2),
+                    is_seen,
+                    "{x} {z} {off}: {found:?}"
+                );
+            }
+        }
+    }
+    for [x, z] in [[104.0, 0.0], [0.0, -105.0], [180.0, 0.0], [400.0, 0.0]] {
+        move_camera(&mut app, Vec3::new(x, 40.0, z));
+        let found = middle(&mut app);
+        assert!(is_ground(found), "{x} {z}: {found:?}");
+    }
+}
+
+/// An eye in a lake is under water, and one at the same height beside it is not.
+#[test]
+fn one_can_dive_in_a_lake() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = inland(&gpu, &shot(5.0, 14.0, 5.0, 0.0, 30.0));
+    let red = |app: &mut App, place| {
+        move_camera(app, place);
+        let picture = Picture::take(app, SIZE);
+        let red = |p: &&[u8; 4]| p[0] > p[2].saturating_add(60);
+        picture.pixels.iter().filter(red).count()
+    };
+    assert_eq!(red(&mut app, Vec3::new(0.0, 16.0, 0.0)), 0);
+    let all = (SIZE[0] * SIZE[1]) as usize;
+    assert!(red(&mut app, Vec3::new(400.0, 16.0, 0.0)) > all * 9 / 10);
+}
+
+/// The pattern on a river moves with the water, and does not flicker.
+#[test]
+fn a_river_does_not_flicker() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = inland(&gpu, &shot(6.0, 15.0, 5.0, 0.0, 12.0).close());
+    app.world_mut().resource_mut::<Atmosphere>().ground = [0.1; 3];
+    let mut last: Option<[Vec<[f32; 3]>; 2]> = None;
+    let mut most = [0.0_f32; 2];
+    move_camera(&mut app, Vec3::new(200.0, 30.0, 60.0));
+    for _ in 0..6 {
+        app.frame(Duration::ZERO);
+        app.world_mut().resource_mut::<SeaTime>().0 += Duration::from_millis(16);
+        let now = [as_floats(&Picture::take(&mut app, SIZE)), exact(&mut app)];
+        if let Some(last) = &last {
+            let zero = vec![[0.0; 3]; now[0].len()];
+            let change = |k: usize| -> Vec<[f32; 3]> {
+                let pairs = now[k].iter().zip(&last[k]);
+                pairs.map(|(a, b)| [0, 1, 2].map(|c| a[c] - b[c])).collect()
+            };
+            let [_, wrong] = differences(&change(0), &change(1));
+            let [_, real] = differences(&change(1), &zero);
+            most = [most[0].max(wrong), most[1].max(real)];
+        }
+        last = Some(now);
+    }
+    println!(
+        "river: {:.2} too much in the worst tile, {:.2} is real",
+        most[0], most[1]
+    );
+    assert!(most[0] < 12.0, "{most:?}");
+}
+
+/// A lamp shines on the waves around it, and its image does not flicker.
+#[test]
+fn lamps_shine_on_the_water() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(
+        &gpu,
+        &shot(6.0, 1.0, 4.0, 0.0, 14.0).close(),
+        Sector::ORIGIN,
+    );
+    let bright = |picture: &Picture| {
+        let light = |p: &[u8; 4]| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]);
+        picture.pixels.iter().map(light).sum::<u64>()
+    };
+    app.frame(Duration::ZERO);
+    let dark = bright(&Picture::take(&mut app, SIZE));
+    let light = PointLight {
+        color: [1.0, 0.7, 0.4],
+        strength: 4.0,
+        range: 60.0,
+        radius: 0.15,
+    };
+    // In front of the camera.
+    let lamp = Transform::at(Vec3::new(20.0, 3.0, -96.0));
+    app.world_mut().spawn((light, lamp));
+    app.run_ticks(1).unwrap();
+    let mut last: Option<[Vec<[f32; 3]>; 2]> = None;
+    let mut most = 0.0_f32;
+    for _ in 0..4 {
+        app.frame(Duration::ZERO);
+        app.world_mut().resource_mut::<SeaTime>().0 += Duration::from_millis(16);
+        let picture = Picture::take(&mut app, SIZE);
+        save(&picture, "lamp");
+        assert!(
+            bright(&picture) > dark + dark / 10,
+            "{dark} {}",
+            bright(&picture)
+        );
+        let now = [as_floats(&picture), exact(&mut app)];
+        if let Some(last) = &last {
+            let change = |k: usize| -> Vec<[f32; 3]> {
+                let pairs = now[k].iter().zip(&last[k]);
+                pairs.map(|(a, b)| [0, 1, 2].map(|c| a[c] - b[c])).collect()
+            };
+            most = most.max(differences(&change(0), &change(1))[1]);
+        }
+        last = Some(now);
+    }
+    println!("lamp: {most:.2} too much in the worst tile");
+    assert!(most < 26.0, "{most}");
+}

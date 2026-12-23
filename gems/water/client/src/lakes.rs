@@ -153,6 +153,7 @@ struct Known {
 /// A lake or a river in this picture.
 pub struct Shown {
     pub name: Entity,
+    is_river: bool,
     known: usize,
     pieces: Vec<Range<u32>>,
 }
@@ -218,13 +219,13 @@ impl Lakes {
             if !pieces.is_empty() && self.shown.len() < MOST {
                 self.shown.push(Shown {
                     name: known.name,
+                    is_river: matches!(known.body, Body::River(_)),
                     known: i,
                     pieces,
                 });
             }
         }
-        let is_river = |shown: &Shown| matches!(self.known[shown.known].body, Body::River(_));
-        self.shown.sort_by_key(is_river);
+        self.shown.sort_by_key(|shown| shown.is_river);
         let middle = |shown: &Shown| {
             let ready = self.known[shown.known].ready.as_ref();
             let sector = ready.expect("only those are shown").sector;
@@ -267,14 +268,18 @@ impl Lakes {
         }
     }
 
-    /// Draws those in the picture. `set` gets the pass and the number of each before it is
+    /// Draws the lakes or the rivers in the picture. `set` gets the pass and the number of each before it is
     /// drawn.
     pub fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        is_river: bool,
         mut set: impl FnMut(&mut wgpu::RenderPass<'_>, usize),
     ) {
         for (i, shown) in self.shown.iter().enumerate() {
+            if shown.is_river != is_river {
+                continue;
+            }
             let Some(ready) = &self.known[shown.known].ready else {
                 continue;
             };

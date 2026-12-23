@@ -20,7 +20,7 @@ fn body_vertex(in: BodyPoint) -> VertexOut {
     let rest = place.xz;
     let away = length(place);
     let ahead = normalize(rest + vec2f(1e-6, 0.0));
-    let least = max(max(min(away / 64.0, away * sqrt(away) / water.root), 0.5), in.water.w) * 2.0;
+    let least = max(max(min(away / 54.0, away * sqrt(away) / water.root), 0.5), in.water.w) * 2.0;
     let foot = footprint(away, max(abs(place.y) / away, 0.04));
     let moved = move_by_waves(Still(rest, least, foot, ahead, 0.0, in.water.y, in.water.z, vec2f(0.0)));
     var out: VertexOut;

@@ -1,7 +1,7 @@
 //! Which squares of water are drawn.
 //!
 //! The water is cut into squares that stay where they are in the world. Those of level `l`
-//! have points `0.5 × 2^l` metres apart and are used up to at least `64 × 2^l` metres away.
+//! have points `0.5 × 2^l` metres apart and are used up to at least `54 × 2^l` metres away.
 //! Closer to that limit, every second point moves onto its neighbour, so that a square fits to
 //! the next level when that takes over.
 //!
@@ -16,10 +16,11 @@ use astra_engine_client::world::SECTOR_SIZE;
 pub const QUADS: u32 = 16;
 /// The distance between points at level 0, in metres. As in `water.wgsl`.
 const SPACING: f64 = 0.5;
-/// Points are at least this part of their distance apart. As in `water.wgsl`.
-const COARSE: f64 = 64.0;
+/// Points are at least this part of their distance apart. With less than 52, levels no longer
+/// fit together at every height. As in `water.wgsl`.
+const COARSE: f64 = 54.0;
 /// The same for looking straight down. As in `water.wgsl`.
-const FINE: f64 = 144.0;
+const FINE: f64 = 108.0;
 /// The last one ends 524 km away. The horizon is that far from a height of 20 km.
 const LAST: u8 = 13;
 /// From this part of its range on, a level changes into the next. As in `water.wgsl`.
@@ -42,12 +43,12 @@ pub struct Square {
 
 /// How far each level is used.
 ///
-/// At a distance `d` points should be `d / 64` apart, or `(d / 144) × √(d / h)` if that is less,
+/// At a distance `d` points should be `d / 54` apart, or `(d / 108) × √(d / h)` if that is less,
 /// where `h` is the height of the camera over the water. The latter gives every triangle about
 /// the same part of the picture.
 #[derive(Clone, Copy, Debug)]
 pub struct Reach {
-    /// `144 × √h`.
+    /// `108 × √h`.
     pub root: f64,
 }
 
@@ -236,7 +237,8 @@ mod tests {
     /// Where two levels meet, the finer one has fully changed and the coarser has not begun.
     #[test]
     fn levels_fit_together() {
-        for height in [0.0, 3.0, 40.0, 700.0, 20_000.0] {
+        for i in 0..4_000 {
+            let height = 20_000_f64.powf(f64::from(i) / 3_999.0);
             let reach = Reach::new(height);
             for level in 1..=LAST {
                 let far = reach.of(level - 1) + square_size(level) * 1.42;

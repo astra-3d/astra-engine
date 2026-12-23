@@ -433,7 +433,9 @@ Things that were tried and did not help: volumes with one or two channels instea
 
 The noise of rays was once visible as grain that boiled, also with a still camera. Three things had caused it: a pixel saw only two places of its step in turns, as the sequence went on by frames and not by rays of this pixel; nothing counted how many rays were in a pixel, so it forgot them; and the cut. While only the wind moves, the last picture is read with the plain filter, as hundreds of sharp ones in a row turn noise into a pattern. `a_still_picture_does_not_boil` measures it.
 
-What is missing: rain that falls, lightning, and clouds in reflections. What is transparent and in a cloud is drawn before or after all of it. The pattern repeats after 131 km.
+**Reflections.** `SkyCover` in the atmosphere gem is a picture of what hides the sky, as a level mirror under the camera shows it: seen by an eye as far under the water as the camera is over it. The clouds fill it with the same rays as the screen, but with fixed places and no grain. A picture is one moment and takes 25 frames. The two last ones are moved to where their clouds are now and blended, so nothing jumps. Smaller versions are averages for rough water. `sky_light_below`, `sky_light_below_blurred` and `sky_light_from` read it. On an M4 frames got 0.1 to 0.2 ms longer (2026-12-23, machine not idle).
+
+What is missing: rain that falls and lightning. What is transparent and in a cloud is drawn before or after all of it. The pattern repeats after 131 km.
 
 ## Water
 
@@ -448,20 +450,47 @@ What is missing: rain that falls, lightning, and clouds in reflections. What is 
 
 `cargo bench -p ae-gem-water --bench ships` asks for 8 places for each of 200 ships. On an M4 on 2026-12-23 that took 0.55 ms at 10 m/s, with a 99th percentile of 0.59 ms, on one thread. A new wind takes about 0.03 ms.
 
+**The bed.** `Bed` has the depth of the sea from a file of our own that servers and clients share, never from streamed land. A sector has 129 × 129 points, 8 m apart, with four whole numbers: the height, the depth that waves feel, the time to the shore and the way there. All are worked out when cooking, looking one sector around, so sectors agree at their borders. Sectors of deep sea take no space. `Bed::dry()` is a world without a sea.
+
+**Shallow water.** Each wave keeps a part of its height that depends on its length and the depth. The formula has only sums, products, min and max, and a test compares the Rust and the WGSL text word for word. The depth for it changes by at most 0.35 m per metre, which is why waves cannot fold.
+
+**Lakes and rivers** are components. `Bodies` has them in a grid with cells of 32 m, and each cell knows the few lines that can be nearest. They use the waves of the sea, without those that are too long for them. A river comes down to the level of the water it meets before the shore and has no waves there; beyond, the other water rules.
+
+**One question.** `Waters::at` gives the kind of water, its height, normal, current and depth.
+
+**Floating.** `FloatGem` is optional. A hull is up to 64 upright parts. The step is implicit, so 20 ticks per second are enough for a matchbox and a tanker. `Waters::ride` puts ships of other players on the water without any state.
+
 **Drawing.** The pass `waves` computes slopes, and `water` draws after the land and before the sky, so haze and clouds cover it by themselves. It writes depth.
 
 - **Squares.** The sea is cut into squares that stay in their places in the world. Farther ones have fewer points, and points move onto their neighbours before a level changes, as with land. From above, points are closer together. Up to 20 km away the sea is flat like the land, and beyond it goes down to the horizon of the sky.
 - **Light from slopes.** Every pixel adds up few things: slopes of waves over 64 m come from the points of the grid, and those of shorter ones from the picture of a sector, 512 × 512 in size. That is computed in each frame, a row and its mirror image together.
+- **Fine ripples.** A second picture of 4 m has waves from 56 cm down to 3.5 cm, with its own numbers. Where its texels are larger than pixels, a smooth curve goes through 16 of them. Without both, water close to the eye was blurry and showed the grid of texels. From 134 m up it is not computed.
 - **Ripples.** Waves from 8 m down to 0.3 m are slopes too, in a picture of 256 × 256 for 32 m that repeats. A Fourier transform on the GPU adds up tens of thousands of them from the same spectrum. They have no height, so the server does not need them.
 - **Repeats.** From far away one could see that a picture repeats. So its waves fade into the roughness with the distance: ripples between 400 m and 1 km.
 - **Foam.** Waves push the water together at their crests. Where that is most, it is white now, and where its average over the last seconds is high, foam is left behind. Both are formulas of the moment, so nothing is stored and all players see the same foam. The limits are chosen so that as much of the sea is white as was measured on real seas with that wind (Monahan and O'Muircheartaigh, 1980). `WaterLook::foam_amount` changes it. A picture of threads gives the shape. It also stores how different the threads in a pixel are, so that foam covers as much from far away as from close by.
 - **What is smaller than a pixel** fades out of the slopes and goes into the roughness, up to what Cox and Munk measured on real seas. So there are no single bright pixels, without help from earlier frames.
-- **Sun and sky.** The path of the sun is a formula over all slopes that a pixel can have. The sky is read in three directions from a picture that `AIR_WGSL` has for reflections: seen from the ground wherever the camera is, and gray under closed clouds. Single clouds are not in it yet.
+- **Sun and sky.** The path of the sun is a formula over all slopes that a pixel can have. What facets send back is worked out for three slopes, and the sky is read once, in their average direction, with its clouds blurred by how rough the water is in a pixel.
+- **Into the water.** Two copies, of the colour and the depth of what is already drawn, show what lies in the water. Light gets less on its way by `WaterLook::absorb`, and waves shift what one sees. The pattern of light on the ground (caustics) comes from the ripples; it is computed only when the GPU has seen a shallow place in the picture.
+- **An eye in the water.** `under water` runs after the clouds. The line where the water cuts the picture comes from the very triangles that are drawn there.
+- **Shore.** Fronts of foam run to the beach every 8.192 s, by the time to the shore in the bed. The edge of the water goes up and down with them. `WetGround` of the terrain gem makes sand dark as high as they reach; the project sets it, as terrain knows no water.
+- **Lakes and rivers.** `lakes.rs` puts their triangles on the GPU once, in pieces of 256 m of which only those in the picture are drawn. Large lakes are cut up on a thread. The same shader as for the sea draws them. The pattern on a river goes with the current: two of them take turns, each for 2 s. The current is not the same everywhere, so with longer turns the pattern is stretched into rings. Rapids are white. `OwnLook` gives one water its own colours.
+- **Boats.** `Wake` leaves waves and foam behind a boat, in two pictures around the camera that are drawn anew in each frame. `KeepsWaterOut` keeps the sea out of an open hull.
+- **Lamps** shine on waves with the same formula as the sun, in water and in foam.
 - **Level ground.** Where there is no land, terrain draws a floor at `Scale::empty`. Set that far under the sea before cooking, or both are at the same height.
 
-On an M4 at 1440p on 2026-12-23, frames with sky and clouds took 1.2 to 1.4 ms without the sea and 3.3 to 4.0 ms with it (lower quartile of 80 frames, machine not idle). So the sea costs 1.9 to 2.7 ms, and most from 150 m up. The goal was 1.5 ms, so it still has to become faster.
+On an M4 at 1440p on 2026-12-23, whole frames took (lower sixteenth of 80 frames, the best of three runs, machine not idle):
 
-Tests compare each pixel with the average of 16 finer ones, still and moving. From one frame to the next, the worst square of 16 × 16 pixels of a picture with 480 × 270 changes by up to 9 of 255 other than it should. They differ most at the edges of crests and the horizon, and a little where many ripples are close to the size of a pixel. Both wait for anti-aliasing. Other tests look for holes from 12 m to 20 km, for the same picture a million kilometres away, and whether something that floats at the height from `Waves::surface` is on the drawn water.
+| ms | without water | with water |
+| --- | --- | --- |
+| Open sea, 6 m high, low sun | 2.3 | 4.9 |
+| Open sea, 150 m high | 2.1 | 4.9 |
+| Open sea, 1.8 m high | 2.1 | 4.5 |
+| Lake in the hills, 2 m over it | 3.2 | 6.5 |
+| Beach, 8 m high | 3.3 | 6.9 |
+
+So the open sea costs 2.5 to 2.8 ms, and shores and lakes up to 3.6 ms. **The goal was 1.5 ms, and it is not met.** No single part is to blame. Without its shading the sea still takes 1.1 ms: slopes, points and copies. The sky costs about 0.2 ms, foam 0.2 to 0.5 ms, and what lies in the water 0.15 ms. What helped: one reading of the sky and not three, 4 and not 8 samples along a stretched pixel (which was also closer to the truth), and points a little further apart. Points further apart than 1/52 of their distance leave cracks between levels at some heights; a test looks at 4,000 of them.
+
+Tests compare each pixel with the average of 16 finer ones, still and moving. From one frame to the next, the worst square of 16 × 16 pixels of a picture with 480 × 270 changes by up to 12 of 255 other than it should, and by up to 26 in the glitter of a low sun, which really changes by 100 there. On a river it is 11. Other tests look for holes from 12 m to 20 km, for the same picture a million kilometres away, and whether something that floats at the height from `Waves::surface` is on the drawn water.
 
 ## Picking
 
@@ -490,7 +519,7 @@ Things to know before changing it:
 - Matrices that mirror are not supported yet.
 - All textures are in one table of 1,024 places, bound once, and a material names its place. White fills the empty places, because Metal does not allow empty ones. The table has a bind group of its own, because wgpu does not allow one next to a uniform buffer. This needs `TEXTURE_BINDING_ARRAY` and non-uniform indexing; a device without them is refused.
 - Smaller versions of textures are made on the CPU when a texture is added, averaging light and not sRGB numbers. The asset pipeline takes this over later.
-- The sun is the only light, plus the same ambient light from everywhere. Opacity has no effect yet.
+- Light comes from the sun, from lamps (see [Lamps](#lamps)), and the same ambient light from everywhere. Opacity has no effect yet.
 - Rules move things 20 times a second. An entity with `Smooth` is drawn between its places in the last two ticks, so up to one tick late. Inserting a new `Smooth` makes it jump. It works for cameras too.
 - `Model::read` reads glTF 2.0. All nodes of a file become one mesh with a primitive per material, so a copy of a model is one instance. Mirrored nodes are turned the right way round, and missing normals are made flat. Normal maps, light that surfaces give off, transparency, vertex colours, bones and animations are not read yet. The asset pipeline takes this over later.
 - WGSL has no imports. A crate shares WGSL as a `Wgsl` constant, such as `SCENE_WGSL`, and `Gpu::shader` joins the parts it is given. Mistakes are reported with the file and line, which wgpu's own message does not have.
@@ -509,6 +538,26 @@ Things to know before changing it:
 Before sectors the CPU took 0.13 ms, 0.21 ms and 0.33 ms in the last three rows.
 
 Real models have many more triangles, so this says little about the `overland` target.
+
+## Lamps
+
+Entities with a `PointLight` or a `SpotLight` light all surfaces around them. There can be thousands in the world, and up to 512 in one picture.
+
+1. **Collect.** Change detection keeps a packed list of all lamps. A lamp with `Smooth` moves between ticks like a mesh.
+2. **Choose.** The CPU tests each lamp against the view. If more than 512 are left, those that matter least are left out. The next ones are darker, so none comes or goes at once. If all matter alike, as in a city seen from high up, a fixed luck of each entity decides, or all would be nearly dark.
+3. **Assign.** The picture has 48 × 27 parts, and the distance from the nearest to the farthest lamp has 128 slabs. For each part and each slab there are bits for the lamps that may reach into it. A pixel takes the lamps that are in both. One more word for each says which of its words are not 0.
+
+Things to know before changing it:
+
+- Parts and slabs only leave out lamps that do not reach a place, so the picture never shows where one ends. A test compares with adding up all lamps.
+- Nothing depends on earlier frames, and nothing waits for the GPU.
+- Light that is smaller than a pixel is spread to its size and gets darker by as much, and is stretched where a surface is seen from the side. The edges of cones too. Without this, lamps far away flicker.
+- `strength` is the brightness of a white surface that faces the lamp at 1 m, in the unit of `Sun::color`. Nights in games are much brighter than real ones, so it is not converted from lumens.
+- The light ends at `range` and is exactly 0 there.
+- Lamps are always bind group 3. A pass makes two pipelines from one shader, with `LIGHTS_WGSL` or with `NO_LIGHTS_WGSL`, and uses the second one while `LocalLights::count()` is 0. So a world without lamps pays nothing.
+- **Lamps shine through walls for now.** A factor for shadows will go into `reflect_light` and `light_here`, and its data into group 3, so users do not change.
+
+Measured with `cargo bench -p ae-render --bench lights` on an Apple M4 on 2026-12-23 at 2560 × 1440, on a busy computer: about 260 to 310 lamps in view cost 0.45 to 0.9 ms on the GPU and 0.06 to 0.3 ms on the CPU. Not measured on desktop GPUs yet. `cargo run --release -p astra-engine-client --example harbour` shows them.
 
 ## Editor and Astra
 

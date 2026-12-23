@@ -124,12 +124,9 @@ struct WaveOnGpu {
 }
 
 struct Drawing {
-    pipeline: wgpu::RenderPipeline,
-    from_below: wgpu::RenderPipeline,
-    /// The same two for pictures with lamps.
-    with_lamps: [wgpu::RenderPipeline; 2],
-    /// For lakes and rivers, without lamps and with them.
-    bodies: [[wgpu::RenderPipeline; 2]; 2],
+    /// In the order of [`Shape`]. Of each, without lamps and with them. Of each, from
+    /// above and from below.
+    pipelines: [[[wgpu::RenderPipeline; 2]; 2]; 3],
     lakes: Lakes,
     /// [`Uniform`] for the sea, and then for each lake and river in the picture.
     looks: wgpu::Buffer,
@@ -330,7 +327,7 @@ impl Drawing {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
+            anisotropy_clamp: 4,
             ..Default::default()
         });
         let wakes = Wakes::new(gpu);
@@ -395,23 +392,11 @@ impl Drawing {
         let behind = behind_layout(gpu);
         let groups = [Some(&air.layout), Some(&layout), Some(&behind)];
         let all = [groups[0], groups[1], groups[2], Some(lights.layout())];
+        let pipelines = pipelines(gpu, [&groups, &all]);
         let numbers: Vec<u32> = (0..MOST_SQUARES as u32).collect();
         let indices = indices();
         Self {
-            pipeline: pipeline(gpu, &groups, false, ("fragment", wgpu::Face::Back)),
-            from_below: pipeline(gpu, &groups, false, ("from_below", wgpu::Face::Front)),
-            with_lamps: [
-                ("fragment", wgpu::Face::Back),
-                ("from_below", wgpu::Face::Front),
-            ]
-            .map(|kind| pipeline(gpu, &all, false, kind)),
-            bodies: [&groups[..], &all[..]].map(|groups| {
-                [
-                    ("fragment", wgpu::Face::Back),
-                    ("from_below", wgpu::Face::Front),
-                ]
-                .map(|kind| pipeline(gpu, groups, true, kind))
-            }),
+            pipelines,
             lakes: Lakes::new(gpu),
             looks,
             under: Under::new(gpu, [&air.layout, &layout]),
@@ -662,27 +647,28 @@ impl Drawing {
         pass.set_vertex_buffer(0, self.numbers.slice(..));
         let count = self.list.len() as u32;
         let lights = world.resource::<LocalLights>();
-        let mut pipelines = [&self.pipeline, &self.from_below];
-        if lights.count() > 0 {
-            pipelines = self.with_lamps.each_ref();
+        let has_lamps = lights.count() > 0;
+        if has_lamps {
             pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
         }
-        pass.set_pipeline(pipelines[0]);
+        let [sea, lakes, rivers] = self.pipelines.each_ref();
+        let [above, below] = &sea[usize::from(has_lamps)];
+        pass.set_pipeline(above);
         pass.draw_indexed(0..self.index_count, 0, 0..count);
         if near.below && place == 0 {
-            pass.set_pipeline(pipelines[1]);
+            pass.set_pipeline(below);
             pass.draw_indexed(0..self.index_count, 0, 0..count);
         }
-        let [above, below] = &self.bodies[usize::from(lights.count() > 0)];
-        let set = |pass: &mut wgpu::RenderPass<'_>, i: usize| {
-            pass.set_bind_group(1, &self.group, &[((i + 1) * LOOK) as u32]);
-        };
-        if !self.lakes.shown.is_empty() {
+        for (pipelines, is_river) in [(lakes, false), (rivers, true)] {
+            let [above, below] = &pipelines[usize::from(has_lamps)];
+            let set = |pass: &mut wgpu::RenderPass<'_>, i: usize| {
+                pass.set_bind_group(1, &self.group, &[((i + 1) * LOOK) as u32]);
+            };
             pass.set_pipeline(above);
-            self.lakes.draw(&mut pass, set);
+            self.lakes.draw(&mut pass, is_river, set);
             if near.below && place > 0 {
                 pass.set_pipeline(below);
-                self.lakes.draw(&mut pass, set);
+                self.lakes.draw(&mut pass, is_river, set);
             }
         }
     }
@@ -782,12 +768,44 @@ fn behind_layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
         })
 }
 
+/// What a pipeline draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Sea,
+    Lake,
+    /// It blends into the water that it flows into. That costs much more, as the GPU has to
+    /// shade what lies behind too.
+    River,
+}
+
+/// Compiles all of them at once. One after the other, a driver that has not seen them before
+/// needs seconds.
+fn pipelines(
+    gpu: &Gpu,
+    groups: [&[Option<&wgpu::BindGroupLayout>]; 2],
+) -> [[[wgpu::RenderPipeline; 2]; 2]; 3] {
+    let kinds = [
+        ("fragment", wgpu::Face::Back),
+        ("from_below", wgpu::Face::Front),
+    ];
+    std::thread::scope(|scope| {
+        [Shape::Sea, Shape::Lake, Shape::River]
+            .map(|shape| {
+                groups.map(|groups| {
+                    kinds.map(|kind| scope.spawn(move || pipeline(gpu, groups, shape, kind)))
+                })
+            })
+            .map(|all| all.map(|all| all.map(|work| work.join().expect("a shader that compiles"))))
+    })
+}
+
 fn pipeline(
     gpu: &Gpu,
     groups: &[Option<&wgpu::BindGroupLayout>],
-    is_body: bool,
+    shape: Shape,
     (entry, hidden): (&str, wgpu::Face),
 ) -> wgpu::RenderPipeline {
+    let is_body = shape != Shape::Sea;
     let [shade, air, read] = AIR_WGSL;
     let module = gpu.shader(
         "water",
@@ -869,7 +887,7 @@ fn pipeline(
                 },
                 targets: &[Some(wgpu::ColorTargetState {
                     format: COLOR_FORMAT,
-                    blend: is_body.then_some(blend),
+                    blend: (shape == Shape::River).then_some(blend),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),

@@ -302,3 +302,26 @@ fn lamps_light_the_land_and_nothing_else_changes() {
     app.world_mut().despawn(lamp);
     assert!(settled(&mut app).pixels == dark.pixels);
 }
+
+/// Only ground close to the water gets dark.
+#[test]
+fn ground_is_wet_as_high_as_waves_reach() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let land = cook_at(folder.path(), Sector::ORIGIN);
+    let height = Hills.height(2600.0, 2500.0);
+    let target = Vec3::new(40.0, height, -60.0);
+    let from = target + Vec3::new(0.0, 60.0, 1.0);
+    let mut app = app(&gpu, land, Sector::ORIGIN, from, target);
+    let middle = |app: &mut App, level| {
+        *app.world_mut().resource_mut::<WetGround>() = WetGround { level, reach: 1.0 };
+        let [r, g, _, _] = settled(app).at(SIZE[0] / 2, SIZE[1] / 2);
+        u32::from(r) + u32::from(g)
+    };
+    let dry = middle(&mut app, height - 3.0);
+    let wet = middle(&mut app, height - 0.1);
+    assert!(wet * 10 < dry * 9, "{wet} {dry}");
+    app.world_mut().insert_resource(WetGround::default());
+    let [r, g, _, _] = settled(&mut app).at(SIZE[0] / 2, SIZE[1] / 2);
+    assert_eq!(u32::from(r) + u32::from(g), dry);
+}

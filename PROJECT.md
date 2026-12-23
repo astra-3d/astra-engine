@@ -201,7 +201,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `lobby` | Where players gather before a match, and simple matchmaking | After M3 |
 | `atmosphere` | Sky, skyboxes, sun, fog, time of day | M4 |
 | `clouds` | Clouds with a volume, weather, cloud shadows and shafts of light | M4 |
-| `water` | Open sea, shores, foam, rivers, wakes, buoyancy queries | M4 |
+| `water` | Open sea with its bed, shores, foam, lakes, rivers, wakes, and floating (`FloatGem`, optional) | M4 |
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
 | `animation` | Skeletal animation, blending, cheap crowds | M5 |
@@ -594,6 +594,18 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-23 | Proposed | Foam is a formula of the moment, with limits from a bell curve, and no picture of old foam is kept | The push of many waves follows a bell curve, so the limit for the measured part of white sea is known for every wind. A test counts it at 10, 15 and 22 m/s. All players see the same, and nothing from earlier frames can flicker. Foam costs about 0.5 ms at 1440p on an M4 |
 | 2026-12-23 | Open | Two US patents about water: 8,232,999 (three layers of ever shorter waves that give a height) and 8,878,856 (claim 23: a height field with shorter waves added) | Heights come from one list, so there are no layers of heights; pictures only hold slopes. Claim 23 is so wide that it is not clearly outside. Someone who knows patent law has to look at both before a commercial release |
 | 2026-12-23 | Proposed | Anti-aliasing is a filter of our own after tone mapping, guided by depth. No MSAA and nothing temporal | Measured on an M4 at 1440p: the filter costs 0.2 to 0.5 ms for land and sea, MSAA with 4 samples 0.7 to 2.5 ms. MSAA is much better for fields of tiny boxes (worst tile 32 instead of 60) but hardly helps the sea, whose errors are in its shading. Temporal methods were left out because of ghosting |
+| 2026-12-23 | Proposed | Reflected clouds are a sky picture from a mirrored eye, not rays per pixel of water | The cost does not depend on the screen, and it is right from any height. Pictures are frozen moments that are moved and blended, without jitter, so there is no flicker and there are no ghosts |
+| 2026-12-23 | Proposed | Far clouds lose light per colour, not by the average of the haze | Otherwise they look green or lilac |
+| 2026-12-23 | Proposed | Lamps are assigned on the CPU, as bits for 48 × 27 parts of the picture and for 128 slabs of distance | Compared on an M4 at 1440p with 256 lamps, seen from a hill (assignment + picture): lists on the CPU 0.29 + 1.19 ms, a grid made by the GPU 0.07 + 1.72 ms, z-bins 0.24 + 1.43 ms, this 0.09 + 1.22 ms. Lists send twelve times as much per frame. To be measured on desktop GPUs |
+| 2026-12-23 | Proposed | At most 512 lamps in a picture, and no limit for a place | A limit for each place would show where parts of the picture end. The least important ones fade. Between lamps that matter alike a fixed luck decides: without it a city of 4,000 equal lamps had 0.03% of its light, with it 64% |
+| 2026-12-23 | Proposed | Light of lamps that is smaller than a pixel is spread to its size, cones too | It flickered without. Against pictures with 16 times as many pixels, the worst square now changes by less than 1 of 255 too much. It needs no earlier frames |
+| 2026-12-23 | Proposed | Lamps are always bind group 3, and each pass has a second pipeline without them | No measurable cost without lamps, and shadows can be added without changing those who use it |
+| 2026-12-23 | Proposed | The strength of lamps is in the unit of the sun, at 1 m, and not in lumens | Nights in games are much brighter than real ones, so real numbers would look wrong |
+| 2026-12-23 | Proposed | The depth that waves feel is stored apart from the real one, and changes by at most 0.35 m per metre | Waves do not fold. It costs waves next to cliffs |
+| 2026-12-23 | Proposed | The bed of the sea has points 8 m apart | 133 kB per sector in memory. With 4 m it would be four times as much |
+| 2026-12-23 | Proposed | Where a river meets other water, that water rules | There is no step between them, and no second formula |
+| 2026-12-23 | Proposed | Floating uses an implicit step | Explicit forces threw light things into the air at 20 ticks per second |
+| 2026-12-23 | Proposed | Lakes and rivers are triangles that stay in their places, drawn by the shader of the sea | They follow their banks exactly and do not jump. One shader keeps them alike. Only rivers blend with what is behind, as blending costs up to 1 ms on an M4 |
 | 2026-12-22 | Proposed | The CPU chooses which pieces of terrain are drawn, unlike for meshes | There are only a few hundred, and the same walk decides what to load |
 | 2026-12-22 | Proposed | Two threads of the terrain gem read its files | There is no asset crate yet. They move to its pool when there is one |
 | 2026-12-22 | Proposed | Offsets count from the middle of a sector, not from a corner | Half the largest number, so twice the precision, and a small scene around the origin stays in one sector |

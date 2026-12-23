@@ -26,8 +26,9 @@ struct VertexOut {
 // Whether this is a lake or a river, and not the sea.
 override IS_BODY = false;
 
-// The seconds after which the pattern on flowing water begins again. Time has 800 of them.
-const FLOW_TIME = 4.096;
+// The seconds after which the pattern on flowing water begins again. Time has 1600 of them.
+// The current is not the same everywhere, so with more of them the pattern would be stretched.
+const FLOW_TIME = 2.048;
 
 // Two patterns of flowing water. Each goes with the current for a while and then begins again,
 // and is hidden when it does.
@@ -40,9 +41,10 @@ struct Flowing {
 }
 
 fn flowing(place: vec2f, flow: vec2f) -> Flowing {
-    // Not everywhere at once, or one would see a beat.
+    // Not everywhere at once, or one would see a beat. It has to change slowly from place to
+    // place, or it would stretch the pattern too.
     let sector = place * (TURN / 1024.0);
-    let bends = 0.35 * sin(dot(sector, vec2f(31.0, 17.0))) + 0.3 * sin(dot(sector, vec2f(-23.0, 47.0)) + 2.0);
+    let bends = 0.35 * sin(dot(sector, vec2f(4.0, 2.0))) + 0.3 * sin(dot(sector, vec2f(-3.0, 6.0)) + 2.0);
     let turn = water.time / FLOW_TIME + bends;
     let first = fract(turn);
     let last = fract(turn + 0.5);
@@ -240,11 +242,13 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     }
     let on_water = in.rest + water.corner;
     var flow = Flowing(vec2f(0.0), vec2f(0.0), 1.0);
-    if IS_BODY {
+    // Most of a lake stands still.
+    let flows = IS_BODY && any(in.flow.xy != vec2f(0.0));
+    if flows {
         flow = flowing(on_water, in.flow.xy);
     }
     var ripples = slopes_at(ripple_slopes, (on_water + flow.from_first) / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
-    if IS_BODY {
+    if flows {
         let last = slopes_at(ripple_slopes, (on_water + flow.from_last) / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
         ripples = both(ripples, last, flow.part);
     }
@@ -253,7 +257,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     var rippled = mix(0.25, 1.0, saturate(in.shore.x * 1.5));
     if IS_BODY {
         // Currents stir up the water.
-        rippled *= 1.0 + min(0.35 * length(in.flow.xy), 1.2);
+        rippled *= 1.0 + min(0.08 * length(in.flow.xy), 0.4);
     }
     slope += (water.wind * ripples.x + side * ripples.y) * clear * rippled;
     turned += max(ripples.zw - ripples.xy * ripples.xy * clear * clear, vec2f(0.0)) * rippled * rippled;
@@ -261,7 +265,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     var fine = vec4f(0.0, 0.0, textureLoad(fine_slopes, vec2i(0), 8).zw);
     if fine_clear > 0.0 {
         fine = slopes_at(fine_slopes, (on_water + flow.from_first) / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
-        if IS_BODY {
+        if flows {
             let last = slopes_at(fine_slopes, (on_water + flow.from_last) / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
             fine = both(fine, last, flow.part);
         }
@@ -297,9 +301,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let level = max(length(to_eye.xz), 1e-4);
     slope += ahead * max((LEAST_FACING - to_eye.y) / level - dot(slope, ahead), 0.0);
 
-    // The sky in facets of three slopes that stand for all of them. Those to the side show
-    // nearly the same sky.
-    var mirror = vec3f(0.0);
+    // How much light facets send back, for three slopes that stand for all of them. The sky is
+    // smooth, and its clouds are blurred by how rough the water is, so the average way is enough
+    // for its light.
+    var ways = vec3f(0.0);
     var seen = 0.0;
     var sent_back = 0.0;
     let step_ahead = ahead * sqrt(3.0 * rough_along);
@@ -314,12 +319,12 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         // Light that comes from below was mirrored by other water before.
         way = normalize(vec3f(way.x, abs(way.y) + 1e-3, way.z));
         let part = mirrored(cosine) * area;
-        mirror += part * sky_light_from(in.place, way, view.ambient, 2.0 * sqrt(turned.x + turned.y));
+        ways += part * way;
         sent_back += part;
         seen += area;
     }
-    mirror /= max(seen, 1e-4);
     sent_back /= max(seen, 1e-4);
+    let mirror = sent_back * sky_light_from(in.place, normalize(ways), view.ambient, 2.0 * sqrt(turned.x + turned.y));
 
     let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, sun, in.place);
@@ -372,7 +377,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     }
     if max(chance.x, chance.y) > 0.0 {
         var threads = foam_at((on_water + flow.from_first) / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
-        if IS_BODY {
+        if flows {
             let last = foam_at((on_water + flow.from_last) / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
             threads = mix(last, threads, flow.part);
         }

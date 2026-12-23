@@ -88,7 +88,7 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
     // A wave needs at least two points. It goes by the distance and not by the level, so that
     // nothing jumps.
     let away = length(vec3f(rest.x, water.level, rest.y));
-    let least = max(min(away / 64.0, away * sqrt(away) / water.root), 0.5) * 2.0;
+    let least = max(min(away / 54.0, away * sqrt(away) / water.root), 0.5) * 2.0;
     let ahead = normalize(rest + vec2f(1e-6, 0.0));
     let foot = footprint(away, max(abs(water.level) / away, 0.04));
     let near = near_part(away);
