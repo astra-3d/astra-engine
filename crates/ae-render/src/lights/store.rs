@@ -26,6 +26,8 @@ pub struct Ball {
     pub power: f32,
     /// The range of the lamp. The ball around a cone can be smaller.
     pub range: f32,
+    /// How wide a cone is at its end, as a radius. 0 for a lamp that shines to all sides.
+    pub wide: f32,
     /// How much it is preferred to lamps that matter as much. It never changes for an entity.
     pub luck: f32,
 }
@@ -103,6 +105,7 @@ impl Shape {
             radius: range,
             power: if is_good { power } else { 0.0 },
             range,
+            wide: 0.0,
             luck: 1.0,
         };
         let mut glow = Glow {
@@ -130,6 +133,7 @@ impl Shape {
             };
             ball.middle = place + ahead * away;
             ball.radius = radius;
+            ball.wide = range * outer.sin();
             glow.to_lamp = -ahead * away;
         }
         (ball, glow)

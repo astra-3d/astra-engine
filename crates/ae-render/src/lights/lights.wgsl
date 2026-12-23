@@ -25,8 +25,9 @@ struct Lamp {
     // 1 divided by the square of its range, which is larger where a pixel is large.
     range: f32,
     color: vec3f,
-    // The square of the radius of what shines.
-    radius: f32,
+    // The square of the radius of what shines, and in the last 8 bits how much the light is
+    // stretched where pixels are long.
+    radius: u32,
     // How much of a cone there is in a direction towards the lamp: `dot(cone, toward) + start`.
     cone: vec3f,
     cone_start: f32,
@@ -98,12 +99,16 @@ fn next_light(walk: ptr<function, LightWalk>) -> u32 {
     return (*walk).word * 32u + bit;
 }
 
+fn lamp_radius2(lamp: Lamp) -> f32 {
+    return bitcast<f32>(lamp.radius & 0xffffff00u);
+}
+
 // The part of the light that is left at this square of a distance. It is exactly 0 at the end
 // of the range, and gets there smoothly (Karis, 2013).
 fn lamp_falls(lamp: Lamp, far2: f32) -> f32 {
     let part = far2 * lamp.range;
     let end = saturate(1.0 - part * part);
-    return end * end / max(far2, lamp.radius);
+    return end * end / max(far2, lamp_radius2(lamp));
 }
 
 fn lamp_cone(lamp: Lamp, toward: vec3f) -> f32 {
@@ -111,16 +116,29 @@ fn lamp_cone(lamp: Lamp, toward: vec3f) -> f32 {
     return part * part;
 }
 
+// The same for a cone whose edge is spread, as it is narrow for a pixel. `spread` is the square
+// of the size of the pixel, seen from the lamp. The light of the whole cone stays the same.
+fn lamp_wide_cone(lamp: Lamp, toward: vec3f, spread: f32) -> f32 {
+    let sharp = length(lamp.cone);
+    let wider = min(spread, 1.0) * sharp;
+    let part = saturate((dot(lamp.cone, toward) + lamp.cone_start + wider) / (1.0 + wider));
+    // The sum over all directions, before and after. For other lamps `wider` is 0.
+    let whole = sharp + lamp.cone_start - 2.0 / 3.0;
+    return part * part * whole / (whole + wider / 3.0);
+}
+
 // The light of a lamp at a place, for shading of your own.
 fn light_here(index: u32, place: vec3f) -> LightHere {
     let lamp = local_lamps[index];
     let way = lamp.place - place;
     // Light that is much smaller than a pixel is spread, or it would flicker.
-    let far2 = dot(way, way) + local_lights.spread * dot(place, place) + 1e-12;
+    let spread = local_lights.spread * dot(place, place);
+    let far2 = dot(way, way) + spread + 1e-12;
     let short = inverseSqrt(far2);
     let toward = way * short;
-    let strength = lamp_falls(lamp, far2) * lamp_cone(lamp, toward);
-    return LightHere(toward, far2 * short, lamp.color * strength, min(sqrt(lamp.radius) * short, 1.0));
+    let strength = lamp_falls(lamp, far2) * lamp_wide_cone(lamp, toward, spread * short * short);
+    let size = min(sqrt(lamp_radius2(lamp)) * short, 1.0);
+    return LightHere(toward, far2 * short, lamp.color * strength, size);
 }
 
 // How large a pixel is on a surface. Both sizes are 0 where that is much smaller than the light
@@ -161,7 +179,7 @@ fn reflect_light(index: u32, place: vec3f, normal: vec3f, eye: vec3f, skin: Skin
     let end = 1.0 - part * part;
     var near2 = far2;
     var short = inverseSqrt(far2);
-    var strength = end * end * lamp_cone(lamp, way * short);
+    var strength = end * end;
     var raised = height;
     var to_eye = dot(way, eye);
     if grain.spread + grain.longer > 0.0 {
@@ -170,18 +188,27 @@ fn reflect_light(index: u32, place: vec3f, normal: vec3f, eye: vec3f, skin: Skin
         // In the direction in which a pixel is long, the way to the lamp is made shorter. That
         // stretches the light, up to half the range.
         let raised2 = raised * raised;
-        let longer = grain.longer / (1.0 + 4.0 * grain.longer * lamp.range);
+        let stretch = grain.longer * f32(lamp.radius & 0xffu) / 255.0;
+        let longer = stretch / (1.0 + 4.0 * stretch * lamp.range);
         let shorter2 = raised2 / (raised2 + longer);
         let shorter = sqrt(shorter2);
         let side = dot(way, grain.along);
         near2 = max(far2 - side * side * (1.0 - shorter2), raised2);
         short = inverseSqrt(near2);
         to_eye += (raised - height) * skin.n_eye - side * (1.0 - shorter) * grain.along_eye;
-        strength *= shorter;
+        // Cones get wider with it, as they shine from the raised and nearer lamp.
+        let bent = way + normal * (raised - height) - grain.along * (side * (1.0 - shorter));
+        strength *= shorter * lamp_wide_cone(lamp, normalize(bent), grain.spread * short * short);
+    } else {
+        strength *= lamp_cone(lamp, way * short);
     }
+    if strength <= 0.0 {
+        return vec3f(0.0);
+    }
+    let radius2 = lamp_radius2(lamp);
     // Half the angle of the lamp makes the shine wider.
-    let wider = 0.25 * min(lamp.radius * short * short, 1.0);
-    strength /= max(near2, lamp.radius);
+    let wider = 0.25 * min(radius2 * short * short, 1.0);
+    strength /= max(near2, radius2);
     return reflect_lamp(skin, min(raised * short, 1.0), to_eye * short, wider) * lamp.color * strength;
 }
 

@@ -37,6 +37,11 @@ const SPREAD: f32 = 0.7;
 /// spread.
 const ROOM: f32 = 4.0;
 
+/// A cone whose end is less than this many times as wide as the spread is stretched like the
+/// light of other lamps, where a surface is seen from the side. Then it can leave its small
+/// ball, so it gets that of its whole range before that begins.
+const WIDE: f32 = 1_000.0;
+
 /// The square of the range of a lamp, in squares of the spread at its distance, at which it is
 /// left out. It gets darker from twice as much on.
 const SMALLEST: f32 = 1.0 / 32.0;
@@ -72,9 +77,16 @@ pub struct Record {
     place: Vec3,
     range: f32,
     color: Vec3,
-    radius: f32,
+    /// See [`pack`].
+    radius: u32,
     cone: Vec3,
     cone_start: f32,
+}
+
+/// Puts how much the light is stretched, from 0 to 1, in the last 8 bits of the square of the
+/// radius, which does not need them.
+fn pack(radius: f32, stretch: f32) -> u32 {
+    (radius * radius).to_bits() & !0xff | (stretch * 255.0).round() as u32
 }
 
 /// A lamp that is in view.
@@ -86,6 +98,9 @@ struct Seen {
     /// The middle of its ball relative to the camera.
     way: Vec3,
     radius: f32,
+    /// The way from there to the lamp.
+    to_lamp: Vec3,
+    stretch: f32,
     /// How much it matters for the picture.
     weight: f32,
 }
@@ -148,7 +163,7 @@ impl Assignment {
         };
         let pixel = SPREAD * 2.0 * half[1] / size[1].max(1) as f32;
         let spread = pixel * pixel;
-        self.look(&lamps.balls, view, spread);
+        self.look(lamps, view, spread);
         let left_out = self.first_left_out(&lamps.balls);
         self.sort(&axes);
         for seen in &self.seen {
@@ -162,13 +177,14 @@ impl Assignment {
                 1.0
             };
             let range = ball.range * ball.range;
-            let pixel = spread * seen.way.length_squared();
+            let place = seen.way + seen.to_lamp;
+            let pixel = spread * place.length_squared();
             let small = (range / (pixel * SMALLEST) - 1.0).clamp(0.0, 1.0);
             self.records.push(Record {
-                place: seen.way + glow.to_lamp,
+                place,
                 range: 1.0 / (range + ROOM * pixel),
                 color: glow.color * (part * small),
-                radius: glow.radius * glow.radius,
+                radius: pack(glow.radius, seen.stretch),
                 cone: glow.cone,
                 cone_start: glow.cone_start,
             });
@@ -180,11 +196,28 @@ impl Assignment {
     }
 
     /// Finds the lamps in view.
-    fn look(&mut self, balls: &[Ball], view: &View, spread: f32) {
+    fn look(&mut self, lamps: &Lamps, view: &View, spread: f32) {
         let Position { sector, local } = view.position();
         let planes = view.planes();
-        for (lamp, ball) in (0..).zip(balls) {
-            let way = ball.sector.way_from(sector) + (ball.middle - local);
+        let pixel_size = spread.sqrt();
+        for (lamp, ball) in (0..).zip(&lamps.balls) {
+            let mut way = ball.sector.way_from(sector) + (ball.middle - local);
+            let mut radius = ball.radius;
+            let mut to_lamp = Vec3::ZERO;
+            let mut stretch = 1.0;
+            if ball.wide > 0.0 {
+                to_lamp = lamps.glows[lamp as usize].to_lamp;
+                let size = pixel_size * way.length();
+                let narrow = WIDE * size / ball.wide;
+                // First the ball grows, and then the light is stretched.
+                let grown = (2.0 * narrow - 1.0).clamp(0.0, 1.0);
+                stretch = (2.0 * narrow - 2.0).clamp(0.0, 1.0);
+                // Every ball between the two holds the cone. The edge of a cone is spread too.
+                way += to_lamp * grown;
+                to_lamp *= 1.0 - grown;
+                let edge = 4.0 * (size + pixel_size * 2.0 * ball.range);
+                radius += (ball.range - radius) * grown + edge * (1.0 - grown);
+            }
             let mut inside = f32::MAX;
             for plane in planes {
                 inside = inside.min(plane.dot(way.extend(1.0)));
@@ -193,7 +226,7 @@ impl Assignment {
             let range = ball.range * ball.range;
             let pixel = far * spread;
             let is_small = range < pixel * SMALLEST;
-            let radius = ball.radius + ((range + ROOM * pixel).sqrt() - ball.range);
+            radius += (range + ROOM * pixel).sqrt() - ball.range;
             if inside <= -radius || is_small || ball.power <= 0.0 {
                 continue;
             }
@@ -205,6 +238,8 @@ impl Assignment {
                 key: 0,
                 way,
                 radius,
+                to_lamp,
+                stretch,
                 weight: ball.power / (far + range) * edge * edge,
             });
         }

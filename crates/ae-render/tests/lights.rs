@@ -318,7 +318,7 @@ const WIDE: [u32; 2] = [640, 360];
 /// by 27 parts.
 fn places(camera: &Camera, transform: &Transform, [near, far]: [f32; 2]) -> Vec<[Vec4; 2]> {
     let mut dice = Dice(7);
-    (0..60_000)
+    (0..90_000)
         .map(|i| {
             let mut pixel = [dice.roll() * 640.0, dice.roll() * 360.0];
             if i % 2 == 0 {
@@ -338,7 +338,11 @@ fn places(camera: &Camera, transform: &Transform, [near, far]: [f32; 2]) -> Vec<
                 dice.between(near, far)
             };
             let normal = dice.within(Vec3::ONE).normalize_or(Vec3::Y);
-            let normal = if normal.dot(ray) > 0.0 {
+            let normal = if i % 3 == 0 {
+                // Seen almost from the side, where the light is stretched the most.
+                let side = normal.reject_from(ray).normalize_or(Vec3::Y);
+                (side - ray * dice.between(-7.0, -2.0).exp()).normalize()
+            } else if normal.dot(ray) > 0.0 {
                 -normal
             } else {
                 normal
@@ -642,7 +646,12 @@ fn light_does_not_flicker_while_the_camera_and_the_lamps_move() {
         (Vec3::new(0.0, 900.0, 0.0), Vec3::new(0.2, -1.0, 0.0)),
         (Vec3::new(0.0, 5_000.0, 0.0), Vec3::new(0.1, -1.0, 0.0)),
     ];
-    for (view, (eye, ahead)) in views.into_iter().enumerate() {
+    // Lamps that shine to all sides, cones as those of street lamps, and narrow ones.
+    let kinds = [None, Some([0.35, 0.6]), Some([0.05, 0.12])];
+    let views = (0..).zip(views);
+    let all = views.flat_map(|view| kinds.map(|cone| (view, cone)));
+    let mut failed = Vec::new();
+    for ((view, (eye, ahead)), cone) in all {
         let mut app = app(&gpu);
         let floor = cuboid(&mut app, Vec3::new(40_000.0, 1.0, 40_000.0), DULL);
         app.world_mut()
@@ -655,7 +664,23 @@ fn light_does_not_flicker_while_the_camera_and_the_lamps_move() {
                 range: 30.0,
                 ..PointLight::default()
             };
-            let mut lamp = app.world_mut().spawn((light, Transform::at(place)));
+            let mut lamp = app.world_mut().spawn(Transform::at(place));
+            if let Some([inner, outer]) = cone {
+                let down = dice.within(Vec3::ONE) - Vec3::Y * 2.0;
+                lamp.insert((
+                    SpotLight {
+                        color: light.color,
+                        strength: light.strength,
+                        range: light.range,
+                        radius: light.radius,
+                        inner,
+                        outer,
+                    },
+                    Transform::at(place).looking_at(place + down),
+                ));
+            } else {
+                lamp.insert(light);
+            }
             if i % 3 == 0 {
                 lamp.insert(Drifts);
             }
@@ -679,8 +704,12 @@ fn light_does_not_flicker_while_the_camera_and_the_lamps_move() {
             // The same light in 16 times as many pixels.
             right.push(average(&Picture::take(&mut app, SIZE.map(|side| side * 4))));
         }
+        let kind = cone.map_or(
+            "point",
+            |[_, outer]| if outer > 0.5 { "cone" } else { "narrow" },
+        );
         if let Ok(folder) = std::env::var("AE_TEST_PICTURES") {
-            let path = |what| format!("{folder}/lights-{view}-{what}.png");
+            let path = |what| format!("{folder}/lights-{view}-{kind}-{what}.png");
             coarse[0].save(path("coarse")).unwrap();
             let pixels = right[0].iter().map(|p| {
                 let [r, g, b] = p.map(|v| v.round() as u8);
@@ -692,10 +721,13 @@ fn light_does_not_flicker_while_the_camera_and_the_lamps_move() {
         }
         let (change, off) = worst_flicker(&coarse, &right);
         println!(
-            "view {view}: worst square changes by {change:.2} of 255 too much, and is {off:.2} off"
+            "view {view}, {kind}: worst square changes by {change:.2} of 255 too much, and is {off:.2} off"
         );
-        assert!(change < 1.0, "view {view}: {change}");
+        if change >= 1.0 {
+            failed.push((view, kind, change));
+        }
     }
+    assert!(failed.is_empty(), "{failed:?}");
 }
 
 #[test]
