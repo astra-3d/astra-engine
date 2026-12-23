@@ -440,7 +440,6 @@ impl Waves {
     /// How far each wave lifts the water that is at rest `off` metres from a place. And how far
     /// all of them move it along x and z, and how that changes: of x along x, of z along z, and
     /// across.
-    #[expect(clippy::needless_range_loop)]
     #[inline(always)]
     fn lifts(
         &self,
@@ -486,6 +485,7 @@ impl Waves {
     }
 
     /// Adds up what `wave` gives for each wave, by the number of its group and its place there.
+    #[expect(clippy::needless_range_loop)]
     #[inline(always)]
     fn total<const N: usize>(&self, wave: impl Fn(usize, &Group, usize) -> [f32; N]) -> [f32; N] {
         let mut sums = [[0.0_f32; LANES]; N];

@@ -75,8 +75,10 @@
 //!
 //! Nothing here replicates or persists by itself. Whoever has the same [`Sea`], the same
 //! [`Moment`], the same [`Bed`] and the same lakes and rivers has the same water. The bed is an
-//! asset, and lakes and rivers belong to the map. A server has to send both; ticks do not serve as a moment,
-//! because each region counts its own.
+//! asset, and lakes and rivers belong to the map. A server has to send the sea and the moment.
+//! Ticks do not serve as a moment, because each region counts its own. Floating things need
+//! no more than what is replicated of any [`Transform`]; for ships of others, the place and the
+//! heading are enough with [`Waters::ride`].
 
 mod bed;
 mod bodies;

@@ -200,3 +200,22 @@ fn numbers_that_cannot_be_are_refused() {
     let cliffs = |place: Position| f32::INFINITY * place.local.x.signum();
     assert!(Bed::cook(Sector::ORIGIN, [1, 1], 0.0, cliffs).is_ok());
 }
+
+/// From the border between two sectors, the fastest way to land is long and leads through deep
+/// water, to a coast that only one of the two looks at.
+#[test]
+fn sectors_agree_on_the_way_to_the_shore() {
+    let channel = |place: Position| match (place - Position::default()).x {
+        ..-700.0 => 50.0,
+        ..450.0 => -200.0,
+        ..700.0 => -0.3,
+        _ => 5.0,
+    };
+    let bed = Bed::cook(Sector::ORIGIN, [2, 1], 0.0, channel).unwrap();
+    let [left, right] = [0, 1].map(|x| bed.page(Sector::new(x, 0)).unwrap().points());
+    for i in 0..BED_SIDE {
+        let edge = left[i * BED_SIDE + BED_QUADS];
+        assert_eq!(edge, right[i * BED_SIDE]);
+        assert!(edge[2] > 0);
+    }
+}
