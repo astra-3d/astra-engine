@@ -6,9 +6,10 @@ use ae_world::{Sector, Settle, Transform, WorldGem};
 
 use super::sync::{self, Instances};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
+use crate::lights::{self, Lamps};
 use crate::{
-    Camera, Gpu, Look, Pass, RenderGraph, RenderSet, RenderStartup, SHADE_WGSL, Sun, SunShade,
-    TextureDescription, View, tone, wgsl,
+    Camera, Gpu, LIGHTS_WGSL, LocalLights, Look, NO_LIGHTS_WGSL, Pass, RenderGraph, RenderSet,
+    RenderStartup, SHADE_WGSL, Sun, SunShade, TextureDescription, View, tone, wgsl,
 };
 
 /// The name of the pass that draws solid surfaces.
@@ -31,11 +32,13 @@ pub const DEPTH_TEXTURE: &str = "depth";
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SceneStartup;
 
-/// The name of the pass in which the GPU finds what is visible.
-const CULL_PASS: &str = "cull";
+/// The name of the pass before all others that draw, in which the GPU finds what is visible.
+/// It also chooses the [`LocalLights`].
+pub const CULL_PASS: &str = "cull";
 
 /// Draws entities that have a [`MeshInstance`](super::MeshInstance), seen by the entity
-/// with a [`Camera`], in the light of the [`Sun`].
+/// with a [`Camera`], in the light of the [`Sun`] and of all entities with a
+/// [`PointLight`](crate::PointLight) or a [`SpotLight`](crate::SpotLight).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SceneGem;
 
@@ -50,15 +53,18 @@ impl Gem for SceneGem {
             .init_resource::<Sun>()
             .init_resource::<Look>()
             .init_resource::<Instances>()
+            .init_resource::<Lamps>()
             .add_systems(RenderStartup, add_passes.in_set(SceneStartup))
             .add_systems(
                 Render,
-                (sync::sync, smooth::show, send)
+                (sync::sync, lights::sync, smooth::show, send)
                     .chain()
                     .in_set(RenderSet::Prepare),
             );
         app.add_systems(FixedLast, smooth::remember.after(Settle));
         app.world_mut().add_observer(sync::forget);
+        app.world_mut().add_observer(lights::forget_point);
+        app.world_mut().add_observer(lights::forget_spot);
         app.world_mut().register_component::<Smooth>();
     }
 }
@@ -86,6 +92,7 @@ impl View {
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
     let shade = SunShade::new(&gpu);
     let buffers = SceneBuffers::new(&gpu, &shade);
+    let lights = LocalLights::new(&gpu);
     // Copied by what one can look through, such as water.
     let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
         | wgpu::TextureUsages::TEXTURE_BINDING
@@ -104,13 +111,17 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             usage,
         },
     );
-    let pipeline = pipeline(&gpu, &buffers, COLOR_FORMAT);
+    let plain = pipeline(&gpu, &buffers, None, COLOR_FORMAT);
+    let with_lamps = pipeline(&gpu, &buffers, Some(&lights), COLOR_FORMAT);
     graph.add(
         Pass::new(CULL_PASS)
             .before(OPAQUE_PASS)
             .always()
             .run(|world, cx| {
                 if let Some(view) = View::of_frame(world, cx.size) {
+                    let lamps = world.resource::<Lamps>();
+                    let lights = world.resource::<LocalLights>();
+                    lights.prepare(cx.gpu, lamps, &view, cx.size);
                     let buffers = world.resource::<SceneBuffers>();
                     buffers.set_view(cx.gpu, &view);
                     let timing = cx.compute_timing();
@@ -147,29 +158,51 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                     timestamp_writes: timing,
                     ..Default::default()
                 });
-                pass.set_pipeline(&pipeline);
+                let lights = world.resource::<LocalLights>();
+                if lights.count() > 0 {
+                    pass.set_pipeline(&with_lamps);
+                    pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
+                } else {
+                    pass.set_pipeline(&plain);
+                }
                 world.resource::<SceneBuffers>().draw(&mut pass);
             }),
     );
     tone::add_pass(&gpu, &mut graph);
     commands.insert_resource(buffers);
     commands.insert_resource(shade);
+    commands.insert_resource(lights);
 }
 
 fn pipeline(
     gpu: &Gpu,
     buffers: &SceneBuffers,
+    lights: Option<&LocalLights>,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let module = gpu.shader(
         OPAQUE_PASS,
-        &[SCENE_WGSL, SHADE_WGSL, LIGHT_WGSL, wgsl!("opaque.wgsl")],
+        &[
+            SCENE_WGSL,
+            SHADE_WGSL,
+            LIGHT_WGSL,
+            lights.map_or(NO_LIGHTS_WGSL, |_| LIGHTS_WGSL),
+            wgsl!("opaque.wgsl"),
+        ],
     );
+    let [scene, textures] = buffers.draw_layouts();
+    let groups = [
+        Some(scene),
+        Some(textures),
+        None,
+        lights.map(LocalLights::layout),
+    ];
+    let used = if lights.is_some() { 4 } else { 2 };
     let layout = gpu
         .device
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(OPAQUE_PASS),
-            bind_group_layouts: &buffers.draw_layouts().map(Some),
+            bind_group_layouts: &groups[..used],
             immediate_size: 0,
         });
     gpu.device

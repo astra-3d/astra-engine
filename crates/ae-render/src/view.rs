@@ -169,6 +169,11 @@ impl View {
         bytemuck::bytes_of(&self.uniform)
     }
 
+    /// Pointing inwards, relative to the camera: left, right, bottom, top, near.
+    pub(crate) fn planes(&self) -> &[Vec4; 5] {
+        &self.uniform.planes
+    }
+
     /// Whether any part of a sphere may be in the picture. The culling shader does the same.
     pub fn sees(&self, sector: Sector, center: Vec3, radius: f32) -> bool {
         let center = center - self.uniform.camera + sector.way_from(self.sector);

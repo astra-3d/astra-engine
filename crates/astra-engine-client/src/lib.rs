@@ -26,8 +26,8 @@ pub mod prelude {
         Gamepad, GamepadButton, Input, KeyCode, MainWindow, MouseButton, WindowGem,
     };
     pub use ae_render::{
-        Camera, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, Picker, RenderGraph,
-        RenderStartup, Scene, Smooth, Sun,
+        Camera, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, Picker, PointLight,
+        RenderGraph, RenderStartup, Scene, Smooth, SpotLight, Sun,
     };
     pub use astra_engine::prelude::*;
 }

@@ -20,7 +20,9 @@ use ae_world::glam::{Affine3A, Vec3};
 use bytemuck::{Pod, Zeroable};
 
 pub use buffers::SceneBuffers;
-pub use draw::{COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup};
+pub use draw::{
+    COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup,
+};
 pub use model::{Model, ModelError};
 pub use pick::{Hit, Picker};
 pub use smooth::Smooth;
@@ -32,7 +34,8 @@ pub use texture::{Image, ImageError, ImageKind};
 /// that draw the scene. It needs [`SHADE_WGSL`](crate::SHADE_WGSL).
 pub const SCENE_WGSL: crate::Wgsl = crate::wgsl!("scene.wgsl");
 
-/// How surfaces look in the light of the sun: the function `reflect_sun`.
+/// How surfaces look in the light of the sun: the function `reflect_sun`. `reflect_lamp` is the
+/// same for many lamps.
 pub const LIGHT_WGSL: crate::Wgsl = crate::wgsl!("light.wgsl");
 
 /// A corner of a triangle.

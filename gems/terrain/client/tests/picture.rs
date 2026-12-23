@@ -264,3 +264,41 @@ fn boxes_stand_on_the_ground_that_queries_give() {
         assert_eq!(b > r.saturating_add(40), is_seen, "{over}: {r} {b}");
     }
 }
+
+#[test]
+fn lamps_light_the_land_and_nothing_else_changes() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let land = cook_at(folder.path(), Sector::ORIGIN);
+    let ground = |x: f32, z: f32| Hills.height(f64::from(x) + 2560.0, f64::from(z) + 2560.0);
+    let target = Vec3::new(40.0, ground(40.0, -60.0), -60.0);
+    let from = target + Vec3::new(0.0, 60.0, 1.0);
+    let mut app = app(&gpu, land, Sector::ORIGIN, from, target);
+    let mut sun = app.world_mut().resource_mut::<Sun>();
+    sun.color = [0.0; 3];
+    sun.ambient = [0.02; 3];
+    let dark = settled(&mut app);
+    let light = PointLight {
+        color: [1.0, 0.0, 0.0],
+        strength: 40.0,
+        range: 15.0,
+        ..PointLight::default()
+    };
+    let lamp = Transform::at(target + Vec3::Y * 5.0);
+    let lamp = app.world_mut().spawn((light, lamp)).id();
+    let lit = settled(&mut app);
+    let middle = [SIZE[0] / 2, SIZE[1] / 2];
+    let [was, is] = [&dark, &lit].map(|picture| picture.at(middle[0], middle[1]));
+    assert!(is[0] > was[0].saturating_add(60), "{was:?} {is:?}");
+    // Nothing changes outside of the ball that the light reaches, which is 55 m away.
+    let slope = (15.0_f32 / 55.0).asin().tan();
+    let half = (Camera::default().fov_y / 2.0).tan();
+    let reach = (slope / half * SIZE[1] as f32 / 2.0) as u32 + 2;
+    for (i, (a, b)) in (0..).zip(dark.pixels.iter().zip(&lit.pixels)) {
+        let [x, y] = [i % SIZE[0], i / SIZE[0]];
+        let far = x.abs_diff(middle[0]).max(y.abs_diff(middle[1]));
+        assert!(far < reach || a == b, "{x} {y}: {a:?} {b:?}");
+    }
+    app.world_mut().despawn(lamp);
+    assert!(settled(&mut app).pixels == dark.pixels);
+}

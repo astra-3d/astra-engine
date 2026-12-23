@@ -149,5 +149,6 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
 
     let sun = reflect_sun(normal, to_eye, view.sun_direction, color, 0.95, 0.0);
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
-    return vec4f(color * view.ambient + sun * view.sun_color * reached, 1.0);
+    let lamps = reflect_lights(in.place, normal, to_eye, color, 0.95, 0.0);
+    return vec4f(color * view.ambient + sun * view.sun_color * reached + lamps, 1.0);
 }

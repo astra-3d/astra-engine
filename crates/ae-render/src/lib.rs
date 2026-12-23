@@ -2,7 +2,8 @@
 //!
 //! # Owns
 //!
-//! The GPU device, the render graph, and the scene of meshes that the GPU culls and draws.
+//! The GPU device, the render graph, the scene of meshes that the GPU culls and draws, and the
+//! light of the sun and of lamps.
 //!
 //! # Does not own
 //!
@@ -11,6 +12,7 @@
 
 mod gpu;
 mod graph;
+mod lights;
 mod picture;
 mod scene;
 mod schedule;
@@ -22,12 +24,13 @@ mod view;
 
 pub use gpu::{Gpu, GpuError};
 pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDescription};
+pub use lights::{LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, PointLight, SpotLight};
 pub use picture::Picture;
 pub use scene::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, Hit, Image, ImageError, ImageKind, InstanceId,
-    LIGHT_WGSL, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, Model, ModelError,
-    OPAQUE_PASS, Picker, Primitive, SCENE_WGSL, Scene, SceneBuffers, SceneGem, SceneStartup,
-    Smooth, TextureId, Vertex,
+    COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, Hit, Image, ImageError, ImageKind,
+    InstanceId, LIGHT_WGSL, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, Model,
+    ModelError, OPAQUE_PASS, Picker, Primitive, SCENE_WGSL, Scene, SceneBuffers, SceneGem,
+    SceneStartup, Smooth, TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};

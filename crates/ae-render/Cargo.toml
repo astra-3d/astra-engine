@@ -26,5 +26,13 @@ wgpu = "31.0.1"
 name = "scene"
 harness = false
 
+[[bench]]
+name = "lights"
+harness = false
+
+[[bench]]
+name = "light_ways"
+harness = false
+
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -31,7 +31,7 @@ use std::sync::Mutex;
 
 pub use ae_gem_terrain::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{RenderSet, SceneStartup, SunShade};
+use astra_engine_client::render::{LocalLights, RenderSet, SceneStartup, SunShade};
 pub use stream::Terrain;
 
 /// Draws land around the camera.
@@ -83,10 +83,11 @@ fn start(
     settings: Res<Settings>,
     gpu: Res<Gpu>,
     shade: Res<SunShade>,
+    lights: Res<LocalLights>,
     mut graph: ResMut<RenderGraph>,
 ) {
     let terrain = Terrain::new(&gpu, &settings.0.land);
-    let drawing = draw::Drawing::new(&gpu, &shade, &terrain.pool, &settings.0);
+    let drawing = draw::Drawing::new(&gpu, &shade, &lights, &terrain.pool, &settings.0);
     draw::add_pass(&mut graph, Mutex::new(drawing));
     commands.insert_resource(terrain);
 }

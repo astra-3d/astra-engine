@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use ae_gem_terrain::{PAGE_QUADS, Relief, Scale};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, OPAQUE_PASS, SCENE_WGSL, SHADE_WGSL,
-    SunShade, View, wgpu, wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, LIGHTS_WGSL, LocalLights,
+    NO_LIGHTS_WGSL, OPAQUE_PASS, SCENE_WGSL, SHADE_WGSL, SunShade, View, wgpu, wgsl,
 };
 
 use crate::TerrainGem;
@@ -31,6 +31,8 @@ struct Uniform {
 
 pub struct Drawing {
     pipeline: wgpu::RenderPipeline,
+    /// For pictures in which there are lamps.
+    with_lamps: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
     view: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -56,7 +58,13 @@ fn indices() -> Vec<u16> {
 }
 
 impl Drawing {
-    pub fn new(gpu: &Gpu, shade: &SunShade, pool: &Pool, settings: &TerrainGem) -> Self {
+    pub fn new(
+        gpu: &Gpu,
+        shade: &SunShade,
+        lights: &LocalLights,
+        pool: &Pool,
+        settings: &TerrainGem,
+    ) -> Self {
         use wgpu::BufferUsages as Usage;
         let buffer = |label, size: usize, usage| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -71,13 +79,11 @@ impl Drawing {
             gpu.queue.write_buffer(&buffer, 0, bytes);
             buffer
         };
-        let module = gpu.shader(
-            "terrain",
-            &[SCENE_WGSL, SHADE_WGSL, LIGHT_WGSL, wgsl!("terrain.wgsl")],
-        );
         let numbers: Vec<u32> = (0..MAX_PATCHES as u32).collect();
         let indices = indices();
-        let pipeline = pipeline(gpu, &module, COLOR_FORMAT);
+        let layout = layout(gpu);
+        let pipeline = pipeline(gpu, &layout, None, COLOR_FORMAT);
+        let with_lamps = self::pipeline(gpu, &layout, Some(lights), COLOR_FORMAT);
         let view = buffer("terrain view", size_of_view(), Usage::UNIFORM);
         let uniform = buffer("terrain", size_of::<Uniform>(), Usage::UNIFORM);
         let size = MAX_PATCHES * size_of::<Patch>();
@@ -103,7 +109,7 @@ impl Drawing {
             .collect();
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("terrain"),
-            layout: &pipeline.get_bind_group_layout(0),
+            layout: &layout,
             entries: &entries,
         });
         let scale = settings.land.scale();
@@ -124,6 +130,7 @@ impl Drawing {
                 Usage::INDEX,
             ),
             pipeline,
+            with_lamps,
             list: Vec::with_capacity(MAX_PATCHES),
             values: Uniform {
                 colors: settings.colors.map(|[r, g, b]| [r, g, b, 0.0]),
@@ -149,8 +156,13 @@ impl Drawing {
         write(&self.patches, bytemuck::cast_slice(&self.list));
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.pipeline);
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, lights: &LocalLights) {
+        if lights.count() > 0 {
+            pass.set_pipeline(&self.with_lamps);
+            pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
+        } else {
+            pass.set_pipeline(&self.pipeline);
+        }
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_vertex_buffer(0, self.numbers.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
@@ -206,16 +218,12 @@ pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
                     timestamp_writes: timing,
                     ..Default::default()
                 });
-                drawing.draw(&mut pass);
+                drawing.draw(&mut pass, world.resource::<LocalLights>());
             }),
     );
 }
 
-fn pipeline(
-    gpu: &Gpu,
-    module: &wgpu::ShaderModule,
-    format: wgpu::TextureFormat,
-) -> wgpu::RenderPipeline {
+fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
     use wgpu::{BindingType, BufferBindingType, ShaderStages, TextureSampleType};
     let buffer = |ty| BindingType::Buffer {
         ty,
@@ -249,17 +257,36 @@ fn pipeline(
         }
     }));
     entries.extend(SunShade::layout(8, ShaderStages::FRAGMENT));
-    let group = gpu
-        .device
+    gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain"),
             entries: &entries,
-        });
+        })
+}
+
+fn pipeline(
+    gpu: &Gpu,
+    group: &wgpu::BindGroupLayout,
+    lights: Option<&LocalLights>,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let module = &gpu.shader(
+        "terrain",
+        &[
+            SCENE_WGSL,
+            SHADE_WGSL,
+            LIGHT_WGSL,
+            lights.map_or(NO_LIGHTS_WGSL, |_| LIGHTS_WGSL),
+            wgsl!("terrain.wgsl"),
+        ],
+    );
+    let groups = [Some(group), None, None, lights.map(LocalLights::layout)];
+    let used = if lights.is_some() { 4 } else { 1 };
     let layout = gpu
         .device
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("terrain"),
-            bind_group_layouts: &[Some(&group)],
+            bind_group_layouts: &groups[..used],
             immediate_size: 0,
         });
     gpu.device
