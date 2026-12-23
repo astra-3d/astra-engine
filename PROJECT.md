@@ -327,7 +327,7 @@ What `wgpu` 31.0.1 allows, read from its source on 2026-12-22:
 | Shadows | Cascades fitted to a high camera, distant cascades cached and refreshed only when something changes |
 | Atmosphere | Sky scattering, height and distance fog, cloud shadows, time of day |
 | Water | Waves, depth colour, refraction, shore foam, wakes, and a cheap distant version |
-| Post-processing | Exposure, bloom, tone mapping, colour grading, ambient occlusion, temporal anti-aliasing, sharpening; later upscaling and depth of field |
+| Post-processing | Exposure, bloom, tone mapping, colour grading, ambient occlusion, anti-aliasing, sharpening; later upscaling and depth of field |
 | Overlays | Outlines, selection rings, paths, range areas and territory colours that follow the ground |
 | Picking | Exact object and ground position under the pointer |
 
@@ -593,7 +593,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-23 | Proposed | Pixels do not add up waves. Slopes of waves from 8 to 64 m are in one picture that repeats in every sector, and those of longer ones come from the points of the grid | Tried first with up to 96 waves per pixel: 11 to 18 ms at 1440p on an M4. Now the whole sea costs 1.4 to 1.9 ms and looks the same. The picture holds slopes and no heights |
 | 2026-12-23 | Proposed | Foam is a formula of the moment, with limits from a bell curve, and no picture of old foam is kept | The push of many waves follows a bell curve, so the limit for the measured part of white sea is known for every wind. A test counts it at 10, 15 and 22 m/s. All players see the same, and nothing from earlier frames can flicker. Foam costs about 0.5 ms at 1440p on an M4 |
 | 2026-12-23 | Open | Two US patents about water: 8,232,999 (three layers of ever shorter waves that give a height) and 8,878,856 (claim 23: a height field with shorter waves added) | Heights come from one list, so there are no layers of heights; pictures only hold slopes. Claim 23 is so wide that it is not clearly outside. Someone who knows patent law has to look at both before a commercial release |
-| 2026-12-22 | Open | Anti-aliasing: temporal, MSAA or a filter | The brainstorm did not agree. To be decided with measurements and pictures of water and thin things |
+| 2026-12-23 | Proposed | Anti-aliasing is a filter of our own after tone mapping, guided by depth. No MSAA and nothing temporal | Measured on an M4 at 1440p: the filter costs 0.2 to 0.5 ms for land and sea, MSAA with 4 samples 0.7 to 2.5 ms. MSAA is much better for fields of tiny boxes (worst tile 32 instead of 60) but hardly helps the sea, whose errors are in its shading. Temporal methods were left out because of ghosting |
 | 2026-12-22 | Proposed | The CPU chooses which pieces of terrain are drawn, unlike for meshes | There are only a few hundred, and the same walk decides what to load |
 | 2026-12-22 | Proposed | Two threads of the terrain gem read its files | There is no asset crate yet. They move to its pool when there is one |
 | 2026-12-22 | Proposed | Offsets count from the middle of a sector, not from a corner | Half the largest number, so twice the precision, and a small scene around the origin stays in one sector |
