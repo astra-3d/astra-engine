@@ -141,11 +141,12 @@ fn front_of(traits: vec4f, number: f32, to_go: f32, speed: f32, depth: f32, apar
     let full = traits.z;
     front.broken = smoothstep(0.8, 1.35, full);
     let tips = smoothstep(0.5, 1.0, full) * (1.0 - 0.6 * smoothstep(1.1, 1.8, full));
-    front.lean = tips * front.height * 0.9;
     // A single wave in shallow water is this long.
     let long = min(depth * sqrt(4.0 * depth / (3.0 * max(front.height, 0.01))) * 1.2, speed * 1.5);
     front.before = max(mix(long * (1.0 - 0.4 * tips), front.height * 0.9 + 0.2, front.broken), 1.3 * apart);
     front.behind = max(mix(long, speed * 1.5, front.broken), 1.3 * apart);
+    // With more it would fold over far, and the grid would show the fold as teeth.
+    front.lean = min(tips * front.height * 0.9, 0.6 * front.before);
     front.climbs = traits.w;
     front.up = 2.5 + 1.7 * sqrt(max(front.climbs, 0.0));
     return front;

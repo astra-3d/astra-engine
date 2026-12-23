@@ -228,6 +228,7 @@ impl Surf {
         let long = depth * (4.0 * depth / (3.0 * height.max(0.01))).sqrt() * 1.2;
         let long = long.min(speed * 1.5);
         let before = mix(long * (1.0 - 0.4 * tips), height * 0.9 + 0.2, broken);
+        let before = before.max(1.3 * APART);
         let climbs = (0.04 + 0.5 * size).min(1.4)
             * near
             * (1.0 + 0.2 * sine(41.0, 23.0, a) + 0.12 * sine(-67.0, 61.0, d));
@@ -235,10 +236,11 @@ impl Surf {
             age,
             landed,
             height,
-            before: before.max(1.3 * APART),
+            before,
             behind: mix(long, speed * 1.5, broken).max(1.3 * APART),
             broken,
-            lean: tips * height * 0.9,
+            // With more it would fold over far, and the grid would show the fold as teeth.
+            lean: (tips * height * 0.9).min(0.6 * before),
             climbs,
             up: 2.5 + 1.7 * climbs.max(0.0).sqrt(),
         }

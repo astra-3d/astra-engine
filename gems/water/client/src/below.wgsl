@@ -9,6 +9,11 @@ const SAND = vec3f(0.42, 0.40, 0.37);
 // The water from below: a round window to the sky, and around it a mirror of the depths.
 @fragment
 fn from_below(in: VertexOut) -> @location(0) vec4f {
+    // Where the beach is dry, the grid dives into the ground. An eye over the water would see the
+    // back of that, as thin water is drawn a little before the ground.
+    if !IS_BODY && in.shore.x < 0.0 && water.level < 0.0 {
+        discard;
+    }
     let away = length(in.place);
     let to_eye = -in.place / away;
     let sun = view.sun_direction;
