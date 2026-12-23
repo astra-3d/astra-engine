@@ -98,6 +98,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -190,6 +193,9 @@
             ],
             "roughness": 0.9
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -226,6 +232,9 @@
             ],
             "roughness": 0.8
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -262,6 +271,9 @@
             ],
             "roughness": 0.8
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -427,6 +439,9 @@
             "metal": 0.8,
             "roughness": 0.4
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -578,6 +593,9 @@
             ],
             "roughness": 0.9
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -614,6 +632,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -650,6 +671,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -686,6 +710,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -744,6 +771,9 @@
             ],
             "roughness": 0.9
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -780,6 +810,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -816,6 +849,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -852,6 +888,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -910,6 +949,9 @@
             ],
             "roughness": 0.9
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -946,6 +988,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -982,6 +1027,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1018,6 +1066,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1076,6 +1127,9 @@
             ],
             "roughness": 0.9
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1112,6 +1166,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1148,6 +1205,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1184,6 +1244,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1242,6 +1305,9 @@
             ],
             "roughness": 0.9
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1278,6 +1344,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1314,6 +1383,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1350,6 +1422,9 @@
             ],
             "roughness": 0.95
           }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1407,6 +1482,15 @@
             ],
             "roughness": 0.8
           }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 20.0
+          }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1443,6 +1527,15 @@
             ],
             "roughness": 0.8
           }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 6.0
+          }
+        },
+        {
+          "kind": "collider"
         }
       ]
     },
@@ -1479,6 +1572,19 @@
             ],
             "metal": 0.7,
             "roughness": 0.35
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 30.0,
+            "upright": true
+          }
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "friction": 0.0
           }
         },
         {
@@ -1524,6 +1630,91 @@
           "kind": "Spin",
           "settings": {
             "speed": 60.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "name": "Trampoline",
+      "place": {
+        "position": [
+          3.0,
+          0.15,
+          7.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          2.0,
+          0.3,
+          2.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.2,
+              0.45,
+              0.75
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Trampoline"
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "name": "Ball",
+      "place": {
+        "position": [
+          3.1,
+          4.0,
+          7.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.9,
+              0.35,
+              0.25
+            ],
+            "roughness": 0.4
+          }
+        },
+        {
+          "kind": "body"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "bounce": 0.5
           }
         }
       ]

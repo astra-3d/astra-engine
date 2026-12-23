@@ -512,6 +512,30 @@ Playback owns optional checked parameters and entity sockets. The client records
 
 `Picker` gives the ray through a pixel and the first entity on it. It uses the places that the last frame showed, tests the spheres of all instances and then the triangles of those that the ray meets. A test draws 124 boxes and compares every pixel with the picker. In the bench of the scene it takes 0.33 ms with 100,000 instances, which is fine for a few rays per frame. Rules on a server have no such question yet; they need a spatial index in `ae-world`.
 
+## Physics
+
+`gems/physics/shared` moves bodies, also on a server. `gems/physics/client` brings them into scenes, the editor and scripts.
+
+- **Rapier is inside.** It finds and solves contacts. Nothing of it is public: `Body`, `Collider`, `Velocity`, `Pushes` and the resource `Physics` are our own. So it can be replaced, and its version is not part of our interface.
+- **Only what changed goes in, and only what is awake comes out.** Change detection finds bodies and colliders that somebody has changed. After the tick, places are written for the bodies that Rapier has awake. A place that differs from the last one that was written was set by the game: a free body is put there, and one that moves by rules goes there within the tick and pushes what is in its way.
+- **Steps.** A tick is divided into steps of at most 1/60 s.
+- **Far away.** Rapier counts in `f32` from an origin, which is the middle of a sector. It follows the awake bodies in whole sectors, so a result a million kilometres away is the same to the last bit. Things in one `App` should be within some 10 km of each other.
+- **Colliders of children.** `PartOf` says to which body a collider belongs. The client finds the nearest object above with a `Body`. A free body does not follow the object above it (`Loose` in `ae-scene`).
+- **Shapes.** A collider is `Like the shape` by default: exact for the forms of the engine, and the triangles of a model. A free body cannot have triangles, as they have no inside, and gets their hull. Hulls and triangles are prepared once for all that share them.
+- **Order in a tick.** Scripts, what scenes describe, `Simulate`, children follow, `Reactions`.
+
+Measured on an M4 on 2026-12-24, in ticks of 1/60 s, with bodies that all run to one point and push each other:
+
+| Awake bodies | Median | 99th percentile |
+|---|---|---|
+| 1,000 | 0.9 ms | 1.2 ms |
+| 5,000 | 2.5 ms | 3.2 ms |
+| 10,000 | 4.6 ms | 5.3 ms |
+
+About a tenth of it is ours and the rest Rapier. One core needs 10.9 ms for the last row, so it uses all of them (`parallel`), and eight contacts at a time (`simd8`). Run `cargo bench -p ae-gem-physics`; `cargo bench -p ae-gem-physics-client` is the same with a script on each. 1,000 bodies that sleep cost 0.005 ms, and a ray into them 0.2 µs. The scene `horde` of the editor's example shows 5,000 monsters with scripts.
+
+What is missing: joints, land from `ae-gem-terrain` as a collider, and moving a character over steps and slopes.
+
 ## Strategic camera
 
 `gems/strategic-camera` is the first gem with only a client side. Its camera has a pose: a focus on the ground, a distance and a direction. Input changes the goal, and what is shown moves towards it at a speed that does not depend on the frame rate. Zooming and dragging keep the ground under the pointer. It looks down more steeply from higher up. `follow_ground` keeps the focus on terrain and the camera above it. Between two frames the ground counts as level at the height of the focus, so on steep land dragging is close but not exact.
@@ -581,11 +605,11 @@ Measured with `cargo bench -p ae-render --bench lights` on an Apple M4 on 2026-1
 
 They do share it: the window asks Astra for the GPU features of the engine (`Gpu::FEATURES`), `Gpu::shared` takes its device, and the engine's picture is copied into the panel.
 
-**Scenes.** `ae-scene` owns the `.ascene` file, which is JSON text. A scene is a list of objects with a name, a place, a parent and parts. A part is a kind (`shape`, `light`, `sun`, `camera`, or one of a gem) with its settings; only settings that differ from their default are written, and a part of an unknown kind is kept as it is. `App::add_part` tells the engine about a new kind: its properties and the components that they become. The editor makes its fields from the same properties, so a gem writes no interface. `SceneFileGem` shows a file in a game. While a game runs, entities have no parents: every object gets its place in the world. `Child` remembers the parent and its place there, and children follow it in `FixedUpdate` and `Update`. `family::spawn` makes another of an object with everything below it, also of one that is switched off, and `family::despawn` removes both.
+**Scenes.** `ae-scene` owns the `.ascene` file, which is JSON text. A scene is a list of objects with a name, a place, a parent and parts. A part is a kind (`shape`, `light`, `sun`, `camera`, or one of a gem) with its settings; only settings that differ from their default are written, and a part of an unknown kind is kept as it is. `App::add_part` tells the engine about a new kind: its properties and the components that they become. The editor makes its fields from the same properties, so a gem writes no interface. `along_with` lets the editor add a part together with others, and `outlined` gives it lines to draw around a selected object. `SceneFileGem` shows a file in a game. While a game runs, entities have no parents: every object gets its place in the world. `Child` remembers the parent and its place there, and children follow it in `FixedUpdate` and `Update`. `family::spawn` makes another of an object with everything below it, also of one that is switched off, and `family::despawn` removes both.
 
 **Two worlds.** The editor's `Stage` has one `App` that shows the scene as it is edited and runs nothing but drawing. Play makes a second one with the whole game, from the function that `Project` holds, and throws it away afterwards. So a game cannot damage a scene. A game that panics is stopped, and what it said is in the console. Changes made while it runs go to both, and stay.
 
-**Scripts.** `ae-script` gives single objects behaviour in ordinary Rust. A type made with `script!` has fields that the inspector shows, and `impl Script` has the times: `start`, `update` every frame, `fixed_update` every tick, `on_destroy`. `App::add_script` makes it a part like any other, named after its type. `Me` is the way to its object and the world. All scripts of one type run in one system that has the world for itself, so scripts are easy and not the fastest; thousands of equal things belong in a system. A script that panics stops the game with its name and that of the object in the console.
+**Scripts.** `ae-script` gives single objects behaviour in ordinary Rust. A type made with `script!` has fields that the inspector shows, and `impl Script` has the times: `start`, `update` every frame, `fixed_update` every tick, `on_destroy`, and four for what the object touches, such as `on_collision_enter`. A gem that notices touches fills `Meetings`, and scripts hear of them in the set `Reactions`, after everything has moved. `App::add_script` makes it a part like any other, named after its type. `Me` is the way to its object and the world. All scripts of one type run in one system that has the world for itself, so they do not run at the same time as each other. 5,000 of them are fine; for much work in each of very many things, write a system. A script that panics stops the game with its name and that of the object in the console.
 
 **From a saved file to the window.** `Project::scripts(ae_editor::source!())` turns this on. `code.rs` writes `scripts/mod.rs`, which adds every script to the game. `build.rs` watches the code and runs cargo in the background, and what the compiler says goes to the console, where a double click opens the line. `code::programs` finds the programs for code on the computer, on a Mac every relative of Visual Studio Code by its `product.json`, and Edit, Open scripts with, chooses one. There is no patching and no loading of libraries, which would need unsafe code: the program starts again with its state. `relay.rs` does it. The process that is started has no window and starts the editor as its child. When a new program is ready, nothing is played and the window has the focus, the editor writes its scene, history, selection and view into a file, and the first process starts the new program with it. The old window closes only when the new one is there. If the new program ends before, does not build its game, or takes longer than half a minute, the old one goes on and says so. A small change takes about two seconds on an M4. On Windows the new program is built into a folder of its own, because one that runs cannot be replaced; this has not been tried on a real machine.
 

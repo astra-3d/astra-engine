@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use ae_app::App;
 use ae_ecs::prelude::*;
+use ae_world::glam::Vec3;
 
 use crate::{Part, Value};
 
@@ -100,6 +101,7 @@ impl Property {
 }
 
 type Build = dyn Fn(&mut World, Entity, &Settings<'_>, &Path) + Send + Sync;
+type Outline = dyn Fn(&World, Entity) -> Vec<Vec<Vec3>> + Send + Sync;
 type Remove = dyn Fn(&mut World, Entity) + Send + Sync;
 
 /// A kind of part: what it is called, what it can be set to and what it becomes.
@@ -115,6 +117,9 @@ pub struct PartKind {
     pub properties: &'static [Property],
     /// The file in which it is written, if it is a script.
     pub source: Option<&'static str>,
+    /// Objects that get a part with one of these keys get this one too.
+    pub goes_with: &'static [&'static str],
+    outline: Option<Arc<Outline>>,
     build: Arc<Build>,
     remove: Arc<Remove>,
 }
@@ -180,6 +185,8 @@ impl PartKind {
             about,
             properties,
             source: None,
+            goes_with: &[],
+            outline: None,
             build: Arc::new(build),
             remove: Arc::new(remove),
         }
@@ -190,6 +197,32 @@ impl PartKind {
     pub fn written_in(mut self, file: &'static str) -> Self {
         self.source = Some(file);
         self
+    }
+
+    /// Lets the editor add it together with any of these other parts. A new shape has a
+    /// collider in this way, and people can take it off again.
+    #[must_use]
+    pub fn along_with(mut self, keys: &'static [&'static str]) -> Self {
+        self.goes_with = keys;
+        self
+    }
+
+    /// Shows in the editor what cannot be seen: lines from point to point around a selected
+    /// object. They are in metres from its place and turn with it, but its scale does not
+    /// change them.
+    #[must_use]
+    pub fn outlined(
+        mut self,
+        lines: impl Fn(&World, Entity) -> Vec<Vec<Vec3>> + Send + Sync + 'static,
+    ) -> Self {
+        self.outline = Some(Arc::new(lines));
+        self
+    }
+
+    /// The lines around an entity with this part.
+    pub fn outline(&self, world: &World, entity: Entity) -> Vec<Vec<Vec3>> {
+        let lines = self.outline.as_ref();
+        lines.map(|lines| lines(world, entity)).unwrap_or_default()
     }
 
     /// The property with a key.
@@ -323,6 +356,11 @@ impl PartKinds {
     /// The kind with a key.
     pub fn get(&self, key: &str) -> Option<&PartKind> {
         self.0.iter().find(|k| k.key == key)
+    }
+
+    /// Those that [go along with](PartKind::along_with) a part.
+    pub fn company(&self, key: &str) -> impl Iterator<Item = &PartKind> {
+        self.iter().filter(move |k| k.goes_with.contains(&key))
     }
 
     /// All kinds, in the order in which they were added.

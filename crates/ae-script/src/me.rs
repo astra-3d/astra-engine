@@ -265,6 +265,11 @@ impl<'w> Me<'w> {
         live.into_inner().script.as_mut()
     }
 
+    /// Something that there is only one of in the world, such as a list of scores.
+    pub fn resource<R: Resource>(&self) -> Option<&R> {
+        self.world.get_resource()
+    }
+
     /// The whole world, for everything that is not here.
     pub fn world(&mut self) -> &mut World {
         self.world

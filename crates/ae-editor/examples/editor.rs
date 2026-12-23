@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 
 use ae_editor::{Project, Shown};
+use ae_gem_physics_client::PhysicsClientGem;
 use ae_gem_strategic_camera_client::StrategicCameraGem;
 use astra_engine_client::prelude::*;
 
@@ -19,7 +20,9 @@ mod scripts;
 
 fn game() -> App {
     let mut app = App::new();
-    app.add_gem(StrategicCameraGem);
+    app.add_gem(StrategicCameraGem)
+        .add_gem(PhysicsClientGem)
+        .set_tick_rate(TickRate::new(60).expect("more than none"));
     scripts::add(&mut app);
     app
 }

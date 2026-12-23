@@ -264,7 +264,9 @@ impl Widget for Window {
                     ("r", false, _) => tool.set(Tool::Size),
                     ("f", false, _) => document.focus(),
                     ("f", true, true) => document.align_with_view(),
-                    ("n", true, false) => files::start(cx, document, bars::first),
+                    ("n", true, false) => {
+                        files::start(cx, document, move || bars::first(&document.kinds()))
+                    }
                     ("o", true, false) => files::open(cx, document),
                     ("s", true, false) => {
                         files::save(cx, document);

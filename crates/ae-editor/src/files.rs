@@ -87,7 +87,7 @@ pub fn choose_program(cx: &mut EventCx<'_>, document: Document) {
     }
 }
 /// Puts a scene without a file into the window.
-pub fn start(cx: &mut EventCx<'_>, document: Document, scene: fn() -> SceneFile) {
+pub fn start(cx: &mut EventCx<'_>, document: Document, scene: impl Fn() -> SceneFile + 'static) {
     before_leaving(cx, document, move |_| document.replace(scene(), None));
 }
 /// Saves, and says whether it did.
@@ -438,7 +438,7 @@ mod tests {
         assert!(left.is_none());
         drop(other);
         let file = PathBuf::from("/some/where.ascene");
-        let scene = crate::bars::first();
+        let scene = crate::bars::first(&astra_engine_client::scene::PartKinds::default());
         keeper.keep(Some((Some(file.clone()), scene.clone())));
         // The window closes, whatever closed it.
         drop(keeper);

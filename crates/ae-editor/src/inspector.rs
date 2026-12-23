@@ -424,8 +424,8 @@ fn add_part(cx: &mut EventCx<'_>, document: Document) {
                 let ids = document.selected();
                 document.change(|s| {
                     for id in ids {
-                        if let Some(object) = s.get_mut(id).filter(|o| o.part(key).is_none()) {
-                            object.parts.push(Part::new(key));
+                        if s.get(id).is_some_and(|o| o.part(key).is_none()) {
+                            document.give(s, id, Part::new(key));
                         }
                     }
                 });

@@ -1,0 +1,80 @@
+//! What scripts can do with bodies.
+
+use ae_gem_physics::{Hit, Look, Physics, Pushes, Velocity};
+use astra_engine_client::prelude::*;
+
+/// Physics for [`Me`]. What needs a body does nothing on an object without one.
+pub trait Physical {
+    /// How fast it moves, in m/s along the axes of the world.
+    fn velocity(&self) -> Vec3;
+    /// Gives it another speed at once.
+    fn set_velocity(&mut self, velocity: Vec3);
+    /// How fast it turns, in degrees in a second around the axes of the world.
+    fn spin(&self) -> Vec3;
+    /// Lets it turn at another speed at once.
+    fn set_spin(&mut self, degrees: Vec3);
+    /// Pushes it for a tick, in newtons. Do it in every
+    /// [`fixed_update`](Script::fixed_update) for something that goes on, like an engine.
+    fn push(&mut self, force: Vec3);
+    /// Pushes it once, like a hit: a body of 1 kg is 1 m/s faster after 1.
+    fn kick(&mut self, impulse: Vec3);
+    /// Whether it stands on something that is not too steep.
+    fn is_on_ground(&self) -> bool;
+    /// Everything solid that it touches.
+    fn touching(&self) -> Vec<Entity>;
+    /// The first thing on a way from its place, without itself, up to a distance.
+    fn ray(&self, way: Vec3, reach: f32) -> Option<Hit>;
+}
+
+impl Physical for Me<'_> {
+    fn velocity(&self) -> Vec3 {
+        self.get::<Velocity>().map_or(Vec3::ZERO, |v| v.linear)
+    }
+
+    fn set_velocity(&mut self, velocity: Vec3) {
+        if let Some(mut now) = self.get_mut::<Velocity>() {
+            now.linear = velocity;
+        }
+    }
+
+    fn spin(&self) -> Vec3 {
+        let spin = self.get::<Velocity>().map_or(Vec3::ZERO, |v| v.angular);
+        spin.map(f32::to_degrees)
+    }
+
+    fn set_spin(&mut self, degrees: Vec3) {
+        if let Some(mut now) = self.get_mut::<Velocity>() {
+            now.angular = degrees.map(f32::to_radians);
+        }
+    }
+
+    fn push(&mut self, force: Vec3) {
+        if let Some(mut pushes) = self.get_mut::<Pushes>() {
+            pushes.push(force);
+        }
+    }
+
+    fn kick(&mut self, impulse: Vec3) {
+        if let Some(mut pushes) = self.get_mut::<Pushes>() {
+            pushes.kick(impulse);
+        }
+    }
+
+    fn is_on_ground(&self) -> bool {
+        let physics = self.resource::<Physics>();
+        // Up to 45 degrees.
+        physics.is_some_and(|p| p.touching(self.entity()).any(|(_, up)| up.y > 0.7))
+    }
+
+    fn touching(&self) -> Vec<Entity> {
+        let physics = self.resource::<Physics>();
+        let all = physics.map(|p| p.touching(self.entity()).map(|(e, _)| e).collect());
+        all.unwrap_or_default()
+    }
+
+    fn ray(&self, way: Vec3, reach: f32) -> Option<Hit> {
+        let look = Look::except(self.entity());
+        self.resource::<Physics>()?
+            .ray(self.place(), way, reach, &look)
+    }
+}

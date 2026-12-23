@@ -82,6 +82,14 @@ impl Meshes {
         self.of.get(&entity).map(|(_, shape)| shape)
     }
 
+    /// The name of the form that an entity shows, such as `Box`. Nothing for a model.
+    pub fn form(&self, entity: Entity) -> Option<&'static str> {
+        let (mesh, _) = self.of.get(&entity)?;
+        let dress = self.dresses.iter().find(|d| d.mesh == *mesh)?;
+        let names = Form::NAMES.iter();
+        names.copied().find(|n| Form::named(n) == Some(dress.form))
+    }
+
     fn dress(&mut self, scene: &mut Scene, form: Form, look: Material) -> (MeshId, Arc<Mesh>) {
         let same = |d: &Dress| d.form == form && d.look == look;
         let dresses = &mut self.dresses;

@@ -188,7 +188,6 @@ pub fn run(
                 document
             }
             (scene, left) => {
-                let scene = scene.unwrap_or_else(bars::first);
                 let document = Document::new(&project, scene, file);
                 if let (Some((_, left)), Some(keeper)) = (left, &mine)
                     && keeper.put_aside(&left)
@@ -278,11 +277,7 @@ fn draw(
     [width, height]: [u32; 2],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let scene = shown.scene.as_ref().map(SceneFile::read).transpose()?;
-    let document = Document::new(
-        project,
-        scene.unwrap_or_else(bars::first),
-        shown.scene.clone(),
-    );
+    let document = Document::new(project, scene, shown.scene.clone());
     if let Some(source) = project.source {
         document.build_with(build::Builder::idle(&project.folder, source));
         document.program.set(code::programs().into_iter().next());
@@ -294,7 +289,8 @@ fn draw(
         document.layout.dock.set(dock);
     }
     if shown.ticks.is_some() {
-        document.play();
+        // Nothing is built for a picture, so there is nothing to wait for.
+        document.start();
     }
     for name in &shown.panels {
         let mut all = dock::Pane::ALL.into_iter();

@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0.0,
+          17.0,
+          24.0
+        ],
+        "rotation": [
+          -35.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6.0,
+          9.0,
+          4.0
+        ],
+        "rotation": [
+          -48.0,
+          -48.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "color": [
+              1.0,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.42,
+              0.5,
+              0.6
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          200.0,
+          1.0,
+          200.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.42,
+              0.44,
+              0.4
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Player",
+      "place": {
+        "position": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.95,
+              0.75,
+              0.25
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 300.0,
+            "upright": true
+          }
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "friction": 0.0
+          }
+        },
+        {
+          "kind": "Walker",
+          "settings": {
+            "speed": 6.0
+          }
+        },
+        {
+          "kind": "Horde"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Monster",
+      "place": {
+        "position": [
+          0.0,
+          0.8,
+          -7.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.7,
+          0.8,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.6,
+              0.2,
+              0.24
+            ],
+            "roughness": 0.7
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "upright": true
+          }
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "friction": 0.0
+          }
+        },
+        {
+          "kind": "Chaser"
+        }
+      ]
+    }
+  ]
+}

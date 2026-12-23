@@ -18,18 +18,22 @@ use astra::ui::{
 use astra::widgets::{Dialog, Dropdown, MenuEntry, TextCache, TitleBar};
 use astra::{NamedKey, Point, PointerButton, Rect, WindowAction};
 use astra_engine_client::prelude::Vec3;
-use astra_engine_client::scene::{CAMERA, LIGHT, Part, SHAPE, SUN, SceneFile, Value};
+use astra_engine_client::scene::{CAMERA, LIGHT, Part, PartKinds, SHAPE, SUN, SceneFile, Value};
 
 /// Where the menus begin, after the name of the program.
 const MENUS: f32 = 140.;
 
 /// The scene of a new file: a floor, a box, a sun and a camera, so that there is something to
 /// see and to play at once.
-pub fn first() -> SceneFile {
+pub fn first(kinds: &PartKinds) -> SceneFile {
     let mut scene = SceneFile::default();
     let shape = |form: &str| Part::new(SHAPE).with("form", Value::Text(form.into()));
     let mut add = |name: &str, part, position, rotation, scale| {
-        let id = scene.add(name, None, vec![part]);
+        let part: Part = part;
+        let company = kinds.company(&part.kind).map(|k| Part::new(k.key));
+        let company: Vec<Part> = company.collect();
+        let parts = [part].into_iter().chain(company).collect();
+        let id = scene.add(name, None, parts);
         if let Some(object) = scene.get_mut(id) {
             (object.place.position, object.place.rotation) = (position, rotation);
             object.place.scale = scale;
@@ -225,7 +229,10 @@ fn file(d: Document) -> Vec<MenuEntry> {
         entry.detail(folder.unwrap_or_default())
     });
     vec![
-        item(look::NEW, "New scene", move |cx| files::start(cx, d, first)).shortcut(keys("N")),
+        item(look::NEW, "New scene", move |cx| {
+            files::start(cx, d, move || first(&d.kinds()))
+        })
+        .shortcut(keys("N")),
         item(look::OPEN, "Open scene…", move |cx| files::open(cx, d)).shortcut(keys("O")),
         MenuEntry::submenu("Open recent", None, recent.collect())
             .icon(look::RECENT)

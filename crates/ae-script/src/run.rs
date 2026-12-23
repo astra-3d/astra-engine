@@ -15,7 +15,7 @@ use ae_scene::{AddPart, Follow, PartKind};
 use ae_world::{Sector, Transform};
 
 use crate::field::{List, sentence, words};
-use crate::{Me, Script};
+use crate::{Me, Meeting, Meetings, Script};
 
 /// A script on an entity.
 #[derive(Component)]
@@ -29,6 +29,11 @@ pub(crate) struct Live<S: Script> {
 /// parents after it.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Scripts;
+
+/// The part of [`FixedUpdate`] in which scripts are told about [`Meetings`]. Everything has
+/// moved by then.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Reactions;
 
 /// All scripts start before the first of them runs, so that they can find each other.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
@@ -44,10 +49,14 @@ struct Ends(Vec<(TypeId, End)>);
 #[derive(Resource, Default)]
 pub(crate) struct Doomed(pub Vec<Entity>);
 
-type Call<S> = fn(&mut S, &mut Me<'_>);
-
 /// Lets one script of an entity do something.
-fn call<S: Script>(world: &mut World, entity: Entity, is_tick: bool, what: &str, call: Call<S>) {
+fn call<S: Script>(
+    world: &mut World,
+    entity: Entity,
+    is_tick: bool,
+    what: &str,
+    call: impl FnOnce(&mut S, &mut Me<'_>),
+) {
     let Some(mut live) = world.get_mut::<Live<S>>(entity) else {
         return;
     };
@@ -111,6 +120,30 @@ fn fixed_update<S: Script>(world: &mut World, found: Found<'_, S>, mut all: Loca
         {
             entity.insert(Smooth::default());
         }
+    }
+}
+
+/// Tells the scripts of one kind what their objects have met.
+fn react<S: Script>(world: &mut World, mut all: Local<Vec<(Entity, Meeting)>>) {
+    let meetings = world.resource::<Meetings>().0.iter();
+    let own = meetings.filter(|(entity, _)| {
+        let live = world.get::<Live<S>>(*entity);
+        live.is_some_and(|l| l.is_started)
+    });
+    all.extend(own);
+    for (entity, meeting) in all.drain(..) {
+        let what = match meeting {
+            Meeting::Hit(_) => "on_collision_enter",
+            Meeting::Left(_) => "on_collision_exit",
+            Meeting::Entered(_) => "on_trigger_enter",
+            Meeting::Exited(_) => "on_trigger_exit",
+        };
+        call::<S>(world, entity, true, what, |script, me| match meeting {
+            Meeting::Hit(hit) => script.on_collision_enter(me, &hit),
+            Meeting::Left(other) => script.on_collision_exit(me, other),
+            Meeting::Entered(other) => script.on_trigger_enter(me, other),
+            Meeting::Exited(other) => script.on_trigger_exit(me, other),
+        });
     }
 }
 
@@ -183,6 +216,7 @@ impl AddScript for App {
     fn add_script<S: Script>(&mut self) -> &mut Self {
         self.init_resource::<Input>()
             .init_resource::<Ends>()
+            .init_resource::<Meetings>()
             .init_resource::<Doomed>();
         let id = TypeId::of::<S>();
         let mut ends = self.world_mut().resource_mut::<Ends>();
@@ -193,12 +227,13 @@ impl AddScript for App {
         let is_first = ends.0.is_empty();
         ends.0.push((id, finish_all::<S>));
         if is_first {
-            self.configure_sets(FixedUpdate, (Starts, Scripts, Follow).chain())
+            self.configure_sets(FixedUpdate, (Starts, Scripts, Follow, Reactions).chain())
                 .configure_sets(Update, (Starts, Scripts, Follow).chain());
         }
         self.add_part(kind::<S>())
             .add_systems(FixedUpdate, start::<S>.in_set(Starts))
             .add_systems(FixedUpdate, fixed_update::<S>.in_set(Scripts))
+            .add_systems(FixedUpdate, react::<S>.in_set(Reactions))
             .add_systems(Update, start::<S>.in_set(Starts))
             .add_systems(Update, update::<S>.in_set(Scripts))
     }

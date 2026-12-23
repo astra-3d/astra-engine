@@ -102,10 +102,16 @@ pub struct Document {
 }
 
 impl Document {
-    pub fn new(project: &crate::Project, scene: SceneFile, file: Option<PathBuf>) -> Self {
-        let scene = Rc::new(scene);
+    /// Without a scene, it begins with [a small one](crate::bars::first).
+    pub fn new(
+        project: &crate::Project,
+        scene: impl Into<Option<SceneFile>>,
+        file: Option<PathBuf>,
+    ) -> Self {
         let mut stage = Stage::new(project);
         let kinds = stage.kinds();
+        let scene = scene.into();
+        let scene = Rc::new(scene.unwrap_or_else(|| crate::bars::first(&kinds)));
         stage.show(&scene);
         let [(_, dock), ..] = Dock::presets();
         let document = Self {
@@ -434,13 +440,32 @@ impl Document {
         self.travel(false);
     }
 
+    /// Puts a part on an object, with those that go along with it unless something in the object
+    /// has them.
+    pub fn give(self, scene: &mut SceneFile, id: ObjectId, part: Part) {
+        let kinds = self.kinds();
+        let within = scene.with_children(&[id]);
+        let has = |key: &str| {
+            let mut all = scene.objects().iter().filter(|o| within.contains(&o.id));
+            all.any(|o| o.part(key).is_some())
+        };
+        let company = kinds.company(&part.kind).filter(|k| !has(k.key));
+        let company: Vec<Part> = company.map(|k| Part::new(k.key)).collect();
+        if let Some(object) = scene.get_mut(id) {
+            object.parts.push(part);
+            object.parts.extend(company);
+        }
+    }
     /// Adds an object and selects it. Without a place it stands in the middle of the view.
     pub fn add(self, name: &str, parts: Vec<Part>, parent: Option<ObjectId>, at: Option<Vec3>) {
         let at = at.unwrap_or_else(|| self.sight.eye.get_untracked().target);
         let round = at.to_array().map(|v| (v * 100.).round() / 100.);
         let id = self.change(|s| {
             let name = s.free_name(name, parent);
-            let id = s.add(&name, parent, parts);
+            let id = s.add(&name, parent, vec![]);
+            for part in parts {
+                self.give(s, id, part);
+            }
             if let Some(object) = s.get_mut(id)
                 && parent.is_none()
             {

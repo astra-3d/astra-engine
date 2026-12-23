@@ -32,6 +32,11 @@ impl Child {
         }
     }
 
+    /// Its place within the parent, in the units of the parent.
+    pub fn local(&self) -> Affine3A {
+        self.local
+    }
+
     /// What it moves along with.
     pub fn parent(&self) -> Entity {
         self.parent
@@ -66,6 +71,11 @@ type Places = (&'static mut Sector, &'static mut Transform);
 
 type Moved = Or<(Changed<Transform>, Changed<Sector>)>;
 
+/// On a child that goes its own way and does not follow its parent, such as a crate that falls
+/// out of a cart.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Loose;
+
 /// Whether [`follow`] has something to do. It is not free.
 pub(crate) fn is_needed(moved: Query<(), Moved>, children: Query<(), With<Child>>) -> bool {
     !children.is_empty() && !moved.is_empty()
@@ -75,6 +85,7 @@ pub(crate) fn follow(
     mut children: Query<(Entity, &mut Child)>,
     mut places: Query<Places>,
     smooth: Query<Has<Smooth>>,
+    loose: Query<(), With<Loose>>,
     mut order: Local<Vec<(u16, Entity)>>,
     mut commands: Commands,
 ) {
@@ -91,6 +102,16 @@ pub(crate) fn follow(
             continue;
         };
         let [parent_seen, own_seen] = child.seen;
+        if own_seen.is_some() && loose.contains(entity) {
+            if child.seen != [Some(parent), Some(now)] {
+                let local = matrix(parent, parent.0).inverse() * matrix(now, parent.0);
+                if local.is_finite() {
+                    child.local = local;
+                }
+                child.seen = [Some(parent), Some(now)];
+            }
+            continue;
+        }
         if own_seen.is_some_and(|seen| seen != now) {
             // Something moved it by itself. Its place is meant relative to where the parent
             // was at that time.

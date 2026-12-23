@@ -41,6 +41,8 @@ all = { level = "warn", priority = -1 }
 [workspace.dependencies]
 ae-gem-atmosphere-client = { path = "gems/atmosphere/client", version = "0.0.0" }
 ae-gem-clouds-client = { path = "gems/clouds/client", version = "0.0.0" }
+ae-gem-physics-client = { path = "gems/physics/client", version = "0.0.0" }
+ae-gem-physics = { path = "gems/physics/shared", version = "0.0.0" }
 ae-gem-net = { path = "gems/net/shared", version = "0.0.0" }
 ae-gem-replication = { path = "gems/replication/shared", version = "0.0.0" }
 ae-gem-status = { path = "gems/status/shared", version = "0.0.0" }

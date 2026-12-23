@@ -213,7 +213,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `ui` | Game interface drawn with Astra, and labels attached to world positions | M7 |
 | `audio` | Positional sound, music, mixing | M7 |
 | `vfx` | Particles, trails and lightning from Astra VFX. Decals later | M7 |
-| `physics` | Rigid bodies and collision through Rapier | when a project needs it |
+| `physics` | Rigid bodies and collision through Rapier. Joints, land and characters come later | started before M5 |
 | `cluster` | One world across several server processes | M9 |
 
 Ray casts, overlap tests and picking are in `ae-world`, so a project that needs only these does not need the physics gem.
@@ -637,6 +637,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Scripts are Rust in a crate of their own, `ae-script`, and no other language | Building the example again takes about a second. One language, full speed, and no second way to reach the engine |
 | 2026-12-24 | Proposed | New scripts start the program again beside the old one instead of loading a library | No unsafe code, fields can change, and code that crashes at its start takes nothing away |
 | 2026-12-24 | Required | No editor for code inside of the engine. Scripts open in a program that the person chooses | The user decided it: people have their own editor, and agents write much of the code |
+| 2026-12-24 | Required | Thousands of monsters around a player without lag, as with Unity's DOTS | The user asked for it. Every system is measured with thousands of things that move, not only with ones that rest |
+| 2026-12-24 | Proposed | `rapier3d` 0.36 with `simd8` and `parallel`, only inside of `ae-gem-physics` | 10,000 bodies in a crowd take 4.6 ms instead of 10.9 ms. The server decides, so equal results on all machines are not needed |
+| 2026-12-24 | Proposed | New shapes get a collider by themselves, and a body brings one along | It is so in Unity, and nothing falls through a floor by surprise |
 
 ## Open items
 

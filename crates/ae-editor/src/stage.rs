@@ -349,6 +349,17 @@ impl Stage {
         guard(|| engine.draw(frame, shot.eye))?
     }
 
+    /// Lines that the parts of an object want to show, seen from its place.
+    pub fn outlines(&self, id: ObjectId) -> Vec<(&'static str, Vec<Vec<Vec3>>)> {
+        let world = self.edit.app.world();
+        let entity = world.get_resource::<Shown>().and_then(|s| s.entity(id));
+        let (Some(entity), Some(object)) = (entity, self.scene.get(id)) else {
+            return vec![];
+        };
+        let kinds = world.resource::<PartKinds>().iter();
+        let own = kinds.filter(|k| object.part(k.key).is_some_and(|p| !p.off));
+        own.map(|k| (k.key, k.outline(world, entity))).collect()
+    }
     /// The object that a ray meets first, and how far away.
     pub fn cast(&mut self, from: Vec3, way: Vec3) -> Option<(ObjectId, f32)> {
         let world = self.edit.app.world_mut();

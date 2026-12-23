@@ -522,6 +522,13 @@ impl Hands {
                 _ => {}
             }
         }
+        for (key, lines) in self.document.stage(|s| s.outlines(id)) {
+            let color = look::part(key).1.fade(0.85);
+            for line in lines {
+                let line: Vec<Vec3> = line.iter().map(|p| place + turn * *p).collect();
+                draw(&line, color);
+            }
+        }
     }
 }
 fn dot(cx: &mut PaintCx<'_>, p: Point, radius: f32, color: Color) {

@@ -1,0 +1,20 @@
+[package]
+name = "ae-gem-physics-client"
+description = "Bodies and colliders of ae-gem-physics in scenes, in the editor and in scripts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-gem-physics.workspace = true
+astra-engine-client.workspace = true
+
+[[bench]]
+name = "horde"
+harness = false

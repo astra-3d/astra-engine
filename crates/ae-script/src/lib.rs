@@ -58,10 +58,13 @@ mod me;
 mod run;
 #[cfg(test)]
 mod tests;
+mod touch;
 
+use ae_ecs::prelude::Entity;
 pub use field::{Field, Fields, Hue};
 pub use me::Me;
-pub use run::{AddScript, Scripts, end};
+pub use run::{AddScript, Reactions, Scripts, end};
+pub use touch::{Collision, Meeting, Meetings};
 
 /// What an object does. All times are optional.
 ///
@@ -78,6 +81,19 @@ pub trait Script: Fields {
     /// Every tick, which always takes the same time. For rules and movement that must not
     /// depend on how fast the computer is.
     fn fixed_update(&mut self, me: &mut Me<'_>) {}
+
+    /// When the object, or a part of its body, begins to touch something solid. Once for each
+    /// two colliders. This and the three below need a gem that notices it, such as physics.
+    fn on_collision_enter(&mut self, me: &mut Me<'_>, hit: &Collision) {}
+
+    /// When it no longer touches something solid, which may be gone already.
+    fn on_collision_exit(&mut self, me: &mut Me<'_>, other: Entity) {}
+
+    /// When something comes into it, if it is a trigger, or when it goes into one.
+    fn on_trigger_enter(&mut self, me: &mut Me<'_>, other: Entity) {}
+
+    /// When it is out again. What was in there may be gone already.
+    fn on_trigger_exit(&mut self, me: &mut Me<'_>, other: Entity) {}
 
     /// When the object or this script on it goes, and when the game stops in the editor.
     fn on_destroy(&mut self, me: &mut Me<'_>) {}

@@ -105,7 +105,7 @@ fn with(test: impl FnOnce(&mut Hand)) {
     // The engine has to go before the thread does.
     let scope = Scope::new();
     scope.run(|| {
-        let document = Document::new(&Project::new(folder.path(), game), bars::first(), None);
+        let document = Document::new(&Project::new(folder.path(), game), None, None);
         let mut ui = Ui::with_theme(fonts(), theme(), window::root(document, None));
         ui.set_size(Size::new(1500., 900.));
         let time = Duration::ZERO;
@@ -413,4 +413,52 @@ fn an_editor_goes_on_when_the_next_one_does_not_start() {
         let lines = crate::log::lines(|l| l.text.contains("It fell over."));
         assert_eq!(lines.len(), 1);
     });
+}
+
+#[test]
+fn parts_bring_along_what_goes_with_them() {
+    use ae_gem_physics_client::{BODY, COLLIDER, PhysicsClientGem};
+    let folder = tempfile::tempdir().unwrap();
+    let scope = Scope::new();
+    scope.run(|| {
+        let game = || {
+            let mut app = App::new();
+            app.add_gem(PhysicsClientGem);
+            app
+        };
+        let d = Document::new(&Project::new(folder.path(), game), None, None);
+        let keys = |d: Document| -> Vec<String> {
+            let object = d.object(d.active().unwrap()).unwrap();
+            object.parts.iter().map(|p| p.kind.clone()).collect()
+        };
+        // The first scene has them too.
+        let scene = d.now();
+        let floor = scene.objects().iter().find(|o| o.name == "Floor").unwrap();
+        assert!(floor.part(COLLIDER).is_some());
+        d.add("Crate", vec![Part::new("shape")], None, None);
+        assert_eq!(keys(d), ["shape", COLLIDER]);
+        let load = d.active().unwrap();
+        d.change(|s| d.give(s, load, Part::new(BODY)));
+        assert_eq!(keys(d), ["shape", COLLIDER, BODY]);
+        let lines = d.stage(|s| s.outlines(load));
+        assert!(
+            lines
+                .iter()
+                .any(|(key, l)| *key == COLLIDER && l.len() == 6)
+        );
+        // Something inside of it has one already.
+        d.add("Cart", vec![], None, None);
+        let cart = d.active().unwrap();
+        d.add("Wheel", vec![Part::new("shape")], Some(cart), None);
+        d.change(|s| d.give(s, cart, Part::new(BODY)));
+        d.select(vec![cart]);
+        assert_eq!(keys(d), [BODY]);
+        // It falls once it runs.
+        d.start();
+        for _ in 0..5 {
+            d.advance(None);
+        }
+        assert_eq!(d.note(), None);
+    });
+    scope.dispose();
 }
