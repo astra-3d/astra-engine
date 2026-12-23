@@ -345,6 +345,19 @@ impl Scene {
         MaterialId(self.materials.len() as u32 - 1)
     }
 
+    /// Changes how everything with this material looks.
+    ///
+    /// # Panics
+    ///
+    /// If the material is from another scene.
+    pub fn set_material(&mut self, id: MaterialId, material: Material) {
+        let now = &mut self.materials[id.0 as usize];
+        if *now != material {
+            *now = material;
+            self.changes.materials = true;
+        }
+    }
+
     /// Adds a mesh.
     ///
     /// # Errors

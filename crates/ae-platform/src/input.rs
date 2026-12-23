@@ -72,11 +72,14 @@ impl Input {
         self.gamepads.iter().flatten()
     }
 
-    pub(crate) fn set_key(&mut self, key: KeyCode, pressed: bool) {
+    /// Presses or releases a key. The window does this by itself; this is for programs that
+    /// show a game inside of something else, and for tests.
+    pub fn set_key(&mut self, key: KeyCode, pressed: bool) {
         set(&mut self.keys, &mut self.keys_pressed, key, pressed);
     }
 
-    pub(crate) fn set_button(&mut self, button: MouseButton, pressed: bool) {
+    /// Presses or releases a mouse button, like [`set_key`](Self::set_key).
+    pub fn set_button(&mut self, button: MouseButton, pressed: bool) {
         set(
             &mut self.buttons,
             &mut self.buttons_pressed,
@@ -85,22 +88,25 @@ impl Input {
         );
     }
 
-    pub(crate) fn set_pointer(&mut self, pointer: Option<[f32; 2]>) {
+    /// Says where the pointer is, like [`set_key`](Self::set_key).
+    pub fn set_pointer(&mut self, pointer: Option<[f32; 2]>) {
         self.pointer = pointer;
     }
 
-    pub(crate) fn add_motion(&mut self, [x, y]: [f32; 2]) {
+    /// Moves the mouse, like [`set_key`](Self::set_key).
+    pub fn add_motion(&mut self, [x, y]: [f32; 2]) {
         self.motion[0] += x;
         self.motion[1] += y;
     }
 
-    pub(crate) fn add_scroll(&mut self, [x, y]: [f32; 2]) {
+    /// Turns the wheel, like [`set_key`](Self::set_key).
+    pub fn add_scroll(&mut self, [x, y]: [f32; 2]) {
         self.scroll[0] += x;
         self.scroll[1] += y;
     }
 
     /// Lets go of everything. A window without focus is not told about released keys.
-    pub(crate) fn release_all(&mut self) {
+    pub fn release_all(&mut self) {
         self.keys.clear();
         self.buttons.clear();
         for pad in self.gamepads.iter_mut().flatten() {
@@ -108,8 +114,8 @@ impl Input {
         }
     }
 
-    /// Forgets what has "just" happened.
-    pub(crate) fn end_frame(&mut self) {
+    /// Forgets what has "just" happened. Whoever feeds the input calls it after each frame.
+    pub fn end_frame(&mut self) {
         self.keys_pressed.clear();
         self.buttons_pressed.clear();
         self.motion = [0.0; 2];

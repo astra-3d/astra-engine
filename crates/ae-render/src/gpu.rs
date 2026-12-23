@@ -80,6 +80,33 @@ impl Gpu {
         open(wgpu::Backends::PRIMARY)
     }
 
+    /// The features that the renderer needs of a device. For a program that opens the device
+    /// itself and hands it over with [`shared`](Self::shared), as the editor does.
+    pub const FEATURES: wgpu::Features = wgpu::Features::INDIRECT_FIRST_INSTANCE.union(TEXTURES);
+
+    /// Uses a device that something else opened, with all limits of its adapter.
+    ///
+    /// # Errors
+    ///
+    /// If the adapter or the device lacks something that the renderer needs.
+    pub fn shared(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Result<Self, GpuError> {
+        check(&adapter)?;
+        if !device.features().contains(Self::FEATURES) {
+            return Err(GpuError::Unsupported("all features that were asked for"));
+        }
+        Ok(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+        })
+    }
+
     pub(crate) fn new(
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
@@ -99,34 +126,14 @@ impl Gpu {
             Ok(adapter) => adapter,
             Err(first) => request(true).map_err(|_| GpuError::NoAdapter(first))?,
         };
-        let downlevel = adapter.get_downlevel_capabilities().flags;
-        if !downlevel.contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION) {
-            return Err(GpuError::Unsupported("draws that the GPU prepares itself"));
-        }
-        let textures = wgpu::Features::TEXTURE_BINDING_ARRAY
-            | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING;
-        let needed = wgpu::Features::INDIRECT_FIRST_INSTANCE | textures;
-        for (feature, name) in [
-            (
-                wgpu::Features::INDIRECT_FIRST_INSTANCE,
-                "indirect draws with a first instance",
-            ),
-            (textures, "tables of textures"),
-        ] {
-            if !adapter.features().contains(feature) {
-                return Err(GpuError::Unsupported(name));
-            }
-        }
-        let room = adapter.limits().max_binding_array_elements_per_shader_stage;
-        if room < crate::scene::MAX_TEXTURES {
-            return Err(GpuError::Unsupported("enough textures at once"));
-        }
+        check(&adapter)?;
         let device = wgpu::DeviceDescriptor {
             label: Some("astra-engine"),
             // Large scenes need larger buffers than the guaranteed minimum.
             required_limits: adapter.limits(),
             // Timestamps are for measuring; what uses them checks first.
-            required_features: needed | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
+            required_features: Self::FEATURES
+                | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
             ..Default::default()
         };
         let (device, queue) =
@@ -187,6 +194,33 @@ impl Gpu {
         let info = self.adapter.get_info();
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
     }
+}
+
+const TEXTURES: wgpu::Features = wgpu::Features::TEXTURE_BINDING_ARRAY
+    .union(wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING);
+
+/// Whether the renderer can work with an adapter.
+fn check(adapter: &wgpu::Adapter) -> Result<(), GpuError> {
+    let downlevel = adapter.get_downlevel_capabilities().flags;
+    if !downlevel.contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION) {
+        return Err(GpuError::Unsupported("draws that the GPU prepares itself"));
+    }
+    for (feature, name) in [
+        (
+            wgpu::Features::INDIRECT_FIRST_INSTANCE,
+            "indirect draws with a first instance",
+        ),
+        (TEXTURES, "tables of textures"),
+    ] {
+        if !adapter.features().contains(feature) {
+            return Err(GpuError::Unsupported(name));
+        }
+    }
+    let room = adapter.limits().max_binding_array_elements_per_shader_stage;
+    if room < crate::scene::MAX_TEXTURES {
+        return Err(GpuError::Unsupported("enough textures at once"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
