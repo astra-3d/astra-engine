@@ -19,7 +19,7 @@ To see 100,000 boxes: `cargo run --release -p astra-engine-client --example fiel
 
 On Linux, windows and gamepads need `pkg-config` and the development files of libudev (`libudev-dev` on Debian and Ubuntu).
 
-The editor is only a window that lists gems for now: `cargo run -p ae-editor --example editor`. On Linux it needs `pkg-config` and the development files of fontconfig.
+To open the editor with a small scene: `cargo run --release -p ae-editor --example editor`. On Linux it needs `pkg-config` and the development files of fontconfig.
 
 ## What it is meant to do
 
@@ -31,7 +31,7 @@ The editor is only a window that lists gems for now: `cargo run -p ae-editor --e
 
 ## Related projects
 
-- [Astra](https://github.com/astra-3d/astra-gui), the GUI framework that the editor will be built with.
+- [Astra](https://github.com/astra-3d/astra-gui), the GUI framework that the editor is built with.
 - [Astra Terrain](https://github.com/astra-3d/astra-terrain), a terrain editor whose exports the engine will read.
 
 ## Licence

@@ -508,7 +508,7 @@ Each milestone ends with something that runs, and is done when its proof holds. 
 | **M9** | Cluster | Regions over many processes, transfer, balancing, rolling restart | Regions move between machines during a load test with no lost or duplicated entity |
 | **M10** | First release | Packaging, signing, crash reports, guides, stable gem contract | A project outside this repository ships builds for all three systems |
 
-A game can start on the engine after **M3**, and its needs should then set priorities within the later milestones. The editor comes late on purpose: until M8, scenes are text files with hot reload, and Astra Terrain covers land.
+A game can start on the engine after **M3**, and its needs should then set priorities within the later milestones. The editor was meant to come late; its first version was asked for in December 2026 and exists. Placing on land, a profiler view and panels from gems are still M8.
 
 The sample project in M7 is a small neutral demonstration. It is not a real game and shares no code with one.
 
@@ -628,6 +628,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-23 | Proposed | Store typed overrides and an optional entity socket per playback handle. | The identity check prevents changes to the wrong occupant. Colour, brightness and width change drawing. Birth transforms, terrain contact and lightning targets belong in the shared solver. |
 | 2026-12-23 | Proposed | Use stats_alloc in VFX tests and the client allocation benchmark only. | Count shared slot changes and whole frames separately. Keep the counter out of the game and out of timing runs. |
 | 2026-12-23 | Proposed | Use optional shared net and replication gems and serde for a fixed effect record. | Reuse interest, reliable lifetime and the server clock. Only the game may start a record. Keep files, motion and rendering off the server. |
+| 2026-12-23 | Required | The editor starts before M8. It looks exactly like Astra VFX and is arranged like Unity | The user asked for it. One look for all Astra tools; Unity's arrangement is simpler than Unreal's |
+| 2026-12-23 | Proposed | Scenes are JSON files in a crate of their own, `ae-scene`, with `serde` and `serde_json` | Games read them without the editor. Text can be compared and merged |
+| 2026-12-23 | Proposed | Parts describe their own properties, instead of Bevy's reflection | The editor needs names, units and limits, which types do not have. A gem writes one table |
+| 2026-12-23 | Proposed | Play runs a second world, on the GPU device of the window | A game can never damage the scene that is edited. `png` in the editor is for pictures without a window |
 
 ## Open items
 

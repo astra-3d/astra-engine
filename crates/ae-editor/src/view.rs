@@ -1,0 +1,353 @@
+//! The two pictures: the scene as it is edited, and the game as players see it.
+
+use crate::document::Document;
+use crate::hands::hands;
+use crate::look;
+use crate::rows;
+use crate::stage::{Running, Shot, Stage};
+use astra::layout::{Extent, SizeHint};
+use astra::render::GpuFrame;
+use astra::ui::{ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget};
+use astra::viewport::Viewport;
+use astra::widgets::TextCache;
+use astra::{Key, NamedKey, Point, PointerButton, Rect};
+use astra_engine_client::prelude::{Input, KeyCode, MouseButton};
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Where one can look from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Front,
+    Back,
+    Left,
+    Right,
+    Above,
+    Below,
+}
+impl Side {
+    pub const ALL: [Self; 6] = [
+        Self::Front,
+        Self::Back,
+        Self::Left,
+        Self::Right,
+        Self::Above,
+        Self::Below,
+    ];
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Front => "The front",
+            Self::Back => "The back",
+            Self::Left => "The left",
+            Self::Right => "The right",
+            Self::Above => "Above",
+            Self::Below => "Below",
+        }
+    }
+    pub const fn icon(self) -> look::Icon {
+        match self {
+            Self::Front => look::FORWARD,
+            Self::Back => look::FROM_HERE,
+            Self::Left => look::TO_LEFT,
+            Self::Right => look::TO_RIGHT,
+            Self::Above => look::TO_TOP,
+            Self::Below => look::TO_BOTTOM,
+        }
+    }
+    /// The side at an end of the axis X, Y or Z.
+    pub const fn along(axis: usize, positive: bool) -> Self {
+        match (axis, positive) {
+            (0, true) => Self::Right,
+            (0, false) => Self::Left,
+            (1, true) => Self::Above,
+            (1, false) => Self::Below,
+            (_, true) => Self::Front,
+            (_, false) => Self::Back,
+        }
+    }
+    pub fn look(self, document: Document) {
+        let (yaw, pitch) = match self {
+            Self::Front => (0., 0.),
+            Self::Back => (PI, 0.),
+            Self::Left => (-FRAC_PI_2, 0.),
+            Self::Right => (FRAC_PI_2, 0.),
+            // Straight down there would be no telling where the top is.
+            Self::Above => (0., 1.55),
+            Self::Below => (0., -1.55),
+        };
+        document
+            .sight
+            .eye
+            .update(|eye| (eye.yaw, eye.pitch) = (yaw, pitch));
+    }
+}
+
+fn draw(stage: &Arc<Mutex<Stage>>, shot: &Shot, frame: GpuFrame<'_>) {
+    let mut stage = stage.lock().unwrap_or_else(PoisonError::into_inner);
+    stage.draw(shot, frame);
+}
+
+/// The scene with everything that lies over it.
+pub fn scene(document: Document) -> Element {
+    let stage = document.stage_arc();
+    let picture = Viewport::new(
+        "Scene",
+        move |_| Shot {
+            eye: Some(document.sight.eye.get()),
+            grid: document.sight.grid.get(),
+            selected: document.selection.get(),
+            shown: document.shown.get(),
+        },
+        move |shot: &Shot, frame: GpuFrame<'_>| draw(&stage, shot, frame),
+    );
+    let over = Over {
+        document,
+        is_game: false,
+        text: TextCache::default(),
+    };
+    Element::new(over).children([Element::new(picture), hands(document)])
+}
+
+/// The game, which hears the keys and the mouse while it runs.
+pub fn game(document: Document) -> Element {
+    let stage = document.stage_arc();
+    // How wide the picture is, as pixels of the window and of the screen can differ.
+    let wide = Arc::new(AtomicU32::new(0));
+    let drawn = Arc::clone(&wide);
+    let mut last: Option<Point> = None;
+    let picture = Viewport::new(
+        "Game",
+        move |_| Shot {
+            eye: None,
+            grid: false,
+            selected: vec![],
+            shown: (document.shown.get()).wrapping_add(document.frames.get()),
+        },
+        move |shot: &Shot, frame: GpuFrame<'_>| {
+            drawn.store(frame.target.width, Ordering::Relaxed);
+            draw(&stage, shot, frame);
+        },
+    );
+    let picture = picture.on_event(move |cx, event| {
+        if document.running.get_untracked() == Running::No {
+            return Propagation::Continue;
+        }
+        let r = cx.rect();
+        let scale = wide.load(Ordering::Relaxed) as f32 / r.width().max(1.);
+        // Shortcuts are the editor's, also while a game runs.
+        if matches!(event, Event::Key(_)) && cx.modifiers().command() {
+            return Propagation::Continue;
+        }
+        if matches!(event, Event::PointerDown { .. }) {
+            cx.request_focus();
+        }
+        let before = last;
+        if let Some(p) = event.position() {
+            last = Some(p);
+        }
+        let heard = document.stage(|s| {
+            let mut heard = false;
+            s.input(|input| heard = feed(input, event, r, scale, before));
+            heard
+        });
+        if heard {
+            Propagation::Stop
+        } else {
+            Propagation::Continue
+        }
+    });
+    let over = Over {
+        document,
+        is_game: true,
+        text: TextCache::default(),
+    };
+    Element::new(over).child(picture)
+}
+
+/// Hands an event to the game. Says whether it was one for it.
+fn feed(input: &mut Input, event: &Event, r: Rect, scale: f32, last: Option<Point>) -> bool {
+    let place = |p: Point| [(p.x - r.x()) * scale, (p.y - r.y()) * scale];
+    let button = |b: &PointerButton| match b {
+        PointerButton::Primary => Some(MouseButton::Left),
+        PointerButton::Secondary => Some(MouseButton::Right),
+        PointerButton::Middle => Some(MouseButton::Middle),
+        _ => None,
+    };
+    if let Some(p) = event.position() {
+        input.set_pointer(Some(place(p)));
+    }
+    match event {
+        Event::PointerMove { position } => {
+            if let Some(last) = last {
+                let by = *position - last;
+                input.add_motion([by.x * scale, by.y * scale]);
+            }
+        }
+        Event::PointerDown { button: b, .. } => {
+            if let Some(b) = button(b) {
+                input.set_button(b, true);
+            }
+        }
+        Event::PointerUp { button: b, .. } => {
+            if let Some(b) = button(b) {
+                input.set_button(b, false);
+            }
+        }
+        Event::PointerLeave => input.set_pointer(None),
+        Event::Scroll { delta, .. } => input.add_scroll([0., delta.zoom_steps()]),
+        Event::Key(k) => match key(&k.key) {
+            Some(key) if !k.repeat => input.set_key(key, k.pressed),
+            Some(_) => {}
+            None => return false,
+        },
+        Event::FocusOut | Event::WindowFocusLost => {
+            input.release_all();
+            return false;
+        }
+        _ => return false,
+    }
+    true
+}
+/// The place of a key on a US keyboard. The window only tells which letter it types, so on
+/// other layouts some keys are elsewhere than in the finished game.
+fn key(key: &Key) -> Option<KeyCode> {
+    use KeyCode::*;
+    Some(match key {
+        Key::Character(text) => {
+            let letter = text.chars().next()?.to_ascii_lowercase();
+            match letter {
+                'a' => KeyA,
+                'b' => KeyB,
+                'c' => KeyC,
+                'd' => KeyD,
+                'e' => KeyE,
+                'f' => KeyF,
+                'g' => KeyG,
+                'h' => KeyH,
+                'i' => KeyI,
+                'j' => KeyJ,
+                'k' => KeyK,
+                'l' => KeyL,
+                'm' => KeyM,
+                'n' => KeyN,
+                'o' => KeyO,
+                'p' => KeyP,
+                'q' => KeyQ,
+                'r' => KeyR,
+                's' => KeyS,
+                't' => KeyT,
+                'u' => KeyU,
+                'v' => KeyV,
+                'w' => KeyW,
+                'x' => KeyX,
+                'y' => KeyY,
+                'z' => KeyZ,
+                '0' => Digit0,
+                '1' => Digit1,
+                '2' => Digit2,
+                '3' => Digit3,
+                '4' => Digit4,
+                '5' => Digit5,
+                '6' => Digit6,
+                '7' => Digit7,
+                '8' => Digit8,
+                '9' => Digit9,
+                ' ' => Space,
+                '-' => Minus,
+                '=' | '+' => Equal,
+                ',' => Comma,
+                '.' => Period,
+                '/' => Slash,
+                ';' => Semicolon,
+                '\'' => Quote,
+                '[' => BracketLeft,
+                ']' => BracketRight,
+                '\\' => Backslash,
+                '`' => Backquote,
+                _ => return None,
+            }
+        }
+        Key::Named(named) => match named {
+            NamedKey::Enter => Enter,
+            NamedKey::Tab => Tab,
+            NamedKey::Space => Space,
+            NamedKey::Escape => Escape,
+            NamedKey::Backspace => Backspace,
+            NamedKey::Delete => Delete,
+            NamedKey::Insert => Insert,
+            NamedKey::ArrowLeft => ArrowLeft,
+            NamedKey::ArrowRight => ArrowRight,
+            NamedKey::ArrowUp => ArrowUp,
+            NamedKey::ArrowDown => ArrowDown,
+            NamedKey::Home => Home,
+            NamedKey::End => End,
+            NamedKey::PageUp => PageUp,
+            NamedKey::PageDown => PageDown,
+            NamedKey::Shift => ShiftLeft,
+            NamedKey::Control => ControlLeft,
+            NamedKey::Alt => AltLeft,
+            NamedKey::F1 => F1,
+            NamedKey::F2 => F2,
+            NamedKey::F3 => F3,
+            NamedKey::F4 => F4,
+            NamedKey::F5 => F5,
+            NamedKey::F6 => F6,
+            NamedKey::F7 => F7,
+            NamedKey::F8 => F8,
+            NamedKey::F9 => F9,
+            NamedKey::F10 => F10,
+            NamedKey::F11 => F11,
+            NamedKey::F12 => F12,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// A picture, with a line of text where there is nothing to see.
+struct Over {
+    document: Document,
+    is_game: bool,
+    text: TextCache,
+}
+impl Widget for Over {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        SizeHint::new(Extent::expanding(0., 0.), Extent::expanding(0., 0.))
+    }
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
+        let r = cx.rect();
+        for i in 0..cx.child_count() {
+            cx.place_child(i, r);
+        }
+        if !self.is_game {
+            self.document.sight.area.set_if_changed(r);
+        }
+        let _ = self.document.shown.get();
+        // Below its children nothing of the text would be seen, so the picture makes room.
+        let is_empty = self.is_game && !self.document.stage(Stage::has_camera);
+        if is_empty {
+            cx.place_child(0, Rect::ZERO);
+        }
+    }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        let r = cx.rect();
+        cx.list().fill_rect(r, look::CANVAS);
+        let _ = self.document.shown.get();
+        let _ = self.document.frames.get();
+        let trouble = self.document.stage(|s| s.trouble().map(String::from));
+        let no_camera = self.is_game && !self.document.stage(Stage::has_camera);
+        let text = match trouble {
+            Some(trouble) => trouble,
+            None if no_camera => "Nothing takes a picture. Add a camera to the scene.".into(),
+            None => return,
+        };
+        let wide = look::width(&text).min(r.width() - 20.);
+        let left = r.center().x - wide / 2.;
+        let room = [left, r.max.x - 10.];
+        rows::line(cx, &mut self.text, &text, room, r.center().y, look::LABEL);
+    }
+    fn event(&mut self, _: &mut EventCx<'_>, _: &Event) -> Propagation {
+        Propagation::Continue
+    }
+}

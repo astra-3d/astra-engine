@@ -1,0 +1,304 @@
+//! What parts there are, what they can be set to, and what they become.
+
+use std::fmt;
+use std::path::Path;
+use std::sync::Arc;
+
+use ae_app::App;
+use ae_ecs::prelude::*;
+
+use crate::{Part, Value};
+
+/// What a property holds, with its default.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Holds {
+    /// On or off.
+    Switch(bool),
+    /// A number within a range.
+    Number {
+        /// What it is if nothing is set.
+        default: f32,
+        /// The least and the greatest.
+        range: (f32, f32),
+        /// Such as `m`, or nothing.
+        unit: &'static str,
+    },
+    /// Red, green and blue from 0 to 1, as people write colours.
+    Color([f32; 3]),
+    /// One of several names. The first is the default.
+    Choice(&'static [&'static str]),
+    /// The path of a file in the project, with one of these endings.
+    File(&'static [&'static str]),
+    /// Any text.
+    Text,
+}
+
+/// Something that a part can be set to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Property {
+    /// Its name in files. Changing it breaks them.
+    pub key: &'static str,
+    /// Its name for people.
+    pub label: &'static str,
+    /// What it does, in a sentence.
+    pub about: &'static str,
+    /// What it holds.
+    pub holds: Holds,
+    /// Only of use while a choice, named by its key, is one of these.
+    pub only: Option<(&'static str, &'static [&'static str])>,
+}
+
+impl Property {
+    /// A property that is always of use.
+    pub const fn new(
+        key: &'static str,
+        label: &'static str,
+        about: &'static str,
+        holds: Holds,
+    ) -> Self {
+        Self {
+            key,
+            label,
+            about,
+            holds,
+            only: None,
+        }
+    }
+
+    /// Only of use while the choice `key` is one of `names`.
+    #[must_use]
+    pub const fn only(mut self, key: &'static str, names: &'static [&'static str]) -> Self {
+        self.only = Some((key, names));
+        self
+    }
+
+    /// A number.
+    pub const fn number(
+        key: &'static str,
+        label: &'static str,
+        about: &'static str,
+        default: f32,
+        range: (f32, f32),
+        unit: &'static str,
+    ) -> Self {
+        let holds = Holds::Number {
+            default,
+            range,
+            unit,
+        };
+        Self::new(key, label, about, holds)
+    }
+}
+
+type Build = dyn Fn(&mut World, Entity, &Settings<'_>, &Path) + Send + Sync;
+type Remove = dyn Fn(&mut World, Entity) + Send + Sync;
+
+/// A kind of part: what it is called, what it can be set to and what it becomes.
+#[derive(Clone)]
+pub struct PartKind {
+    /// Its name in files. Changing it breaks them.
+    pub key: &'static str,
+    /// Its name for people.
+    pub name: &'static str,
+    /// What it does, in a sentence.
+    pub about: &'static str,
+    /// What it can be set to.
+    pub properties: &'static [Property],
+    build: Arc<Build>,
+    remove: Arc<Remove>,
+}
+
+impl fmt::Debug for PartKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("PartKind").field(&self.key).finish()
+    }
+}
+
+impl PartKind {
+    /// A part that becomes one component, or a bundle of them.
+    ///
+    /// ```
+    /// use ae_ecs::prelude::*;
+    /// use ae_scene::{PartKind, Property};
+    ///
+    /// #[derive(Component)]
+    /// struct Spin(f32);
+    ///
+    /// const SPIN: &[Property] =
+    ///     &[Property::number("speed", "Speed", "Turns in a second.", 0.5, (-10.0, 10.0), "/s")];
+    ///
+    /// let kind = PartKind::new("spin", "Spin", "Turns around the upright axis.", SPIN, |set| {
+    ///     Spin(set.number("speed"))
+    /// });
+    /// assert_eq!(kind.key, "spin");
+    /// ```
+    pub fn new<B: Bundle>(
+        key: &'static str,
+        name: &'static str,
+        about: &'static str,
+        properties: &'static [Property],
+        make: impl Fn(&Settings<'_>) -> B + Send + Sync + 'static,
+    ) -> Self {
+        Self::with(
+            key,
+            name,
+            about,
+            properties,
+            move |world, entity, settings, _| {
+                world.entity_mut(entity).insert(make(settings));
+            },
+            |world, entity| {
+                world.entity_mut(entity).remove::<B>();
+            },
+        )
+    }
+
+    /// A part that does more than adding a component. `build` also gets the folder of the
+    /// project, and `remove` undoes what it did.
+    pub fn with(
+        key: &'static str,
+        name: &'static str,
+        about: &'static str,
+        properties: &'static [Property],
+        build: impl Fn(&mut World, Entity, &Settings<'_>, &Path) + Send + Sync + 'static,
+        remove: impl Fn(&mut World, Entity) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            key,
+            name,
+            about,
+            properties,
+            build: Arc::new(build),
+            remove: Arc::new(remove),
+        }
+    }
+
+    /// The property with a key.
+    pub fn property(&self, key: &str) -> Option<&'static Property> {
+        self.properties.iter().find(|p| p.key == key)
+    }
+
+    /// What a part of this kind is set to.
+    pub fn read<'a>(&self, part: &'a Part) -> Settings<'a> {
+        Settings {
+            properties: self.properties,
+            part,
+        }
+    }
+
+    pub(crate) fn build(&self, world: &mut World, entity: Entity, part: &Part, folder: &Path) {
+        (self.build)(world, entity, &self.read(part), folder);
+    }
+
+    pub(crate) fn remove(&self, world: &mut World, entity: Entity) {
+        (self.remove)(world, entity);
+    }
+}
+
+/// What a part is set to. Values that are missing, of the wrong kind or out of range become the
+/// default or the nearest that is allowed, so a damaged file cannot do harm.
+#[derive(Clone, Copy, Debug)]
+pub struct Settings<'a> {
+    properties: &'static [Property],
+    part: &'a Part,
+}
+
+impl Settings<'_> {
+    fn find(&self, key: &str) -> Option<(Holds, Option<&Value>)> {
+        let property = self.properties.iter().find(|p| p.key == key)?;
+        Some((property.holds, self.part.settings.get(key)))
+    }
+
+    /// Whether something is on. False if there is no such property.
+    pub fn switch(&self, key: &str) -> bool {
+        match self.find(key) {
+            Some((Holds::Switch(_), Some(Value::Switch(on)))) => *on,
+            Some((Holds::Switch(default), _)) => default,
+            _ => false,
+        }
+    }
+
+    /// A number. 0 if there is no such property.
+    pub fn number(&self, key: &str) -> f32 {
+        match self.find(key) {
+            Some((Holds::Number { range, .. }, Some(Value::Number(v)))) => {
+                v.clamp(range.0, range.1)
+            }
+            Some((Holds::Number { default, .. }, _)) => default,
+            _ => 0.0,
+        }
+    }
+
+    /// A colour as people write it; see [`linear`](crate::linear). Black if there is no such
+    /// property.
+    pub fn color(&self, key: &str) -> [f32; 3] {
+        match self.find(key) {
+            Some((Holds::Color(_), Some(Value::Vector(v)))) => v.map(|v| v.clamp(0.0, 1.0)),
+            Some((Holds::Color(default), _)) => default,
+            _ => [0.0; 3],
+        }
+    }
+
+    /// The chosen name. Empty if there is no such property.
+    pub fn choice(&self, key: &str) -> &'static str {
+        let Some((Holds::Choice(names), value)) = self.find(key) else {
+            return "";
+        };
+        let chosen = match value {
+            Some(Value::Text(text)) => names.iter().find(|n| *n == text),
+            _ => None,
+        };
+        chosen.or(names.first()).copied().unwrap_or_default()
+    }
+
+    /// A text or the path of a file. Empty if nothing is set.
+    pub fn text(&self, key: &str) -> &str {
+        match self.part.settings.get(key) {
+            Some(Value::Text(text)) => text,
+            _ => "",
+        }
+    }
+
+    /// Whether a property is of use with the other settings.
+    pub fn is_used(&self, property: &Property) -> bool {
+        property
+            .only
+            .is_none_or(|(key, names)| names.contains(&self.choice(key)))
+    }
+}
+
+/// All kinds of parts that a project has.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct PartKinds(Vec<PartKind>);
+
+impl PartKinds {
+    /// Adds a kind, instead of one with the same key.
+    pub fn add(&mut self, kind: PartKind) {
+        self.0.retain(|k| k.key != kind.key);
+        self.0.push(kind);
+    }
+
+    /// The kind with a key.
+    pub fn get(&self, key: &str) -> Option<&PartKind> {
+        self.0.iter().find(|k| k.key == key)
+    }
+
+    /// All kinds, in the order in which they were added.
+    pub fn iter(&self) -> impl Iterator<Item = &PartKind> {
+        self.0.iter()
+    }
+}
+
+/// Adds kinds of parts to an application.
+pub trait AddPart {
+    /// Adds a kind of part, which scenes can use and the editor offers.
+    fn add_part(&mut self, kind: PartKind) -> &mut Self;
+}
+
+impl AddPart for App {
+    fn add_part(&mut self, kind: PartKind) -> &mut Self {
+        self.init_resource::<PartKinds>();
+        self.world_mut().resource_mut::<PartKinds>().add(kind);
+        self
+    }
+}

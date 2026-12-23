@@ -12,6 +12,7 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 | 4 | `ae-world` | `Transform`, `Sector`, `Position` | yes |
 | 5 | `ae-platform` | The main window, keyboard and mouse, the event loop | no |
 | 5 | `ae-render` | GPU device, render graph, scene | no |
+| 6 | `ae-scene` | Scene files, the kinds of parts, the entities that a scene becomes | no |
 | 6 | `samples/*` | Small games that show how to use the engine. Like gems, they use the facades, and gems too | unless the name ends in `-client` |
 | 6 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
 | 7 | `astra-engine` | Facade: what games and gems depend on | yes |
@@ -577,7 +578,15 @@ Measured with `cargo bench -p ae-render --bench lights` on an Apple M4 on 2026-1
 
 `ae-editor` depends on [Astra](https://github.com/astra-3d/astra-gui) by git, on its main branch, as Astra Terrain does. `Cargo.lock` holds the commit and `cargo update -p astra` moves it. Both projects must use the same `wgpu`, now 31.0.1, because they will share a device; a CI job builds the editor against the newest Astra to find a mismatch early.
 
-Today the editor is a window that lists the project's gems.
+They do share it: the window asks Astra for the GPU features of the engine (`Gpu::FEATURES`), `Gpu::shared` takes its device, and the engine's picture is copied into the panel.
+
+**Scenes.** `ae-scene` owns the `.ascene` file, which is JSON text. A scene is a list of objects with a name, a place, a parent and parts. A part is a kind (`shape`, `light`, `sun`, `camera`, or one of a gem) with its settings; only settings that differ from their default are written, and a part of an unknown kind is kept as it is. `App::add_part` tells the engine about a new kind: its properties and the components that they become. The editor makes its fields from the same properties, so a gem writes no interface. `SceneFileGem` shows a file in a game. While a game runs, entities have no parents: every object gets its place in the world.
+
+**Two worlds.** The editor's `Stage` has one `App` that shows the scene as it is edited and runs nothing but drawing. Play makes a second one with the whole game, from the function that `Project` holds, and throws it away afterwards. So a game cannot damage a scene. A game that panics is stopped, and what it said is in the console. Changes made while it runs go to both, and stay.
+
+**The window.** The look is that of Astra VFX: palette, fonts, icons. The arrangement follows Unity: hierarchy, scene and game, inspector, and below them project, console and gems. Panels are tabs that can be dragged anywhere, and `dock.rs` has four arrangements to begin with. `Document` holds everything that panels share, as signals, and every change goes through it, which is where undo is.
+
+**Limits.** A gem that needs `MainWindow` does not work inside the editor yet. Games get keys by the letter that was typed and not by the place of the key, so on other keyboard layouts WASD can be elsewhere. Gems cannot add panels yet.
 
 ## Tests of the whole
 

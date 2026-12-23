@@ -15,6 +15,7 @@ const CRATES: &[(&str, u32, bool)] = &[
     ("ae-world", 4, true),
     ("ae-platform", 5, false),
     ("ae-render", 5, false),
+    ("ae-scene", 6, false),
     // Gems are layer 6.
     ("astra-engine", 7, true),
     ("astra-engine-client", 8, false),
@@ -44,6 +45,7 @@ const NOT_ON_A_SERVER: &[&str] = &[
     "astra-render",
     "ae-platform",
     "ae-render",
+    "ae-scene",
     "ae-editor",
     // Patching code belongs only in development builds that ask for it.
     "dioxus",

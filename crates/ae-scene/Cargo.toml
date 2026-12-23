@@ -1,0 +1,24 @@
+[package]
+name = "ae-scene"
+description = "Scene files of Astra Engine: objects with parts, and how they become entities."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-app.workspace = true
+ae-core.workspace = true
+ae-ecs.workspace = true
+ae-render.workspace = true
+ae-world.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+tempfile = "3.27.0"

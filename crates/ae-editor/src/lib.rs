@@ -2,143 +2,293 @@
 //!
 //! # Owns
 //!
-//! The editor's window and interface, built with the [Astra](astra) GUI framework.
+//! The editor's window: the scene and the game, the objects and their parts, the files of the
+//! project and the console. It is built with the [Astra](astra) GUI framework.
 //!
 //! # Does not own
 //!
-//! Widgets and looks, which are Astra's. If something is hard to express with its public
-//! API, fix it in Astra.
+//! Widgets, which are Astra's. If something is hard to express with its public API, fix it in
+//! Astra. Scene files and what becomes of them, which are
+//! [`ae-scene`](astra_engine_client::scene)'s.
 //!
-//! # Status
+//! # Use
 //!
-//! A window that lists the gems of the project. It proves that a project, its gems and
-//! Astra build into one program. Editing arrives in M8; see the roadmap in `PROJECT.md`.
+//! ```no_run
+//! use astra_engine_client::prelude::*;
+//! use ae_editor::Project;
+//!
+//! // Everything of the game but its window, which the editor has.
+//! fn game() -> App {
+//!     App::new()
+//! }
+//!
+//! ae_editor::run(Project::new(".", game), None, Default::default())?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # How it works
+//!
+//! The scene that is edited is a [`SceneFile`]. One [`App`] shows it, and runs nothing but
+//! drawing. Another one is made when somebody presses play, runs the whole game, and is thrown
+//! away afterwards, so a game can never damage a scene.
 
-use ae_app::GemInfo;
-use astra::app::{AppError, AppOptions, RunReport, WindowOptions};
-use astra::style::{TextRole, Theme};
-use astra::text::FontSystem;
-use astra::ui::Element;
-use astra::widgets::{Flex, Label, Panel, PanelKind, Section};
-use astra::{FontFamily, Insets, Size};
+mod bars;
+mod console;
+mod dock;
+mod document;
+mod eye;
+mod files;
+mod gems;
+mod hands;
+mod hierarchy;
+mod inspector;
+mod log;
+mod look;
+mod over;
+mod parts;
+mod project;
+mod rows;
+mod stage;
+#[cfg(test)]
+mod tests;
+mod view;
+mod window;
+
+use astra::app::{AppOptions, RunReport, WindowOptions};
+use astra::reactive::Scope;
+use astra::render::{GpuContext, GpuRequest, Renderer};
+use astra::ui::{InputEvent, Ui};
+use astra::{Key, PointerButton, Size};
+use astra_engine_client::prelude::{App, Gpu};
+use astra_engine_client::render::wgpu;
+use astra_engine_client::scene::SceneFile;
+use document::Document;
+use files::Keeper;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 pub use astra;
+pub use look::{fonts, theme};
 
-/// Bundled, so nothing depends on what is installed.
-const FONT: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
+/// A game that is edited.
+#[derive(Clone)]
+pub struct Project {
+    /// Where its scenes and models are.
+    folder: PathBuf,
+    app: Arc<dyn Fn() -> App + Send + Sync>,
+}
 
-/// Opens the editor for a project with these gems and runs until its window is closed.
+impl Project {
+    /// A project in a folder. `app` makes the game with all of its gems, but without
+    /// [`ClientGem`](astra_engine_client::ClientGem), as the editor has the window. It is called
+    /// again every time that the game is played.
+    pub fn new(folder: impl Into<PathBuf>, app: impl Fn() -> App + Send + Sync + 'static) -> Self {
+        let folder = folder.into();
+        Self {
+            // So that it has a name, also for `.`.
+            folder: folder.canonicalize().unwrap_or(folder),
+            app: Arc::new(app),
+        }
+    }
+}
+
+/// Opens the editor and runs until its window is closed. It begins with a scene, with what was
+/// not saved the last time, or with a new one.
 ///
-/// `options` controls the run itself, such as its length in a smoke test. The theme and
-/// background are the editor's own. Must be called from the main thread.
+/// `options` controls the run itself, such as its length in a smoke test. Its window and looks
+/// are the editor's own. Must be called from the main thread.
 ///
 /// # Errors
 ///
-/// Fails if the window or the GPU cannot be set up, or the GPU fails while running.
-pub fn run(gems: Vec<GemInfo>, options: AppOptions) -> Result<RunReport, AppError> {
+/// Fails if the scene cannot be read, the window or the GPU cannot be set up, or the GPU fails
+/// while running.
+pub fn run(
+    project: Project,
+    scene: Option<&Path>,
+    options: AppOptions,
+) -> Result<RunReport, Box<dyn std::error::Error>> {
+    log::listen();
+    let file = scene.map(Path::to_path_buf);
+    let scene = scene.map(SceneFile::read).transpose()?;
+    // Counted frames are for trying it out, which should leave nothing behind.
+    let trying = options.exit_after_frames.is_some() || options.exit_after.is_some();
+    let kept = files::folder().filter(|_| !trying).and_then(Keeper::new);
+    let (keeper, left) = kept.map_or((None, None), |(k, left)| (Some(Rc::new(k)), left));
     let options = AppOptions {
         window: WindowOptions {
             title: "Astra Engine".into(),
-            size: Size::new(960.0, 600.0),
-            min_size: Some(Size::new(480.0, 320.0)),
-            ..options.window
+            size: Size::new(1600., 940.),
+            min_size: Some(Size::new(1000., 600.)),
+            resizable: true,
+            custom_title_bar: true,
         },
-        background: theme().anchors.background,
+        background: theme().anchors.surface,
         theme: theme(),
+        text_hinting: false,
+        gpu: GpuRequest {
+            features: Gpu::FEATURES,
+            high_performance: true,
+        },
         ..options
     };
-    astra::run_ui(options, fonts, move || root(&gems))
-}
-
-/// The editor's look, in the bundled font.
-pub fn theme() -> Theme {
-    Theme::editor_dark().with_font_family(FontFamily::named("Noto Sans"))
-}
-
-/// The editor's fonts.
-pub fn fonts() -> FontSystem {
-    let mut fonts = FontSystem::without_system_fonts();
-    fonts.register_font(FONT.to_vec());
-    fonts
-}
-
-/// The whole interface, for a project with these gems.
-pub fn root(gems: &[GemInfo]) -> Element {
-    let rows: Vec<Element> = if gems.is_empty() {
-        vec![Element::new(
-            Label::new("This project has no gems").role(TextRole::Muted),
-        )]
-    } else {
-        gems.iter()
-            .map(|gem| Element::new(Label::new(gem.to_string())))
-            .collect()
-    };
-    Element::new(Panel::new(PanelKind::Base)).child(
-        Flex::column()
-            .padding(Insets::uniform(16.0))
-            .with([Section::new("Gems").with(rows)]),
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use astra::render::{GpuContext, Renderer, wgpu};
-    use astra::ui::Ui;
-
-    use super::*;
-
-    const GEM: GemInfo = GemInfo {
-        name: "ae-gem-example",
-        version: "1.2.3",
-    };
-
-    fn editor(gems: &[GemInfo]) -> Ui {
-        let mut ui = Ui::with_theme(fonts(), theme(), root(gems));
-        ui.set_size(Size::new(960.0, 600.0));
-        ui.frame(Duration::ZERO);
-        ui
-    }
-
-    fn shows(ui: &Ui, text: &str) -> bool {
-        ui.access_tree()
-            .nodes
-            .iter()
-            .any(|n| n.label.as_deref() == Some(text) || n.value.as_deref() == Some(text))
-    }
-
-    #[test]
-    fn lists_the_gems_of_the_project() {
-        assert!(shows(&editor(&[GEM]), "ae-gem-example 1.2.3"));
-        assert!(shows(&editor(&[]), "This project has no gems"));
-    }
-
-    /// Draws with the GPU, which finds mistakes in how Astra and `wgpu` fit together.
-    #[test]
-    fn draws_offscreen() {
-        let gpu = match GpuContext::new_headless() {
-            Ok(gpu) => gpu,
-            Err(e) => {
-                assert!(
-                    !std::env::var("AE_REQUIRE_GPU").is_ok_and(|v| !v.is_empty()),
-                    "{e}"
-                );
-                eprintln!("skipping GPU test: {e}");
-                return;
+    let mine = keeper.clone();
+    let report = astra::run_ui(options, fonts, move || {
+        let document = match (scene, left) {
+            (None, Some((file, left))) => {
+                let document = Document::new(&project, left, file);
+                document.unsaved();
+                document
+            }
+            (scene, left) => {
+                let scene = scene.unwrap_or_else(bars::first);
+                let document = Document::new(&project, scene, file);
+                if let (Some((_, left)), Some(keeper)) = (left, &mine)
+                    && keeper.put_aside(&left)
+                {
+                    document.tell("Something was not saved last time. It is in File, Open recent.");
+                }
+                document
             }
         };
-        let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
-        let mut ui = editor(&[GEM]);
-        let (list, _) = ui.frame(Duration::from_millis(500));
-        let background = theme().anchors.background;
-        let (image, _) = renderer
-            .render_to_image(&gpu, list, 960, 600, 1.0, background)
-            .expect("the editor renders");
-        let (pixels, _) = image.pixels.as_chunks::<4>();
-        assert!(
-            pixels.iter().any(|pixel| *pixel != pixels[0]),
-            "the picture is one flat colour"
-        );
+        if let Some(keeper) = mine {
+            if let Some(kept) = keeper.layout() {
+                document.layout.restore(kept);
+            }
+            document.keep(keeper);
+        }
+        window::root(document)
+    });
+    // Whatever closed the window, the last changes are on the disk before the program ends.
+    if let Some(keeper) = keeper {
+        keeper.finish();
     }
+    Ok(report?)
+}
+
+/// What a [`screenshot`] shows.
+#[derive(Clone, Debug, Default)]
+pub struct Shown {
+    /// The scene, or a new one.
+    pub scene: Option<PathBuf>,
+    /// The object that is selected, by its name.
+    pub selected: Option<String>,
+    /// The arrangement of the panels, or the first one.
+    pub layout: Option<String>,
+    /// Panels that are in front.
+    pub panels: Vec<String>,
+    /// Controls and entries of menus that are clicked one after the other, by their names.
+    /// `type:light` types something instead.
+    pub clicks: Vec<String>,
+    /// How many ticks the game has run, if it is played.
+    pub ticks: Option<u32>,
+}
+
+/// Draws the editor into a PNG file, without a window.
+///
+/// # Errors
+///
+/// Fails if the scene cannot be read, something is asked for that is not there, there is no
+/// GPU that can do it, or the file cannot be written.
+pub fn screenshot(
+    project: &Project,
+    shown: &Shown,
+    path: &Path,
+    [width, height]: [u32; 2],
+) -> Result<(), Box<dyn std::error::Error>> {
+    log::listen();
+    // The engine has to go before the thread that it was used on.
+    let scope = Scope::new();
+    let drawn = scope.run(|| draw(project, shown, path, [width, height]));
+    scope.dispose();
+    drawn
+}
+
+fn draw(
+    project: &Project,
+    shown: &Shown,
+    path: &Path,
+    [width, height]: [u32; 2],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let scene = shown.scene.as_ref().map(SceneFile::read).transpose()?;
+    let document = Document::new(
+        project,
+        scene.unwrap_or_else(bars::first),
+        shown.scene.clone(),
+    );
+    if let Some(name) = &shown.layout {
+        let mut all = dock::Dock::presets().into_iter();
+        let found = all.find(|(n, _)| n.eq_ignore_ascii_case(name));
+        let (_, dock) = found.ok_or_else(|| format!("there is no layout {name}"))?;
+        document.layout.dock.set(dock);
+    }
+    if shown.ticks.is_some() {
+        document.play();
+    }
+    for name in &shown.panels {
+        let mut all = dock::Pane::ALL.into_iter();
+        let found = all.find(|p| p.name().eq_ignore_ascii_case(name));
+        let pane = found.ok_or_else(|| format!("there is no panel {name}"))?;
+        document.layout.show(pane);
+    }
+    if let Some(name) = &shown.selected {
+        let scene = document.now();
+        let found = scene.objects().iter().find(|o| o.name == *name);
+        let object = found.ok_or_else(|| format!("there is no object {name}"))?;
+        document.select(vec![object.id]);
+        document.focus();
+    }
+    let gpu = GpuContext::new_headless_with(GpuRequest {
+        features: Gpu::FEATURES,
+        high_performance: true,
+    })?;
+    let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
+    let mut ui = Ui::with_theme(fonts(), theme(), window::root(document));
+    let scale = if width > 2400 { 2. } else { 1. };
+    ui.set_size(Size::new(width as f32 / scale, height as f32 / scale));
+    let mut time = Duration::ZERO;
+    let mut draw = |ui: &mut Ui| {
+        let (list, _) = ui.frame(time);
+        time += Duration::from_millis(450);
+        renderer.render_to_image(&gpu, list, width, height, scale, look::BAR)
+    };
+    // The first one brings the scene to the GPU, and transitions end before the last one.
+    draw(&mut ui)?;
+    for _ in 0..shown.ticks.unwrap_or(0) {
+        document.advance(None);
+    }
+    document.log_round.set(log::round());
+    draw(&mut ui)?;
+    for name in &shown.clicks {
+        if let Some(text) = name.strip_prefix("type:") {
+            ui.handle_input(InputEvent::Key {
+                key: Key::Character(text.into()),
+                pressed: true,
+                repeat: false,
+                text: Some(text.into()),
+            });
+            draw(&mut ui)?;
+            continue;
+        }
+        let tree = ui.access_tree();
+        let found = tree.nodes.iter().rfind(|n| n.label.as_ref() == Some(name));
+        let at = found
+            .ok_or_else(|| format!("there is no {name}"))?
+            .rect
+            .center();
+        ui.handle_input(InputEvent::PointerMove(at));
+        for pressed in [true, false] {
+            let button = PointerButton::Primary;
+            ui.handle_input(InputEvent::PointerButton { button, pressed });
+        }
+        draw(&mut ui)?;
+        draw(&mut ui)?;
+    }
+    let (image, _) = draw(&mut ui)?;
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut encoder = png::Encoder::new(file, image.width, image.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.write_header()?.write_image_data(&image.pixels)?;
+    Ok(())
 }

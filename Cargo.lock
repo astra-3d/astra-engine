@@ -169,9 +169,13 @@ dependencies = [
 name = "ae-editor"
 version = "0.0.0"
 dependencies = [
- "ae-app",
+ "ae-gem-strategic-camera-client",
  "astra",
- "astra-engine",
+ "astra-engine-client",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -345,6 +349,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-scene"
+version = "0.0.0"
+dependencies = [
+ "ae-app",
+ "ae-core",
+ "ae-ecs",
+ "ae-render",
+ "ae-world",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ae-world"
 version = "0.0.0"
 dependencies = [
@@ -514,7 +532,7 @@ dependencies = [
 [[package]]
 name = "astra"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-canvas",
  "astra-core",
@@ -533,7 +551,7 @@ dependencies = [
 [[package]]
 name = "astra-canvas"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-core",
  "astra-layout",
@@ -547,7 +565,7 @@ dependencies = [
 [[package]]
 name = "astra-core"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 
 [[package]]
 name = "astra-engine"
@@ -570,13 +588,14 @@ dependencies = [
  "ae-gem-atmosphere-client",
  "ae-platform",
  "ae-render",
+ "ae-scene",
  "astra-engine",
 ]
 
 [[package]]
 name = "astra-layout"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-core",
 ]
@@ -584,7 +603,7 @@ dependencies = [
 [[package]]
 name = "astra-nodegraph"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-canvas",
  "astra-core",
@@ -601,7 +620,7 @@ dependencies = [
 [[package]]
 name = "astra-platform"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -616,12 +635,12 @@ dependencies = [
 [[package]]
 name = "astra-reactive"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 
 [[package]]
 name = "astra-render"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-core",
  "astra-text",
@@ -633,7 +652,7 @@ dependencies = [
 [[package]]
 name = "astra-style"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-core",
 ]
@@ -641,7 +660,7 @@ dependencies = [
 [[package]]
 name = "astra-text"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-core",
  "parley",
@@ -651,7 +670,7 @@ dependencies = [
 [[package]]
 name = "astra-ui"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-core",
  "astra-layout",
@@ -664,7 +683,7 @@ dependencies = [
 [[package]]
 name = "astra-viewport"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-core",
  "astra-layout",
@@ -676,7 +695,7 @@ dependencies = [
 [[package]]
 name = "astra-widgets"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-gui#5e109d13c67bdba7330223e964f6d84474bcb57f"
+source = "git+https://github.com/astra-3d/astra-gui#a62a8ad27b3593b2d54b5f3a13af5927da1f9992"
 dependencies = [
  "astra-core",
  "astra-layout",

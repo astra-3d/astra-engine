@@ -16,6 +16,7 @@ mod present;
 
 pub use ae_platform as platform;
 pub use ae_render as render;
+pub use ae_scene as scene;
 pub use astra_engine::*;
 pub use present::ClientGem;
 

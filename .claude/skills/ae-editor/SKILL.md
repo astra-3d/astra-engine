@@ -5,7 +5,14 @@ description: Working on the Astra Engine editor and with the Astra GUI framework
 
 # The editor and Astra
 
-`ae-editor` is a library that each project builds with its own gems. Until M8 it stays a small window; do not build editing features early without the user asking.
+`ae-editor` is a library that each project builds with its own gems. The user asked for it early, in December 2026. `docs/architecture.md` says how it works.
+
+## The look
+
+- It is exactly that of Astra VFX. Colours, fonts and icons are in `src/look.rs`; change them there, and only together with the tool.
+- The arrangement follows Unity: few panels, one way to do a thing.
+- Every change to a scene goes through `Document`, or undo misses it.
+- A gem describes a part with `App::add_part` and gets its fields in the inspector for free.
 
 ## Astra
 
@@ -13,11 +20,11 @@ description: Working on the Astra Engine editor and with the Astra GUI framework
 - The dependency follows Astra's main branch and `Cargo.lock` holds the commit. `cargo update -p astra` moves it; run the gate and look at the window afterwards.
 - To work on both at once, point `astra` in `crates/ae-editor/Cargo.toml` at a local checkout, `path = "<checkout>/crates/astra"`. Do not commit that.
 - Use only its public API. If something is hard to express, the fix belongs in Astra, in its own repository and with its own rules.
-- Take colours and sizes from the theme, never from literals.
+- Take colours and sizes from the theme or `look.rs`, never from literals.
 
 ## wgpu
 
-Astra and the engine will share one GPU device, so there must be one `wgpu` in the tree:
+Astra and the engine share one GPU device, so there must be one `wgpu` in the tree:
 
 ```sh
 cargo tree -p ae-editor -i wgpu
@@ -27,8 +34,9 @@ An error about several versions means that the projects have drifted apart. Upgr
 
 ## Checking
 
-Tests build the interface with `Ui::with_theme` and look for text in `access_tree()`, without a window. One test draws offscreen; it skips without a GPU unless `AE_REQUIRE_GPU` is set, and a skipped test proves nothing about drawing. For anything visible, also open it:
+Tests build the interface with `Ui::with_theme` and look for text in `access_tree()`, without a window. `src/tests.rs` uses the whole window with pointer and keys. For anything visible, also look at a picture of it, and open it:
 
 ```sh
-cargo run -p ae-editor --example editor
+cargo run --release -p ae-editor --example editor -- --screenshot editor.png --select Lamp
+cargo run --release -p ae-editor --example editor
 ```

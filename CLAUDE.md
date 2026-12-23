@@ -13,7 +13,7 @@ cargo test --workspace --all-features
 cargo bench -p ae-app                          # what a tick costs
 # a project that uses this checkout, from the folder above it:
 cargo run --manifest-path astra-engine/crates/ae-cli/Cargo.toml -- new my-game --engine astra-engine
-cargo run -p ae-editor --example editor        # the editor window
+cargo run --release -p ae-editor --example editor   # the editor window
 ```
 
 The first three must pass before a commit.

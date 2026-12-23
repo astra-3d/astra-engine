@@ -1,0 +1,52 @@
+//! Scene files: what the editor writes and games open.
+//!
+//! # Owns
+//!
+//! [`SceneFile`], a list of objects with a place and [parts](Part), the [`PartKinds`] that say
+//! what a part can be set to and which components it becomes, and [`show`], which keeps the
+//! entities of a world in step with a file.
+//!
+//! # Does not own
+//!
+//! Changing files by hand or mouse, which is the editor's, and the components themselves.
+//!
+//! # In a game
+//!
+//! ```no_run
+//! use ae_app::App;
+//! use ae_scene::SceneFileGem;
+//!
+//! App::new().add_gem(SceneFileGem::open("scenes/town.ascene"));
+//! ```
+//!
+//! A project adds [kinds of parts](PartKind) of its own with [`AddPart::add_part`], and the
+//! editor then offers them like those that come with the engine.
+//!
+//! # Limits
+//!
+//! Children follow their parent when the scene is shown. While a game runs, entities have no
+//! parents, so an object that the game moves goes alone.
+
+mod builtin;
+mod file;
+mod kind;
+mod pool;
+mod shapes;
+mod shown;
+
+pub use builtin::{CAMERA, LIGHT, SHAPE, SUN};
+pub use file::{Branch, Object, ObjectId, Part, Place, SceneError, SceneFile, Value};
+pub use kind::{AddPart, Holds, PartKind, PartKinds, Property, Settings};
+pub use pool::Meshes;
+pub use shown::{FromScene, SceneFileGem, Shown, show};
+
+/// A colour as people and files write it, to the linear light that the renderer takes.
+pub fn linear(color: [f32; 3]) -> [f32; 3] {
+    color.map(|v| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+}
