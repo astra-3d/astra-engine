@@ -15,6 +15,8 @@ struct VertexOut {
     // How much waves push the water together, now and on average over the last seconds, in
     // spreads of a bell curve. Then the parts of these curves that are not shown.
     @location(4) push: vec4f,
+    // The depth, how many seconds waves need to the shore, and the way there.
+    @location(5) shore: vec4f,
 }
 
 // What ships have left behind at a place: how the water goes up along x and z, foam and
@@ -45,16 +47,88 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> 
     out.rest = at_rest(squares[square_index], index);
     out.slope = unpack2x16float(point.slope);
     // The last level has one pixel: the average of all ripples.
-    let shown = unpack2x16float(point.shown) + textureLoad(ripple_slopes, vec2i(0), 8).zw;
+    let shown = unpack2x16float(point.shown) + textureLoad(ripple_slopes, vec2i(0), 8).zw
+        + textureLoad(fine_slopes, vec2i(0), 8).zw;
     out.shown = vec3f(shown, unpack2x16float(point.height).x);
     out.push = vec4f(unpack2x16float(point.push), unpack2x16float(point.push_hidden));
+    out.shore = vec4f(unpack2x16float(point.shore), unpack2x16snorm(point.towards));
     return out;
+}
+
+struct Surf {
+    slope: vec2f,
+    // The chance of foam that is new, and that is left.
+    fresh: f32,
+    left: f32,
+}
+
+// Waves that break on their way to the shore. `place` is in a sector, and `wide` how long a pixel
+// is in metres.
+fn surf_at(shore: vec4f, place: vec2f, wide: f32) -> Surf {
+    let near = length(shore.zw);
+    let depth = shore.x;
+    // They break where the water is not much deeper than they are high.
+    let breaks = (1.0 - smoothstep(0.9, 2.0, depth / water.surf)) * smoothstep(-0.3, 0.02, depth) * smoothstep(0.2, 0.6, near);
+    if breaks <= 0.0 {
+        return Surf(vec2f(0.0), 0.0, 0.0);
+    }
+    // They do not arrive everywhere at once. Whole numbers of waves fit into a sector.
+    let sector = place * (TURN / 1024.0);
+    let bends = sin(dot(sector, vec2f(7.0, 4.0))) + 0.7 * sin(dot(sector, vec2f(-9.0, 16.0)) + 1.7)
+        + 0.4 * sin(dot(sector, vec2f(31.0, 22.0)) + 4.1) + 0.25 * sin(dot(sector, vec2f(-43.0, 57.0)));
+    let turn = (shore.y + water.time) / BEAT + bends * 0.16;
+    // Seconds since the front has passed.
+    let since = fract(turn) * BEAT;
+    // Some waves are higher than others.
+    let each = floor(turn);
+    let high = 0.55 + 0.45 * fract(sin((each - 400.0 * floor(each / 400.0)) * 12.9898) * 437.585);
+    let speed = sqrt(9.81 * max(depth, 0.15));
+    let soft = max(0.12, wide / speed);
+    let front = smoothstep(0.0, soft, since) * (1.0 - smoothstep(BEAT - soft, BEAT, since));
+    let strong = breaks * high;
+    // The front falls towards the shore, and the water behind it slowly gets level.
+    let steep = 0.55 * exp(-since * since * 6.0) * front - 0.05 * exp(-since * 0.8);
+    return Surf(
+        -shore.zw / near * steep * strong * min(water.surf, 1.0),
+        strong * front * exp(-since * 0.9) * 1.1,
+        strong * front * exp(-since * 0.35) * 0.75,
+    );
 }
 
 // How much of a picture that repeats every `size` metres is shown at this distance. Before one
 // can see that it repeats, it all goes into the roughness.
 fn repeats(size: f32, away: f32) -> f32 {
     return smoothstep(0.03, 0.08, size / away);
+}
+
+// A picture of slopes with 256 texels along a side. Where texels are larger than pixels, a smooth
+// curve goes through 16 of them, as one would see the grid between only four.
+fn slopes_at(picture: texture_2d<f32>, at: vec2f, along: vec2f, across: vec2f) -> vec4f {
+    let texels = 256.0 * max(length(along), length(across));
+    var found = vec4f(0.0);
+    if texels > 0.5 {
+        found = textureSampleGrad(picture, wave_sampler, at, along, across);
+    }
+    if texels < 1.0 {
+        let place = at * 256.0 - 0.5;
+        let corner = floor(place);
+        let f = place - corner;
+        let g = 1.0 - f;
+        let w0 = g * g * g / 6.0;
+        let w1 = (4.0 - 3.0 * f * f * (2.0 - f)) / 6.0;
+        let w3 = f * f * f / 6.0;
+        let low = w0 + w1;
+        let high = 1.0 - low;
+        // Between two texels, the sampler weighs them.
+        let first = (corner - 0.5 + w1 / low) / 256.0;
+        let last = (corner + 1.5 + w3 / high) / 256.0;
+        let smooth_one = low.y * (low.x * textureSampleLevel(picture, wave_sampler, first, 0.0)
+            + high.x * textureSampleLevel(picture, wave_sampler, vec2f(last.x, first.y), 0.0))
+            + high.y * (low.x * textureSampleLevel(picture, wave_sampler, vec2f(first.x, last.y), 0.0)
+            + high.x * textureSampleLevel(picture, wave_sampler, last, 0.0));
+        found = mix(smooth_one, found, smoothstep(0.5, 1.0, texels));
+    }
+    return found;
 }
 
 // A picture of foam: the mean brightness in a pixel, and how much of all differences in
@@ -95,15 +169,31 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         let at = (in.rest + water.corner) / 1024.0 + 0.5;
         let short = textureSampleGrad(short_slopes, wave_sampler, at, ahead * foot.x / 1024.0, across * foot.y / 1024.0);
         let clear = repeats(1024.0, away);
-        slope += (water.wind * short.x + side * short.y) * far * clear;
-        turned += max(short.zw - short.xy * short.xy * clear * clear, vec2f(0.0)) * far * far;
+        // They are around 12 m long.
+        let left = far * held(0.52, max(in.shore.x, 0.0), 1e6);
+        slope += (water.wind * short.x + side * short.y) * left * clear;
+        turned += max(short.zw - short.xy * short.xy * clear * clear, vec2f(0.0)) * left * left;
     }
     let at = (in.rest + water.corner) / 32.0;
-    let ripples = textureSampleGrad(ripple_slopes, wave_sampler, at, ahead * foot.x / 32.0, across * foot.y / 32.0);
+    let ripples = slopes_at(ripple_slopes, at, ahead * foot.x / 32.0, across * foot.y / 32.0);
     let clear = repeats(32.0, away);
-    slope += (water.wind * ripples.x + side * ripples.y) * clear;
-    turned += max(ripples.zw - ripples.xy * ripples.xy * clear * clear, vec2f(0.0));
+    // Ripples die where there is hardly any water.
+    let rippled = mix(0.25, 1.0, saturate(in.shore.x * 1.5));
+    slope += (water.wind * ripples.x + side * ripples.y) * clear * rippled;
+    turned += max(ripples.zw - ripples.xy * ripples.xy * clear * clear, vec2f(0.0)) * rippled * rippled;
+    let fine_clear = repeats(4.0, away);
+    var fine = vec4f(0.0, 0.0, textureLoad(fine_slopes, vec2i(0), 8).zw);
+    if fine_clear > 0.0 {
+        fine = slopes_at(fine_slopes, (in.rest + water.corner) / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
+    }
+    slope += (water.wind * fine.x + side * fine.y) * fine_clear * rippled;
+    turned += max(fine.zw - fine.xy * fine.xy * fine_clear * fine_clear, vec2f(0.0)) * rippled * rippled;
     turned = max(turned, vec2f(LEAST_ROUGH));
+    // Waves shorter than the points can show also feel the ground.
+    let on_water = in.rest + water.corner;
+    let patches = foam_at(on_water / 128.0, ahead * foot.x / 128.0, across * foot.y / 128.0);
+    let surf = surf_at(in.shore, on_water, foot.x);
+    slope += surf.slope;
     var stirred = 0.0;
     var air = 0.0;
     if water.wakes > 0u {
@@ -185,8 +275,6 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     var light = mirror + min(glitter, 200.0) * sunlight + into * body;
 
     // Foam. Waves that are too small to be shown leave a chance that there is some.
-    let on_water = in.rest + water.corner;
-    let patches = foam_at(on_water / 128.0, ahead * foot.x / 128.0, across * foot.y / 128.0);
     let ragged = (patches.x - 0.5) * sqrt(12.0 * RAGGED);
     let hidden_push = sqrt(max(in.push.zw, vec2f(0.0)) + RAGGED * patches.y + SOFT);
     let over = (in.push.xy + ragged - water.foam_limit) / hidden_push;
@@ -195,8 +283,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // Water that has just been stirred up is white, and later has holes.
     chance.x = max(chance.x, stirred * 1.6 - 0.8);
     chance.y = max(chance.y, stirred);
-    // Things that stick out of the water, and its edge on the ground.
-    if behind.depth < 0.5 {
+    chance.x = max(chance.x, surf.fresh);
+    chance.y = max(chance.y, surf.left);
+    // Things that stick out of the water. On the shore, foam comes and goes with the waves.
+    if behind.depth < 0.5 && in.shore.x > 1.0 {
         chance.y = max(chance.y, 0.5 * (1.0 - smoothstep(0.05, 0.5, behind.depth)));
     }
     if max(chance.x, chance.y) > 0.0 {

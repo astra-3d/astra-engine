@@ -340,12 +340,42 @@ struct RipplesUniform {
     peak: f32,
     strength: f32,
     moment: u32,
-    padding: [u32; 3],
+    wide: f32,
+    longest: f32,
+    shortest: f32,
 }
 
-/// The slopes of waves shorter than 8 m, in a square of 32 m. The colours are as in
+/// Which waves a picture of ripples has, all in metres.
+#[derive(Clone, Copy, Debug)]
+pub struct Band {
+    /// The side of its square.
+    pub wide: f32,
+    longest: f32,
+    shortest: f32,
+    /// Each picture has waves of its own, or one would see the same twice.
+    seed: u64,
+}
+
+/// Waves that one sees from a boat.
+pub const RIPPLES: Band = Band {
+    wide: 32.0,
+    longest: 8.0,
+    shortest: 0.28,
+    seed: 0x9E37_79B9_7F4A_7C15,
+};
+
+/// Waves that one sees from close by.
+pub const FINE: Band = Band {
+    wide: 4.0,
+    longest: 0.56,
+    shortest: 0.035,
+    seed: 0x1D8E_4E27_C47D_124F,
+};
+
+/// The slopes of waves shorter than 8 m, in a square that repeats. The colours are as in
 /// [`ShortSlopes`].
 pub struct Ripples {
+    band: Band,
     pub view: wgpu::TextureView,
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
@@ -358,8 +388,8 @@ pub struct Ripples {
 }
 
 /// Numbers from a bell curve around 0 with a spread of 1. Always the same ones.
-fn chances(count: usize) -> Vec<f32> {
-    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+fn chances(count: usize, seed: u64) -> Vec<f32> {
+    let mut state = seed;
     let mut even = || {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut x = state;
@@ -377,7 +407,7 @@ fn chances(count: usize) -> Vec<f32> {
 }
 
 impl Ripples {
-    pub fn new(gpu: &Gpu) -> Self {
+    pub fn new(gpu: &Gpu, band: Band) -> Self {
         use wgpu::BufferUsages as Usage;
         let texture = picture(
             gpu,
@@ -400,7 +430,7 @@ impl Ripples {
         );
         let count = (RIPPLE_SIZE * RIPPLE_SIZE) as usize;
         let chance = buffer("chance", count * 8, Usage::STORAGE | Usage::COPY_DST);
-        let numbers = chances(count * 2);
+        let numbers = chances(count * 2, band.seed);
         gpu.queue
             .write_buffer(&chance, 0, bytemuck::cast_slice(&numbers));
         let between = buffer("ripples in rows", count * 8, Usage::STORAGE);
@@ -433,6 +463,7 @@ impl Ripples {
         let [follow_wind, rows, columns] = ["follow_wind", "rows", "columns"]
             .map(|entry| compute(gpu, &module, Some(&layout), entry));
         Self {
+            band,
             view: texture.create_view(&Default::default()),
             uniform,
             group,
@@ -458,7 +489,9 @@ impl Ripples {
             peak: spectrum.map_or(1.0, |spectrum| spectrum.peak as f32),
             strength: spectrum.map_or(0.0, |spectrum| spectrum.strength as f32),
             moment: moment.0,
-            padding: [0; 3],
+            wide: self.band.wide,
+            longest: self.band.longest,
+            shortest: self.band.shortest,
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -496,7 +529,7 @@ mod tests {
 
     /// The slopes along the wind and across it, for all places of the square.
     fn ripples(gpu: &Gpu, sea: &Sea, seconds: f32) -> Vec<Vec2> {
-        let ripples = Ripples::new(gpu);
+        let ripples = Ripples::new(gpu, RIPPLES);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let mut pass = encoder.begin_compute_pass(&Default::default());
         let moment = Moment::after(Duration::from_secs_f32(seconds));

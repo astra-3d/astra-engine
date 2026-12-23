@@ -47,6 +47,10 @@ struct Water {
     wakes: u32,
     wake_near: vec2f,
     wake_far: vec2f,
+    // Seconds, which begin again after 3276.8.
+    time: f32,
+    // How high waves are that break on the shore, in metres.
+    surf: f32,
 }
 
 // Longest first.
@@ -73,6 +77,10 @@ struct Point {
     height: u32,
     push: u32,
     push_hidden: u32,
+    // The depth, and how many seconds waves need from here to the shore.
+    shore: u32,
+    // The way there, shorter far away from land.
+    towards: u32,
 }
 
 struct Square {
@@ -95,6 +103,15 @@ const RAGGED = 0.15;
 const SOFT = vec2f(0.1, 0.5);
 // Where the chance of foam is less, there is none.
 const LEAST_FOAM = 0.004;
+// The seconds between two waves that break on the shore. After 400 of them, time begins again.
+const BEAT = 8.192;
+
+// How much higher the water is at the edge of the sea, which goes up and down the beach.
+// `under.rs` has the same.
+fn wash(depth: f32, time: f32) -> f32 {
+    let zone = (1.0 - smoothstep(0.0, 1.2, depth)) * smoothstep(-1.5, -0.5, depth);
+    return water.surf * 0.22 * zone * cos((time + water.time) / BEAT * TURN);
+}
 
 fn across_of(way: vec2f) -> vec2f {
     return vec2f(-way.y, way.x);

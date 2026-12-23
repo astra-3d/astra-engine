@@ -45,6 +45,11 @@ impl Moment {
     pub fn after(time: Duration) -> Self {
         Self((((time.as_nanos() % LOOP) << 32) / LOOP) as u32)
     }
+
+    /// The seconds that have passed since it began again.
+    pub fn seconds(self) -> f64 {
+        f64::from(self.0) / 4_294_967_296.0 * 3_276.8
+    }
 }
 
 /// One wave.

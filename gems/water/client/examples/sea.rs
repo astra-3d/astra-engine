@@ -141,6 +141,14 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     if std::env::args().any(|a| a == "--island") {
         let land = land::cook_island(folder.path())?;
         app.add_gem(TerrainGem::new(land));
+        // How deep the sea is, for waves that come to the beach.
+        let first = -(land::SECTORS / 2);
+        let size = [land::SECTORS as u32 + 1; 2];
+        let bed = Bed::cook(Sector::new(first, first), size, 0.0, |place| {
+            let way = place - Position::default();
+            land::height(f64::from(way.x), f64::from(way.z)) as f32
+        })?;
+        app.insert_resource(bed);
     }
     app.add_gem(ClientGem::default())
         .add_gem(AtmosphereGem)

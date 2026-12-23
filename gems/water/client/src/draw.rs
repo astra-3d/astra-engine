@@ -3,18 +3,19 @@
 use std::sync::{Arc, Mutex};
 
 use ae_gem_atmosphere_client::{AIR_WGSL, AirOnGpu, SKY_PASS};
-use ae_gem_water::{ACTIVE, Moment, Sea, Wave, Waves};
+use ae_gem_water::{ACTIVE, Bed, Moment, SHALLOW_WGSL, Sea, Wave, Waves};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, OPAQUE_PASS, PassContext, SCENE_WGSL, SunShade,
-    TONE_PASS, TextureDescription, View, wgpu, wgsl,
+    TONE_PASS, TextureDescription, View, Wgsl, wgpu, wgsl,
 };
 
+use crate::bottom::Bottom;
 use crate::caustics::{Caustics, Need};
 use crate::dry::Dry;
 use crate::foam::{self, Foam};
 use crate::select::{QUADS, Reach, Square, select};
-use crate::slopes::{self, Ripples, ShortSlopes, is_short, part_of_turn};
+use crate::slopes::{self, FINE, RIPPLES, Ripples, ShortSlopes, is_short, part_of_turn};
 use crate::under::{Near, Under, depth_picture};
 use crate::wake::Wakes;
 use crate::{SeaTime, WaterLook};
@@ -25,6 +26,21 @@ pub const WATER_PASS: &str = "water";
 
 /// The name of the pass that draws the picture of an eye under water. It comes after clouds.
 pub const UNDER_PASS: &str = "under water";
+
+/// `held` and `held_more`.
+const SHALLOW: Wgsl = Wgsl {
+    name: "shallow.wgsl",
+    source: SHALLOW_WGSL,
+};
+
+/// From higher than this over the water, in metres, nobody sees the smallest waves: `repeats` in
+/// `water.wgsl` has hidden them all.
+const FINE_SEEN: f32 = 134.0;
+
+/// How high waves are that break on the shore.
+pub fn surf(waves: &Waves) -> f32 {
+    (waves.significant_height() * 0.6).clamp(0.12, 2.5)
+}
 
 /// Copies what lies behind the water.
 const BEHIND_PASS: &str = "behind water";
@@ -67,7 +83,8 @@ struct Uniform {
     wakes: u32,
     wake_near: [f32; 2],
     wake_far: [f32; 2],
-    padding: [f32; 2],
+    time: f32,
+    surf: f32,
 }
 
 #[repr(C)]
@@ -89,11 +106,13 @@ struct Drawing {
     under: Under,
     wakes: Wakes,
     has_wakes: bool,
+    has_fine: bool,
     dry: Dry,
     group: wgpu::BindGroup,
     view: wgpu::Buffer,
     uniform: wgpu::Buffer,
     waves: wgpu::Buffer,
+    bottom: Bottom,
     move_points: wgpu::ComputePipeline,
     points_group: wgpu::BindGroup,
     squares: wgpu::Buffer,
@@ -102,6 +121,7 @@ struct Drawing {
     indices: wgpu::Buffer,
     short: ShortSlopes,
     ripples: Ripples,
+    fine: Ripples,
     index_count: u32,
     found: Vec<(f64, Square)>,
     list: Vec<Square>,
@@ -232,22 +252,37 @@ impl Drawing {
         let waves = buffer("waves", size, Usage::STORAGE);
         let size = MOST_SQUARES * size_of::<Square>();
         let squares = buffer("water squares", size, Usage::STORAGE);
-        // As in `layout.wgsl`: three numbers and five pairs.
-        let size = MOST_SQUARES * (QUADS as usize + 1).pow(2) * 32;
+        // As in `layout.wgsl`: three numbers and seven pairs, up to a multiple of 16 bytes.
+        let size = MOST_SQUARES * (QUADS as usize + 1).pow(2) * 48;
         let points = buffer("water points", size, Usage::STORAGE);
-        let parts = [&uniform, &waves, &squares, &points].map(|b| b.as_entire_binding());
+        let bottom = Bottom::new(gpu);
+        let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
         let types = [
             wgpu::BufferBindingType::Uniform,
-            wgpu::BufferBindingType::Storage { read_only: true },
-            wgpu::BufferBindingType::Storage { read_only: true },
-            wgpu::BufferBindingType::Storage { read_only: false },
+            storage(true),
+            storage(true),
+            storage(false),
+            storage(true),
         ];
-        let points_layout = slopes::layout(gpu, &types.map(slopes::buffer_type));
+        let mut types = types.map(slopes::buffer_type).to_vec();
+        types.push(wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Uint,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        });
+        let points_layout = slopes::layout(gpu, &types);
+        let parts = [&uniform, &waves, &squares, &points, &bottom.table];
+        let mut parts = parts.map(|b| b.as_entire_binding()).to_vec();
+        parts.push(wgpu::BindingResource::TextureView(&bottom.view));
         let points_group = slopes::group(gpu, &points_layout, &parts);
-        let module = gpu.shader("points", &[wgsl!("layout.wgsl"), wgsl!("points.wgsl")]);
+        let module = gpu.shader(
+            "points",
+            &[SHALLOW, wgsl!("layout.wgsl"), wgsl!("points.wgsl")],
+        );
         let move_points = slopes::compute(gpu, &module, Some(&points_layout), "move_points");
         let short = ShortSlopes::new(gpu);
-        let ripples = Ripples::new(gpu);
+        let ripples = Ripples::new(gpu, RIPPLES);
+        let fine = Ripples::new(gpu, FINE);
         let threads = foam::picture(gpu);
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("waves"),
@@ -297,6 +332,10 @@ impl Drawing {
                     binding: 12,
                     resource: wgpu::BindingResource::TextureView(&wakes.views[1]),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: wgpu::BindingResource::TextureView(&fine.view),
+                },
             ])
             .collect();
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -315,16 +354,19 @@ impl Drawing {
             caustics,
             wakes,
             has_wakes: false,
+            has_fine: false,
             dry: Dry::new(gpu, &groups),
             behind,
             group,
             view,
             uniform,
             waves,
+            bottom,
             move_points,
             points_group,
             short,
             ripples,
+            fine,
             squares,
             numbers: filled(
                 "water numbers",
@@ -403,7 +445,8 @@ impl Drawing {
             wakes: u32::from(self.has_wakes),
             wake_near: self.wakes.middles[0].to_array(),
             wake_far: self.wakes.middles[1].to_array(),
-            padding: [0.0; 2],
+            time: moment.seconds() as f32,
+            surf: surf(waves),
             short_rough: short_rough.to_array(),
             corner: [position.local.x, position.local.z],
             long_count: long.count() as u32,
@@ -418,6 +461,9 @@ impl Drawing {
             high: 1.0 / high.max(0.1),
             pixel: view.rays().down.length() / size[1].max(1) as f32,
         };
+        let bed = world.resource::<Bed>();
+        self.bottom
+            .prepare(gpu, bed, position.sector, waves.level());
         let write = |buffer, bytes: &[u8]| gpu.queue.write_buffer(buffer, 0, bytes);
         write(&self.view, view.uniform());
         write(&self.uniform, bytemuck::bytes_of(&uniform));
@@ -447,13 +493,26 @@ impl Drawing {
         self.short.run(cx.gpu, &mut pass, sea);
         let sea = (world.resource::<Sea>(), wind, moment);
         self.ripples.run(cx.gpu, &mut pass, sea);
+        // From higher up, the small ones are only roughness, and that stays the same.
+        let above = view.position().local.y - world.resource::<Waves>().level();
+        if above.abs() < FINE_SEEN || !self.has_fine {
+            self.fine.run(cx.gpu, &mut pass, sea);
+            self.has_fine = true;
+        }
         pass.set_pipeline(&self.move_points);
         pass.set_bind_group(0, &self.points_group, &[]);
         let points = self.list.len() as u32 * (QUADS + 1).pow(2);
         pass.dispatch_workgroups(points.div_ceil(64), 1, 1);
         drop(pass);
         let look = world.resource::<WaterLook>();
-        let need = if Near::of(&view, world.resource::<Waves>(), moment).wet {
+        let need = if Near::of(
+            &view,
+            world.resource::<Waves>(),
+            world.resource::<Bed>(),
+            moment,
+        )
+        .wet
+        {
             Need::Yes
         } else if look.see_through && look.caustics > 0.0 {
             Need::IfSeen {
@@ -477,7 +536,12 @@ impl Drawing {
             return;
         };
         let moment = Moment::after(world.resource::<SeaTime>().0);
-        let near = Near::of(&view, world.resource::<Waves>(), moment);
+        let near = Near::of(
+            &view,
+            world.resource::<Waves>(),
+            world.resource::<Bed>(),
+            moment,
+        );
         // The textures are others after the window has changed its size.
         let behind = [behind_color, behind_depth];
         let entries = [0, 1].map(|i| wgpu::BindGroupEntry {
@@ -537,7 +601,12 @@ impl Drawing {
             return;
         };
         let moment = Moment::after(world.resource::<SeaTime>().0);
-        let near = Near::of(&view, world.resource::<Waves>(), moment);
+        let near = Near::of(
+            &view,
+            world.resource::<Waves>(),
+            world.resource::<Bed>(),
+            moment,
+        );
         if !near.wet {
             return;
         }
@@ -587,7 +656,7 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
         // Pictures and a sampler of the same types.
         .chain(SunShade::layout(6, ShaderStages::VERTEX_FRAGMENT))
         .chain(
-            [8, 9, 10, 11, 12]
+            [8, 9, 10, 11, 12, 13]
                 .map(|first| SunShade::layout(first, ShaderStages::VERTEX_FRAGMENT)[0]),
         )
         .collect();
@@ -630,6 +699,7 @@ fn pipeline(
             air,
             read,
             SCENE_WGSL,
+            SHALLOW,
             wgsl!("layout.wgsl"),
             wgsl!("common.wgsl"),
             wgsl!("through.wgsl"),

@@ -1,4 +1,5 @@
-// Computes the slopes of waves shorter than 8 m for a square of 32 m, which repeats.
+// Computes the slopes of waves shorter than 8 m for a square, which repeats. There are two of
+// them, each with its own waves: one for those down to 0.4 m, and one for what is left.
 //
 // The wind gives each wave its height. Every frame gives it its turn, and a Fourier transform adds them all
 // up: first along the rows, then along the columns. One complex number holds both slopes.
@@ -10,18 +11,22 @@ struct Ripples {
     peak: f32,
     strength: f32,
     moment: u32,
+    // How many metres the square is wide.
+    wide: f32,
+    // Longer waves are elsewhere.
+    longest: f32,
+    // The picture has no room for shorter ones. They fade out up to there.
+    shortest: f32,
 }
 
 const SIZE = 256u;
 const GRAVITY = 9.81;
 const TURN = 6.28318531;
 const PI = 3.14159265;
-// How many metres the square is wide.
-const WIDE = 32.0;
-// Longer waves are in the list that the server knows too.
-const LONGEST = 8.0;
-// The picture has no room for shorter ones. They fade out up to there.
-const SHORTEST = 0.28;
+// The shortest waves in the larger square. The smaller one goes on where they fade out.
+const HANDED_OVER = 0.28;
+// What the skin of the water does to small waves, in cubic metres per square second.
+const SKIN = 7.4e-5;
 // Turns in 3276.8 seconds are whole numbers, as for longer waves.
 const LOOP = 3276.8;
 
@@ -52,7 +57,7 @@ fn energy(number: f32, frequency: f32) -> f32 {
     let square = ratio * ratio;
     let per_frequency = ripples.strength * GRAVITY * GRAVITY / pow(frequency, 5.0)
         * exp(-1.25 / (square * square)) * top;
-    let step = TURN / WIDE;
+    let step = TURN / ripples.wide;
     return per_frequency * GRAVITY / (2.0 * frequency) / number * step * step;
 }
 
@@ -78,7 +83,8 @@ fn share(narrow: f32, direction: vec2f) -> f32 {
 
 // How often a wave turns in the time that all repeat after.
 fn turns_of(size: f32) -> u32 {
-    return u32(round(sqrt(GRAVITY * TURN / size) * LOOP / TURN));
+    let number = TURN / size;
+    return u32(round(sqrt(GRAVITY * number + SKIN * number * number * number) * LOOP / TURN));
 }
 
 // What does not change until the wind does. The slope along the wind is the real part, and that
@@ -89,8 +95,8 @@ fn follow_wind(@builtin(global_invocation_id) id: vec3u) {
     let index = place.y * SIZE + place.x;
     let often = signed(place);
     let far = length(often);
-    let size = WIDE / max(far, 0.001);
-    if size > LONGEST || size < SHORTEST {
+    let size = ripples.wide / max(far, 0.001);
+    if size > ripples.longest || size < ripples.shortest {
         waves[index] = vec4f(0.0);
         return;
     }
@@ -98,7 +104,12 @@ fn follow_wind(@builtin(global_invocation_id) id: vec3u) {
     let frequency = sqrt(GRAVITY * number);
     let direction = often / far;
     let close = narrow(frequency);
-    let part = smoothstep(SHORTEST, SHORTEST * 2.0, size);
+    var part = smoothstep(ripples.shortest, ripples.shortest * 2.0, size);
+    if ripples.longest < 1.0 {
+        // Together, both squares have all of the energy.
+        let theirs = smoothstep(HANDED_OVER, HANDED_OVER * 2.0, size);
+        part *= sqrt(1.0 - theirs * theirs);
+    }
     // Half for each of the two waves, and half for each of the two numbers.
     let high = sqrt(energy(number, frequency) * 0.25) * part;
     let there = (vec2u(SIZE) - place) % SIZE;
@@ -113,10 +124,10 @@ fn follow_wind(@builtin(global_invocation_id) id: vec3u) {
 // Both slopes of a wave now.
 fn wave_now(place: vec2u) -> vec2f {
     let far = length(signed(place));
-    if far * LONGEST < WIDE || far * SHORTEST > WIDE {
+    if far * ripples.longest < ripples.wide || far * ripples.shortest > ripples.wide {
         return vec2f(0.0);
     }
-    let turns = turns_of(WIDE / far) * ripples.moment;
+    let turns = turns_of(ripples.wide / far) * ripples.moment;
     let angle = f32(turns >> 8u) / 16777216.0 * TURN;
     let turned = vec2f(cos(angle), -sin(angle));
     let both = waves[place.y * SIZE + place.x];

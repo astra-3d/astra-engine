@@ -1,6 +1,6 @@
 //! The pass for an eye that is under water, or half under it.
 
-use ae_gem_water::{Moment, Waves};
+use ae_gem_water::{Bed, Moment, Waves, held};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{COLOR_FORMAT, SCENE_WGSL, View, wgpu, wgsl};
 
@@ -8,6 +8,8 @@ use astra_engine_client::render::{COLOR_FORMAT, SCENE_WGSL, View, wgpu, wgsl};
 const MOST: usize = 12;
 /// The distance between points of the grid at the camera. As in `select.rs`.
 const SPACING: f32 = 0.5;
+/// As in `layout.wgsl`.
+const BEAT: f64 = 8.192;
 
 /// Where the water cuts the picture, as `under.wgsl` reads it.
 #[repr(C)]
@@ -30,7 +32,7 @@ pub struct Near {
 
 impl Near {
     /// Looks at the triangles that `water.wgsl` draws around the camera of `view`.
-    pub fn of(view: &View, waves: &Waves, moment: Moment) -> Self {
+    pub fn of(view: &View, waves: &Waves, bed: &Bed, moment: Moment) -> Self {
         let eye = view.position();
         let rays = view.rays();
         // The glass is this far from the eye, corners included.
@@ -52,7 +54,7 @@ impl Near {
         if line.depth.abs() > highest + reach || !line.depth.is_finite() {
             return calm;
         }
-        let point = |rest: Vec2| moved(waves, eye, moment, rest);
+        let point = |rest: Vec2| moved(waves, bed, eye, moment, rest);
         // The place at rest of the water that is now at the camera.
         let mut rest = Vec2::ZERO;
         for _ in 0..12 {
@@ -122,17 +124,38 @@ fn outside([a, b, c]: [Vec3; 3]) -> f32 {
 
 /// Where the water goes that is at `rest` without waves, both relative to `eye`. The vertex
 /// shader does the same.
-fn moved(waves: &Waves, eye: Position, moment: Moment, rest: Vec2) -> Vec3 {
-    let mut place = Vec3::new(rest.x, waves.level() - eye.local.y, rest.y);
+fn moved(waves: &Waves, bed: &Bed, eye: Position, moment: Moment, rest: Vec2) -> Vec3 {
+    let mut place = Vec3::new(rest.x, 0.0, rest.y);
+    let here = eye + place;
+    let shallow = bed.shallow(here, waves.level());
     for wave in waves.list() {
         let number = Vec2::from(wave.number());
         let turn = crate::slopes::part_of_turn(wave.turn(eye, moment)) * std::f32::consts::TAU;
         let (sin, cos) = (number.dot(rest) + turn).sin_cos();
-        place.y += wave.height * cos;
-        let aside = number.normalize() * wave.height * waves.aside() * sin;
+        let part = held(number.length(), shallow.calm, shallow.reach);
+        place.y += wave.height * cos * part;
+        let aside = number.normalize() * wave.height * waves.aside() * sin * part;
         place -= Vec3::new(aside.x, 0.0, aside.y);
     }
+    place.y = place.y.max(-0.9 * shallow.calm) + wash(waves, bed, here, moment);
+    place.y += waves.level() - eye.local.y;
     place
+}
+
+/// `wash` of `layout.wgsl`.
+fn wash(waves: &Waves, bed: &Bed, place: Position, moment: Moment) -> f32 {
+    let depth = bed.depth(place, waves.level());
+    let smooth = |from: f32, to: f32| {
+        let part = ((depth - from) / (to - from)).clamp(0.0, 1.0);
+        part * part * (3.0 - 2.0 * part)
+    };
+    let zone = (1.0 - smooth(0.0, 1.2)) * smooth(-1.5, -0.5);
+    if zone <= 0.0 {
+        return 0.0;
+    }
+    let time = bed.shore(place).map_or(0.0, |shore| shore.time);
+    let turn = (f64::from(time) + moment.seconds()) / BEAT * std::f64::consts::TAU;
+    crate::draw::surf(waves) * 0.22 * zone * turn.cos() as f32
 }
 
 /// Draws it.
@@ -308,7 +331,7 @@ mod tests {
             &Default::default(),
             size,
         );
-        (Near::of(&view, &waves, moment), above)
+        (Near::of(&view, &waves, &Bed::default(), moment), above)
     }
 
     /// The triangles around the camera are where the water is.

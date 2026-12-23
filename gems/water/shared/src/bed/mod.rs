@@ -58,6 +58,11 @@ impl Page {
         self.0.len() == 1
     }
 
+    /// Whether both are copies of one page, without looking at the points.
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     fn new(points: Vec<BedPoint>) -> Self {
         debug_assert_eq!(points.len(), BED_SIDE * BED_SIDE);
         if points.iter().all(|point| *point == points[0]) {

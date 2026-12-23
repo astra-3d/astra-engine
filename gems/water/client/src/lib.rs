@@ -26,6 +26,7 @@
 //! Nothing here replicates or persists. For the same waves everywhere, a client sets
 //! [`SeaTime`] to the time of the server, and [`Sea`] to its sea.
 
+mod bottom;
 mod caustics;
 mod draw;
 mod dry;
@@ -114,8 +115,13 @@ impl Gem for WaterViewGem {
     }
 }
 
-fn go_on(time: Res<FrameTime>, mut sea: ResMut<SeaTime>) {
+fn go_on(time: Res<FrameTime>, mut sea: ResMut<SeaTime>, mut moment: ResMut<Moment>) {
     if !time.delta.is_zero() {
         sea.0 += time.delta;
+    }
+    // What floats asks for the water of the same moment.
+    let now = Moment::after(sea.0);
+    if *moment != now {
+        *moment = now;
     }
 }
