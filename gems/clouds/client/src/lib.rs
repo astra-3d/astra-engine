@@ -1,5 +1,5 @@
 //! Clouds with a volume: seen from the ground, from above and from within, with their
-//! shade on the land and shafts of light in the haze.
+//! shade on the land, shafts of light in the haze, and their image in water.
 //!
 //! ```no_run
 //! use ae_gem_atmosphere_client::AtmosphereGem;
@@ -28,8 +28,9 @@
 //! [`Clouds`] when the weather changes, and [`CloudDrift`] now and then.
 
 mod draw;
+mod reflect;
 
-use ae_gem_atmosphere_client::{AirLight, AirStartup, Atmosphere, AtmosphereGem};
+use ae_gem_atmosphere_client::{AirLight, AirStartup, Atmosphere, AtmosphereGem, SkyCover};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Image, RenderSet, ShadeArea, SunShade, View};
 use astra_engine_client::world::SECTOR_SIZE;
@@ -377,7 +378,7 @@ impl Gem for CloudGem {
             .add_systems(
                 Render,
                 (
-                    (drift, hide_sky.before(AirLight), place_shade).chain(),
+                    (drift, hide_sky.before(AirLight), place_shade, place_cover).chain(),
                     draw::bring_map,
                 )
                     .in_set(RenderSet::Prepare),
@@ -438,6 +439,15 @@ fn place_shade(world: &mut World) {
         thick: clouds.thick,
         spread: SPREAD,
     });
+}
+
+/// Tells reflections how high the clouds are.
+fn place_cover(world: &mut World) {
+    let has_view = View::of_frame(world, [1, 1]).is_some();
+    let has_map = world.contains_resource::<CloudMap>();
+    let height = reflect::height_of(world.resource::<Clouds>(), has_map);
+    let is_on = has_view && draw::has_clouds(world);
+    world.resource_mut::<SkyCover>().height = is_on.then_some(height);
 }
 
 #[cfg(test)]

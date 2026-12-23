@@ -10,13 +10,16 @@ use astra_engine_client::render::{
 };
 use astra_engine_client::world::SECTOR_SIZE;
 
+use crate::reflect::{REFLECT_PASS, REFLECT_RAYS_PASS, Reflection};
 use crate::{CloudDrift, CloudMap, CloudQuality, Clouds, SPREAD};
 
 /// As in `shape.wgsl`.
 const PERIOD: f64 = 131_072.0;
 const SHAPE: Wgsl = wgsl!("shape.wgsl");
+/// Follows a ray.
+const MARCH: Wgsl = wgsl!("march.wgsl");
 pub const LIGHT_SIZE: [u32; 3] = [128 * SunShade::LEVELS, 128, 32];
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// In high quality, the kept picture of the clouds has no more pixels than this.
 const KEPT_PIXELS: f32 = 1520.0 * 855.0;
 /// And in low quality.
@@ -34,7 +37,7 @@ const RISE: f64 = 1.5;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct Uniform {
+pub struct Uniform {
     origin: [f32; 3],
     altitude: f32,
     bottom: f32,
@@ -47,11 +50,11 @@ struct Uniform {
     high_altitude: f32,
     step: f32,
     steps: u32,
-    frame: u32,
+    pub frame: u32,
     rough: f32,
     sky: [f32; 3],
     spread: f32,
-    offset: [u32; 2],
+    pub offset: [u32; 2],
     is_kept: u32,
     has_map: u32,
     moved: [f32; 3],
@@ -61,9 +64,9 @@ struct Uniform {
     last_across: [f32; 3],
     map_z: f32,
     last_down: [f32; 3],
-    pixel: f32,
+    pub pixel: f32,
     ground: [f32; 3],
-    cell: u32,
+    pub cell: u32,
     high_heaps: f32,
     high_veil: f32,
     high_dense: f32,
@@ -123,9 +126,9 @@ struct State {
 
 /// A painted map on the GPU.
 #[derive(Resource)]
-pub struct MapOnGpu(wgpu::TextureView);
+pub struct MapOnGpu(pub wgpu::TextureView);
 
-struct Drawing {
+pub struct Drawing {
     uniform: wgpu::Buffer,
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
@@ -133,13 +136,14 @@ struct Drawing {
     details: wgpu::TextureView,
     weathers: wgpu::TextureView,
     sheets: wgpu::TextureView,
-    lights: wgpu::TextureView,
+    pub lights: wgpu::TextureView,
     light: wgpu::ComputePipeline,
     shade: wgpu::RenderPipeline,
     /// For weather with nothing but ice, and with 1 for a volume and 2 for small heaps added.
     trace: [wgpu::ComputePipeline; 4],
     keep: wgpu::ComputePipeline,
     show: wgpu::RenderPipeline,
+    reflection: Reflection,
     state: Mutex<State>,
 }
 
@@ -174,11 +178,26 @@ pub fn start(
     );
     let mine = drawing.clone();
     graph.add(
+        Pass::new(REFLECT_PASS)
+            .after("cloud light")
+            .before(AIR_PASS)
+            .always()
+            .run(move |world, cx| mine.reflection.show(&mine, world, cx)),
+    );
+    let mine = drawing.clone();
+    graph.add(
         Pass::new("cloud rays")
             .after(AIR_PASS)
             .reads(depth)
             .always()
             .run(move |world, cx| mine.trace(world, cx, depth)),
+    );
+    let mine = drawing.clone();
+    graph.add(
+        Pass::new(REFLECT_RAYS_PASS)
+            .after("cloud rays")
+            .always()
+            .run(move |world, cx| mine.reflection.trace(&mine, world, cx)),
     );
     let mine = drawing.clone();
     graph.add(
@@ -240,6 +259,79 @@ fn place_in_cell(frame: u32, cell: u32) -> [u32; 2] {
     [place % cell, place / cell]
 }
 
+/// Whether there is anything to draw.
+pub fn has_clouds(world: &World) -> bool {
+    let clouds = world.resource::<Clouds>();
+    clouds.coverage > 0.0 || clouds.high.coverage > 0.0 || world.contains_resource::<CloudMap>()
+}
+
+/// Which of the four programs that follow rays is right for the weather.
+pub fn kind_of_rays(world: &World) -> usize {
+    let clouds = world.resource::<Clouds>();
+    let has_volume = clouds.coverage > 0.0 || world.contains_resource::<CloudMap>();
+    let has_heaps = clouds.high.coverage > 0.0 && clouds.high.heaps > 0.0;
+    usize::from(has_volume) + 2 * usize::from(has_heaps)
+}
+
+impl Uniform {
+    /// The weather and the light of now around an eye, for exact rays.
+    pub fn new(world: &World, eye: Position) -> Self {
+        let clouds = world.resource::<Clouds>();
+        let drift = world.resource::<CloudDrift>();
+        let clear = world.resource::<ClearLight>();
+        let map = world.get_resource::<CloudMap>();
+        let sun = world.resource::<Sun>().direction.normalize_or(Vec3::Y);
+        let (sky, bright) = (Vec3::from(clear.sky), Vec3::from(clear.sun));
+        let hidden = clouds.hidden();
+        let lit = 1.0 - 0.8 * hidden;
+        let ground = Vec3::new(0.13, 0.14, 0.11) * (bright * sun.y.max(0.0) + sky) * lit;
+        let origin = |sector: i32, local: f32, moved: f64| {
+            (f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local) - moved)
+                .rem_euclid(PERIOD) as f32
+        };
+        let map_way = map.map_or(Vec3::ZERO, |map| map.middle - eye);
+        Self {
+            origin: [
+                origin(eye.sector.x, eye.local.x, drift.moved[0]),
+                (-drift.age * RISE).rem_euclid(PERIOD) as f32,
+                origin(eye.sector.z, eye.local.z, drift.moved[1]),
+            ],
+            altitude: eye.local.y,
+            bottom: clouds.bottom.max(10.0),
+            thick: clouds.thick.max(50.0),
+            coverage: clouds.coverage.clamp(0.0, 1.0),
+            kind: clouds.kind.clamp(0.0, 1.0),
+            density: clouds.density.max(0.0),
+            rain: clouds.rain.clamp(0.0, 1.0),
+            high: clouds.high.coverage.clamp(0.0, 1.0),
+            high_altitude: clouds.high.altitude.max(100.0),
+            step: (clouds.thick / 40.0).clamp(25.0, 60.0),
+            steps: 200,
+            rough: 1.4,
+            // Between closed clouds, light has lost the blue of the sky.
+            sky: sky
+                .lerp(Vec3::splat(sky.element_sum() / 3.0), hidden * 0.7)
+                .to_array(),
+            spread: SPREAD,
+            has_map: u32::from(map.is_some()),
+            map_size: map.map_or(1.0, |map| map.size.max(1.0)),
+            map_x: map_way.x,
+            map_z: map_way.z,
+            ground: ground.to_array(),
+            cell: 1,
+            high_heaps: clouds.high.heaps.clamp(0.0, 1.0),
+            high_veil: clouds.high.veil.clamp(0.0, 1.0),
+            high_dense: clouds.high.density.max(0.0),
+            // The texture has 16 heaps along a side.
+            high_count: (PERIOD as f32 / (clouds.high.size.max(20.0) * 16.0))
+                .round()
+                .max(1.0),
+            high_rows: clouds.high.rows.clamp(0.0, 1.0),
+            ..Self::default()
+        }
+    }
+}
+
 /// How long the ray through the middle of the screen is.
 fn size_of_middle(rays: &Rays) -> f32 {
     (rays.corner + (rays.across + rays.down) * 0.5).length()
@@ -247,7 +339,7 @@ fn size_of_middle(rays: &Rays) -> f32 {
 
 /// What a shader binds.
 #[derive(Clone, Copy)]
-enum Slot {
+pub enum Slot {
     Uniform,
     Sampler,
     Flat,
@@ -257,7 +349,7 @@ enum Slot {
     VolumeOut,
 }
 
-fn layout(
+pub fn layout(
     gpu: &Gpu,
     label: &str,
     visibility: wgpu::ShaderStages,
@@ -303,7 +395,7 @@ fn layout(
         })
 }
 
-fn group(
+pub fn group(
     gpu: &Gpu,
     layout: &wgpu::BindGroupLayout,
     resources: Vec<wgpu::BindingResource<'_>>,
@@ -319,7 +411,7 @@ fn group(
     })
 }
 
-fn texture(
+pub fn texture(
     gpu: &Gpu,
     label: &str,
     [width, height, depth]: [u32; 3],
@@ -347,7 +439,7 @@ fn texture(
     })
 }
 
-fn whole(texture: &wgpu::Texture) -> wgpu::TextureView {
+pub fn whole(texture: &wgpu::Texture) -> wgpu::TextureView {
     texture.create_view(&Default::default())
 }
 
@@ -435,10 +527,10 @@ impl Drawing {
             })
         };
         let compute_with =
-            |name: &'static str, last: Wgsl, more: &[Slot], constants: &[(&str, f64)]| {
+            |name: &'static str, last: &[Wgsl], more: &[Slot], constants: &[(&str, f64)]| {
                 let slots = [&SHAPE_SLOTS[..], more].concat();
                 let own = layout(gpu, name, wgpu::ShaderStages::COMPUTE, &slots);
-                let parts = [&AIR_WGSL[..], &[SHAPE, last]].concat();
+                let parts = [&AIR_WGSL[..], &[SHAPE], last].concat();
                 let module = gpu.shader(name, &parts);
                 let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some(name),
@@ -457,7 +549,18 @@ impl Drawing {
                     cache: None,
                 })
             };
-        let compute = |name, last, more: &[Slot]| compute_with(name, last, more, &[]);
+        let compute = |name, last, more: &[Slot]| compute_with(name, &[last], more, &[]);
+        // For weather with nothing but ice, and with 1 for a volume and 2 for small heaps added.
+        let rays = |name, last, more: &[Slot], grows| {
+            [0, 1, 2, 3].map(|kind| {
+                let constants = [
+                    ("HAS_VOLUME", f64::from(kind & 1)),
+                    ("HAS_HEAPS", f64::from(kind >> 1)),
+                    ("GROWS", grows),
+                ];
+                compute_with(name, &[MARCH, last], more, &constants)
+            })
+        };
         let draw = |name, parts: &[Wgsl], groups: &[Option<&wgpu::BindGroupLayout>], target| {
             let module = gpu.shader(name, parts);
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -531,17 +634,22 @@ impl Drawing {
             lights: whole(&texture(gpu, "cloud light", LIGHT_SIZE, FORMAT, 1)),
             light: compute("light", wgsl!("light.wgsl"), &[Slot::VolumeOut]),
             shade,
-            trace: [0, 1, 2, 3].map(|kind| {
-                compute_with(
-                    "trace",
-                    wgsl!("trace.wgsl"),
-                    &[Slot::Volume, Slot::Depth, Slot::FlatOut, Slot::FlatOut],
-                    &[
-                        ("HAS_VOLUME", f64::from(kind & 1)),
-                        ("HAS_HEAPS", f64::from(kind >> 1)),
-                    ],
-                )
-            }),
+            trace: rays(
+                "trace",
+                wgsl!("trace.wgsl"),
+                &[Slot::Volume, Slot::Depth, Slot::FlatOut, Slot::FlatOut],
+                0.0,
+            ),
+            reflection: Reflection::new(
+                gpu,
+                air,
+                rays(
+                    "reflected",
+                    wgsl!("reflect.wgsl"),
+                    &[Slot::Volume, Slot::Flat, Slot::FlatOut, Slot::FlatOut],
+                    0.0,
+                ),
+            ),
             keep: compute(
                 "keep",
                 wgsl!("keep.wgsl"),
@@ -569,9 +677,21 @@ impl Drawing {
         pipeline: &wgpu::ComputePipeline,
         more: &[&wgpu::TextureView],
     ) -> wgpu::BindGroup {
+        self.group_with(world, gpu, &self.uniform, pipeline, more)
+    }
+
+    /// The same with other values.
+    pub fn group_with(
+        &self,
+        world: &World,
+        gpu: &Gpu,
+        uniform: &wgpu::Buffer,
+        pipeline: &wgpu::ComputePipeline,
+        more: &[&wgpu::TextureView],
+    ) -> wgpu::BindGroup {
         let map = &world.resource::<MapOnGpu>().0;
         let mut resources = vec![
-            self.uniform.as_entire_binding(),
+            uniform.as_entire_binding(),
             wgpu::BindingResource::Sampler(&self.repeat),
         ];
         let textures = [
@@ -592,8 +712,7 @@ impl Drawing {
         let state = &mut *state;
         let clouds = world.resource::<Clouds>();
         let map = world.get_resource::<CloudMap>();
-        let view = View::of_frame(world, cx.size)
-            .filter(|_| clouds.coverage > 0.0 || clouds.high.coverage > 0.0 || map.is_some());
+        let view = View::of_frame(world, cx.size).filter(|_| has_clouds(world));
         state.is_on = view.is_some();
         let Some(view) = view else {
             state.last = None;
@@ -641,7 +760,6 @@ impl Drawing {
             blown(last).length() < 2_000.0 && (0.8..1.25).contains(&zoom)
         });
         let before = last.unwrap_or(now);
-        let clear = world.resource::<ClearLight>();
         let sun = now.sun;
         // An average of many rays would lag behind a change of the weather or the light.
         // After it, all rays must have looked twice, or what was there before would stay for long.
@@ -653,14 +771,6 @@ impl Drawing {
             now.calm_for = calm_for;
         }
         let is_calm = calm_for > 2 * cell * cell;
-        let (sky, bright) = (Vec3::from(clear.sky), Vec3::from(clear.sun));
-        let hidden = clouds.hidden();
-        let lit = 1.0 - 0.8 * hidden;
-        let ground = Vec3::new(0.13, 0.14, 0.11) * (bright * sun.y.max(0.0) + sky) * lit;
-        let origin = |sector: i32, local: f32, moved: f64| {
-            (f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local) - moved)
-                .rem_euclid(PERIOD) as f32
-        };
         let has_light = clouds.makes_shade() || map.is_some();
         let area = world.resource::<SunShade>().area;
         let lit = area.filter(|_| has_light).map(|area| {
@@ -685,7 +795,6 @@ impl Drawing {
             SunShade::LEVELS
         };
         state.lit = lit;
-        let map_way = map.map_or(Vec3::ZERO, |map| map.middle - camera);
         let pixel = rays.down.length() / size_of_middle(&rays) / kept[1] as f32;
         // By how many pixels it moves something that is a kilometre away.
         let travels = (camera - before.camera).length() / 1_000.0 / pixel;
@@ -694,57 +803,27 @@ impl Drawing {
         } else {
             1.0
         };
+        let weather = Uniform::new(world, camera);
         let uniform = Uniform {
-            origin: [
-                origin(camera.sector.x, camera.local.x, drift.moved[0]),
-                (-drift.age * RISE).rem_euclid(PERIOD) as f32,
-                origin(camera.sector.z, camera.local.z, drift.moved[1]),
-            ],
             altitude: camera.local.y.clamp(1.0, 90_000.0),
-            bottom: clouds.bottom.max(10.0),
-            thick: clouds.thick.max(50.0),
-            coverage: clouds.coverage.clamp(0.0, 1.0),
-            kind: clouds.kind.clamp(0.0, 1.0),
-            density: clouds.density.max(0.0),
-            rain: clouds.rain.clamp(0.0, 1.0),
-            high: clouds.high.coverage.clamp(0.0, 1.0),
-            high_altitude: clouds.high.altitude.max(100.0),
-            step: (clouds.thick / 40.0).clamp(25.0, 60.0) * step,
+            step: weather.step * step,
             steps,
             frame: state.frame,
             // Flat layers are soft.
             rough: rough * (1.0 + 0.4 * (1.0 - clouds.kind * 3.0).clamp(0.0, 1.0)),
-            // Between closed clouds, light has lost the blue of the sky.
-            sky: sky
-                .lerp(Vec3::splat(sky.element_sum() / 3.0), hidden * 0.7)
-                .to_array(),
-            spread: SPREAD,
             offset: place_in_cell(state.frame, cell),
             is_kept: u32::from(last.is_some()),
-            has_map: u32::from(map.is_some()),
             moved: blown(&before).to_array(),
-            map_size: map.map_or(1.0, |map| map.size.max(1.0)),
             last_corner: before.rays.corner.to_array(),
-            map_x: map_way.x,
             last_across: before.rays.across.to_array(),
-            map_z: map_way.z,
             last_down: before.rays.down.to_array(),
             pixel,
-            ground: ground.to_array(),
             cell,
-            high_heaps: clouds.high.heaps.clamp(0.0, 1.0),
-            high_veil: clouds.high.veil.clamp(0.0, 1.0),
-            high_dense: clouds.high.density.max(0.0),
-            // The texture has 16 heaps along a side.
-            high_count: (PERIOD as f32 / (clouds.high.size.max(20.0) * 16.0))
-                .round()
-                .max(1.0),
             level: state.level,
-            high_rows: clouds.high.rows.clamp(0.0, 1.0),
             kept_size: kept.map(|side| side as f32),
             patience: PATIENCE,
             travels,
-            padding: [0.0; 2],
+            ..weather
         };
         let bytes = bytemuck::bytes_of(&uniform);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
@@ -809,10 +888,7 @@ impl Drawing {
         };
         let depth = cx.view(depth).clone();
         let more = [&self.lights, &depth, &targets.new[0], &targets.new[1]];
-        let clouds = world.resource::<Clouds>();
-        let has_volume = clouds.coverage > 0.0 || world.contains_resource::<CloudMap>();
-        let has_heaps = clouds.high.coverage > 0.0 && clouds.high.heaps > 0.0;
-        let trace = &self.trace[usize::from(has_volume) + 2 * usize::from(has_heaps)];
+        let trace = &self.trace[kind_of_rays(world)];
         let own = self.group(world, cx.gpu, trace, &more);
         self.dispatch(world, cx, (trace, &own), &targets.new[0]);
     }
