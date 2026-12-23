@@ -1,0 +1,164 @@
+// Computes the slopes of waves shorter than 8 m for a square of 32 m, which repeats.
+//
+// Every frame gives each wave its height and its turn, and a Fourier transform adds them all
+// up: first along the rows, then along the columns. One complex number holds both slopes.
+// `sea.rs` in the shared crate explains the formulas of the wind.
+
+struct Ripples {
+    // The direction of the wind, and what `Spectrum` has.
+    wind: vec2f,
+    peak: f32,
+    strength: f32,
+    moment: u32,
+}
+
+const SIZE = 256u;
+const GRAVITY = 9.81;
+const TURN = 6.28318531;
+const PI = 3.14159265;
+// How many metres the square is wide.
+const WIDE = 32.0;
+// Longer waves are in the list that the server knows too.
+const LONGEST = 8.0;
+// The picture has no room for shorter ones. They fade out up to there.
+const SHORTEST = 0.28;
+// Turns in 3276.8 seconds are whole numbers, as for longer waves.
+const LOOP = 3276.8;
+
+@group(0) @binding(0) var<uniform> ripples: Ripples;
+// Two numbers for each wave from a bell curve.
+@group(0) @binding(1) var<storage, read> chance: array<vec2f>;
+@group(0) @binding(2) var<storage, read_write> between: array<vec2f>;
+@group(0) @binding(3) var slopes: texture_storage_2d<rgba16float, write>;
+
+var<workgroup> line: array<vec2f, 256>;
+
+fn times(a: vec2f, b: vec2f) -> vec2f {
+    return vec2f(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+
+// How often a wave fits into the square, from its place in the transform.
+fn signed(place: vec2u) -> vec2f {
+    return vec2f((vec2i(place) + 128) % 256 - 128);
+}
+
+// The mean square of the heights of all waves with this number of times, without direction.
+fn energy(number: f32, frequency: f32) -> f32 {
+    let ratio = frequency / ripples.peak;
+    let width = select(0.09, 0.07, ratio <= 1.0);
+    let top = pow(3.3, exp(-(ratio - 1.0) * (ratio - 1.0) / (2.0 * width * width)));
+    let square = ratio * ratio;
+    let per_frequency = ripples.strength * GRAVITY * GRAVITY / pow(frequency, 5.0)
+        * exp(-1.25 / (square * square)) * top;
+    let step = TURN / WIDE;
+    return per_frequency * GRAVITY / (2.0 * frequency) / number * step * step;
+}
+
+// How narrow the directions are around the wind.
+fn narrow(frequency: f32) -> f32 {
+    let ratio = max(frequency / ripples.peak, 0.01);
+    if ratio < 0.95 {
+        return 2.61 * pow(ratio, 1.3);
+    }
+    if ratio < 1.6 {
+        return 2.28 * pow(ratio, -1.3);
+    }
+    return pow(10.0, -0.4 + 0.8393 * exp(-0.567 * 2.0 * log(ratio)));
+}
+
+// The part of the waves that goes into a direction, per radian.
+fn share(narrow: f32, direction: vec2f) -> f32 {
+    let along = dot(direction, ripples.wind);
+    let across = direction.y * ripples.wind.x - direction.x * ripples.wind.y;
+    let far = 1.0 / cosh(narrow * atan2(across, along));
+    return narrow / (2.0 * tanh(narrow * PI)) * far * far;
+}
+
+// Both slopes of a wave now: along the wind as the real part, across it as the imaginary one.
+fn wave_now(place: vec2u) -> vec2f {
+    let often = signed(place);
+    let far = length(often);
+    let size = WIDE / max(far, 0.001);
+    if size > LONGEST || size < SHORTEST {
+        return vec2f(0.0);
+    }
+    let number = TURN / size;
+    let frequency = sqrt(GRAVITY * number);
+    let turns = u32(round(frequency * LOOP / TURN)) * ripples.moment;
+    let angle = f32(turns >> 8u) / 16777216.0 * TURN;
+    let turned = vec2f(cos(angle), -sin(angle));
+    let direction = often / far;
+    let close = narrow(frequency);
+    let part = smoothstep(SHORTEST, SHORTEST * 2.0, size);
+    // Half for each of the two waves, and half for each of the two numbers.
+    let high = sqrt(energy(number, frequency) * 0.25) * part;
+    let there = (vec2u(SIZE) - place) % SIZE;
+    let mine = chance[place.y * SIZE + place.x] * sqrt(share(close, direction));
+    let other = chance[there.y * SIZE + there.x] * sqrt(share(close, -direction));
+    let height = high * (times(mine, turned) + times(vec2f(other.x, -other.y), vec2f(turned.x, -turned.y)));
+    let along = dot(direction, ripples.wind) * number;
+    let across = (direction.y * ripples.wind.x - direction.x * ripples.wind.y) * number;
+    return times(height, vec2f(-across, along));
+}
+
+// The order in which the transform wants its input: the four pairs of bits turned around.
+fn turned_around(i: u32) -> u32 {
+    return ((i & 3u) << 6u) | ((i & 12u) << 2u) | ((i & 48u) >> 2u) | (i >> 6u);
+}
+
+// One of 64 butterflies of a step. Each joins four numbers.
+fn butterfly(i: u32, quarter: u32) {
+    let j = i % quarter;
+    let first = (i / quarter) * quarter * 4u + j;
+    let angle = TURN * f32(j) / f32(quarter * 4u);
+    let w = vec2f(cos(angle), sin(angle));
+    let w2 = times(w, w);
+    let a = line[first];
+    let b = times(line[first + quarter], w);
+    let c = times(line[first + 2u * quarter], w2);
+    let d = times(line[first + 3u * quarter], times(w2, w));
+    let even = a + c;
+    let odd = a - c;
+    let sum = b + d;
+    let other = b - d;
+    let side = vec2f(-other.y, other.x);
+    line[first] = even + sum;
+    line[first + quarter] = odd + side;
+    line[first + 2u * quarter] = even - sum;
+    line[first + 3u * quarter] = odd - side;
+}
+
+@compute @workgroup_size(64)
+fn rows(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) group: vec3u) {
+    for (var n = 0u; n < 4u; n++) {
+        let x = i * 4u + n;
+        line[turned_around(x)] = wave_now(vec2u(x, group.x));
+    }
+    for (var quarter = 1u; quarter < SIZE; quarter *= 4u) {
+        workgroupBarrier();
+        butterfly(i, quarter);
+    }
+    workgroupBarrier();
+    for (var n = 0u; n < 4u; n++) {
+        let x = i * 4u + n;
+        between[group.x * SIZE + x] = line[x];
+    }
+}
+
+@compute @workgroup_size(64)
+fn columns(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) group: vec3u) {
+    for (var n = 0u; n < 4u; n++) {
+        let y = i * 4u + n;
+        line[turned_around(y)] = between[y * SIZE + group.x];
+    }
+    for (var quarter = 1u; quarter < SIZE; quarter *= 4u) {
+        workgroupBarrier();
+        butterfly(i, quarter);
+    }
+    workgroupBarrier();
+    for (var n = 0u; n < 4u; n++) {
+        let y = i * 4u + n;
+        let slope = line[y];
+        textureStore(slopes, vec2u(group.x, y), vec4f(slope, slope * slope));
+    }
+}

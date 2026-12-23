@@ -450,13 +450,14 @@ What is missing: rain that falls, lightning, and clouds in reflections. What is 
 
 - **Squares.** The sea is cut into squares that stay in their places in the world. Farther ones have fewer points, and points move onto their neighbours before a level changes, as with land. From above, points are closer together. Up to 20 km away the sea is flat like the land, and beyond it goes down to the horizon of the sky.
 - **Light from slopes.** Every pixel adds up few things: slopes of waves over 64 m come from the points of the grid, and those of shorter ones from the picture of a sector, 512 × 512 in size. That is computed in each frame, a row and its mirror image together.
+- **Ripples.** Waves from 8 m down to 0.3 m are slopes too, in a picture of 256 × 256 for 32 m that repeats. A Fourier transform on the GPU adds up tens of thousands of them from the same spectrum. They have no height, so the server does not need them.
 - **What is smaller than a pixel** fades out of the slopes and goes into the roughness, up to what Cox and Munk measured on real seas. So there are no single bright pixels, without help from earlier frames.
 - **Sun and sky.** The path of the sun is a formula over all slopes that a pixel can have. The sky is read in three directions from a picture that `AIR_WGSL` has for reflections: seen from the ground wherever the camera is, and gray under closed clouds. Single clouds are not in it yet.
 - **Level ground.** Where there is no land, terrain draws a floor at `Scale::empty`. Set that far under the sea before cooking, or both are at the same height.
 
-On an M4 at 1440p on 2026-12-23, frames with sky and clouds took 1.2 to 1.5 ms without the sea and 2.8 to 3.4 ms with it (lower quartile of 80 frames, machine not idle). So the sea costs 1.4 to 1.9 ms, and most with a view straight down. The goal was 1.5 ms.
+On an M4 at 1440p on 2026-12-23, frames with sky and clouds took 1.2 to 1.4 ms without the sea and 3.0 to 3.4 ms with it (lower quartile of 80 frames, machine not idle). So the sea costs 1.6 to 2.1 ms, and most with a view straight down. The goal was 1.5 ms.
 
-Tests compare each pixel with the average of 16 finer ones, still and moving. Where both differ are the edges of crests and the horizon, which wait for anti-aliasing. Other tests look for holes from 12 m to 20 km, for the same picture a million kilometres away, and whether something that floats at the height from `Waves::surface` is on the drawn water.
+Tests compare each pixel with the average of 16 finer ones, still and moving. They differ most at the edges of crests and the horizon, and a little where many ripples are close to the size of a pixel. Both wait for anti-aliasing. Other tests look for holes from 12 m to 20 km, for the same picture a million kilometres away, and whether something that floats at the height from `Waves::surface` is on the drawn water.
 
 ## Picking
 

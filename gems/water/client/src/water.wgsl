@@ -51,6 +51,7 @@ struct Square {
 @group(1) @binding(5) var shade_sampler: sampler;
 @group(1) @binding(6) var short_slopes: texture_2d<f32>;
 @group(1) @binding(7) var wave_sampler: sampler;
+@group(1) @binding(8) var ripple_slopes: texture_2d<f32>;
 
 const SIDE = 17u;
 const TURN = 6.28318531;
@@ -139,7 +140,8 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> 
     let along_z = vec3f(stretch.z, slope.y, 1.0 + stretch.y);
     let normal = cross(along_z, along_x);
     out.slope = -normal.xz / max(normal.y, 0.05);
-    out.shown = vec3f(shown, height);
+    // The last level has one pixel: the average of all ripples.
+    out.shown = vec3f(shown + textureLoad(ripple_slopes, vec2i(0), 8).zw, height);
     return out;
 }
 
@@ -196,6 +198,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         slope += (water.wind * short.x + side * short.y) * far;
         turned += max(short.zw - short.xy * short.xy, vec2f(0.0)) * far * far;
     }
+    let at = (in.rest + water.corner) / 32.0;
+    let ripples = textureSampleGrad(ripple_slopes, wave_sampler, at, ahead * foot.x / 32.0, across * foot.y / 32.0);
+    slope += water.wind * ripples.x + side * ripples.y;
+    turned += max(ripples.zw - ripples.xy * ripples.xy, vec2f(0.0));
     turned = max(turned, vec2f(LEAST_ROUGH));
     let rough = turned.x * vec3f(water.wind * water.wind, water.wind.x * water.wind.y)
         + turned.y * vec3f(side * side, side.x * side.y);

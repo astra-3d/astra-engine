@@ -11,7 +11,7 @@ use astra_engine_client::render::{
 };
 
 use crate::select::{QUADS, Reach, Square, select};
-use crate::slopes::{ShortSlopes, is_short, part_of_turn};
+use crate::slopes::{Ripples, ShortSlopes, is_short, part_of_turn};
 use crate::{SeaTime, WaterLook};
 
 /// The name of the pass that draws water. It comes after the land and before the sky, so that
@@ -62,6 +62,7 @@ struct Drawing {
     numbers: wgpu::Buffer,
     indices: wgpu::Buffer,
     short: ShortSlopes,
+    ripples: Ripples,
     index_count: u32,
     found: Vec<(f64, Square)>,
     list: Vec<Square>,
@@ -140,6 +141,7 @@ impl Drawing {
         let size = MOST_SQUARES * size_of::<Square>();
         let squares = buffer("water squares", size, Usage::STORAGE);
         let short = ShortSlopes::new(gpu);
+        let ripples = Ripples::new(gpu);
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("waves"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -166,6 +168,10 @@ impl Drawing {
                     binding: 7,
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(&ripples.view),
+                },
             ])
             .collect();
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -182,6 +188,7 @@ impl Drawing {
             uniform,
             waves,
             short,
+            ripples,
             squares,
             numbers: filled(
                 "water numbers",
@@ -275,6 +282,8 @@ impl Drawing {
         });
         let sea = (world.resource::<Waves>(), wind, moment);
         self.short.run(cx.gpu, &mut pass, sea);
+        let sea = (world.resource::<Sea>(), wind, moment);
+        self.ripples.run(cx.gpu, &mut pass, sea);
     }
 
     fn run(
@@ -341,8 +350,13 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
             count: None,
         })
         .chain(SunShade::layout(4, ShaderStages::FRAGMENT))
-        // A picture and a sampler of the same types.
-        .chain(SunShade::layout(6, ShaderStages::FRAGMENT))
+        // Pictures and a sampler of the same types.
+        .chain(SunShade::layout(6, ShaderStages::VERTEX_FRAGMENT))
+        .chain(
+            SunShade::layout(8, ShaderStages::VERTEX_FRAGMENT)
+                .into_iter()
+                .take(1),
+        )
         .collect();
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

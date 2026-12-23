@@ -37,7 +37,8 @@ impl Default for Sea {
 }
 
 impl Sea {
-    pub(crate) fn spectrum(&self) -> Option<Spectrum> {
+    /// The waves that this wind makes, or `None` if it is too weak or not a number.
+    pub fn spectrum(&self) -> Option<Spectrum> {
         let [x, z] = self.wind.map(f64::from);
         let speed = x.hypot(z).min(60.0);
         let fetch = f64::from(self.fetch) * 1000.0;
@@ -53,19 +54,22 @@ impl Sea {
     }
 }
 
-/// The energy of waves that a wind has made.
-pub(crate) struct Spectrum {
-    /// The direction of the wind.
-    towards: f64,
+/// The energy of waves that a wind has made. Drawing needs it for waves that are not in
+/// [`Waves`](crate::Waves).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spectrum {
+    /// The direction of the wind, as an angle from x to z.
+    pub towards: f64,
     /// The frequency with the most energy, in radians per second.
-    peak: f64,
-    strength: f64,
+    pub peak: f64,
+    /// How much energy there is in all.
+    pub strength: f64,
 }
 
 impl Spectrum {
     /// The mean square of the height, per octave of the wave number divided by ln 2, for all
     /// directions together. `number` is 2π divided by the length.
-    pub(crate) fn energy(&self, number: f64) -> f64 {
+    pub fn energy(&self, number: f64) -> f64 {
         let frequency = (GRAVITY * number).sqrt();
         let ratio = frequency / self.peak;
         let width = if ratio <= 1.0 { 0.07 } else { 0.09 };
@@ -77,7 +81,7 @@ impl Spectrum {
     }
 
     /// Which share of the waves with this number goes into `direction`, per radian.
-    pub(crate) fn share(&self, number: f64, direction: f64) -> f64 {
+    pub fn share(&self, number: f64, direction: f64) -> f64 {
         let ratio = (GRAVITY * number).sqrt() / self.peak;
         let narrow = if ratio < 0.95 {
             2.61 * ratio.powf(1.3)
