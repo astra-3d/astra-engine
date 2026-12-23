@@ -1,0 +1,235 @@
+//! A cosmetic effect requested by the game.
+//!
+//! # Owns
+//!
+//! The identity, origin and start tick of a live effect.
+//!
+//! # Does not own
+//!
+//! Files, simulation, drawing or gameplay decisions.
+//!
+//! # Network
+//!
+//! Nothing replicates or persists yet. The client reads the seed from its asset.
+
+use astra_engine::prelude::*;
+
+/// Adds bounded playback to this region.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct VfxGem;
+
+impl Gem for VfxGem {
+    fn info(&self) -> GemInfo {
+        gem_info!()
+    }
+
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Playback>();
+    }
+}
+
+/// A name in the game's asset list, never a file path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectId(pub u32);
+
+/// A request for a single effect at a fixed position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Start {
+    /// Which asset to play.
+    pub id: EffectId,
+    /// Origin of the effect.
+    pub at: Position,
+    /// The tick at which the effect is at time zero.
+    pub tick: u64,
+}
+
+/// Maximum number of effects in a region, including the primary slot.
+pub const CAPACITY: usize = 1024;
+
+/// A slot and its generation. Old handles cannot stop a replacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Handle {
+    slot: u32,
+    serial: u64,
+}
+
+impl Handle {
+    /// An index in the region's pool.
+    pub fn slot(self) -> u32 {
+        self.slot
+    }
+    /// Identifies the occupant of this slot.
+    pub fn serial(self) -> u64 {
+        self.serial
+    }
+}
+
+/// The game can play one primary effect and many independent effects.
+#[derive(Resource, Debug)]
+pub struct Playback {
+    slots: Vec<Option<(Handle, Start, u8)>>,
+    free: Vec<u32>,
+    active: Vec<u32>,
+    index: Vec<usize>,
+    generation: u64,
+}
+
+impl Default for Playback {
+    fn default() -> Self {
+        Self {
+            slots: vec![None; CAPACITY],
+            active: Vec::with_capacity(CAPACITY),
+            index: vec![0; CAPACITY],
+            free: (1..CAPACITY as u32).rev().collect(),
+            generation: 0,
+        }
+    }
+}
+
+impl Start {
+    fn valid(self) -> bool {
+        let p = self.at.local;
+        let half = astra_engine::world::SECTOR_SIZE * 0.5;
+        p.is_finite() && (-half..=half).contains(&p.x) && (-half..=half).contains(&p.z)
+    }
+}
+
+impl Playback {
+    fn put(&mut self, slot: u32, start: Start, priority: u8) -> Handle {
+        self.generation = self.generation.wrapping_add(1);
+        let handle = Handle {
+            slot,
+            serial: self.generation,
+        };
+        if self.slots[slot as usize].is_none() {
+            self.index[slot as usize] = self.active.len();
+            self.active.push(slot);
+        }
+        self.slots[slot as usize] = Some((handle, start, priority));
+        handle
+    }
+
+    /// Replace the primary request. Invalid coordinates leave it alone.
+    pub fn play(&mut self, start: Start) -> bool {
+        if !start.valid() {
+            return false;
+        }
+        self.put(0, start, u8::MAX);
+        true
+    }
+
+    /// Stop the primary request.
+    pub fn stop(&mut self) {
+        if let Some((handle, _, _)) = self.slots[0] {
+            self.cancel(handle);
+        }
+    }
+
+    /// Current primary request and its serial.
+    pub fn current(&self) -> Option<(u64, Start)> {
+        self.slots[0].map(|(handle, start, _)| (handle.serial, start))
+    }
+
+    /// Start another effect. Only a higher priority can displace an existing one.
+    pub fn spawn(&mut self, start: Start, priority: u8) -> Option<Handle> {
+        if !start.valid() {
+            return None;
+        }
+        let slot = self.free.pop().or_else(|| {
+            self.slots[1..]
+                .iter()
+                .flatten()
+                .filter(|entry| entry.2 < priority)
+                .min_by_key(|entry| (entry.2, entry.0.serial))
+                .map(|entry| entry.0.slot)
+        })?;
+        Some(self.put(slot, start, priority))
+    }
+
+    /// Stop this effect if the handle is still current.
+    pub fn cancel(&mut self, handle: Handle) -> bool {
+        let entry = &mut self.slots[handle.slot as usize];
+        if !entry.is_some_and(|e| e.0 == handle) {
+            return false;
+        }
+        *entry = None;
+        let at = self.index[handle.slot as usize];
+        self.active.swap_remove(at);
+        if let Some(&other) = self.active.get(at) {
+            self.index[other as usize] = at;
+        }
+        if handle.slot != 0 {
+            self.free.push(handle.slot);
+        }
+        true
+    }
+
+    /// Whether the region has no requests, including future ones.
+    pub fn is_empty(&self) -> bool {
+        self.active.is_empty()
+    }
+
+    /// All current requests. A cancellation may change their order.
+    pub fn requests(&self) -> impl Iterator<Item = (Handle, Start, u8)> + '_ {
+        self.active
+            .iter()
+            .filter_map(|&slot| self.slots[slot as usize])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_region_can_restart_without_affecting_another() {
+        let mut a = App::new();
+        let mut b = App::new();
+        for app in [&mut a, &mut b] {
+            app.add_gem(VfxGem).run_ticks(1).unwrap();
+        }
+        let mut slot = a.world_mut().resource_mut::<Playback>();
+        let mut start = Start {
+            id: EffectId(1),
+            at: Position::new(Sector::ORIGIN, Vec3::ZERO),
+            tick: 1,
+        };
+        assert!(slot.play(start));
+        let first = slot.current();
+        assert!(slot.play(start));
+        assert_ne!(first, slot.current());
+        let second = slot.current();
+        start.at.local.y = f32::NAN;
+        assert!(!slot.play(start));
+        assert_eq!(second, slot.current());
+        assert!(b.world().resource::<Playback>().current().is_none());
+        slot.stop();
+        assert!(slot.current().is_none());
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[test]
+    fn full_slots_keep_priority_and_reject_stale_handles() {
+        let mut pool = Playback::default();
+        let start = Start {
+            id: EffectId(4),
+            at: Position::new(Sector::ORIGIN, Vec3::ZERO),
+            tick: 1,
+        };
+        let first = pool.spawn(start, 0).unwrap();
+        for _ in 2..CAPACITY {
+            pool.spawn(start, 1).unwrap();
+        }
+        assert!(pool.spawn(start, 0).is_none());
+        let new = pool.spawn(start, 2).unwrap();
+        assert_eq!(new.slot(), first.slot());
+        assert!(!pool.cancel(first));
+        assert!(pool.cancel(new));
+        assert!(!pool.cancel(new));
+        assert_eq!(pool.requests().count(), CAPACITY - 2);
+    }
+}

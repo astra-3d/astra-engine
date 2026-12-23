@@ -492,6 +492,10 @@ So the open sea costs 2.5 to 2.8 ms, and shores and lakes up to 3.6 ms. **The go
 
 Tests compare each pixel with the average of 16 finer ones, still and moving. From one frame to the next, the worst square of 16 × 16 pixels of a picture with 480 × 270 changes by up to 12 of 255 other than it should, and by up to 26 in the glitter of a low sun, which really changes by 100 there. On a river it is 11. Other tests look for holes from 12 m to 20 km, for the same picture a million kilometres away, and whether something that floats at the height from `Waves::surface` is on the drawn water.
 
+## Live effects
+
+The [vfx gem](vfx.md) has 1,024 playback slots per region, including a primary slot. `ae-gem-vfx` holds requests and generation-checked handles. `ae-gem-vfx-client` checks live assets at load time and uses the device and queue of the scene. In RenderSet::Prepare it removes off-screen requests with known bounds from the batch, advances the rest and publishes the last draw list under a shared budget. A sleeping request stays in Playback. The solver rebuilds its live interval on return. Each nonempty type has one dispatch per step. All types share one draw per layer. The vfx pass reads reversed scene depth after water and sky. When a cloud layer casts shade, two draws split the light across the cloud pass. Both finish before the underwater pass and tone mapping. The server can use the request without a renderer. No replication is wired up yet.
+
 ## Picking
 
 `Picker` gives the ray through a pixel and the first entity on it. It uses the places that the last frame showed, tests the spheres of all instances and then the triangles of those that the ray meets. A test draws 124 boxes and compares every pixel with the picker. In the bench of the scene it takes 0.33 ms with 100,000 instances, which is fine for a few rays per frame. Rules on a server have no such question yet; they need a spatial index in `ae-world`.

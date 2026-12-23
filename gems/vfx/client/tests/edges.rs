@@ -1,0 +1,219 @@
+//! Compare the worst patch of each frame with a reference at the same time.
+
+use ae_gem_vfx_client::*;
+use astra_engine_client::prelude::*;
+use astra_engine_client::render::{
+    Edges, Look, Picture, PointLight, SceneGem, ShadeArea, SunShade, Tone,
+};
+
+const SIZE: [u32; 2] = [320, 192];
+const ID: EffectId = EffectId(1);
+const DUST: &[u8] = include_bytes!("../examples/assets/dust.avfx");
+const EMBERS: &[u8] = include_bytes!("../examples/assets/embers.avfx");
+const ARC: &[u8] = include_bytes!("../examples/assets/arc.avfx");
+
+fn setup(gpu: &Gpu, asset: VfxAsset) -> (App, Entity) {
+    let mut app = App::new();
+    app.add_gem(SceneGem)
+        .add_gem(VfxGem)
+        .add_gem(VfxViewGem)
+        .insert_resource(asset);
+    Picture::set_up(&mut app, gpu);
+    let camera = app
+        .world_mut()
+        .spawn((
+            Camera::default(),
+            Sector::ORIGIN,
+            Transform::at(Vec3::new(0., 0.55, 5.)),
+        ))
+        .id();
+    let mut look = app.world_mut().resource_mut::<Look>();
+    look.tone = Tone::Plain;
+    look.edges = Edges::Off;
+    look.exposure = 0.1;
+    app.run_ticks(0).unwrap();
+    assert!(app.world_mut().resource_mut::<Playback>().play(Start {
+        id: ID,
+        at: Position::new(Sector::ORIGIN, Vec3::ZERO),
+        tick: 0,
+    }));
+    (app, camera)
+}
+
+fn linear(pixel: [u8; 4]) -> Vec3 {
+    let [r, g, b, _] = pixel.map(|v| {
+        let value = f32::from(v) / 255.;
+        if value < 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    Vec3::new(r, g, b)
+}
+
+fn errors(image: &Picture, large: &Picture) -> Vec<Vec3> {
+    let mut result = Vec::with_capacity(image.pixels.len());
+    for y in 0..SIZE[1] {
+        for x in 0..SIZE[0] {
+            let exact: Vec3 = (0..16)
+                .map(|i| linear(large.at(x * 4 + i % 4, y * 4 + i / 4)))
+                .sum();
+            result.push(linear(image.at(x, y)) - exact / 16.);
+        }
+    }
+    result
+}
+
+fn check_tiles(now: &[Vec3], last: Option<&[Vec3]>) {
+    let [width, height] = SIZE.map(|v| v as usize);
+    assert_eq!(now.len(), width * height);
+    let mut worst = Vec2::ZERO;
+    for y in (0..height).step_by(16) {
+        for x in (0..width).step_by(16) {
+            let mut error = Vec2::ZERO;
+            for row in y..y + 16 {
+                for i in row * width + x..row * width + x + 16 {
+                    error.x += now[i].abs().max_element();
+                    if let Some(last) = last {
+                        // Remove the change that was also in the reference.
+                        error.y += (now[i] - last[i]).abs().max_element();
+                    }
+                }
+            }
+            worst = worst.max(error / 256.);
+        }
+    }
+    eprintln!("worst errors {worst:?}");
+    assert!(worst.x < 0.02, "worst spatial tile {}", worst.x);
+    assert!(worst.y < 0.02, "worst change in a tile {}", worst.y);
+}
+
+#[test]
+#[should_panic(expected = "worst change in a tile")]
+fn one_bad_patch_cannot_hide_in_the_frame_average() {
+    let mut before = vec![Vec3::ZERO; (SIZE[0] * SIZE[1]) as usize];
+    let now = before.clone();
+    before[..8].fill(Vec3::X);
+    check_tiles(&now, Some(&before));
+}
+
+#[test]
+fn stationary_and_moving_views_follow_the_reference() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    for (name, source) in [("dust", DUST), ("embers", EMBERS), ("arc", ARC)] {
+        // Each app runs Render exactly once per pair. No second advance of the
+        // same app by the previous frame duration.
+        let make = || setup(&gpu, VfxAsset::from_bytes(ID, source).unwrap());
+        let (mut low, eye) = make();
+        let (mut high, reference_eye) = make();
+        let mut previous = None;
+        for frame in 0..12 {
+            let x = (frame - 5_i32).max(0) as f32 * 0.008;
+            for (app, camera) in [(&mut low, eye), (&mut high, reference_eye)] {
+                app.run_ticks(1).unwrap();
+                app.world_mut()
+                    .get_mut::<Transform>(camera)
+                    .unwrap()
+                    .translation
+                    .x = x;
+                app.world_mut().resource_mut::<FrameTime>().delta = std::time::Duration::ZERO;
+            }
+            let image = Picture::take(&mut low, SIZE);
+            let large = Picture::take(&mut high, SIZE.map(|n| n * 4));
+            let instant = |app: &App| {
+                let time = app.world().resource::<FrameTime>();
+                (
+                    app.world().resource::<TickTime>().tick,
+                    time.fraction,
+                    time.delta,
+                )
+            };
+            assert_eq!(instant(&low), instant(&high));
+            assert!(image.pixels.iter().any(|p| p[..3] != [0; 3]));
+            assert!(large.pixels.iter().any(|p| p[..3] != [0; 3]));
+            eprint!("{name} frame {frame} ");
+            let current = errors(&image, &large);
+            check_tiles(&current, previous.as_deref());
+            previous = Some(current);
+        }
+    }
+}
+
+#[test]
+fn a_wall_blocks_light_and_contact_fades_before_it() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let (mut app, _) = setup(&gpu, VfxAsset::from_bytes(ID, DUST).unwrap().lit());
+    app.run_ticks(2).unwrap();
+    app.insert_resource(Sun {
+        ambient: [0.; 3],
+        color: [0.; 3],
+        ..Sun::default()
+    });
+    let energy = |app: &mut App| {
+        Picture::take(app, SIZE)
+            .pixels
+            .iter()
+            .map(|p| linear(*p).x)
+            .sum::<f32>()
+    };
+    assert_eq!(energy(&mut app), 0.);
+    let origin = Position::new(Sector::ORIGIN, Vec3::ZERO);
+    app.world_mut().resource_mut::<Sun>().color = [1.; 3];
+    assert!(energy(&mut app) > 0.);
+    // The unused map starts at zero transmission. Place it above the dust.
+    app.world_mut().resource_mut::<SunShade>().area = Some(ShadeArea {
+        center: origin + Vec3::Y * 5.,
+        thick: 1.,
+        spread: 100.,
+    });
+    assert_eq!(energy(&mut app), 0.);
+    let lamp = app
+        .world_mut()
+        .spawn((
+            PointLight::default(),
+            Sector::ORIGIN,
+            Transform::at(Vec3::Y),
+        ))
+        .id();
+    assert!(energy(&mut app) > 0.);
+    app.world_mut().despawn(lamp);
+    assert_eq!(energy(&mut app), 0.);
+    assert!(
+        app.world_mut()
+            .resource_mut::<VfxLights>()
+            .add(origin, 2., [4.; 3])
+    );
+    let open = energy(&mut app);
+    assert!(open > 0.);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let black = scene.add_material(Material {
+        base_color: [0., 0., 0., 1.],
+        ..Material::default()
+    });
+    let mesh = scene
+        .add_mesh(&Mesh::cuboid(Vec3::new(4., 4., 0.1), black))
+        .unwrap();
+    let wall = app
+        .world_mut()
+        .spawn((MeshInstance(mesh), Sector::ORIGIN, Transform::at(Vec3::Z)))
+        .id();
+    assert_eq!(energy(&mut app), 0.);
+    let mut partial = false;
+    let mut last = 0.;
+    for i in 0..=16 {
+        app.world_mut()
+            .get_mut::<Transform>(wall)
+            .unwrap()
+            .translation
+            .z = 0.4 - i as f32 * 0.05;
+        let current = energy(&mut app);
+        assert!(current >= last);
+        partial |= current > 0. && current < open;
+        last = current;
+    }
+    assert!(partial);
+    assert_eq!(last, open);
+    Picture::take(&mut app, [640, 360]);
+    assert_eq!(energy(&mut app), open);
+}

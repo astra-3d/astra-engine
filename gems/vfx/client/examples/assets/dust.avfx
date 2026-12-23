@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Dust",
+  "seed": 108,
+  "nodes": [
+    {"id":1,"kind":"shape","name":"Ball","at":[0,0],"settings":{"width":0.24,"height":0.24,"depth":0.24}},
+    {"id":2,"kind":"source","name":"Source","at":[270,0],"settings":{"speed":0.4}},
+    {"id":3,"kind":"particles","name":"Dust","at":[570,0],"settings":{"rate":196,"life":1,"size":0.036}},
+    {"id":4,"kind":"gradient","name":"Gold","at":[270,310],"settings":{"colors":{"stops":[[0,"#732755"],[0.6,"#f88e39"],[1,"#fff7a2"]]}}}
+  ],
+  "links": [
+    [[1,"shape"],[2,"shapes"]],
+    [[2,"source"],[3,"sources"]],
+    [[4,"color"],[3,"color"]]
+  ]
+}

@@ -265,6 +265,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-vfx"
+version = "0.0.0"
+dependencies = [
+ "astra-engine",
+]
+
+[[package]]
+name = "ae-gem-vfx-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-atmosphere-client",
+ "ae-gem-clouds-client",
+ "ae-gem-vfx",
+ "ae-gem-water-client",
+ "astra-engine-client",
+ "bytemuck",
+ "serde_json",
+ "vfx-gpu",
+ "vfx-model",
+ "vfx-plan",
+ "vfx-spark",
+]
+
+[[package]]
 name = "ae-gem-water"
 version = "0.0.0"
 dependencies = [
@@ -307,7 +331,7 @@ dependencies = [
  "bytemuck",
  "gltf",
  "png",
- "pollster",
+ "pollster 1.0.3",
  "tempfile",
  "wgpu",
 ]
@@ -594,7 +618,7 @@ dependencies = [
  "astra-core",
  "astra-text",
  "bytemuck",
- "pollster",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -1978,6 +2002,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
 dependencies = [
  "bytemuck",
+ "libm",
  "serde_core",
 ]
 
@@ -3478,6 +3503,12 @@ dependencies = [
 
 [[package]]
 name = "pollster"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
+
+[[package]]
+name = "pollster"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
@@ -3841,7 +3872,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
  "percent-encoding",
- "pollster",
+ "pollster 1.0.3",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -4841,6 +4872,48 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vfx-gpu"
+version = "0.0.0"
+source = "git+https://github.com/astra-3d/astra-vfx?rev=efee2ca049906beb528ff8229f5d3e7751e6b513#efee2ca049906beb528ff8229f5d3e7751e6b513"
+dependencies = [
+ "bytemuck",
+ "pollster 0.4.0",
+ "wgpu",
+]
+
+[[package]]
+name = "vfx-model"
+version = "0.0.0"
+source = "git+https://github.com/astra-3d/astra-vfx?rev=efee2ca049906beb528ff8229f5d3e7751e6b513#efee2ca049906beb528ff8229f5d3e7751e6b513"
+dependencies = [
+ "libm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "vfx-plan"
+version = "0.0.0"
+source = "git+https://github.com/astra-3d/astra-vfx?rev=efee2ca049906beb528ff8229f5d3e7751e6b513#efee2ca049906beb528ff8229f5d3e7751e6b513"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "libm",
+ "vfx-model",
+]
+
+[[package]]
+name = "vfx-spark"
+version = "0.0.0"
+source = "git+https://github.com/astra-3d/astra-vfx?rev=efee2ca049906beb528ff8229f5d3e7751e6b513#efee2ca049906beb528ff8229f5d3e7751e6b513"
+dependencies = [
+ "bytemuck",
+ "vfx-gpu",
+ "vfx-plan",
+ "wgpu",
+]
 
 [[package]]
 name = "warnings"

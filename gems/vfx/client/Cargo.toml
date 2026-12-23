@@ -1,0 +1,27 @@
+[package]
+name = "ae-gem-vfx-client"
+description = "Live Astra VFX effects in Astra Engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-engine-client.workspace = true
+ae-gem-vfx.workspace = true
+vfx-model = { git = "https://github.com/astra-3d/astra-vfx", rev = "efee2ca049906beb528ff8229f5d3e7751e6b513", version = "0.0.0" }
+vfx-plan = { git = "https://github.com/astra-3d/astra-vfx", rev = "efee2ca049906beb528ff8229f5d3e7751e6b513", version = "0.0.0" }
+vfx-gpu = { git = "https://github.com/astra-3d/astra-vfx", rev = "efee2ca049906beb528ff8229f5d3e7751e6b513", version = "0.0.0" }
+vfx-spark = { git = "https://github.com/astra-3d/astra-vfx", rev = "efee2ca049906beb528ff8229f5d3e7751e6b513", version = "0.0.0" }
+bytemuck = { version = "1.25.2", features = ["derive"] }
+serde_json = "1.0.157"
+ae-gem-atmosphere-client.workspace = true
+
+[dev-dependencies]
+ae-gem-clouds-client.workspace = true
+ae-gem-water-client.workspace = true
