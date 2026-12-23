@@ -521,3 +521,94 @@ fn lamps_shine_on_the_water() {
     println!("lamp: {most:.2} too much in the worst tile");
     assert!(most < 26.0, "{most}");
 }
+
+/// An eye in the water of a bay that is 7 m deep, with sand on its ground and a post in it.
+fn bay(gpu: &Gpu, shot: &Shot) -> App {
+    let mut app = app(gpu, shot, Sector::ORIGIN);
+    let bed = Bed::cook(Sector::new(-1, -1), [3, 3], 0.0, |_| -7.0).unwrap();
+    app.world_mut().insert_resource(bed);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let sand = scene.add_material(Material {
+        base_color: [0.60, 0.50, 0.36, 1.0],
+        ..Material::default()
+    });
+    let ground = scene.add_mesh(&Mesh::cuboid(Vec3::new(300.0, 0.5, 300.0), sand));
+    let post = scene.add_mesh(&Mesh::cuboid(Vec3::new(0.4, 9.0, 0.4), sand));
+    let (ground, post) = (MeshInstance(ground.unwrap()), MeshInstance(post.unwrap()));
+    let world = app.world_mut();
+    world.spawn((ground, Transform::at(Vec3::new(20.0, -7.25, -70.0))));
+    world.spawn((post, Transform::at(Vec3::new(19.0, -4.0, -76.0))));
+    app.run_ticks(1).unwrap();
+    app
+}
+
+/// Shafts of light, the light on the ground, things that float in the water and the surface from
+/// below show what a picture with 16 times the pixels shows, still and moving.
+#[test]
+fn nothing_flickers_under_water() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let shots = [
+        // Along the ground, to the ground, to the sun, to the surface, and in a low sun.
+        shot(6.0, 12.0, -5.0, 0.0, 5.0),
+        shot(6.0, 17.0, -4.0, 60.0, 30.0),
+        shot(8.0, 16.0, -5.0, 60.0, -35.0),
+        shot(12.0, 14.0, -2.0, 200.0, -45.0),
+        shot(6.0, 18.0, -5.0, 75.0, -10.0),
+    ];
+    for (i, shot) in shots.iter().enumerate() {
+        let mut app = bay(&gpu, shot);
+        let mut last: Option<[Vec<[f32; 3]>; 2]> = None;
+        let mut most = [0.0_f32; 2];
+        let mut still = [0.0_f32; 2];
+        for _ in 0..6 {
+            app.frame(Duration::ZERO);
+            let world = app.world_mut();
+            world.resource_mut::<SeaTime>().0 += Duration::from_millis(16);
+            let mut cameras = world.query_filtered::<&mut Transform, With<Camera>>();
+            let mut place = cameras.single_mut(world).unwrap();
+            place.rotation = Quat::from_rotation_y(0.0004) * place.rotation;
+            place.translation.x += 0.01;
+            let picture = Picture::take(&mut app, SIZE);
+            save(&picture, &format!("under-{i}"));
+            let now = [as_floats(&picture), exact(&mut app)];
+            let found = differences(&now[0], &now[1]);
+            still = [still[0].max(found[0]), still[1].max(found[1])];
+            if let Some(last) = &last {
+                let zero = vec![[0.0; 3]; now[0].len()];
+                let change = |k: usize| -> Vec<[f32; 3]> {
+                    let pairs = now[k].iter().zip(&last[k]);
+                    pairs.map(|(a, b)| [0, 1, 2].map(|c| a[c] - b[c])).collect()
+                };
+                let [_, wrong] = differences(&change(0), &change(1));
+                let [_, real] = differences(&change(1), &zero);
+                most = [most[0].max(wrong), most[1].max(real)];
+            }
+            last = Some(now);
+        }
+        println!(
+            "under {i}: {:.2} in all, {:.2} in the worst tile; moving {:.2} too much, {:.2} is real",
+            still[0], still[1], most[0], most[1]
+        );
+        assert!(still[0] < 3.0 && still[1] < 16.0, "{i}: {still:?}");
+        assert!(most[0] < 8.0_f32.max(most[1] * 0.3), "{i}: {most:?}");
+    }
+}
+
+/// An eye gets used to the dark, so 20 m down in the afternoon it still sees, and it is brighter
+/// above than below.
+#[test]
+fn deep_water_is_not_black() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let light = |height: f32, down: f32| {
+        let shot = shot(6.0, 17.0, height, 60.0, down);
+        let picture = Picture::take(&mut app(&gpu, &shot, Sector::ORIGIN), SIZE);
+        let all = as_floats(&picture);
+        all.iter().map(|p| (p[0] + p[1] + p[2]) / 3.0).sum::<f32>() / all.len() as f32
+    };
+    for height in [-5.0, -20.0] {
+        let [up, level, down] = [-30.0, 0.0, 30.0].map(|down| light(height, down));
+        println!("{height}: {up:.0} up, {level:.0} level, {down:.0} down");
+        assert!(up > level && level > down, "{up} {level} {down}");
+        assert!(level > 50.0 && down > 25.0, "{level} {down}");
+    }
+}

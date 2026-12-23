@@ -4,7 +4,7 @@
 const BENDS = vec3f(1.3305, 1.3345, 1.3405);
 
 // The ground that the surface mirrors, where the picture does not show it: sand.
-const SAND = vec3f(0.40, 0.35, 0.26);
+const SAND = vec3f(0.42, 0.40, 0.37);
 
 // The water from below: a round window to the sky, and around it a mirror of the depths.
 @fragment
@@ -120,8 +120,8 @@ fn from_below(in: VertexOut) -> @location(0) vec4f {
         }
     }
 
-    // Foam lies on the water and is lit from above, so it is a bright cloud from below, with a
-    // blurred haze of bubbles around it.
+    // Foam lies on the water and is lit from above. The bubbles that hang under it blur it, so from
+    // below it is a bright cloud without edges. That is a broad version of the picture of foam.
     let patches = foam_at(on_water / 128.0, ahead * foot.x / 128.0, across * foot.y / 128.0);
     let ragged = (patches.x - 0.5) * sqrt(12.0 * RAGGED);
     let hidden_push = sqrt(max(in.push.zw, vec2f(0.0)) + RAGGED * patches.y + SOFT);
@@ -130,12 +130,19 @@ fn from_below(in: VertexOut) -> @location(0) vec4f {
         chance = max(chance, vec2f(in.flow.z * 0.8, in.flow.z));
     }
     if max(chance.x, chance.y) > 0.0 {
-        let threads = foam_at(on_water / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
+        let cloud = max(foot, vec2f(0.55));
+        let puffs = max(foot, vec2f(0.16));
+        let shift = slope * 0.35;
+        let broad = foam_at((on_water + shift) / 16.0, ahead * cloud.x / 16.0, across * cloud.y / 16.0);
+        let fine_one = foam_at((on_water + shift) / 9.14285714, ahead * puffs.x / 9.14285714, across * puffs.y / 9.14285714);
         let thin = min(chance.y * 0.9, 0.5);
-        let white = saturate(max(covered(chance.x, threads) * 0.9, covered(thin, threads) * 0.6));
-        let bubbles = 0.35 * smoothstep(0.0, 0.6, max(chance.x, chance.y));
-        let lit = water.foam * 0.55 * (view.sun_color * reached * max(sun.y, 0.0) + view.ambient);
-        light = mix(light, lit, max(white, bubbles));
+        let white = saturate(max(covered(chance.x, broad) * 0.85, covered(thin, broad) * 0.5));
+        let bubbles = 0.3 * smoothstep(0.0, 0.7, max(chance.x, chance.y));
+        // Thick foam lets less light through than thin foam.
+        let thick = 0.72 - 0.3 * white + 0.5 * (0.5 - fine_one.x);
+        let sent = water.foam * vec3f(0.80, 1.0, 1.06) * thick;
+        let lit = sent * (view.sun_color * reached * max(sun.y, 0.0) + view.ambient);
+        light = mix(light, lit, max(white, bubbles) * (0.75 + 0.25 * fine_one.x));
     }
     return vec4f(light, in.flow.w);
 }
