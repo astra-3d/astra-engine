@@ -1,0 +1,202 @@
+use super::*;
+use crate::STEEPEST;
+
+/// A beach that rises by 5% towards x, with land from x = 0 on.
+fn beach(place: Position) -> f32 {
+    (place - Position::default()).x * 0.05
+}
+
+/// Hills, bays and islands, the same around every sector that is a multiple of 8.
+fn islands(place: Position) -> f32 {
+    let x = place.sector.x.rem_euclid(8) as f32 * SECTOR_SIZE + place.local.x;
+    let z = place.sector.z.rem_euclid(8) as f32 * SECTOR_SIZE + place.local.z;
+    let turn = std::f32::consts::TAU / (8.0 * SECTOR_SIZE);
+    let hills = (x * turn * 5.0).sin() * (z * turn * 4.0).cos() * 40.0;
+    hills + (x * turn * 31.0 + (z * turn * 7.0).sin() * 3.0).sin() * 12.0 - 15.0
+}
+
+fn cook(first: Sector, size: [u32; 2], ground: fn(Position) -> f32) -> Bed {
+    Bed::cook(first, size, 0.0, ground).unwrap()
+}
+
+fn at(x: f32, z: f32) -> Position {
+    Position::new(Sector::ORIGIN, Vec3::new(x, 0.0, z))
+}
+
+#[test]
+fn a_beach_has_the_right_depth_and_shore() {
+    let bed = cook(Sector::new(-3, -1), [6, 3], beach);
+    for x in [-2_000.0, -900.0, -511.0, -100.0, -37.0, -3.0, 40.0] {
+        let place = at(x, 21.0);
+        assert!((bed.depth(place, 0.0) + x * 0.05).abs() < 0.01, "{x}");
+        assert!((bed.depth(place, 1.5) - 1.5 + x * 0.05).abs() < 0.01, "{x}");
+        // It is gentle enough for waves to feel all of it.
+        let under = bed.shallow(place, 0.0);
+        assert!(
+            (under.calm - (-x * 0.05).max(0.0)).abs() < 0.02,
+            "{x} {under:?}"
+        );
+        let slope = if x < 0.0 { -0.05 } else { 0.0 };
+        assert!((under.slope[0] - slope).abs() < 0.002 && under.slope[1].abs() < 0.002);
+    }
+    for x in [-20.0_f32, -100.0, -250.0, -500.0] {
+        let shore = bed.shore(at(x, 21.0)).unwrap();
+        // The time over a slope, worked out by hand.
+        let time = 2.0 * (-x / (9.81 * 0.05)).sqrt();
+        assert!(
+            (shore.time - time).abs() < time * 0.04 + 0.2,
+            "{x}: {} {time}",
+            shore.time
+        );
+        assert!((shore.towards - Vec2::X).length() < 0.02, "{shore:?}");
+        assert_eq!(shore.near > 0.99, x > -300.0, "{shore:?}");
+    }
+    assert_eq!(bed.shore(at(-650.0, 0.0)), None);
+    assert_eq!(bed.shore(at(20.0, 0.0)), None);
+}
+
+#[test]
+fn waves_feel_gentle_slopes_only() {
+    let bed = cook(Sector::new(0, 0), [3, 3], islands);
+    for (_, page) in bed.pages() {
+        let points = page.points();
+        for i in 0..points.len() {
+            let [height, calm, ..] = points[i].map(i32::from);
+            let depth = (BED_LOWEST * BED_STEPS) as i32 - height;
+            assert!(calm - 256 <= depth.max(-256), "{calm} {depth}");
+            let most = (STEEPEST * BED_SPACING * BED_STEPS) as i32;
+            for (other, is_there) in [
+                (i + 1, (i + 1) % BED_SIDE != 0),
+                (i + BED_SIDE, i + BED_SIDE < points.len()),
+            ] {
+                if is_there {
+                    let step = (i32::from(points[other][1]) - calm).abs();
+                    assert!(step <= most, "{step}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sectors_agree_whatever_else_is_cooked() {
+    let bed = cook(Sector::new(1, 1), [3, 3], islands);
+    let mut coasts = 0;
+    for (sector, page) in bed.pages() {
+        let points = page.points();
+        let right = bed.page(Sector::new(sector.x + 1, sector.z));
+        let below = bed.page(Sector::new(sector.x, sector.z + 1));
+        for i in 0..BED_SIDE {
+            if let Some(right) = right {
+                let edge = points[i * BED_SIDE + BED_QUADS];
+                assert_eq!(edge, right.points()[i * BED_SIDE], "{sector:?} {i}");
+                coasts += usize::from(edge[2] > 0);
+            }
+            if let Some(below) = below {
+                let edge = points[BED_QUADS * BED_SIDE + i];
+                assert_eq!(edge, below.points()[i], "{sector:?} {i}");
+            }
+        }
+    }
+    assert!(coasts > 100, "{coasts}");
+    // Alone, and a million kilometres away.
+    let alone = cook(Sector::new(2, 2), [1, 1], islands);
+    assert_eq!(alone.page(Sector::new(2, 2)), bed.page(Sector::new(2, 2)));
+    let far = Sector::new(2 + 976_568, 2 - 976_568);
+    let there = cook(far, [1, 1], islands);
+    assert_eq!(there.page(far), bed.page(Sector::new(2, 2)));
+    // Between points there is no step either.
+    for i in 0..200 {
+        let z = i as f32 * 5.1 - 512.0;
+        let side = |sector, x| {
+            let local = Vec3::new(x, 0.0, z);
+            let place = Position { sector, local };
+            (bed.height(place), bed.shallow(place, 0.3).calm)
+        };
+        let (a, b) = (Sector::new(1, 2), Sector::new(2, 2));
+        assert_eq!(side(a, 512.0), side(b, -512.0));
+    }
+}
+
+#[test]
+fn places_without_a_coast_cost_nothing() {
+    let shelf = |place: Position| {
+        let bumps = (place.local.x * 0.02).sin() * 30.0;
+        if place.sector.x < 5 {
+            bumps - 400.0
+        } else {
+            bumps + 300.0
+        }
+    };
+    let bed = Bed::cook(Sector::new(0, 0), [10, 4], 0.0, shelf).unwrap();
+    let full = bed.pages().filter(|(_, page)| !page.is_flat()).count();
+    assert!(full <= 8, "{full}");
+    assert!(bed.page(Sector::new(1, 1)).is_none());
+    let coast = bed.to_bytes().len();
+    assert!(coast < 60_000, "{coast}");
+    // Beyond all that was cooked, the sea is deep, or there is none.
+    let away = Position::new(Sector::new(-50, 9), Vec3::ZERO);
+    assert_eq!(bed.depth(away, 0.0), BED_LOWEST);
+    assert!(Bed::dry().depth(away, 0.0) < 0.0);
+}
+
+#[test]
+fn a_file_gives_back_the_same_bed() {
+    let bed = cook(Sector::new(-2, 0), [3, 2], islands);
+    let folder = std::env::current_exe().unwrap().with_extension("bed");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("islands.bed");
+    bed.save(&path).unwrap();
+    assert_eq!(Bed::open(&path).unwrap(), bed);
+    // Page by page.
+    let file = BedFile::open(&path).unwrap();
+    let mut other = file.empty();
+    for sector in file.sectors() {
+        other.insert(sector, file.read(sector).unwrap().unwrap());
+    }
+    assert_eq!(other, bed);
+    assert_eq!(file.read(Sector::new(70, 0)).unwrap(), None);
+    let bytes = bed.to_bytes();
+    let each = bytes.len() / bed.pages().count();
+    assert!(each < 60_000, "{each} bytes for a sector");
+}
+
+#[test]
+fn damaged_files_are_refused() {
+    let bed = cook(Sector::new(0, 0), [2, 1], islands);
+    let bytes = bed.to_bytes();
+    assert!(Bed::from_bytes(&bytes).is_ok());
+    // Cut off anywhere, and with more at the end.
+    for size in (0..200).chain((200..bytes.len()).step_by(997)) {
+        assert!(Bed::from_bytes(&bytes[..size]).is_err(), "{size}");
+    }
+    assert!(Bed::from_bytes(&[&bytes[..], &[0]].concat()).is_err());
+    // One wrong bit anywhere.
+    for i in (0..200).chain((200..bytes.len()).step_by(991)) {
+        let mut wrong = bytes.clone();
+        wrong[i] ^= 1 << (i % 8);
+        assert!(Bed::from_bytes(&wrong).is_err(), "byte {i}");
+    }
+}
+
+#[test]
+fn numbers_that_cannot_be_are_refused() {
+    let with = |point: BedPoint| {
+        let mut bed = Bed::deep(0.0);
+        bed.insert(Sector::ORIGIN, Page::flat(point));
+        Bed::from_bytes(&bed.to_bytes())
+    };
+    assert!(with(DRY).is_ok());
+    assert!(with([MOST_HEIGHT + 1, 0, 0, 0]).is_err());
+    assert!(with([0, MOST_CALM + 1, 0, 0]).is_err());
+    assert!(with([0, 0, 0, 0x0080]).is_err());
+    for level in [f32::NAN, f32::INFINITY, 1e30] {
+        assert!(Bed::from_bytes(&Bed::deep(level).to_bytes()).is_err());
+    }
+    let nowhere = |_: Position| f32::NAN;
+    assert!(Bed::cook(Sector::ORIGIN, [1, 1], 0.0, nowhere).is_err());
+    assert!(Bed::cook(Sector::ORIGIN, [1, 1], f32::NAN, beach).is_err());
+    // Heights beyond all numbers are only very high or low.
+    let cliffs = |place: Position| f32::INFINITY * place.local.x.signum();
+    assert!(Bed::cook(Sector::ORIGIN, [1, 1], 0.0, cliffs).is_ok());
+}

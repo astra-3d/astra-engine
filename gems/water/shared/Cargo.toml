@@ -17,3 +17,7 @@ astra-engine.workspace = true
 [[bench]]
 name = "ships"
 harness = false
+
+[[bench]]
+name = "bodies"
+harness = false
