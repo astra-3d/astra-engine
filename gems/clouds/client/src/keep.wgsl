@@ -11,6 +11,9 @@
 @group(1) @binding(13) var old_state: texture_2d<f32>;
 @group(1) @binding(14) var state_out: texture_storage_2d<rgba16float, write>;
 
+// Kilometres. Further than any cloud.
+const NOTHING = 900.0;
+
 // One run for each ray, which fills the cell around it.
 @compute @workgroup_size(8, 8)
 fn keep(@builtin(global_invocation_id) id: vec3u) {
@@ -22,7 +25,6 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
     let size = textureDimensions(color_out);
     let fresh = textureLoad(new_color, ray, 0);
     let ways = textureLoad(new_ways, ray, 0);
-    textureStore(ways_out, ray, ways);
     // The rays around. Those that end at something else, like the sky next to a mountain, tell
     // nothing.
     var colors: array<vec4f, 9>;
@@ -56,6 +58,14 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
     }
     // One frame without a hit does not mean that a thin cloud is gone, unless one flies past it.
     let is_empty = hidden < 1e-4 && (had.y < 1e-3 || clouds.travels > 0.5);
+    // What is left of a cloud stays as far away as it was. Without that, it would shine through
+    // a thing that comes in front of it.
+    var places = ways;
+    if ways.x >= NOTHING && !is_empty && had.x > 0.0 {
+        let left = textureLoad(old_ways, vec2i(cell_before * vec2f(rays)), 0);
+        places = vec4f(left.xyz, ways.w);
+    }
+    textureStore(ways_out, ray, places);
     // By how many pixels a near cloud has moved over one behind it. At such an edge no place on
     // the last picture is right for both, so the new rays count for more there.
     var nearest = 0.0;

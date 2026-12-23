@@ -96,6 +96,8 @@ struct Last {
     drift: CloudDrift,
     clouds: Clouds,
     sun: Vec3,
+    /// How many frames ago the weather or the sun changed.
+    calm_for: u32,
 }
 
 /// What the light in the clouds was made for.
@@ -625,6 +627,7 @@ impl Drawing {
             drift,
             clouds: *clouds,
             sun: world.resource::<Sun>().direction.normalize_or(Vec3::Y),
+            calm_for: 0,
         };
         let last = state.last.replace(now);
         state.frame = state.frame.wrapping_add(1);
@@ -641,7 +644,15 @@ impl Drawing {
         let clear = world.resource::<ClearLight>();
         let sun = now.sun;
         // An average of many rays would lag behind a change of the weather or the light.
-        let is_calm = before.clouds == now.clouds && before.sun.distance(sun) < 2e-4;
+        // After it, all rays must have looked twice, or what was there before would stay for long.
+        let calm_for = match before.clouds == now.clouds && before.sun.distance(sun) < 2e-4 {
+            true => before.calm_for.saturating_add(1),
+            false => 0,
+        };
+        if let Some(now) = &mut state.last {
+            now.calm_for = calm_for;
+        }
+        let is_calm = calm_for > 2 * cell * cell;
         let (sky, bright) = (Vec3::from(clear.sky), Vec3::from(clear.sun));
         let hidden = clouds.hidden();
         let lit = 1.0 - 0.8 * hidden;

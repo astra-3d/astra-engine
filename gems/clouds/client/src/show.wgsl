@@ -29,19 +29,15 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // How much of the clouds is in front of this thing, from the four rays around.
     let fronts = textureGather(0, kept_ways, smooth_sampler, in.place);
     let backs = textureGather(2, kept_ways, smooth_sampler, in.place);
-    let limits = textureGather(3, kept_ways, smooth_sampler, in.place);
     let parts = saturate((away - fronts) / max(backs - fronts, vec4f(0.001)));
     let f = fract(in.place * vec2f(textureDimensions(kept_ways)) - 0.5);
     // The order in which `textureGather` returns them.
     var shares = vec4f((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
     shares *= select(vec4f(1.0), vec4f(0.0), fronts >= vec4f(NOTHING));
     let known = dot(shares, vec4f(1.0));
-    // Without a cloud on any ray, what is left of one can only be in front of things that the
-    // rays have reached.
-    var part = select(0.0, 1.0, all(limits < vec4f(away * 2.0)));
-    if known > 0.0 {
-        part = dot(parts, shares) / known;
-    }
+    // `keep.wgsl` remembers where a cloud was that rays miss now. If they know of none at all,
+    // there is none in front of this.
+    let part = dot(parts, shares) / max(known, 1e-6);
     if part <= 0.0 {
         return vec4f(0.0, 0.0, 0.0, 1.0);
     }

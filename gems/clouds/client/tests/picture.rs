@@ -253,6 +253,37 @@ fn clouds_behind_a_thing_do_not_shine_through_its_edge() {
 }
 
 #[test]
+fn a_thing_that_comes_covers_the_clouds_behind_it() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let from = Vec3::Y * 500.0;
+    let toward = Vec3::new(0.6, 0.25, -1.0).normalize();
+    let mut app = app(&gpu, from, from + toward, Some(Clouds::CUMULUS));
+    take(&mut app, 100, "before-it-came");
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let black = scene.add_material(Material {
+        base_color: [0.0, 0.0, 0.0, 1.0],
+        roughness: 1.0,
+        ..Material::default()
+    });
+    let size = Vec3::new(400.0, 400.0, 1.0);
+    let mesh = MeshInstance(scene.add_mesh(&Mesh::cuboid(size, black)).unwrap());
+    let place = Transform::at(from + toward * 100.0).looking_at(from);
+    app.world_mut().spawn((place, mesh));
+    app.run_ticks(1).unwrap();
+    let mut most = 0;
+    for frame in 0..12 {
+        let picture = take(&mut app, 1, "it-came");
+        let light = picture.pixels.iter().map(|p| p[1]).max().unwrap();
+        println!("came: {frame} {light}");
+        most = most.max(light);
+    }
+    // It fills the picture, and its own light is weak and even.
+    let alone = take(&mut app, 300, "it-stayed");
+    let alone = alone.pixels.iter().map(|p| p[1]).max().unwrap();
+    assert!(most <= alone + 2, "{most} {alone}");
+}
+
+#[test]
 fn clouds_are_seen_from_below_within_and_above() {
     let Some(gpu) = Gpu::for_test() else { return };
     let full = Clouds {
