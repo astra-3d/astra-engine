@@ -3,6 +3,7 @@
 
 @group(2) @binding(4) var<storage, read> bottom: Bottom;
 @group(2) @binding(5) var bed: texture_2d_array<u32>;
+@group(2) @binding(6) var chances: texture_2d<f32>;
 
 // The bed of the sea around the camera. `bottom.rs` has the same layout.
 struct Bottom {
@@ -36,29 +37,12 @@ fn bed_at(place: vec2f) -> f32 {
     return water.level - (256.0 - found / 128.0 + bottom.raise);
 }
 
-// A number from 0 to 1 for a corner of a grid, that repeats after `many` of them.
-fn corner_chance(corner: vec2f, many: f32) -> f32 {
-    let inside = vec2u(corner - floor(corner / many) * many);
-    var n = inside.x * 1597334677u ^ inside.y * 3812015801u;
-    n = (n ^ (n >> 15u)) * 2246822519u;
-    n = (n ^ (n >> 13u)) * 3266489917u;
-    return f32((n ^ (n >> 16u)) >> 8u) / 16777216.0;
-}
-
-// Smooth numbers from -1 to 1 with `many` of them along a sector, and how they change.
+// Smooth numbers from -1 to 1 with `many` of them along a sector, and how they change per metre.
+// `sand.rs` has filled the picture, which has 64 of them along a side. So `many` is a multiple of
+// 64, or one would see where sectors meet.
 fn smooth_chance(place: vec2f, many: f32) -> vec3f {
-    let at = place * (many / 1024.0);
-    let corner = floor(at);
-    let f = at - corner;
-    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    let a = corner_chance(corner, many);
-    let b = corner_chance(corner + vec2f(1.0, 0.0), many);
-    let c = corner_chance(corner + vec2f(0.0, 1.0), many);
-    let d = corner_chance(corner + vec2f(1.0, 1.0), many);
-    let bend = a - b - c + d;
-    let slope = du * (vec2f(b - a, c - a) + bend * u.yx) * (many / 1024.0);
-    return vec3f(a + (b - a) * u.x + (c - a) * u.y + bend * u.x * u.y, slope) * 2.0 - vec3f(1.0, 0.0, 0.0);
+    let found = textureSampleLevel(chances, wave_sampler, place * (many / 65536.0), 0.0).xyz;
+    return vec3f(found.x, found.yz * (many / 1024.0));
 }
 
 // How much of something this long, in metres, a pixel still shows.
@@ -70,10 +54,14 @@ fn still_seen(size: f32, wide: f32) -> f32 {
 // Ripples in the sand: how they go up along x and z, and their height from -1 to 1. `foot` is a
 // pixel along the look and across it, in metres.
 fn sand_ripples(place: vec2f, ahead: vec2f, foot: vec2f) -> vec3f {
+    // Across the look, a pixel is narrowest. If it hides them even so, there is nothing to do.
+    if still_seen(0.25, foot.y) < 0.004 {
+        return vec3f(0.0);
+    }
     // They follow the waves, but nowhere exactly.
-    let wide_bends = smooth_chance(place, 180.0);
-    let bends = smooth_chance(place + 311.0, 900.0);
-    let small_bends = smooth_chance(place + 97.0, 2600.0);
+    let wide_bends = smooth_chance(place, 192.0);
+    let bends = smooth_chance(place + 311.0, 896.0);
+    let small_bends = smooth_chance(place + 97.0, 2624.0);
     // A whole number of them fits into a sector.
     let number = round(water.wind * 5600.0) / 1024.0;
     let turn = dot(place, number) + wide_bends.x * 5.0 + bends.x * 1.5 + small_bends.x * 0.42;
@@ -112,9 +100,15 @@ fn sand_shade(place: vec3f, up: vec3f, ahead: vec2f, foot: vec2f, to_sun: vec3f,
     var bright = mix(open, facing * (1.0 + 0.05 * ripples.z), sun);
     // Patches, clumps and grains.
     let wide = max(foot.x, foot.y);
-    let patches = smooth_chance(here + 43.0, 420.0).x * 0.6 + smooth_chance(here, 130.0).x;
-    let clumps = smooth_chance(here + 13.0, 6000.0).x * still_seen(0.17, wide);
-    let grains = smooth_chance(here, 40000.0).x * still_seen(0.026, wide);
+    let patches = smooth_chance(here + 43.0, 448.0).x * 0.6 + smooth_chance(here, 128.0).x;
+    var clumps = still_seen(0.17, wide);
+    if clumps > 0.01 {
+        clumps *= smooth_chance(here + 13.0, 6016.0).x;
+    }
+    var grains = still_seen(0.026, wide);
+    if grains > 0.01 {
+        grains *= smooth_chance(here, 39936.0).x;
+    }
     bright *= 1.0 + 0.09 * patches + 0.05 * clumps + 0.09 * grains;
     // Weeds and mud in the larger patches make it a little darker and browner.
     let dark = smoothstep(0.35, 1.1, patches);

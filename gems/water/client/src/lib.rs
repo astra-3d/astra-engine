@@ -32,6 +32,7 @@ mod draw;
 mod dry;
 mod foam;
 mod lakes;
+mod sand;
 mod select;
 mod shafts;
 mod slopes;

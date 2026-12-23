@@ -6,6 +6,7 @@ use astra_engine_client::render::{COLOR_FORMAT, SCENE_WGSL, View, wgpu, wgsl};
 
 use crate::WaterLook;
 use crate::bottom::Bottom;
+use crate::sand;
 use crate::shafts::{Shafts, ways};
 use crate::slopes::buffer_type;
 
@@ -266,6 +267,7 @@ pub struct Under {
     take: wgpu::RenderPipeline,
     give: wgpu::RenderPipeline,
     motes: wgpu::RenderPipeline,
+    chances: wgpu::TextureView,
 }
 
 impl Under {
@@ -317,6 +319,14 @@ impl Under {
                         wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Uint,
                             view_dimension: wgpu::TextureViewDimension::D2Array,
+                            multisampled: false,
+                        },
+                    ),
+                    entry(
+                        6,
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
                     ),
@@ -393,6 +403,7 @@ impl Under {
             give: pipeline("vertex", "give", One, One),
             motes: pipeline("mote", "mote_light", One, One),
             layout,
+            chances: sand::picture(gpu),
         }
     }
 
@@ -435,6 +446,10 @@ impl Under {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(&bottom.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&self.chances),
                 },
             ],
         });
