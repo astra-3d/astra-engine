@@ -87,17 +87,21 @@ fn main() {
         bed: &bed,
         bodies: &bodies,
     };
-    let found = places.iter().filter(|p| waters.calm(**p).is_some()).count();
-    let [low, middle, worst] = times(500, |_| {
-        for place in &places {
-            black_box(waters.calm(black_box(*place)));
-        }
-    })
-    .map(|time| time / count as f64 * 1e9);
-    println!(
-        "500 lakes and rivers, made in {made:.0} ms; water at {found} of {count} places: \
-         lower quartile {low:.0} ns for a place, median {middle:.0}, worst {worst:.0}"
-    );
+    let wet: Vec<Position> = (places.iter().copied())
+        .filter(|place| waters.calm(*place).is_some())
+        .collect();
+    println!("500 lakes and rivers, made in {made:.0} ms");
+    for (name, places) in [("anywhere", &places), ("in water", &wet)] {
+        let [low, middle, worst] = times(500, |_| {
+            for place in places {
+                black_box(waters.calm(black_box(*place)));
+            }
+        })
+        .map(|time| time / places.len() as f64 * 1e9);
+        println!(
+            "  a place {name}: lower quartile {low:.0} ns, median {middle:.0}, worst {worst:.0}"
+        );
+    }
 
     // Islands of a few kilometres, with hills and bays.
     let islands = |place: Position| {

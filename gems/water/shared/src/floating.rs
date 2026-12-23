@@ -738,7 +738,8 @@ mod tests {
     fn calm_water_never_gives_energy() {
         let world = World::new(0.0);
         for hull in hulls() {
-            let mut body = Body::new(hull.clone(), hull.size().y * 0.5);
+            // Dropped from high up, so that it dives in fast.
+            let mut body = Body::new(hull.clone(), hull.size().y * 0.5 + 3.0);
             body.rotation = Quat::from_rotation_z(0.3);
             // The highest that it gets within ten seconds only gets lower.
             let mut before = f32::INFINITY;
@@ -752,6 +753,20 @@ mod tests {
                 before = most;
             }
         }
+    }
+
+    /// What is light has little to push water away with, however fast it falls.
+    #[test]
+    fn light_things_do_not_dive() {
+        let world = World::new(0.0);
+        let hull = Hull::block(Vec3::ONE, 0.1).unwrap();
+        let mut body = Body::new(hull, 5.0);
+        let mut lowest = 0.0_f32;
+        for tick in 0..100 {
+            body.tick(&world, tick);
+            lowest = lowest.min(body.place.local.y);
+        }
+        assert!(lowest > -0.85, "{lowest}");
     }
 
     #[test]
