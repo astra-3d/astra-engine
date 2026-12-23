@@ -1,5 +1,235 @@
 # Live effects in Astra Engine
 
+## Phase 7. Try the effects
+
+Run from the engine workspace. The [showcase](../gems/vfx/client/examples/showcase.rs)
+loads all files before the first frame. There is no network or editor requirement.
+
+```sh
+cargo run --release -p ae-gem-vfx-client --example showcase
+cargo run --release -p ae-gem-vfx-client --example showcase -- --stress
+```
+
+| Key | View |
+|---|---|
+| 0 | Stop all effects and leave the range lit |
+| 1 | A ring of particle emitters |
+| 2 | Embers with trails |
+| 3 | Lightning between two sparks |
+| 4 | Two banks of emitters in the firing range |
+| 5 | Move the eye into the burst |
+| 6 | Stress with 1,000 starts, including trails and bolts |
+| Space | Restart this view |
+| Escape | Close the window |
+
+The panel shows the median frame interval and its reciprocal in FPS,
+p99 and maximum in ms over the latest 120 frames, refreshed every 15.
+These include presentation and scheduling. They do not isolate VFX.
+Points count candidate records. A bolt can contain many pieces.
+Reduced effects use less drawing detail. Dropped effects lost their slot.
+The panel is one extra draw in this example only.
+
+Use `--tour` to visit all seven modes for 120 intervals each and exit,
+or `--pictures DIR` to save PNGs off screen at tick 120 of each mode.
+The recorded M4 tour completed. Its stress frame intervals were
+6.027 / 7.132 / 7.166 ms. A separate 1280 × 720 stress picture had 1,000
+running effects and no drops. The budget reduced 994. Live mode keeps
+emitting, so its counts differ from the step-ten benchmark.
+
+### Repeat the measurements
+
+```sh
+cargo run --release -p ae-gem-vfx-client --example measure_vfx -- --long
+cargo run --release -p ae-gem-vfx-client --example measure_vfx -- --long --arena
+cargo run --release -p ae-gem-vfx-client --example count_vfx
+AE_REQUIRE_GPU=1 cargo test --release -p ae-gem-vfx-client --test edges --test weather -- --nocapture
+```
+
+Use an absolute output folder in `AE_PICTURES` for the two timing runs
+or the weather test. The simulation commands are in the M4 section below.
+On 23 December 2026 we used an Apple M4, 16 GiB, Metal, release and
+[the shared solver](https://github.com/astra-3d/astra-vfx/tree/b545f180e874ee48a91f158e4ad0c343b28f4de9).
+Before each run we required two samples with at least 80% CPU idle,
+GPU use at most 15% and one-minute load under 5. This cannot exclude
+activity during a run. Timing triples are median / nearest-rank p99 /
+worst in ms. No outliers are removed.
+
+### Full scene
+
+The [range](../gems/vfx/client/examples/arena/mod.rs) has opaque cover,
+lights, two rows of turrets and a moving camera. It is a synthetic battle.
+It does not include gameplay, networking, weather or the display panel.
+300 plans use different seeds, a single force, 67 or 66 births per tick
+and a 0.25 second life with no variation. Step ten has 200,000 living
+particles before clipping or thinning. Each sample reconstructs the
+first nine steps outside timing and measures step ten. This isolates
+the same population along the camera path. It is not a continuous play
+trace. The grid uses the same timing method with repeated plans.
+
+At 2560 × 1440 the long runs discard 1,000 warm-up frames per case.
+Each case collects three rounds of 500. CPU includes Render, graph
+recording and submission. GPU measures the effect draw only. Only
+the benchmark reads timestamps after the timed region. No VFX time
+means that the pass recorded no draw. Empty views must match the
+disabled reference exactly. Active frames check the number running,
+point count and completed catch-up. The final picture checks coverage
+against the same view without VFX. A pixel counts when any RGB byte
+differs by more than four.
+
+The first close view with the default budget of two screens changed
+44.40% of pixels. It failed our 50% minimum. The example and benchmark
+give this mode four screens while keeping the same particle count,
+per-particle radius cap and test. The engine default is unchanged.
+
+The final picture changed 12.75% of pixels in battle and 69.39% in
+the burst. All 300 effects ran in each, with no drops. All 300 in the
+burst drew at reduced detail. No effect in battle was reduced.
+Battle **missed** the 1.00 ms target in every round. The burst met
+2.00 ms in these long runs. The table includes the whole scene CPU
+cost without the gem and with the gem idle for the same camera path.
+
+| Case | CPU | GPU draw |
+|---|---|---|
+| battle off round 1 | 0.0895 / 0.1359 / 0.1583 | No pass |
+| battle off round 2 | 0.0881 / 0.1338 / 0.1482 | No pass |
+| battle off round 3 | 0.0885 / 0.1247 / 0.2013 | No pass |
+| battle empty round 1 | 0.0882 / 0.1572 / 0.2265 | No pass |
+| battle empty round 2 | 0.0870 / 0.1264 / 0.1457 | No pass |
+| battle empty round 3 | 0.0876 / 0.1224 / 0.1518 | No pass |
+| battle on round 1 | 0.2814 / 0.3976 / 0.4908 | 1.0670 / 1.0889 / 1.1394 |
+| battle on round 2 | 0.2811 / 0.3376 / 0.3642 | 1.0676 / 1.0923 / 1.1162 |
+| battle on round 3 | 0.2794 / 0.3573 / 0.4027 | 1.0686 / 1.0827 / 1.0921 |
+| burst off round 1 | 0.0880 / 0.1270 / 0.1422 | No pass |
+| burst off round 2 | 0.0876 / 0.1288 / 0.1388 | No pass |
+| burst off round 3 | 0.0885 / 0.1256 / 0.1334 | No pass |
+| burst empty round 1 | 0.0887 / 0.1273 / 0.1575 | No pass |
+| burst empty round 2 | 0.0888 / 0.1333 / 0.1510 | No pass |
+| burst empty round 3 | 0.0888 / 0.1267 / 0.1535 | No pass |
+| burst on round 1 | 0.2852 / 0.3357 / 0.4000 | 0.9645 / 0.9745 / 0.9772 |
+| burst on round 2 | 0.2836 / 0.3339 / 0.3594 | 0.9638 / 0.9747 / 0.9766 |
+| burst on round 3 | 0.2772 / 0.4057 / 0.5333 | 0.9587 / 1.0493 / 1.0678 |
+
+The grid pools the three rounds. Both 1,000-instance medians met
+0.30 ms. Both p99 and worst **missed**. The attached case includes
+1,000 stationary parent transforms. Inside here is the old sparse view.
+Empty had no compute or draw. The small difference from disabled
+does not establish a speedup.
+
+| Case | CPU | GPU draw |
+|---|---|---|
+| Off | 0.0496 / 0.0830 / 0.2014 | No pass |
+| Empty | 0.0484 / 0.0757 / 0.1064 | No pass |
+| Grid, 300 | 0.1889 / 0.2581 / 0.3987 | 0.8328 / 0.9130 / 1.2373 |
+| Inside, 300 | 0.1859 / 0.2292 / 0.2814 | 0.2675 / 0.2761 / 0.3055 |
+| Grid, 1,000 | 0.2732 / 0.3315 / 0.4123 | 0.9110 / 0.9363 / 1.0310 |
+| Attached, 1,000 | 0.2992 / 0.3688 / 1.3096 | 0.9159 / 0.9355 / 0.9798 |
+
+### Simulation checks
+
+Each live run pools three rounds of 100 at 200,000 living particles.
+The one-effect checks use 1,066,052 candidates and 60 steps per run.
+Their p99 equals the maximum. No rendering is included.
+
+| Case | CPU | GPU |
+|---|---|---|
+| 300 live emitters, run 1 | 0.0933 / 0.2108 / 0.2852 | 0.0646 / 0.0758 / 0.0860 |
+| One force, run 1 | 0.0524 / 0.1689 / 0.1689 | 0.6712 / 0.7007 / 0.7007 |
+| Three forces, run 1 | 0.0337 / 0.0772 / 0.0772 | 0.6738 / 0.7250 / 0.7250 |
+| 300 live emitters, run 2 | 0.0858 / 0.1875 / 0.2735 | 0.0589 / 0.0703 / 0.0708 |
+| One force, run 2 | 0.0368 / 0.2350 / 0.2350 | 0.6743 / 0.6979 / 0.6979 |
+| Three forces, run 2 | 0.0368 / 0.0690 / 0.0690 | 0.6763 / 0.7311 / 0.7311 |
+| 300 live emitters, run 3 | 0.0894 / 0.1802 / 0.2228 | 0.0578 / 0.0692 / 0.0800 |
+| One force, run 3 | 0.0358 / 0.0812 / 0.0812 | 0.6754 / 0.7209 / 0.7209 |
+| Three forces, run 3 | 0.0386 / 0.0704 / 0.0704 | 0.6750 / 0.7346 / 0.7346 |
+
+The live step met 0.50 ms. Compare one-effect GPU medians with the
+earlier 0.71 / 0.74 ms. The original solver is unchanged. CPU medians
+vary around the old 0.05 ms figure. Do not infer a speedup or a
+worst-case guarantee from these separate runs.
+
+The continuous runs use three rounds of 500 after 1,000 warm-ups. The
+candidate count can include dead particles. The second group changes
+the seed and push for every asset.
+
+| Emitters / plans | Candidates | CPU | GPU |
+|---|---|---|---|
+| 0 / 1 | 0 to 0 | 0.0000 / 0.0000 / 0.0001 | No pass |
+| 1 / 1 | 198 to 201 | 0.0422 / 0.1659 / 0.2124 | 0.0068 / 0.0081 / 0.0161 |
+| 100 / 1 | 19800 to 20100 | 0.0450 / 0.1643 / 0.2034 | 0.0141 / 0.0215 / 0.0239 |
+| 300 / 1 | 199800 to 200400 | 0.0985 / 0.1778 / 0.5198 | 0.0785 / 0.0948 / 0.1203 |
+| 1000 / 1 | 198000 to 201000 | 0.1266 / 0.1740 / 0.3034 | 0.0865 / 0.1027 / 0.1185 |
+| 100 / 100 | 19800 to 20100 | 0.0488 / 0.1733 / 0.2042 | 0.0140 / 0.0216 / 0.0248 |
+| 300 / 300 | 199800 to 200400 | 0.1049 / 0.1763 / 0.2442 | 0.0797 / 0.0980 / 0.1340 |
+| 1000 / 1000 | 198000 to 201000 | 0.1740 / 0.2297 / 0.3141 | 0.0894 / 0.1079 / 0.1221 |
+
+### What changed after comparison
+
+Moving the depth lookup after the zero-coverage test kept the changed
+pixel count identical in both short views. In three 100-frame rounds the
+burst GPU draw medians went from 1.0049, 0.9997, 1.0025 to 0.9663,
+0.9664, 0.9657 ms. Battle went from 1.0588, 1.0607, 1.0615 to 1.0626,
+1.0647, 1.0594 ms. Keep the saving on large discs. No gain is evident
+on small ones. One early burst round reached 3.9355 ms. The final long
+run below the 2 ms target does not guarantee all future frames.
+
+Reusing stationary poses and repeated clock conversions did not pay for
+the extra checks. CPU for the 1,000 grid went from 0.2698 / 0.3512 /
+0.3645 to 0.2771 / 0.4181 / 0.4750 ms in short runs. A second shader
+branch skipping the size hash when variety is zero also failed to lower
+the battle median. We removed both experiments.
+
+### Allocation counts
+
+The [heap counter](../gems/vfx/client/examples/count_vfx.rs) includes
+the Rust render schedule, wgpu, graph and submission. It counts allocation
+and reallocation calls across the process, outside fixed ticks and without
+a timing query. After 1,000 warm-up frames, three sets of 500 consecutive
+frames on the same target gave these counts per frame.
+
+| Grid | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| Disabled | 128 / 128 / 129 | 128 / 128 / 128 | 128 / 128 / 129 |
+| Empty | 129 / 129 / 130 | 129 / 129 / 129 | 129 / 129 / 130 |
+| 1,000 running | 248 / 251 / 251 | 248 / 251 / 251 | 248 / 251 / 251 |
+
+**Zero allocations failed.** The difference in medians is one call for
+empty and 120 calls for active compared with disabled. This does not
+attribute the calls to individual libraries. The shared playback test
+separately requires zero allocations while changing 1,000 sockets.
+The fixed limits protect effect storage. They do not prevent temporary
+allocations in submission, document animation or changing strike history.
+
+### Picture review
+
+On Metal the [edge tests](../gems/vfx/client/tests/edges.rs) checked
+60 paired frames. Each row includes six still and six moving views.
+The test uses 320 × 192 against 1280 × 768, linear RGB, the same time
+and zero frame delta. Each frame must pass in every 16 × 16 tile.
+For the two new rows the sample density changes while logical viewport
+and particle choices stay fixed. Only the effects are scored. A separate
+test keeps the range geometry, then cancels all 300 starts together.
+
+| Sequence | Worst spatial error | Worst change error |
+|---|---:|---:|
+| Dust | 0.00296 | 0.00417 |
+| Trails | 0.00599 | 0.00836 |
+| Lightning | 0.00316 | 0.00260 |
+| Battle | 0.00439 | 0.00617 |
+| Burst | 0.00234 | 0.00290 |
+
+Both limits remain 0.02. Disabling the low-resolution dot fragment
+deliberately failed both new tests. Restoring it passed. No sample can
+rule out flicker in arbitrary assets, camera paths or other backends.
+
+In the six separate weather images the day and above-water sparks are
+clear. Against the sun the lower sparks merge with the reflection.
+The water is nearly black at night and the distant haze looks flat.
+Close points are large soft circles. The burst measures dense emissive
+coverage, without volumetric smoke, mutual extinction or a shock front.
+The arena is a diagnostic scene. The repeated turret silhouettes and
+streaks of reflected light are conspicuous. Check Vulkan and DX12 on
+real hardware before extending the Metal results to other backends.
+
 ## Phase 6. Shared starts
 
 Enable the `network` feature of `ae-gem-vfx` on the server and of
@@ -549,7 +779,7 @@ The first embeds [embers](../gems/vfx/client/examples/assets/embers.avfx). The s
 
 The [loader](../gems/vfx/client/src/asset.rs) accepts one active particle or lightning node. The current limits are 64 KiB, 64 nodes, 128 links, eight inputs per source, force, collider or shape list, ten seconds of life, 65,536 particle slots or lightning pieces, and 262,144 trail samples. The estimate rounds births up for every step. This can reject sparse effects with long lives. Rate, amount, life, trail, branches, size and width must be constant. Active fluid solvers, rock surfaces and lights are unsupported. Existing model checks still apply. Only the client links the four pinned tool crates. The two projects use the same wgpu and glam versions. The transitive pollster versions differ (0.4 in the tool and 1.0 in the renderer).
 
-The [scene shader](../gems/vfx/client/src/draw.wgsl) reads the tool's points, history and lines. It clips at the near plane, softens 10 cm of contact, and caps projected radii at 128 pixels. The first pass was emissive. Phase 3 adds optional lighting. Phase 4 adds a global screen budget. The editor's glow filter and exact layering inside clouds are still missing. Motion is computed entirely in vfx-spark. The scene pass caches its bind group until the depth view changes. Animated graphs and dynamic strikes can still allocate. Backend staging and zero allocations remain open. No network state or exact seeking guarantee yet.
+The [scene shader](../gems/vfx/client/src/draw.wgsl) reads the tool's points, history and lines. It clips at the near plane, softens 10 cm of contact, and caps projected radii at 128 pixels. The first pass was emissive. Phase 3 adds optional lighting. Phase 4 adds a global screen budget. The editor's glow filter and exact layering inside clouds are still missing. Motion is computed entirely in vfx-spark. The scene pass caches its bind group until the depth view changes. Animated graphs and dynamic strikes can still allocate. Backend staging and zero allocations remain open. See phase 6 for later network support and limits on seeking.
 
 The [live test](../gems/vfx/client/tests/live.rs) includes file rejection and repeated pictures at one tick. Set `AE_REQUIRE_GPU=1` for mandatory hardware execution. The measurements above use an off-screen target.
 
@@ -755,7 +985,7 @@ CPU image model, 96×96, 60 frames per camera. A moving soft elliptical intensit
 
 Both corrected modes assert spatial < 0.02 and temporal < 0.03 every frame. Setting the edge width to zero in a throwaway copy made this fail. Restored version passed. Use full resolution first. The exact line is an oracle. A real single-sample depth texture cannot recover that subpixel information. Test edge estimates against the same reference before considering reduced resolution. No GPU performance or no-flicker claim follows.
 
-## Acceptance still required
+## Original targets and remaining checks
 
 The tool's [status](https://github.com/astra-3d/astra-vfx/blob/ab8827a5cbf80b731f104e47665074294ebb5276/docs/status.md) reports 0.71 / 0.74 ms GPU for one / three forces and 0.05 ms CPU at roughly 1,066,000 candidates, plus 2.15 ms for sorting 1,048,576 16-bit keys with values on M4. Historical medians only. The first phase 0 session returned NoAdapter on Metal. A later session had a working Metal device. See the new measurements at the top.
 
@@ -763,12 +993,12 @@ The tool's [status](https://github.com/astra-3d/astra-vfx/blob/ab8827a5cbf80b731
 |---|---|---|
 | CPU for 1,000 effects | ≤0.30 ms | Grid median met. P99 and worst missed. |
 | GPU step, 300 effects and 200,000 living | ≤0.50 ms | Met on one force, including worst step |
-| Draw same load in battle | ≤1.00 ms | Synthetic grid met. Real battle unmeasured |
-| Draw inside explosion | ≤2.00 ms | Sparse close view met. Dense explosion unmeasured |
-| Empty gem | Zero GPU passes, negligible CPU | No VFX pass. Same CPU median as off |
-| Steady play | Zero allocations | Open. Animated inputs and changing strikes can allocate |
+| Draw same load in battle | ≤1.00 ms | Firing range missed. A live game remains unmeasured |
+| Draw inside explosion | ≤2.00 ms | Dense emissive burst met in the long run with reduced detail |
+| Empty gem | Zero GPU passes, negligible CPU | No VFX pass. CPU close to disabled |
+| Steady play | Zero allocations | Missed in whole frames. Shared slot test passed |
 
-Keep the targets. Check machine load before each run and postpone when busy. Alternate gem absent / idle / active with the same recorded camera, weather, seed and scene. Report counters, pass timestamps and whole-frame differences separately. For each of 1, 100, 300 and 1,000 effects run repeated and distinct assets, staggered ages, trails and lightning. Warm 1,000 frames, collect at least three rounds of 500, report median, p99 and worst for every case including the existing one-effect benchmark. Collect asynchronously in a benchmark harness. No frame-path waits or readback. Test the contiguous specialization against the old build before replacing it.
+Keep the targets. For further checks, wait for low machine load. Alternate gem absent / idle / active with the same recorded camera, weather, seed and scene. Report counters, pass timestamps and whole-frame differences separately. For each of 1, 100, 300 and 1,000 effects run repeated and distinct assets, staggered ages, trails and lightning. Warm 1,000 frames, collect at least three rounds of 500, report median, p99 and worst for every case including the existing one-effect benchmark. Collect asynchronously in a benchmark harness. No frame-path waits or readback. Test the contiguous specialization against the old build before replacing it.
 
 For real pictures run paired worlds with identical tick, Render count, last frame delta, camera and history. Picture::take runs Render. Never call it twice sequentially in one advancing world for a pair. Assert the clocks agree. Downsample the reference in linear light and check every frame and worst tile, still and moving. Deliberately break each new test once and restore it. Inspect day, night, into the sun, above water, haze and inside a burst. Repeat the visual review on each backend.
 

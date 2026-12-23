@@ -626,7 +626,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-23 | Proposed | Let the solver report safe bounds and restore fixed emitters from their last live interval. Keep camera policy and drawing limits in the client. | Hidden requests retain their start time without keeping GPU pages. Priority and projected size can reduce drawing without changing particle motion. |
 | 2026-12-23 | Proposed | Use the shared terrain gem in the VFX client to import a fixed square of level zero height pages before playback. | Page layout, scale and coordinates come from the terrain API. The solver only receives a relative grid. No terrain renderer or per-particle CPU queries. |
 | 2026-12-23 | Proposed | Store typed overrides and an optional entity socket per playback handle. | The identity check prevents changes to the wrong occupant. Colour, brightness and width change drawing. Birth transforms, terrain contact and lightning targets belong in the shared solver. |
-| 2026-12-23 | Proposed | Reuse stats_alloc in the shared VFX crate's tests only. | Count allocations while changing 1,000 live slots without adding anything to the game or server builds. |
+| 2026-12-23 | Proposed | Use stats_alloc in VFX tests and the client allocation benchmark only. | Count shared slot changes and whole frames separately. Keep the counter out of the game and out of timing runs. |
 | 2026-12-23 | Proposed | Use optional shared net and replication gems and serde for a fixed effect record. | Reuse interest, reliable lifetime and the server clock. Only the game may start a record. Keep files, motion and rendering off the server. |
 
 ## Open items

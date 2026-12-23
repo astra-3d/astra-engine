@@ -1,11 +1,22 @@
 //! Off-screen release benchmark. Query results are read after the timed frame.
+//! Pass --arena for moving views of the firing range and the burst.
+mod arena;
 use ae_gem_vfx_client::*;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Picture, SceneGem, wgpu};
 use std::time::Instant;
 
-const SIZE: [u32; 2] = [2560, 1440];
-const SAMPLES: usize = 100;
+mod fixture;
+use fixture::{SIZE, populate, scene};
+
+// A longer acceptance run is separate from the short comparison loop.
+fn samples() -> (usize, usize) {
+    if std::env::args().any(|a| a == "--long") {
+        (1000, 500)
+    } else {
+        (30, 100)
+    }
+}
 
 fn report(label: &str, mut times: Vec<f64>) {
     times.sort_by(f64::total_cmp);
@@ -20,83 +31,6 @@ fn report(label: &str, mut times: Vec<f64>) {
         times[(n * 99).div_ceil(100) - 1],
         times[n - 1]
     );
-}
-
-fn scene(gpu: &Gpu, enabled: bool, inside: bool) -> App {
-    let mut app = App::new();
-    app.set_tick_rate(TickRate::new(60).unwrap())
-        .add_gem(SceneGem);
-    if enabled {
-        let mut assets = VfxAssets::default();
-        for (i, rate) in [4020, 3960, 1200].into_iter().enumerate() {
-            let file = include_str!("assets/embers.avfx")
-                .replace("900", &rate.to_string())
-                .replace("\"life\":1.5", "\"life\":0.25")
-                .replace("\"trail\":0.16", "\"trail\":0")
-                .replace("\"variety\":0.7", "\"variety\":0");
-            assets
-                .add(VfxAsset::from_bytes(EffectId(i as u32), file.as_bytes()).unwrap())
-                .unwrap();
-        }
-        app.add_gem(VfxGem)
-            .add_gem(VfxViewGem)
-            .insert_resource(assets)
-            .insert_resource(VfxViewport(SIZE));
-    }
-    Picture::set_up(&mut app, gpu);
-    let eye = if inside { Vec3::ZERO } else { Vec3::Z * 25. };
-    app.world_mut()
-        .spawn((Camera::default(), Sector::ORIGIN, Transform::at(eye)));
-    app.run_ticks(0).unwrap();
-    assert!(
-        app.world_mut()
-            .resource_mut::<RenderGraph>()
-            .time_passes(gpu)
-    );
-    app
-}
-
-fn populate(app: &mut App, count: usize, inside: bool, attached: bool) {
-    if count == 0 {
-        return;
-    }
-    let mut playback = Playback::default();
-    let (columns, rows) = if count == 300 { (20, 15) } else { (40, 25) };
-    for i in 0..count {
-        let x = ((i % columns) as f32 + 0.5) / columns as f32 - 0.5;
-        let y = ((i / columns) as f32 + 0.5) / rows as f32 - 0.5;
-        let pos = if inside {
-            Vec3::new(x, y, 0.) * 0.5
-        } else {
-            Vec3::new(x * 33., y * 18., 0.)
-        };
-        let start = Start {
-            id: EffectId(if count == 1000 {
-                2
-            } else {
-                u32::from(i >= 200)
-            }),
-            tick: 0,
-            at: Position::new(Sector::ORIGIN, pos),
-        };
-        let handle = playback.spawn(start, 1).unwrap();
-        if attached {
-            let entity = app
-                .world_mut()
-                .spawn((Sector::ORIGIN, Transform::at(pos)))
-                .id();
-            let controls = Controls {
-                attachment: Some(Attachment {
-                    entity,
-                    offset: Vec3::ZERO,
-                    space: Space::Local,
-                }),
-                parameters: Parameters::new(&[("colour", Value::Rgb([1., 0.5, 0.2]))]).unwrap(),
-            };
-            assert!(playback.configure(handle, controls));
-        }
-    }
-    app.insert_resource(playback);
 }
 
 // Cycle from step one to ten. The first nine steps create the exact population.
@@ -134,28 +68,18 @@ fn frame(app: &mut App, gpu: &Gpu, screen: &wgpu::TextureView, count: usize) -> 
 
 fn main() {
     let gpu = Gpu::headless().unwrap();
+    let (warmup, samples) = samples();
     println!(
-        "{} {SIZE:?}, three rounds of {SAMPLES} frames",
+        "{} {SIZE:?}, three rounds of {samples} frames after {warmup} warm-up frames",
         gpu.summary()
     );
-    let screen = gpu
-        .device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("benchmark output"),
-            size: wgpu::Extent3d {
-                width: SIZE[0],
-                height: SIZE[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: Picture::FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-        .create_view(&Default::default());
+    let screen = fixture::target(&gpu);
+    if std::env::args().any(|a| a == "--arena") {
+        for inside in [false, true] {
+            range(&gpu, &screen, inside);
+        }
+        return;
+    }
     for (name, enabled, count, inside) in [
         ("off", false, 0, false),
         ("empty", true, 0, false),
@@ -165,12 +89,17 @@ fn main() {
         ("attached", true, 1000, false),
     ] {
         let mut app = scene(&gpu, enabled, inside);
+        assert!(
+            app.world_mut()
+                .resource_mut::<RenderGraph>()
+                .time_passes(&gpu)
+        );
         populate(&mut app, count, inside, name == "attached");
         let mut cpu = Vec::new();
         let mut draw = Vec::new();
-        for i in 0..(3 * SAMPLES + 30) {
+        for i in 0..(3 * samples + warmup) {
             let (elapsed, cost) = frame(&mut app, &gpu, &screen, count);
-            if i >= 30 {
+            if i >= warmup {
                 cpu.push(elapsed);
                 draw.extend(cost);
             }
@@ -190,6 +119,98 @@ fn main() {
         if let Some(dir) = std::env::var_os("AE_PICTURES") {
             let file = std::path::PathBuf::from(dir).join(format!("bench-{name}.png"));
             image.save(file).unwrap();
+        }
+    }
+}
+
+fn range(gpu: &Gpu, screen: &wgpu::TextureView, inside: bool) {
+    let (warmup, samples) = samples();
+    let name = if inside { "burst" } else { "battle" };
+    let mut reference = None;
+    for (variant, enabled, count) in [
+        ("off", false, 0),
+        ("empty", true, 0),
+        ("on", true, arena::COUNT),
+    ] {
+        let mut app = App::new();
+        app.set_tick_rate(TickRate::new(60).unwrap())
+            .add_gem(SceneGem)
+            .add_systems(Startup, arena::build);
+        if enabled {
+            let mut assets = VfxAssets::default();
+            arena::add_assets(&mut assets).unwrap();
+            if inside {
+                app.insert_resource(arena::budget(inside));
+            }
+            let mut pool = Playback::default();
+            if count != 0 {
+                arena::start(&mut pool, inside, 0);
+            }
+            app.add_gem(VfxGem)
+                .add_gem(VfxViewGem)
+                .insert_resource(assets)
+                .insert_resource(pool)
+                .insert_resource(VfxViewport(SIZE));
+        }
+        Picture::set_up(&mut app, gpu);
+        let eye = app
+            .world_mut()
+            .spawn((Camera::default(), Sector::ORIGIN, arena::camera(inside, 0.)))
+            .id();
+        app.run_ticks(0).unwrap();
+        app.world_mut().resource_mut::<FrameTime>().delta = std::time::Duration::ZERO;
+        assert!(
+            app.world_mut()
+                .resource_mut::<RenderGraph>()
+                .time_passes(gpu)
+        );
+        for round in 1..=3 {
+            let mut costs = Vec::with_capacity(samples);
+            let mut draws = Vec::with_capacity(samples);
+            let warm = if round == 1 { warmup } else { 0 };
+            for i in 0..samples + warm {
+                let phase = (i as f32 - warm as f32) * std::f32::consts::TAU / samples as f32;
+                *app.world_mut().get_mut::<Transform>(eye).unwrap() = arena::camera(inside, phase);
+                let (cpu, draw) = frame(&mut app, gpu, screen, count);
+                if i >= warm {
+                    costs.push(cpu);
+                    draws.extend(draw);
+                }
+            }
+            println!("{name} {variant} round {round}");
+            report("CPU", costs);
+            report("GPU draw", draws);
+        }
+        let image = Picture::take(&mut app, SIZE);
+        if let Some(dir) = std::env::var_os("AE_PICTURES") {
+            image
+                .save(std::path::PathBuf::from(dir).join(format!("{name}-{variant}.png")))
+                .unwrap();
+        }
+        if let Some(background) = &reference {
+            let background: &Picture = background;
+            let changed = image
+                .pixels
+                .iter()
+                .zip(&background.pixels)
+                .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 4))
+                .count();
+            let fraction = changed as f64 / image.pixels.len() as f64;
+            println!(
+                "{name} {variant} changed {changed} ({:.2}%) {:?}",
+                fraction * 100.,
+                app.world().resource::<VfxStats>()
+            );
+            if count == 0 {
+                assert_eq!(changed, 0);
+            } else {
+                assert!(
+                    fraction > if inside { 0.50 } else { 0.02 },
+                    "view too sparse"
+                );
+            }
+        } else {
+            reference = Some(image);
         }
     }
 }

@@ -217,3 +217,98 @@ fn a_wall_blocks_light_and_contact_fades_before_it() {
     Picture::take(&mut app, [640, 360]);
     assert_eq!(energy(&mut app), open);
 }
+
+#[path = "../examples/arena/mod.rs"]
+mod arena;
+
+fn range_view(gpu: &Gpu, inside: bool, geometry: bool) -> (App, Entity) {
+    let mut app = App::new();
+    let mut assets = VfxAssets::default();
+    arena::add_assets(&mut assets).unwrap();
+    let mut pool = Playback::default();
+    arena::start(&mut pool, inside, 0);
+    app.set_tick_rate(TickRate::new(60).unwrap())
+        .add_gem(SceneGem)
+        .add_gem(VfxGem)
+        .add_gem(VfxViewGem)
+        .insert_resource(assets)
+        .insert_resource(pool)
+        .insert_resource(arena::budget(inside))
+        .insert_resource(VfxViewport(SIZE));
+    if geometry {
+        app.add_systems(Startup, arena::build);
+    }
+    Picture::set_up(&mut app, gpu);
+    let eye = app
+        .world_mut()
+        .spawn((Camera::default(), Sector::ORIGIN, arena::camera(inside, 0.)))
+        .id();
+    app.run_ticks(0).unwrap();
+    app.world_mut().resource_mut::<FrameTime>().delta = std::time::Duration::ZERO;
+    (app, eye)
+}
+
+#[test]
+fn moving_burst_and_battle_match_the_same_families_at_four_times_the_resolution() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    for inside in [false, true] {
+        // Only change the sampling density. Both worlds use the same logical
+        // viewport to select particles. Exclude the range's thin railings.
+        let (mut low, eye) = range_view(&gpu, inside, false);
+        let (mut high, other) = range_view(&gpu, inside, false);
+        let mut previous = None;
+        for frame in 0..12 {
+            let phase = (frame - 5_i32).max(0) as f32 * 0.08;
+            for (app, camera) in [(&mut low, eye), (&mut high, other)] {
+                app.run_ticks(1).unwrap();
+                *app.world_mut().get_mut::<Transform>(camera).unwrap() =
+                    arena::camera(inside, phase);
+                let mut look = app.world_mut().resource_mut::<Look>();
+                look.tone = Tone::Plain;
+                look.edges = Edges::Off;
+                look.exposure = 0.1;
+            }
+            let image = Picture::take(&mut low, SIZE);
+            let large = Picture::take(&mut high, SIZE.map(|v| v * 4));
+            for app in [&low, &high] {
+                let time = app.world().resource::<FrameTime>();
+                assert_eq!(app.world().resource::<TickTime>().tick, (frame + 1) as u64);
+                assert_eq!((time.fraction, time.delta), (0., std::time::Duration::ZERO));
+                assert_eq!(app.world().resource::<VfxStats>().running, 300);
+            }
+            assert!(image.pixels.iter().any(|p| p[0] > 16));
+            assert!(large.pixels.iter().any(|p| p[0] > 16));
+            eprint!("inside {inside} frame {frame} ");
+            let current = errors(&image, &large);
+            check_tiles(&current, previous.as_deref());
+            previous = Some(current);
+        }
+    }
+}
+
+#[test]
+fn the_range_clears_all_three_hundred_emitters_together() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let (mut app, _) = range_view(&gpu, false, true);
+    app.run_ticks(8).unwrap();
+    let active = Picture::take(&mut app, SIZE);
+    let stats = app.world().resource::<VfxStats>();
+    assert_eq!((stats.running, stats.dropped), (300, 0));
+    let mut pool = app.world_mut().resource_mut::<Playback>();
+    let handles: Vec<_> = pool.requests().map(|r| r.0).collect();
+    for h in handles {
+        assert!(pool.cancel(h));
+    }
+    let empty = Picture::take(&mut app, SIZE);
+    assert_eq!(app.world().resource::<TickTime>().tick, 8);
+    let changed = active
+        .pixels
+        .iter()
+        .zip(&empty.pixels)
+        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 4))
+        .count();
+    assert!(changed > 500, "only {changed} pixels changed");
+    let stats = app.world().resource::<VfxStats>();
+    assert_eq!((stats.groups, stats.dispatches, stats.running), (0, 0, 0));
+    assert_eq!(empty, Picture::take(&mut app, SIZE));
+}

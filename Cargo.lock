@@ -289,6 +289,7 @@ dependencies = [
  "astra-engine-client",
  "bytemuck",
  "serde_json",
+ "stats_alloc",
  "vfx-gpu",
  "vfx-model",
  "vfx-plan",

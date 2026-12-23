@@ -302,8 +302,6 @@ fn shade_pixel(in: Vertex) -> vec4f {
     let falloff = max(0., 1. - dot(d, d));
     let t = x / max(in.length_px, 1e-5);
     let z = mix(in.ends.x, in.ends.y, t);
-    let surface = textureLoad(depths, vec2i(in.at.xy), 0);
-    if surface >= z { discard; }
     var kernel = falloff * falloff * falloff;
     // Tiny stationary discs use four neighbouring pixel centres. The weights
     // sum to one at every subpixel location. Blend back as the disc grows.
@@ -313,6 +311,8 @@ fn shade_pixel(in: Vertex) -> vec4f {
         kernel = mix(tiny, kernel, smoothstep(1., 1.5, in.radius));
     }
     if kernel <= 0. { discard; }
+    let surface = textureLoad(depths, vec2i(in.at.xy), 0);
+    if surface >= z { discard; }
     let gap = view.near * (1. / max(surface, 1e-12) - 1. / z);
     let depth = view.near / z;
     let fade = smoothstep(0., 0.1, gap) * smoothstep(view.near, view.near * 1.5, depth);

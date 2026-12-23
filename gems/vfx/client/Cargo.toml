@@ -27,6 +27,7 @@ serde_json = "1.0.157"
 ae-gem-atmosphere-client.workspace = true
 
 [dev-dependencies]
+stats_alloc = "0.1.10"
 ae-gem-net.workspace = true
 ae-gem-replication.workspace = true
 ae-gem-clouds-client.workspace = true
