@@ -1,0 +1,93 @@
+---
+title: "ae-gem-physics"
+description: "A gem with rigid bodies: things that fall, roll, collide and push each other, on servers too."
+source: "gems/physics/shared"
+generated: true
+---
+
+# ae-gem-physics
+
+Rigid bodies: things that fall, roll, collide and push each other.
+
+[Rapier](https://rapier.rs) solves the contacts. Everything around it is the engine's own:
+components, places in a world without an edge, and what games ask. No type of Rapier is
+public, so it can be changed for something else.
+
+## Owns
+
+| | |
+|---|---|
+| [`Collider`](collider.md) | A form that others cannot pass. Alone it never moves, like a floor |
+| [`Body`](body.md) | Makes it move: [freely](moves.md#freely), or [by rules](moves.md#byrules) like a lift |
+| [`Velocity`](velocity.md), [`Pushes`](pushes.md) | How a body moves now, and what acts on it |
+| [`Character`](character.md) | Walks like a person, over steps and slopes |
+| [`PartOf`](partof.md) | A collider that belongs to the body of another entity |
+| [`Physics`](physics.md) | Gravity, rays, and who touches whom |
+
+```rust
+use ae_gem_physics::{Body, Collider, PhysicsGem, Shape};
+use astra_engine::prelude::*;
+
+let mut app = App::new();
+app.add_gem(PhysicsGem);
+let floor = Shape::Box(Vec3::new(20.0, 1.0, 20.0));
+app.world_mut().spawn((Collider::new(floor), Transform::at(Vec3::Y * -0.5)));
+let ball = (Body::default(), Collider::new(Shape::Ball(0.5)));
+let ball = app.world_mut().spawn((ball, Transform::at(Vec3::Y * 5.0))).id();
+app.run_ticks(60).unwrap();
+let place = app.world().get::<Transform>(ball).unwrap().translation;
+assert!((place.y - 0.5).abs() < 0.02);
+```
+
+## Time
+
+Everything happens in [`FixedUpdate`](../ae-app/fixedupdate.md), in the set [`Simulate`](simulate.md). A tick is divided into steps
+of at most 1/60 s, so a game with 20 ticks in a second is as stable as one with 60.
+
+## Moving things by hand
+
+Changing the [`Transform`](../ae-world/transform.md) of a free body puts it there at once. One that moves by rules
+goes there within the tick, and takes along what stands on it. A collider without a body can
+be moved too, but pushes nothing on its way.
+
+## Far away
+
+Rapier has numbers that are exact to a millimetre within 8 km. The origin follows the
+bodies that move, in whole sectors, so it does not matter where in the world they are. It
+does matter how far they are from each other: one [`App`](../ae-app/app.md) should not simulate things that
+are more than some 10 km apart.
+
+## Network
+
+Nothing replicates or persists by itself. The server decides, and a game replicates
+[`Transform`](../ae-world/transform.md) and, if clients need it, [`Velocity`](velocity.md). Two machines do not promise the same
+result to the last digit.
+
+## Structs
+
+| Name | What it is |
+|---|---|
+| [`Body`](body.md) | Lets an entity move with everything that is a part of it. |
+| [`Character`](character.md) | Lets an entity walk like a person. |
+| [`Collider`](collider.md) | A form that others cannot pass. |
+| [`Footing`](footing.md) | How a [`Character`](character.md) stands. |
+| [`Hit`](hit.md) | What a ray has met. |
+| [`Layers`](layers.md) | Which colliders meet: both have to be in a layer that the other one looks at. |
+| [`Locks`](locks.md) | Axes of the world along and around which a free body does not move. |
+| [`Look`](look.md) | What a question looks at. |
+| [`PartOf`](partof.md) | Makes the [`Collider`](collider.md) of this entity belong to the [`Body`](body.md) of another one. |
+| [`Physics`](physics.md) | Everything that is simulated in this application. |
+| [`PhysicsGem`](physicsgem.md) | Lets everything with a [`Body`](body.md) or a [`Collider`](collider.md) move and collide. |
+| [`Pushes`](pushes.md) | What acts on a free body in the next tick. |
+| [`Simulate`](simulate.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which bodies move. |
+| [`Touch`](touch.md) | Two colliders that began or stopped to touch in the last tick. |
+| [`Triangles`](triangles.md) | The triangles of a [`Shape::Mesh`](shape.md#mesh). |
+| [`Velocity`](velocity.md) | How a body moves. |
+| [`Walk`](walk.md) | Where a [`Character`](character.md) wants to go. |
+
+## Enums
+
+| Name | What it is |
+|---|---|
+| [`Moves`](moves.md) | What moves a body. |
+| [`Shape`](shape.md) | The form of a [`Collider`](collider.md), around the place of its entity. |

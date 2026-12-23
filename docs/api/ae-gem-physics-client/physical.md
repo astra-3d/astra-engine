@@ -1,0 +1,162 @@
+---
+title: "Physical"
+description: "Physics for Me."
+kind: "trait"
+package: "ae-gem-physics-client"
+source: "gems/physics/client/src/physical.rs"
+generated: true
+---
+
+# Physical
+
+```rust
+use ae_gem_physics_client::Physical;
+```
+
+Physics for [`Me`](../ae-script/me.md). What needs a body does nothing on an object without one.
+
+## What it needs
+
+| Name | What it does |
+|---|---|
+| [`velocity`](#velocity) | How fast it moves, in m/s along the axes of the world. |
+| [`set_velocity`](#set_velocity) | Gives it another speed at once. |
+| [`spin`](#spin) | How fast it turns, in degrees in a second around the axes of the world. |
+| [`set_spin`](#set_spin) | Lets it turn at another speed at once. |
+| [`push`](#push) | Pushes it for a tick, in newtons. |
+| [`kick`](#kick) | Pushes it once, like a hit: a body of 1 kg is 1 m/s faster after 1. |
+| [`go`](#go) | Lets a [`Character`](../ae-gem-physics/character.md) walk, in m/s along the axes of the world. |
+| [`jump`](#jump) | Lets a [`Character`](../ae-gem-physics/character.md) jump this high, in metres, as soon as it stands on something. |
+| [`is_on_ground`](#is_on_ground) | Whether it stands on something that is not too steep. |
+| [`touching`](#touching) | Everything solid that it touches. |
+| [`ray`](#ray) | The first thing on a way from its place, without itself, up to a distance. |
+
+### velocity
+
+```rust
+fn velocity(&self) -> Vec3
+```
+
+How fast it moves, in m/s along the axes of the world.
+
+**Returns** `Vec3`
+
+### set_velocity
+
+```rust
+fn set_velocity(&mut self, velocity: Vec3)
+```
+
+Gives it another speed at once.
+
+**Parameters**
+
+- `velocity`: `Vec3`
+
+### spin
+
+```rust
+fn spin(&self) -> Vec3
+```
+
+How fast it turns, in degrees in a second around the axes of the world.
+
+**Returns** `Vec3`
+
+### set_spin
+
+```rust
+fn set_spin(&mut self, degrees: Vec3)
+```
+
+Lets it turn at another speed at once.
+
+**Parameters**
+
+- `degrees`: `Vec3`
+
+### push
+
+```rust
+fn push(&mut self, force: Vec3)
+```
+
+Pushes it for a tick, in newtons. Do it in every
+`fixed_update` for something that goes on, like an engine.
+
+**Parameters**
+
+- `force`: `Vec3`
+
+### kick
+
+```rust
+fn kick(&mut self, impulse: Vec3)
+```
+
+Pushes it once, like a hit: a body of 1 kg is 1 m/s faster after 1.
+
+**Parameters**
+
+- `impulse`: `Vec3`
+
+### go
+
+```rust
+fn go(&mut self, velocity: Vec3)
+```
+
+Lets a [`Character`](../ae-gem-physics/character.md) walk, in m/s along the axes of the world. It goes
+on until it is told something else, so tell it to stop too.
+
+**Parameters**
+
+- `velocity`: `Vec3`
+
+### jump
+
+```rust
+fn jump(&mut self, height: f32)
+```
+
+Lets a [`Character`](../ae-gem-physics/character.md) jump this high, in metres, as soon as it stands on
+something.
+
+**Parameters**
+
+- `height`: `f32`
+
+### is_on_ground
+
+```rust
+fn is_on_ground(&self) -> bool
+```
+
+Whether it stands on something that is not too steep.
+
+**Returns** `bool`
+
+### touching
+
+```rust
+fn touching(&self) -> Vec<Entity>
+```
+
+Everything solid that it touches.
+
+**Returns** `Vec<Entity>`
+
+### ray
+
+```rust
+fn ray(&self, way: Vec3, reach: f32) -> Option<Hit>
+```
+
+The first thing on a way from its place, without itself, up to a distance.
+
+**Parameters**
+
+- `way`: `Vec3`
+- `reach`: `f32`
+
+**Returns** [`Option<Hit>`](../ae-gem-physics/hit.md)

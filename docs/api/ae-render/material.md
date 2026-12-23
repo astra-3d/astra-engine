@@ -1,0 +1,52 @@
+---
+title: "Material"
+description: "How a surface looks."
+kind: "struct"
+package: "ae-render"
+source: "crates/ae-render/src/scene/mod.rs"
+generated: true
+---
+
+# Material
+
+```rust
+use astra_engine_client::prelude::*;
+```
+
+How a surface looks.
+
+## Fields
+
+### base_color
+
+`[f32; 4]`
+
+Linear red, green, blue and opacity. Opacity has no effect yet.
+
+### base_color_texture
+
+[`Option<TextureId>`](textureid.md)
+
+Multiplied with the base colour.
+
+### roughness
+
+`f32`
+
+From 0 for a mirror to 1 for a dull surface.
+
+### metallic
+
+`f32`
+
+1 for bare metal, 0 for everything else.
+
+### roughness_metallic_texture
+
+[`Option<TextureId>`](textureid.md)
+
+Its green is multiplied with the roughness and its blue with the metal, as in glTF.
+
+## Traits
+
+`Clone`, `Copy`, `Debug`, `Default`, `PartialEq`

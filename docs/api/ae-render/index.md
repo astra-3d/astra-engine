@@ -1,0 +1,209 @@
+---
+title: "ae-render"
+description: "The renderer of Astra Engine: GPU device, render graph and scene."
+source: "crates/ae-render"
+generated: true
+---
+
+# ae-render
+
+In games it is `astra_engine_client::render`.
+
+The renderer.
+
+## Owns
+
+The GPU device, the render graph, the scene of meshes that the GPU culls and draws, and the
+light of the sun and of lamps.
+
+## Does not own
+
+Windows, which are `ae-platform`'s, and effects such as water or fog, which are gems
+that add passes to the graph.
+
+## Structs
+
+| Name | What it is |
+|---|---|
+| [`Camera`](camera.md) | Takes the picture, from the place of its [`Transform`](../ae-world/transform.md) along its negative z axis. |
+| [`Frame`](frame.md) | A picture to draw into, to be handed back with [`Frame::present`](frame.md#present). |
+| [`Gpu`](gpu.md) | The GPU instance, adapter, device and queue. |
+| [`Hit`](hit.md) | An entity that a ray meets. |
+| [`Image`](image.md) | A picture for a surface, row by row from the top. |
+| [`InstanceId`](instanceid.md) | An instance of a [`Scene`](scene.md). |
+| [`LocalLights`](locallights.md) | The lamps of a frame on the GPU, for passes that shade something. |
+| [`Look`](look.md) | How the light of the scene becomes a picture. |
+| [`Material`](material.md) | How a surface looks. |
+| [`MaterialId`](materialid.md) | A material of a [`Scene`](scene.md). |
+| [`Mesh`](mesh.md) | A shape made of triangles. |
+| [`MeshId`](meshid.md) | A mesh of a [`Scene`](scene.md). |
+| [`MeshInstance`](meshinstance.md) | Draws a mesh at the entity's [`Transform`](../ae-world/transform.md). |
+| [`Model`](model.md) | A shape with its materials and textures, not yet part of a [`Scene`](scene.md). |
+| [`Pass`](pass.md) | A step of a frame. |
+| [`PassContext`](passcontext.md) | What a running pass has at hand. |
+| [`Picker`](picker.md) | Finds what is under the pointer, in the places where the last frame showed it. |
+| [`Picture`](picture.md) | A finished picture, four bytes per pixel, row by row from the top left. |
+| [`PointLight`](pointlight.md) | A lamp that shines to all sides from the place of its [`Transform`](../ae-world/transform.md). |
+| [`Primitive`](primitive.md) | The part of a mesh that has one material. |
+| [`Rays`](rays.md) | The directions in which the pixels of a picture look, for passes that cover the screen. |
+| [`RenderGraph`](rendergraph.md) | The passes of a frame. |
+| [`RenderStartup`](renderstartup.md) | Runs once, when [`Gpu`](gpu.md) and [`RenderGraph`](rendergraph.md) have just been created and before the first frame is drawn. |
+| [`Scene`](scene.md) | Everything there is to draw. |
+| [`SceneBuffers`](scenebuffers.md) | The GPU's copy of a [`Scene`](scene.md), and the lists that culling writes. |
+| [`SceneGem`](scenegem.md) | Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity with a [`Camera`](camera.md), in the light of the [`Sun`](sun.md) and of all entities with a [`PointLight`](pointlight.md) or a [`SpotLight`](spotlight.md). |
+| [`SceneStartup`](scenestartup.md) | The part of [`RenderStartup`](renderstartup.md) that adds the passes and the depth texture of the scene. |
+| [`ShadeArea`](shadearea.md) | The part of the world that a [`SunShade`](sunshade.md) is for. |
+| [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
+| [`Smooth`](smooth.md) | Draws an entity between its places in the last two ticks, so that what moves 20 times a second looks smooth at any frame rate. |
+| [`SpotLight`](spotlight.md) | A lamp that shines in a cone, along the negative z axis of its [`Transform`](../ae-world/transform.md), as a camera looks. |
+| [`Sun`](sun.md) | The light of the sun and the sky. |
+| [`SunShade`](sunshade.md) | How much sunlight gets to places under something that floats. |
+| [`TargetId`](targetid.md) | A texture as the graph sees it, before one is created. |
+| [`TextureDescription`](texturedescription.md) | A texture that lives for one frame, at the size of the screen. |
+| [`TextureId`](textureid.md) | A texture of a [`Scene`](scene.md). |
+| [`Vertex`](vertex.md) | A corner of a triangle. |
+| [`View`](view.md) | What a camera sees. |
+| [`Wgsl`](wgsl.md) | A piece of WGSL. |
+| [`WindowSurface`](windowsurface.md) | The chain of pictures that a window shows. |
+
+## Enums
+
+| Name | What it is |
+|---|---|
+| [`Edges`](edges.md) | How the stairs of edges are smoothed. |
+| [`GpuError`](gpuerror.md) | Why there is no GPU to draw with. |
+| [`GraphError`](grapherror.md) | Why the passes cannot be put in order. |
+| [`ImageError`](imageerror.md) | Why an image was refused. |
+| [`ImageKind`](imagekind.md) | What the numbers in an image mean. |
+| [`MeshError`](mesherror.md) | Why a mesh was refused. |
+| [`ModelError`](modelerror.md) | Why a model could not be used. |
+| [`RenderSet`](renderset.md) | The stages of [`Render`](../ae-app/render.md). |
+| [`Tone`](tone.md) | What happens to light that is too bright for a screen. |
+
+## Macros
+
+### wgsl
+
+Includes a WGSL file as a [`Wgsl`](wgsl.md). The path is relative to the Rust file.
+
+```rust
+/// How grass bends in the wind.
+pub const WIND: Wgsl = wgsl!("wind.wgsl");
+
+let module = gpu.shader("grass", &[SCENE_WGSL, WIND, wgsl!("grass.wgsl")]);
+```
+
+## Functions
+
+### configure
+
+```rust
+fn configure(app: &mut App)
+```
+
+Sets up the render schedules of an application. The gem that provides the screen does
+this once.
+
+**Parameters**
+
+- `app`: [`&mut App`](../ae-app/app.md)
+
+## Constants
+
+### COLOR_FORMAT
+
+```rust
+const COLOR_FORMAT: TextureFormat = wgpu::TextureFormat::Rgba16Float;
+```
+
+The format of the [`COLOR_TEXTURE`](index.md#color_texture). Light can be much brighter than 1 in it.
+
+### COLOR_TEXTURE
+
+```rust
+const COLOR_TEXTURE: &str = "color";
+```
+
+The name of the texture with the light of the scene, before exposure and tone mapping. The
+opaque pass clears it, and alpha is 0 where nothing is drawn. Everything that belongs to
+the scene is drawn into it, and not to the screen.
+
+### CULL_PASS
+
+```rust
+const CULL_PASS: &str = "cull";
+```
+
+The name of the pass before all others that draw, in which the GPU finds what is visible.
+It also chooses the [`LocalLights`](locallights.md).
+
+### DEPTH_TEXTURE
+
+```rust
+const DEPTH_TEXTURE: &str = "depth";
+```
+
+The name of the depth texture. It holds 1 close by and 0 at infinity, and the opaque
+pass clears it. A pass that draws more solid surfaces runs after that one and loads it.
+
+### LIGHT_WGSL
+
+```rust
+const LIGHT_WGSL: Wgsl = _;
+```
+
+How surfaces look in the light of the sun: the function `reflect_sun`. `reflect_lamp` is the
+same for many lamps.
+
+### LIGHTS_WGSL
+
+```rust
+const LIGHTS_WGSL: Wgsl = _;
+```
+
+Finding the lamps at a place, and how a surface looks in their light: `reflect_lights`,
+`lights_at`, `next_light` and `light_here`. It needs [`LIGHT_WGSL`](index.md#light_wgsl), and
+the group [`LocalLights::GROUP`](locallights.md#group) in the layout of the pipeline.
+
+### NO_LIGHTS_WGSL
+
+```rust
+const NO_LIGHTS_WGSL: Wgsl = _;
+```
+
+The same functions as in [`LIGHTS_WGSL`](index.md#lights_wgsl) for a world without lamps. It has no bindings.
+
+### OPAQUE_PASS
+
+```rust
+const OPAQUE_PASS: &str = "opaque";
+```
+
+The name of the pass that draws solid surfaces.
+
+### SCENE_WGSL
+
+```rust
+const SCENE_WGSL: Wgsl = _;
+```
+
+The structs `View` and `Instance`, and how to place a point of an instance, for shaders
+that draw the scene. It needs [`SHADE_WGSL`](index.md#shade_wgsl).
+
+### SHADE_WGSL
+
+```rust
+const SHADE_WGSL: Wgsl = _;
+```
+
+The struct `Shade`, and `sun_reaches`, which reads the map.
+
+### TONE_PASS
+
+```rust
+const TONE_PASS: &str = "tone";
+```
+
+The name of the pass that turns the light of the scene into colours of the screen, and then
+smooths its edges. What belongs to the scene is drawn before it, and what lies over the
+picture after it, so that text stays sharp.

@@ -1,0 +1,210 @@
+---
+title: "Scene"
+description: "Everything there is to draw."
+kind: "resource"
+package: "ae-render"
+source: "crates/ae-render/src/scene/mod.rs"
+generated: true
+---
+
+# Scene
+
+```rust
+use astra_engine_client::prelude::*;
+```
+
+Everything there is to draw.
+
+## Functions
+
+| Name | What it does |
+|---|---|
+| [`add_model`](#add_model) | Adds the shape, the materials and the textures of a model. |
+| [`cast`](#cast) | The first instance that a ray meets, and how far away in metres that is. |
+| [`add_texture`](#add_texture) | Adds a texture. |
+| [`add_material`](#add_material) | Adds a material. |
+| [`set_material`](#set_material) | Changes how everything with this material looks. |
+| [`add_mesh`](#add_mesh) | Adds a mesh. |
+| [`add_instance`](#add_instance) | Places a mesh in the scene. |
+| [`move_instance`](#move_instance) | Moves an instance. |
+| [`remove_instance`](#remove_instance) | Removes an instance. |
+| [`instance_count`](#instance_count) | How many instances there are. |
+| [`draw_count`](#draw_count) | How many draw calls the scene takes: one for each primitive of a mesh, no matter how many instances there are. |
+
+### add_model
+
+```rust
+fn add_model(&mut self, model: Model) -> Result<MeshId, ModelError>
+```
+
+Adds the shape, the materials and the textures of a model.
+
+#### Errors
+
+If the shape cannot be drawn, or there is no room for the textures. Textures and
+materials that were added before the error stay, unused.
+
+**Parameters**
+
+- `model`: [`Model`](model.md)
+
+**Returns** [`Result<MeshId, ModelError>`](meshid.md)
+
+### cast
+
+```rust
+fn cast(&self, from: Position, direction: Vec3, reach: f32) -> Option<(InstanceId, f32)>
+```
+
+The first instance that a ray meets, and how far away in metres that is. Like in the
+picture, triangles are only there from their front.
+
+This looks at every instance, which is meant for a few rays per frame.
+
+**Parameters**
+
+- `from`: [`Position`](../ae-world/position.md)
+- `direction`: `Vec3`
+- `reach`: `f32`
+
+**Returns** [`Option<(InstanceId, f32)>`](instanceid.md)
+
+### add_texture
+
+```rust
+fn add_texture(&mut self, image: Image) -> Result<TextureId, ImageError>
+```
+
+Adds a texture.
+
+#### Errors
+
+Refuses an image of the wrong size, and more images than there is room for.
+
+**Parameters**
+
+- `image`: [`Image`](image.md)
+
+**Returns** [`Result<TextureId, ImageError>`](textureid.md)
+
+### add_material
+
+```rust
+fn add_material(&mut self, material: Material) -> MaterialId
+```
+
+Adds a material.
+
+**Parameters**
+
+- `material`: [`Material`](material.md)
+
+**Returns** [`MaterialId`](materialid.md)
+
+### set_material
+
+```rust
+fn set_material(&mut self, id: MaterialId, material: Material)
+```
+
+Changes how everything with this material looks.
+
+#### Panics
+
+If the material is from another scene.
+
+**Parameters**
+
+- `id`: [`MaterialId`](materialid.md)
+- `material`: [`Material`](material.md)
+
+### add_mesh
+
+```rust
+fn add_mesh(&mut self, mesh: &Mesh) -> Result<MeshId, MeshError>
+```
+
+Adds a mesh.
+
+#### Errors
+
+Refuses a mesh that the GPU could not draw.
+
+**Parameters**
+
+- `mesh`: [`&Mesh`](mesh.md)
+
+**Returns** [`Result<MeshId, MeshError>`](meshid.md)
+
+### add_instance
+
+```rust
+fn add_instance(&mut self, mesh: MeshId, sector: Sector, matrix: Affine3A) -> InstanceId
+```
+
+Places a mesh in the scene. The matrix is relative to the middle of the sector.
+
+Matrices that mirror are not supported yet: such an instance shows its back.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+- `sector`: [`Sector`](../ae-world/sector.md)
+- `matrix`: `Affine3A`
+
+**Returns** [`InstanceId`](instanceid.md)
+
+### move_instance
+
+```rust
+fn move_instance(&mut self, id: InstanceId, sector: Sector, matrix: Affine3A)
+```
+
+Moves an instance. Setting the same place again costs the GPU nothing.
+
+**Parameters**
+
+- `id`: [`InstanceId`](instanceid.md)
+- `sector`: [`Sector`](../ae-world/sector.md)
+- `matrix`: `Affine3A`
+
+### remove_instance
+
+```rust
+fn remove_instance(&mut self, id: InstanceId)
+```
+
+Removes an instance.
+
+#### Panics
+
+If it was removed before.
+
+**Parameters**
+
+- `id`: [`InstanceId`](instanceid.md)
+
+### instance_count
+
+```rust
+fn instance_count(&self) -> usize
+```
+
+How many instances there are.
+
+**Returns** `usize`
+
+### draw_count
+
+```rust
+fn draw_count(&self) -> usize
+```
+
+How many draw calls the scene takes: one for each primitive of a mesh, no matter how
+many instances there are.
+
+**Returns** `usize`
+
+## Traits
+
+`Component`, `Debug`, `Default`, `Resource`
