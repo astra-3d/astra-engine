@@ -33,6 +33,7 @@ mod dry;
 mod foam;
 mod lakes;
 mod select;
+mod shafts;
 mod slopes;
 mod under;
 mod wake;
@@ -82,8 +83,17 @@ pub struct WaterLook {
     pub glow: [f32; 3],
     /// How strong the pattern of light on the ground is. 1 is what the waves make of it.
     pub caustics: f32,
-    /// How strong shafts of light in the water are.
+    /// How strong shafts of light in the water are. 1 is what the waves make of them.
     pub shafts: f32,
+    /// The part of red, green and blue light that a metre of water turns aside. It makes things
+    /// fade into the colour of the water. In clear water one sees about four divided by this and
+    /// [`WaterLook::absorb`] far.
+    pub scatter: [f32; 3],
+    /// How far an eye in the water gets used to there being less light the deeper it is: 0 not
+    /// at all, and with 1 all depths are equally bright.
+    pub adapt: f32,
+    /// How many small things float in the water, up to 1.
+    pub motes: f32,
 }
 
 impl Default for WaterLook {
@@ -95,9 +105,12 @@ impl Default for WaterLook {
             foam_amount: 1.0,
             see_through: true,
             absorb: [0.34, 0.064, 0.046],
-            glow: [0.014, 0.120, 0.185],
+            glow: [0.020, 0.170, 0.235],
             caustics: 1.0,
             shafts: 1.0,
+            scatter: [0.050, 0.055, 0.060],
+            adapt: 0.75,
+            motes: 1.0,
         }
     }
 }

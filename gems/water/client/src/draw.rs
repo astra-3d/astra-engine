@@ -12,13 +12,14 @@ use astra_engine_client::render::{
 };
 
 use crate::bottom::Bottom;
-use crate::caustics::{Caustics, Need};
+use crate::caustics::{Caustics, FROM_ABOVE, FROM_INSIDE, Need};
 use crate::dry::Dry;
 use crate::foam::{self, Foam};
 use crate::lakes::{self, Lakes, MIDDLES, POINTS, around};
 use crate::select::{QUADS, Reach, Square, select};
+use crate::shafts::Shafts;
 use crate::slopes::{self, FINE, RIPPLES, Ripples, ShortSlopes, is_short, part_of_turn};
-use crate::under::{Near, Under, depth_picture};
+use crate::under::{Near, Under, depth_picture, has_shafts};
 use crate::wake::Wakes;
 use crate::{OwnLook, SeaTime, WaterLook};
 
@@ -107,6 +108,8 @@ struct Uniform {
     wake_far: [f32; 2],
     time: f32,
     surf: f32,
+    scatter: [f32; 3],
+    padding: f32,
 }
 
 /// The bytes from one [`Uniform`] to the next in a buffer that has many.
@@ -131,13 +134,16 @@ struct Drawing {
     /// [`Uniform`] for the sea, and then for each lake and river in the picture.
     looks: wgpu::Buffer,
     behind: wgpu::BindGroupLayout,
-    caustics: Caustics,
+    /// For an eye over the water, and for one in it. Only one of them is drawn in a frame.
+    caustics: [Caustics; 2],
+    shafts: Shafts,
     under: Under,
     wakes: Wakes,
     has_wakes: bool,
     has_fine: bool,
     dry: Dry,
-    group: wgpu::BindGroup,
+    /// With one of `caustics` each.
+    groups: [wgpu::BindGroup; 2],
     view: wgpu::Buffer,
     uniform: wgpu::Buffer,
     waves: wgpu::Buffer,
@@ -331,64 +337,69 @@ impl Drawing {
             ..Default::default()
         });
         let wakes = Wakes::new(gpu);
-        let caustics = Caustics::new(gpu, &ripples.view, &sampler);
-        let entries: Vec<_> = (0..)
-            .zip([
-                view.as_entire_binding(),
-                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &looks,
-                    offset: 0,
-                    size: std::num::NonZeroU64::new(size_of::<Uniform>() as u64),
-                }),
-                points.as_entire_binding(),
-                squares.as_entire_binding(),
-            ])
-            .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
-            .chain(shade.entries(4))
-            .chain([
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(&short.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: wgpu::BindingResource::TextureView(&ripples.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: wgpu::BindingResource::TextureView(&threads),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: wgpu::BindingResource::TextureView(&caustics.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 11,
-                    resource: wgpu::BindingResource::TextureView(&wakes.views[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 12,
-                    resource: wgpu::BindingResource::TextureView(&wakes.views[1]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 13,
-                    resource: wgpu::BindingResource::TextureView(&fine.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 14,
-                    resource: waves.as_entire_binding(),
-                },
-            ])
-            .collect();
-        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("water"),
-            layout: &layout,
-            entries: &entries,
-        });
+        let caustics = [FROM_ABOVE, FROM_INSIDE]
+            .map(|detail| Caustics::new(gpu, &ripples.view, &sampler, detail));
+        let shafts = Shafts::new(gpu, &caustics[1].view, &sampler);
+        let entries = |caustics: &Caustics| -> wgpu::BindGroup {
+            let entries: Vec<_> = (0..)
+                .zip([
+                    view.as_entire_binding(),
+                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &looks,
+                        offset: 0,
+                        size: std::num::NonZeroU64::new(size_of::<Uniform>() as u64),
+                    }),
+                    points.as_entire_binding(),
+                    squares.as_entire_binding(),
+                ])
+                .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+                .chain(shade.entries(4))
+                .chain([
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::TextureView(&short.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: wgpu::BindingResource::TextureView(&ripples.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: wgpu::BindingResource::TextureView(&threads),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: wgpu::BindingResource::TextureView(&caustics.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 11,
+                        resource: wgpu::BindingResource::TextureView(&wakes.views[0]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 12,
+                        resource: wgpu::BindingResource::TextureView(&wakes.views[1]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 13,
+                        resource: wgpu::BindingResource::TextureView(&fine.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 14,
+                        resource: waves.as_entire_binding(),
+                    },
+                ])
+                .collect();
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("water"),
+                layout: &layout,
+                entries: &entries,
+            })
+        };
+        let bound = caustics.each_ref().map(entries);
         let behind = behind_layout(gpu);
         let groups = [Some(&air.layout), Some(&layout), Some(&behind)];
         let all = [groups[0], groups[1], groups[2], Some(lights.layout())];
@@ -401,12 +412,13 @@ impl Drawing {
             looks,
             under: Under::new(gpu, [&air.layout, &layout]),
             caustics,
+            shafts,
             wakes,
             has_wakes: false,
             has_fine: false,
             dry: Dry::new(gpu, &groups),
             behind,
-            group,
+            groups: bound,
             view,
             uniform,
             waves,
@@ -498,6 +510,8 @@ impl Drawing {
             wake_far: self.wakes.middles[1].to_array(),
             time: moment.seconds() as f32,
             surf: surf(waves),
+            scatter: look.scatter.map(|part| part.max(0.0)),
+            padding: 0.0,
             short_rough: short_rough.to_array(),
             corner: [position.local.x, position.local.z],
             long_count: long.count() as u32,
@@ -527,6 +541,7 @@ impl Drawing {
                 absorb: look.absorb.map(|part| part.clamp(1e-3, 100.0)),
                 caustics: look.caustics,
                 shafts: look.shafts,
+                scatter: look.scatter.map(|part| part.max(0.0)),
                 glow: look.glow,
                 deep: look.deep,
                 crest: look.crest,
@@ -580,7 +595,8 @@ impl Drawing {
         drop(pass);
         let look = world.resource::<WaterLook>();
         let has_caustics = look.see_through && look.caustics > 0.0;
-        let is_wet = near_of(world, &view, &self.lakes).0.wet;
+        let (near, place) = near_of(world, &view, &self.lakes);
+        let is_wet = near.wet;
         let need = if is_wet || has_caustics && !self.lakes.shown.is_empty() {
             Need::Yes
         } else if has_caustics {
@@ -592,7 +608,13 @@ impl Drawing {
         } else {
             Need::No
         };
-        self.caustics.run(cx.gpu, cx.encoder, wind, need);
+        self.caustics[usize::from(is_wet)].run(cx.gpu, cx.encoder, wind, need);
+        let sun = world.resource::<Sun>().direction.normalize_or(Vec3::Y);
+        let look = self.look_of(world, place);
+        if is_wet && has_shafts(&look, sun) {
+            let there = (&look, sun, near.line.rest);
+            self.shafts.run(cx.gpu, cx.encoder, &view, there);
+        }
     }
 
     fn run(
@@ -641,7 +663,8 @@ impl Drawing {
         });
         pass.set_bind_group(2, &behind, &[]);
         pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
-        pass.set_bind_group(1, &self.group, &[0]);
+        let group = &self.groups[usize::from(near.wet)];
+        pass.set_bind_group(1, group, &[0]);
         self.dry.draw(&mut pass);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         pass.set_vertex_buffer(0, self.numbers.slice(..));
@@ -662,7 +685,7 @@ impl Drawing {
         for (pipelines, is_river) in [(lakes, false), (rivers, true)] {
             let [above, below] = &pipelines[usize::from(has_lamps)];
             let set = |pass: &mut wgpu::RenderPass<'_>, i: usize| {
-                pass.set_bind_group(1, &self.group, &[((i + 1) * LOOK) as u32]);
+                pass.set_bind_group(1, group, &[((i + 1) * LOOK) as u32]);
             };
             pass.set_pipeline(above);
             self.lakes.draw(&mut pass, is_river, set);
@@ -702,8 +725,19 @@ impl Drawing {
             ..Default::default()
         });
         pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
-        pass.set_bind_group(1, &self.group, &[(place * LOOK) as u32]);
-        self.under.draw(cx.gpu, &mut pass, depth, &near.line);
+        pass.set_bind_group(1, &self.groups[1], &[(place * LOOK) as u32]);
+        let look = self.look_of(world, place);
+        let line = near.line.lit(&look, world.resource::<Sun>());
+        let pictures = (depth, &self.shafts);
+        self.under
+            .draw(cx.gpu, &mut pass, pictures, &line, look.motes);
+    }
+
+    /// The look of the water with this place among the uniforms.
+    fn look_of(&self, world: &World, place: usize) -> WaterLook {
+        let body = place.checked_sub(1).and_then(|i| self.lakes.shown.get(i));
+        let own = body.and_then(|shown| world.get::<OwnLook>(shown.name));
+        own.map_or(*world.resource::<WaterLook>(), |own| own.0)
     }
 }
 
@@ -728,7 +762,7 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
             },
             count: None,
         })
-        .chain(SunShade::layout(4, ShaderStages::FRAGMENT))
+        .chain(SunShade::layout(4, ShaderStages::VERTEX_FRAGMENT))
         // Pictures and a sampler of the same types.
         .chain(SunShade::layout(6, ShaderStages::VERTEX_FRAGMENT))
         .chain(
@@ -823,9 +857,12 @@ fn pipeline(
             SHALLOW,
             wgsl!("layout.wgsl"),
             wgsl!("common.wgsl"),
+            wgsl!("layers.wgsl"),
             wgsl!("through.wgsl"),
+            wgsl!("deep.wgsl"),
             wgsl!("behind.wgsl"),
             wgsl!("water.wgsl"),
+            wgsl!("below.wgsl"),
             wgsl!("moved.wgsl"),
             wgsl!("lakes.wgsl"),
         ],
