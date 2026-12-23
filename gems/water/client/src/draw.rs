@@ -11,10 +11,12 @@ use astra_engine_client::render::{
 };
 
 use crate::caustics::Caustics;
+use crate::dry::Dry;
 use crate::foam::{self, Foam};
 use crate::select::{QUADS, Reach, Square, select};
 use crate::slopes::{self, Ripples, ShortSlopes, is_short, part_of_turn};
 use crate::under::{Near, Under, depth_picture};
+use crate::wake::Wakes;
 use crate::{SeaTime, WaterLook};
 
 /// The name of the pass that draws water. It comes after the land and before the sky, so that
@@ -62,7 +64,10 @@ struct Uniform {
     glow: [f32; 3],
     pixels_y: f32,
     square_count: u32,
-    padding: [u32; 3],
+    wakes: u32,
+    wake_near: [f32; 2],
+    wake_far: [f32; 2],
+    padding: [f32; 2],
 }
 
 #[repr(C)]
@@ -82,6 +87,9 @@ struct Drawing {
     behind: wgpu::BindGroupLayout,
     caustics: Caustics,
     under: Under,
+    wakes: Wakes,
+    has_wakes: bool,
+    dry: Dry,
     group: wgpu::BindGroup,
     view: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -247,6 +255,7 @@ impl Drawing {
             anisotropy_clamp: 8,
             ..Default::default()
         });
+        let wakes = Wakes::new(gpu);
         let caustics = Caustics::new(gpu, &ripples.view, &sampler);
         let entries: Vec<_> = (0..)
             .zip([&view, &uniform, &points, &squares])
@@ -276,6 +285,14 @@ impl Drawing {
                     binding: 10,
                     resource: wgpu::BindingResource::TextureView(&caustics.view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: wgpu::BindingResource::TextureView(&wakes.views[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: wgpu::BindingResource::TextureView(&wakes.views[1]),
+                },
             ])
             .collect();
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -292,6 +309,9 @@ impl Drawing {
             from_below: pipeline(gpu, &groups, ("from_below", wgpu::Face::Front)),
             under: Under::new(gpu, [&air.layout, &layout]),
             caustics,
+            wakes,
+            has_wakes: false,
+            dry: Dry::new(gpu, &groups),
             behind,
             group,
             view,
@@ -376,7 +396,10 @@ impl Drawing {
             glow: look.glow,
             pixels_y: size[1] as f32,
             square_count: self.list.len() as u32,
-            padding: [0; 3],
+            wakes: u32::from(self.has_wakes),
+            wake_near: self.wakes.middles[0].to_array(),
+            wake_far: self.wakes.middles[1].to_array(),
+            padding: [0.0; 2],
             short_rough: short_rough.to_array(),
             corner: [position.local.x, position.local.z],
             long_count: long.count() as u32,
@@ -402,7 +425,12 @@ impl Drawing {
         let Some(view) = View::of_frame(world, cx.size) else {
             return;
         };
+        self.has_wakes = self.wakes.prepare(world, view.position());
         self.prepare(world, cx.gpu, &view, cx.size);
+        self.dry.prepare(world, cx.gpu, view.position());
+        if self.has_wakes {
+            self.wakes.run(cx.gpu, cx.encoder);
+        }
         let wind = Vec2::from(world.resource::<Sea>().wind);
         let wind = wind.try_normalize().unwrap_or(Vec2::X);
         let moment = Moment::after(world.resource::<SeaTime>().0);
@@ -471,8 +499,9 @@ impl Drawing {
         pass.set_bind_group(2, &behind, &[]);
         pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
         pass.set_bind_group(1, &self.group, &[]);
-        pass.set_vertex_buffer(0, self.numbers.slice(..));
+        self.dry.draw(&mut pass);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        pass.set_vertex_buffer(0, self.numbers.slice(..));
         let count = self.list.len() as u32;
         pass.set_pipeline(&self.pipeline);
         pass.draw_indexed(0..self.index_count, 0, 0..count);
@@ -541,7 +570,10 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
         .chain(SunShade::layout(4, ShaderStages::FRAGMENT))
         // Pictures and a sampler of the same types.
         .chain(SunShade::layout(6, ShaderStages::VERTEX_FRAGMENT))
-        .chain([8, 9, 10].map(|first| SunShade::layout(first, ShaderStages::VERTEX_FRAGMENT)[0]))
+        .chain(
+            [8, 9, 10, 11, 12]
+                .map(|first| SunShade::layout(first, ShaderStages::VERTEX_FRAGMENT)[0]),
+        )
         .collect();
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

@@ -28,10 +28,12 @@
 
 mod caustics;
 mod draw;
+mod dry;
 mod foam;
 mod select;
 mod slopes;
 mod under;
+mod wake;
 
 pub use ae_gem_water::*;
 use astra_engine_client::prelude::*;
@@ -39,6 +41,7 @@ use astra_engine_client::render::RenderSet;
 
 use ae_gem_atmosphere_client::{AirStartup, AtmosphereGem};
 pub use draw::{UNDER_PASS, WATER_PASS};
+pub use wake::{KeepsWaterOut, Trail, Wake};
 
 /// Draws the [`Sea`] of the [`WaterGem`].
 #[derive(Clone, Copy, Debug, Default)]
@@ -104,7 +107,10 @@ impl Gem for WaterViewGem {
         app.init_resource::<SeaTime>()
             .init_resource::<WaterLook>()
             .add_systems(RenderStartup, draw::start.after(AirStartup))
-            .add_systems(Render, go_on.in_set(RenderSet::Prepare));
+            .add_systems(
+                Render,
+                (go_on, wake::remember).chain().in_set(RenderSet::Prepare),
+            );
     }
 }
 

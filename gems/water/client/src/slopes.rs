@@ -90,11 +90,19 @@ fn written() -> wgpu::BindingType {
 }
 
 pub fn layout(gpu: &Gpu, types: &[wgpu::BindingType]) -> wgpu::BindGroupLayout {
+    layout_for(gpu, wgpu::ShaderStages::COMPUTE, types)
+}
+
+pub fn layout_for(
+    gpu: &Gpu,
+    visibility: wgpu::ShaderStages,
+    types: &[wgpu::BindingType],
+) -> wgpu::BindGroupLayout {
     let entries: Vec<_> = (0..)
         .zip(types)
         .map(|(binding, &ty)| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
+            visibility,
             ty,
             count: None,
         })

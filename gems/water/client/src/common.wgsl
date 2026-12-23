@@ -11,3 +11,5 @@
 @group(1) @binding(8) var ripple_slopes: texture_2d<f32>;
 @group(1) @binding(9) var foam_threads: texture_2d<f32>;
 @group(1) @binding(10) var caustic_picture: texture_2d<f32>;
+@group(1) @binding(11) var near_wakes: texture_2d<f32>;
+@group(1) @binding(12) var far_wakes: texture_2d<f32>;

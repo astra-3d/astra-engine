@@ -17,6 +17,25 @@ struct VertexOut {
     @location(4) push: vec4f,
 }
 
+// What ships have left behind at a place: how the water goes up along x and z, foam and
+// bubbles.
+fn wake_at(place: vec2f, ahead: vec2f, across: vec2f, foot: vec2f) -> vec4f {
+    let near = (place - water.wake_near) / 256.0;
+    let far = (place - water.wake_far) / 1024.0;
+    let out = max(abs(near.x), abs(near.y));
+    var found = vec4f(0.0);
+    if out < 0.49 {
+        found = textureSampleGrad(near_wakes, wave_sampler, near + 0.5, ahead * foot.x / 256.0, across * foot.y / 256.0);
+    }
+    let part = smoothstep(0.40, 0.48, out);
+    let end = max(abs(far.x), abs(far.y));
+    if part > 0.0 && end < 0.49 {
+        let more = textureSampleGrad(far_wakes, wave_sampler, far + 0.5, ahead * foot.x / 1024.0, across * foot.y / 1024.0);
+        found = mix(found, more * (1.0 - smoothstep(0.40, 0.48, end)), part);
+    }
+    return found;
+}
+
 @vertex
 fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> VertexOut {
     let point = points[square_index * SIDE * SIDE + index];
@@ -85,6 +104,14 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     slope += (water.wind * ripples.x + side * ripples.y) * clear;
     turned += max(ripples.zw - ripples.xy * ripples.xy * clear * clear, vec2f(0.0));
     turned = max(turned, vec2f(LEAST_ROUGH));
+    var stirred = 0.0;
+    var air = 0.0;
+    if water.wakes > 0u {
+        let wake = wake_at(in.place.xz, ahead, across, foot);
+        slope += wake.xy;
+        stirred = saturate(wake.z);
+        air = saturate(wake.w);
+    }
     let rough = turned.x * vec3f(water.wind * water.wind, water.wind.x * water.wind.y)
         + turned.y * vec3f(side * side, side.x * side.y);
     let rough_along = dot(ahead * ahead, rough.xy) + 2.0 * ahead.x * ahead.y * rough.z;
@@ -152,6 +179,9 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let crest = saturate(in.shown.z * water.high) * through * 6.0;
     body += water.crest * sunlight * crest;
 
+    // Bubbles send light back before the water takes much of it.
+    body = mix(body, water.crest * 1.6 * (sunlight * max(sun.y, 0.0) + view.ambient), air * 0.6);
+
     var light = mirror + min(glitter, 200.0) * sunlight + into * body;
 
     // Foam. Waves that are too small to be shown leave a chance that there is some.
@@ -161,7 +191,14 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let hidden_push = sqrt(max(in.push.zw, vec2f(0.0)) + RAGGED * patches.y + SOFT);
     let over = (in.push.xy + ragged - water.foam_limit) / hidden_push;
     // Most of the sea has none, and is done here. The chance starts from 0 there.
-    let chance = max(1.0 / (1.0 + exp(-1.7 * over)) - LEAST_FOAM, vec2f(0.0));
+    var chance = max(1.0 / (1.0 + exp(-1.7 * over)) - LEAST_FOAM, vec2f(0.0));
+    // Water that has just been stirred up is white, and later has holes.
+    chance.x = max(chance.x, stirred * 1.6 - 0.8);
+    chance.y = max(chance.y, stirred);
+    // Things that stick out of the water, and its edge on the ground.
+    if behind.depth < 0.5 {
+        chance.y = max(chance.y, 0.5 * (1.0 - smoothstep(0.05, 0.5, behind.depth)));
+    }
     if max(chance.x, chance.y) > 0.0 {
         let threads = foam_at(on_water / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
         // What is fresh is thick, and what is left behind has holes.

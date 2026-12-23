@@ -43,6 +43,10 @@ struct Water {
     glow: vec3f,
     pixels_y: f32,
     square_count: u32,
+    // Whether there are wakes, and the middles of their two pictures.
+    wakes: u32,
+    wake_near: vec2f,
+    wake_far: vec2f,
 }
 
 // Longest first.
