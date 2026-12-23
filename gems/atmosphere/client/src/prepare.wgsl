@@ -42,6 +42,26 @@ fn sky(@builtin(global_invocation_id) id: vec3u) {
     textureStore(sky_out, id.xy, vec4f(sum.light, 1.0));
 }
 
+// The sky over the ground as a disc, for reflections. The corners repeat the horizon.
+@compute @workgroup_size(8, 8)
+fn low_sky(@builtin(global_invocation_id) id: vec3u) {
+    let at = (vec2f(id.xy) + 0.5) / vec2f(textureDimensions(sky_out)) * 2.0 - 1.0;
+    let out = max(length(at), 1.0);
+    let flat_part = at / out;
+    let square = dot(flat_part, flat_part);
+    let direction = normalize(vec3f(2.0 * flat_part.x, 1.0 - square, 2.0 * flat_part.y));
+    let way = to_top(air.height, direction.y);
+    var sum = Light(vec3f(0.0), vec3f(1.0));
+    var before = 0.0;
+    for (var i = 1; i <= 32; i++) {
+        let share = f32(i) / 32.0;
+        let end = way * share * share;
+        sum = go_on(sum, direction, before, end, 1.0);
+        before = end;
+    }
+    textureStore(sky_out, id.xy, vec4f(sum.light, 1.0));
+}
+
 @compute @workgroup_size(8, 8)
 fn haze(@builtin(global_invocation_id) id: vec3u) {
     let size = textureDimensions(haze_out);

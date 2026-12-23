@@ -3,10 +3,25 @@
 @group(0) @binding(4) var sky_picture: texture_2d<f32>;
 @group(0) @binding(5) var haze_volume: texture_3d<f32>;
 @group(0) @binding(6) var skybox: texture_cube<f32>;
+@group(0) @binding(7) var low_sky_picture: texture_2d<f32>;
 
 // The light of the sky without the sun.
 fn sky_light(direction: vec3f) -> vec3f {
     return textureSampleLevel(sky_picture, smooth_sampler, sky_place(direction), 0.0).rgb;
+}
+
+// The same as it looks from the ground, wherever the camera is, for reflections. `ambient` is
+// the light from everywhere, which is what a closed layer of clouds sends down.
+fn sky_light_below(direction: vec3f, ambient: vec3f) -> vec3f {
+    if air.skybox == 2u {
+        return textureSampleLevel(skybox, smooth_sampler, air.turn * direction, 3.0).rgb * air.skybox_brightness;
+    }
+    // The sky is a disc in this picture, with the horizon as its edge.
+    let at = direction.xz / (1.0 + max(direction.y, 0.0)) * 0.5 + 0.5;
+    let clear = textureSampleLevel(low_sky_picture, smooth_sampler, at, 0.0).rgb;
+    // Such a layer is three times as bright overhead as at the horizon.
+    let closed = ambient * (3.0 + 6.0 * max(direction.y, 0.0)) / 7.0;
+    return mix(clear, closed, air.overcast);
 }
 
 // The haze before something in the picture: its light, and in alpha what gets through.

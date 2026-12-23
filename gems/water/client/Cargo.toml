@@ -1,0 +1,23 @@
+[package]
+name = "ae-gem-water-client"
+description = "Draws the sea of ae-gem-water, with the light of the sun and the sky on it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-gem-atmosphere-client.workspace = true
+ae-gem-water.workspace = true
+astra-engine-client.workspace = true
+bytemuck = { version = "1.25.2", features = ["derive"] }
+
+[dev-dependencies]
+ae-gem-clouds-client.workspace = true
+ae-gem-terrain-client.workspace = true
+tempfile = "3.27.0"

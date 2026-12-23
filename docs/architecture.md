@@ -435,15 +435,28 @@ What is missing: rain that falls, lightning, and clouds in reflections. What is 
 
 ## Water
 
-`gems/water/shared` has the waves and the height of the water. Nothing draws them yet.
+`gems/water/shared` has the waves and the height of the water; `gems/water/client` draws them.
 
 - **A list of waves.** The sea is a sum of at most 96 waves out of 256 slots, from 1000 m down to 8 m. A slot has a fixed length, direction and speed; the wind only sets its height, from measured spectra (JONSWAP, and Donelan and Banner for directions). So a storm grows without a jump, and a server only has to send `Sea`.
 - **Whole numbers.** A wave fits a whole number of times into 65,536 m and into 3276.8 s. Places and moments are `u32` that wrap around, so the sea is as exact a million kilometres away as in the middle. Sine and cosine are our own, from sums and products, so that shaders can do the same.
 - **Heights.** Water also moves to the side, which makes crests sharp. `Waves::surface` searches for the point that has moved to a place, to within 0.5 mm. The movement is limited so that water never folds over itself.
 - **Time.** `Moment` comes from a clock that all regions share, never from ticks, which each region counts for itself.
-- **Short waves** are left to the drawing. At 10 m/s, waves below 8 m have 0.6% of the energy of the height, but 72% of the slopes, which are what light shows.
+- **In a sector.** Waves of 8 to 64 m repeat in every sector of 1,024 m, so that one picture can hold the slopes of all of them.
+- **Shorter waves** are left to the drawing. At 10 m/s, waves below 8 m have 0.6% of the energy of the height, but 72% of the slopes, which are what light shows.
 
 `cargo bench -p ae-gem-water --bench ships` asks for 8 places for each of 200 ships. On an M4 on 2026-12-23 that took 0.55 ms at 10 m/s, with a 99th percentile of 0.59 ms, on one thread. A new wind takes about 0.03 ms.
+
+**Drawing.** The pass `waves` computes slopes, and `water` draws after the land and before the sky, so haze and clouds cover it by themselves. It writes depth.
+
+- **Squares.** The sea is cut into squares that stay in their places in the world. Farther ones have fewer points, and points move onto their neighbours before a level changes, as with land. From above, points are closer together. Up to 20 km away the sea is flat like the land, and beyond it goes down to the horizon of the sky.
+- **Light from slopes.** Every pixel adds up few things: slopes of waves over 64 m come from the points of the grid, and those of shorter ones from the picture of a sector, 512 × 512 in size. That is computed in each frame, a row and its mirror image together.
+- **What is smaller than a pixel** fades out of the slopes and goes into the roughness, up to what Cox and Munk measured on real seas. So there are no single bright pixels, without help from earlier frames.
+- **Sun and sky.** The path of the sun is a formula over all slopes that a pixel can have. The sky is read in three directions from a picture that `AIR_WGSL` has for reflections: seen from the ground wherever the camera is, and gray under closed clouds. Single clouds are not in it yet.
+- **Level ground.** Where there is no land, terrain draws a floor at `Scale::empty`. Set that far under the sea before cooking, or both are at the same height.
+
+On an M4 at 1440p on 2026-12-23, frames with sky and clouds took 1.2 to 1.5 ms without the sea and 2.8 to 3.4 ms with it (lower quartile of 80 frames, machine not idle). So the sea costs 1.4 to 1.9 ms, and most with a view straight down. The goal was 1.5 ms.
+
+Tests compare each pixel with the average of 16 finer ones, still and moving. Where both differ are the edges of crests and the horizon, which wait for anti-aliasing. Other tests look for holes from 12 m to 20 km, for the same picture a million kilometres away, and whether something that floats at the height from `Waves::surface` is on the drawn water.
 
 ## Picking
 

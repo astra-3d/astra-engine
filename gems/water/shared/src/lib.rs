@@ -25,7 +25,7 @@ mod sea;
 mod waves;
 
 pub use sea::Sea;
-pub use waves::{ACTIVE, Moment, SLOTS, Surface, Wave, Waves};
+pub use waves::{ACTIVE, Moment, SHORT, SLOTS, Surface, Wave, Waves};
 
 use astra_engine::prelude::*;
 

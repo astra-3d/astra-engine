@@ -21,9 +21,12 @@ use crate::{Atmosphere, Computed, SkyImage, Skybox, SkyboxPlace};
 /// As in `air.wgsl`.
 const SKY_SIZE: [u32; 2] = [192, 108];
 const HAZE_SIZE: [u32; 3] = [32, 32, 32];
+/// The picture for reflections, and how high over the ground it is seen from, in kilometres.
+const LOW_SIZE: u32 = 256;
+const LOW: f32 = 0.001;
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniform {
     air: Air,
     sun: [f32; 3],
@@ -53,8 +56,8 @@ pub struct AirOnGpu {
     pub group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     sampler: wgpu::Sampler,
-    /// Both tables, the sky and the haze.
-    views: [wgpu::TextureView; 4],
+    /// Both tables, the sky, the haze, and the sky as seen from the ground.
+    views: [wgpu::TextureView; 5],
     /// The picture that is on the GPU. One dark pixel if there is no skybox.
     skybox: SkyImage,
 }
@@ -73,8 +76,14 @@ struct Drawing {
     /// The haze that the tables on the GPU are for.
     haze: Mutex<Option<f32>>,
     compute_group: wgpu::BindGroup,
+    /// The same for the sky as seen from the ground.
+    low_uniform: wgpu::Buffer,
+    low_group: wgpu::BindGroup,
+    /// The values that it was computed from. It is only done again when they change.
+    low: Mutex<Option<Uniform>>,
     compute_sky: wgpu::ComputePipeline,
     compute_haze: wgpu::ComputePipeline,
+    compute_low_sky: wgpu::ComputePipeline,
     depth_layout: wgpu::BindGroupLayout,
     show_sky: wgpu::RenderPipeline,
     show_haze: wgpu::RenderPipeline,
@@ -95,10 +104,11 @@ impl AirOnGpu {
 fn air_group(
     gpu: &Gpu,
     layout: &wgpu::BindGroupLayout,
-    (uniform, sampler, views): (&wgpu::Buffer, &wgpu::Sampler, &[wgpu::TextureView; 4]),
+    (uniform, sampler, views): (&wgpu::Buffer, &wgpu::Sampler, &[wgpu::TextureView; 5]),
     skybox: &SkyImage,
 ) -> wgpu::BindGroup {
-    let [through, again, sky, haze] = views.each_ref().map(wgpu::BindingResource::TextureView);
+    let [through, again, sky, haze, low_sky] =
+        views.each_ref().map(wgpu::BindingResource::TextureView);
     let skybox = skybox.upload(gpu);
     group(
         gpu,
@@ -111,6 +121,7 @@ fn air_group(
             sky,
             haze,
             wgpu::BindingResource::TextureView(&skybox),
+            low_sky,
         ],
     )
 }
@@ -185,13 +196,19 @@ impl Drawing {
         let [width, height] = SKY_SIZE;
         let stored = wgpu::TextureUsages::STORAGE_BINDING;
         let sky = texture("sky", [width, height, 1], stored);
+        let low_sky = texture("sky from the ground", [LOW_SIZE, LOW_SIZE, 1], stored);
         let haze_volume = texture("haze", HAZE_SIZE, stored);
-        let [sky, haze_volume] = [sky, haze_volume].map(|t| t.create_view(&Default::default()));
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("air"),
-            size: size_of::<Uniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        // A binding of its own, because a texture cannot be written at two places at once.
+        let unused = texture("unused haze", [1, 1, 2], stored);
+        let [sky, low_sky, haze_volume, unused] =
+            [sky, low_sky, haze_volume, unused].map(|t| t.create_view(&Default::default()));
+        let [uniform, low_uniform] = [(); 2].map(|()| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("air"),
+                size: size_of::<Uniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("air"),
@@ -249,6 +266,7 @@ impl Drawing {
                 texture_binding(wgpu::TextureViewDimension::D2, true),
                 texture_binding(wgpu::TextureViewDimension::D3, true),
                 texture_binding(wgpu::TextureViewDimension::Cube, true),
+                texture_binding(wgpu::TextureViewDimension::D2, true),
             ],
             &[],
         );
@@ -285,7 +303,7 @@ impl Drawing {
                 cache: None,
             })
         };
-        let (compute_sky, compute_haze) = (compute("sky"), compute("haze"));
+        let [compute_sky, compute_haze, compute_low_sky] = ["sky", "haze", "low_sky"].map(compute);
 
         let module = gpu.shader("sky", &[SHADE_WGSL, AIR, READ, wgsl!("show.wgsl")]);
         let layout = pipeline_layout(&[Some(&air_layout), Some(&depth_layout)]);
@@ -338,24 +356,32 @@ impl Drawing {
         let dark = SkyImage::dark();
         let views = [through.clone(), again.clone()].map(|t| t.create_view(&Default::default()));
         let [through_view, again_view] = views;
-        let views = [through_view, again_view, sky, haze_volume];
-        let [through_view, again_view, sky, haze_volume] =
+        let views = [through_view, again_view, sky, haze_volume, low_sky];
+        let [through_view, again_view, sky, haze_volume, low_sky] =
             views.each_ref().map(wgpu::BindingResource::TextureView);
         let [shade_map, shade_sampler] = shade.entries(6).map(|entry| entry.resource);
-        let compute_group = group(
-            gpu,
-            &compute_layout,
-            [
-                uniform.as_entire_binding(),
-                wgpu::BindingResource::Sampler(&sampler),
-                through_view,
-                again_view,
-                sky,
-                haze_volume,
-                shade_map,
-                shade_sampler,
-            ],
+        let compute_group = |uniform: &wgpu::Buffer, sky, haze| {
+            group(
+                gpu,
+                &compute_layout,
+                [
+                    uniform.as_entire_binding(),
+                    wgpu::BindingResource::Sampler(&sampler),
+                    through_view.clone(),
+                    again_view.clone(),
+                    sky,
+                    haze,
+                    shade_map.clone(),
+                    shade_sampler.clone(),
+                ],
+            )
+        };
+        let low_group = compute_group(
+            &low_uniform,
+            low_sky,
+            wgpu::BindingResource::TextureView(&unused),
         );
+        let compute_group = compute_group(&uniform, sky, haze_volume);
         let air = AirOnGpu {
             group: air_group(gpu, &air_layout, (&uniform, &sampler, &views), &dark),
             layout: air_layout,
@@ -370,8 +396,12 @@ impl Drawing {
             again,
             haze: Mutex::new(None),
             compute_group,
+            low_uniform,
+            low_group,
+            low: Mutex::new(None),
             compute_sky,
             compute_haze,
+            compute_low_sky,
             depth_layout,
             show_sky,
             show_haze,
@@ -435,6 +465,24 @@ impl Drawing {
         };
         let bytes = bytemuck::bytes_of(&values);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
+        // Nothing in here changes with the camera.
+        let low = Uniform {
+            height: LOW,
+            near: 0.0,
+            corner: [0.0; 4],
+            across: [0.0; 4],
+            down: [0.0; 4],
+            overcast: 0.0,
+            shade: ShadeUniform::default(),
+            ..values
+        };
+        let mut last = self.low.lock().expect("no panic while held");
+        let is_new = *last != Some(low);
+        if is_new {
+            let bytes = bytemuck::bytes_of(&low);
+            cx.gpu.queue.write_buffer(&self.low_uniform, 0, bytes);
+            *last = Some(low);
+        }
         let timing = cx.compute_timing();
         let mut pass = cx.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("air"),
@@ -444,6 +492,12 @@ impl Drawing {
         pass.set_pipeline(&self.compute_sky);
         let [width, height] = SKY_SIZE.map(|side| side.div_ceil(8));
         pass.dispatch_workgroups(width, height, 1);
+        if is_new {
+            pass.set_pipeline(&self.compute_low_sky);
+            pass.set_bind_group(0, &self.low_group, &[]);
+            pass.dispatch_workgroups(LOW_SIZE / 8, LOW_SIZE / 8, 1);
+            pass.set_bind_group(0, &self.compute_group, &[]);
+        }
         pass.set_pipeline(&self.compute_haze);
         pass.dispatch_workgroups(HAZE_SIZE[0] / 8, HAZE_SIZE[1] / 8, 1);
     }

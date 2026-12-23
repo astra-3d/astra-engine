@@ -4,6 +4,7 @@ use std::f64::consts::{PI, TAU};
 use std::time::Duration;
 
 use astra_engine::prelude::*;
+use astra_engine::world::SECTOR_SIZE;
 
 use crate::Sea;
 use crate::sea::GRAVITY;
@@ -12,6 +13,10 @@ use crate::sea::GRAVITY;
 pub const SLOTS: usize = 256;
 /// The most waves that a sea is made of.
 pub const ACTIVE: usize = 96;
+
+/// Waves up to this many metres long repeat in every sector, so that one picture of a sector
+/// can show them all. Among the longer ones nobody sees that.
+pub const SHORT: f32 = 64.0;
 
 /// The waves repeat after this many metres.
 const REPEAT: f64 = 65_536.0;
@@ -59,6 +64,20 @@ impl Wave {
     pub fn number(&self) -> [f32; 2] {
         self.times
             .map(|times| (f64::from(times) * TAU / REPEAT) as f32)
+    }
+}
+
+impl Wave {
+    /// How far the wave has come at a place that water has at rest, as a part of 2³². At 0 it
+    /// is highest there. The height of `position` does not matter.
+    pub fn turn(&self, position: Position, moment: Moment) -> u32 {
+        let x = place(position.sector.x, position.local.x, 0.0);
+        let z = place(position.sector.z, position.local.z, 0.0);
+        (self.times[0] as u32)
+            .wrapping_mul(x)
+            .wrapping_add((self.times[1] as u32).wrapping_mul(z))
+            .wrapping_sub(self.beats.wrapping_mul(moment.0))
+            .wrapping_add(self.start)
     }
 }
 
@@ -306,7 +325,12 @@ fn slots() -> Vec<Wave> {
     let mut towards = [1.0_f64, 0.0];
     (0..SLOTS as u32)
         .map(|i| {
-            let times = towards.map(|part| (part * REPEAT / length).round());
+            let grid = if length > f64::from(SHORT) {
+                1.0
+            } else {
+                REPEAT / f64::from(SECTOR_SIZE)
+            };
+            let times = towards.map(|part| (part * REPEAT / length / grid).round() * grid);
             let exact = REPEAT / (times[0] * times[0] + times[1] * times[1]).sqrt();
             let beats = (GRAVITY / (TAU * exact)).sqrt() * (LOOP as f64 / 1e9);
             let slot = Wave {
@@ -378,7 +402,7 @@ mod tests {
                 hash = (hash ^ u64::from(part)).wrapping_mul(0x0000_0100_0000_01b3);
             }
         }
-        assert_eq!(hash, 3_447_777_606_912_280_678);
+        assert_eq!(hash, 353_312_319_116_068_378);
     }
 
     #[test]

@@ -272,6 +272,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-water-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-atmosphere-client",
+ "ae-gem-clouds-client",
+ "ae-gem-terrain-client",
+ "ae-gem-water",
+ "astra-engine-client",
+ "bytemuck",
+ "tempfile",
+]
+
+[[package]]
 name = "ae-platform"
 version = "0.0.0"
 dependencies = [

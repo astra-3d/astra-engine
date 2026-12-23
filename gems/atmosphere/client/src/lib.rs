@@ -38,6 +38,7 @@ pub use skybox::{SkyImage, SkyImageError, Skybox, SkyboxPlace};
 /// The shader parts for reading [`AirOnGpu`], which is bind group 0.
 ///
 /// They have `air`, with the camera and the sun, `sky_light` for the light from a direction,
+/// `sky_light_below` for the same as seen from the ground and under clouds, for reflections,
 /// `sun_at` for the colour of the sun at a height, and `haze_before` for the haze in front of
 /// something.
 pub const AIR_WGSL: [Wgsl; 3] = [SHADE_WGSL, draw::AIR, draw::READ];

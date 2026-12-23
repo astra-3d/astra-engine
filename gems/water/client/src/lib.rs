@@ -1,0 +1,89 @@
+//! Draws the [`Sea`], with the light of the sun and the sky on it.
+//!
+//! ```no_run
+//! use ae_gem_atmosphere_client::AtmosphereGem;
+//! use ae_gem_water_client::{Sea, WaterGem, WaterViewGem};
+//! use astra_engine_client::prelude::*;
+//!
+//! fn storm(mut sea: ResMut<Sea>) {
+//!     sea.wind = [20.0, 9.0];
+//! }
+//!
+//! App::new()
+//!     .add_gem(ClientGem::default())
+//!     .add_gem(AtmosphereGem)
+//!     .add_gem(WaterGem)
+//!     .add_gem(WaterViewGem)
+//!     .add_systems(Startup, storm)
+//!     .run();
+//! ```
+//!
+//! Waves that are too small for a pixel become roughness, and nothing depends on earlier
+//! frames. So water that is far away gets calm and does not glitter in single pixels.
+//!
+//! # Network
+//!
+//! Nothing here replicates or persists. For the same waves everywhere, a client sets
+//! [`SeaTime`] to the time of the server, and [`Sea`] to its sea.
+
+mod draw;
+mod select;
+mod slopes;
+
+pub use ae_gem_water::*;
+use astra_engine_client::prelude::*;
+use astra_engine_client::render::RenderSet;
+
+use ae_gem_atmosphere_client::{AirStartup, AtmosphereGem};
+pub use draw::WATER_PASS;
+
+/// Draws the [`Sea`] of the [`WaterGem`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WaterViewGem;
+
+/// How long the waves have run. The gem lets it go on with every frame.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeaTime(pub std::time::Duration);
+
+/// The light that comes out of the water.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct WaterLook {
+    /// The part of the light that deep water sends back up. Clear oceans are blue, and coasts
+    /// with algae are green.
+    pub deep: [f32; 3],
+    /// The light that comes through crests when the sun is behind them.
+    pub crest: [f32; 3],
+}
+
+impl Default for WaterLook {
+    fn default() -> Self {
+        Self {
+            deep: [0.003, 0.018, 0.032],
+            crest: [0.010, 0.090, 0.080],
+        }
+    }
+}
+
+impl Gem for WaterViewGem {
+    fn info(&self) -> GemInfo {
+        gem_info!()
+    }
+
+    fn requires(&self, needs: &mut Requirements) {
+        needs.gem::<WaterGem>();
+        needs.gem::<AtmosphereGem>();
+    }
+
+    fn build(&self, app: &mut App) {
+        app.init_resource::<SeaTime>()
+            .init_resource::<WaterLook>()
+            .add_systems(RenderStartup, draw::start.after(AirStartup))
+            .add_systems(Render, go_on.in_set(RenderSet::Prepare));
+    }
+}
+
+fn go_on(time: Res<FrameTime>, mut sea: ResMut<SeaTime>) {
+    if !time.delta.is_zero() {
+        sea.0 += time.delta;
+    }
+}
