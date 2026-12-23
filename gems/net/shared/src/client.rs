@@ -53,6 +53,9 @@ pub enum ClientEvent {
     Datagram(Bytes),
 }
 
+/// How long to wait for the reason after the server has ended the stream.
+const REASON: Duration = Duration::from_millis(250);
+
 const GREETING: Duration = Duration::from_secs(10);
 const WAITING: usize = 1024;
 
@@ -301,10 +304,19 @@ async fn run(
             let _ = events.try_send(ClientEvent::Datagram(datagram));
         }
     };
-    tokio::select! {
+    let ended = tokio::select! {
         ended = receive_messages => ended,
         ended = receive_datagrams => ended,
         ended = send_messages(send, messages) => ended,
         () = send_datagrams(&connection, datagrams) => Ok(()),
+    };
+    // When the server closes, its stream may end just before the reason arrives.
+    let is_stream = |error: &Error| {
+        let inner = error.get_ref();
+        inner.is_some_and(|inner| inner.is::<quinn::ReadExactError>())
+    };
+    if ended.as_ref().is_err_and(is_stream) {
+        let _ = timeout(REASON, connection.closed()).await;
     }
+    ended
 }
