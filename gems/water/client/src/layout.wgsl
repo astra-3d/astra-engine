@@ -118,7 +118,9 @@ fn hidden(cosine: f32, variance: f32) -> f32 {
 
 // How long and wide a pixel is on the water, in metres. `facing` is the cosine to its normal.
 fn footprint(away: f32, facing: f32) -> vec2f {
-    let wide = away * water.pixel;
+    // Textures blur a little more than the average of a pixel. With less than this, waves far
+    // away begin to flicker.
+    let wide = away * water.pixel * 0.75;
     return vec2f(wide / max(facing, 0.02), wide);
 }
 
