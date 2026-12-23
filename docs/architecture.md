@@ -415,15 +415,15 @@ A ray must never run out of steps, or far clouds come and go in flight. With 64 
 | ms | 2560 × 1440 | 1920 × 1080 | 1280 × 720 |
 | --- | --- | --- | --- |
 | Cumulus, `High` | 1.3 | 1.2 | 1.0 |
-| Broken clouds, `High` | 1.6 | 1.4 | 1.3 |
-| Overcast, `High` | 1.7 | 1.5 | 1.4 |
-| Cumulonimbus, `High` | 1.8 | 1.7 | 1.5 |
+| Broken clouds, `High` | 1.7 | 1.6 | 1.4 |
+| Overcast, `High` | 1.6 | 1.5 | 1.3 |
+| Cumulonimbus, `High` | 1.9 | 1.8 | 1.7 |
 | Altocumulus, `High` | 1.0 | 0.8 | 0.5 |
-| Broken clouds, `Low` | 1.1 | 1.0 | 0.5 |
+| Broken clouds, `Low` | 1.2 | 1.0 | 0.6 |
 
-The goal is 1.0 to 1.5 ms. Closed skies at 1440p and storms miss it by up to 0.3 ms. About 0.8 ms of the time at 1440p goes into keeping the picture and laying it over the screen.
+The goal is 1.0 to 1.5 ms. Storms miss it by up to 0.4 ms, and broken and closed skies at 1440p by up to 0.2 ms. About 0.8 ms of the time at 1440p goes into keeping the picture and laying it over the screen.
 
-What made it two to three times as fast: steps twice as long (the detail of textures must not follow the length of a step, or clouds get blurry), and a kept picture of limited size. Steps that are also longer far away make edges grainy. Clouds are about 1 % darker than with short steps.
+What made it two to three times as fast: steps twice as long (the detail of textures must not follow the length of a step, or clouds get blurry), and a kept picture of limited size. Steps that are also longer far away make edges grainy. The first steps in a heap stay short, and what is kept goes only a part of the way to what new rays say: otherwise rays miss thin clouds in some frames, and holes open and close in them. Averages over a whole picture do not show that, so look at the worst small part of it. In storms, small bright clouds near the horizon still show a faint pattern of dots.
 
 Things that were tried and did not help: volumes with one or two channels instead of four were slower by about 0.9 ms or more, half the size of the noise and fewer steps gained nothing certain. The finest noise is what costs most, so it is read only where it decides something.
 

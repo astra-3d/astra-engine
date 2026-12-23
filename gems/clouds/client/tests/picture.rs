@@ -155,6 +155,42 @@ fn a_flight_looks_like_standing_still() {
 }
 
 #[test]
+fn no_holes_open_and_close_in_thin_clouds() {
+    const TILE: u32 = 10;
+    let Some(gpu) = Gpu::for_test() else { return };
+    let still = Clouds {
+        wind: [0.0, 0.0],
+        ..Clouds::CUMULUS
+    };
+    let from = Vec3::Y * 500.0;
+    let mut app = app(&gpu, from, from - Vec3::Z, Some(still));
+    let mut worst = 0.0_f32;
+    for i in 0..6 {
+        let around = Quat::from_rotation_y(f32::from(i as u8) * 1.05);
+        move_camera(&mut app, |place| {
+            place.rotation = around * Quat::from_rotation_x(0.35);
+        });
+        take(&mut app, 40, "holes");
+        let mut last = take(&mut app, 1, "holes");
+        // Nothing moves, so no small part of the picture may change either.
+        for _ in 0..30 {
+            let next = take(&mut app, 1, "holes");
+            for tile in 0..SIZE[0] / TILE * (SIZE[1] / TILE) {
+                let [x, y] = [tile % (SIZE[0] / TILE), tile / (SIZE[0] / TILE)].map(|n| n * TILE);
+                let sum: u32 = (0..TILE * TILE)
+                    .map(|n| [x + n % TILE, y + n / TILE])
+                    .map(|[x, y]| u32::from(last.at(x, y)[0].abs_diff(next.at(x, y)[0])))
+                    .sum();
+                worst = worst.max(sum as f32 / (TILE * TILE) as f32);
+            }
+            last = next;
+        }
+    }
+    println!("holes: {worst}");
+    assert!(worst < 3.5, "{worst}");
+}
+
+#[test]
 fn clouds_behind_a_thing_do_not_shine_through_its_edge() {
     let Some(gpu) = Gpu::for_test() else { return };
     let mut app = app(&gpu, EYE, EYE - Vec3::Z, Some(Clouds::BROKEN));

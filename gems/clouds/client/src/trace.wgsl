@@ -207,13 +207,17 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
         // would see all clouds too late.
         var from_here = start;
         var is_near = false;
+        // Steps are short at first, or rays would miss thin clouds in some frames. A flat layer
+        // has none of those.
+        let first = mix(clouds.rough, 1.0, smoothstep(0.15, 0.4, clouds.kind));
         // What the last step has lost per metre.
         var lost_before = 0.0;
         // Where the search for the edge ends.
         var search = 0.0;
         for (var i = 0u; i < clouds.steps; i++) {
             // The step grows with what is hidden already: what is deep in a cloud hardly counts.
-            let fine = step_at(from_here) * clouds.rough * (1.0 + 3.0 * (1.0 - seen.through));
+            let hidden = 1.0 - seen.through;
+            let fine = step_at(from_here) * mix(first, clouds.rough, saturate(hidden * 3.0)) * (1.0 + 3.0 * hidden);
             if from_here >= end || seen.through < 0.02 {
                 break;
             }

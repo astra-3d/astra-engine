@@ -94,7 +94,10 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
             is_found = there.w >= min(ways.w, ways.z) * 0.9;
         }
         if is_found {
-            let old = clamp(sharp(last, vec2f(size)), mean - spread, mean + spread);
+            // It goes only a part of the way to what the new rays allow. They may all have missed
+            // a thin cloud, and one frame must not make a hole in it.
+            let kept = sharp(last, vec2f(size));
+            let old = mix(kept, clamp(kept, mean - spread, mean + spread), 0.3);
             // The closer a pixel is to its ray, the more the ray says about it.
             let part = select(0.02 + 0.0625 * f32(cell) * exp(-dot(from_ray, from_ray)), 0.12, cell == 1u);
             color = mix(old, color, part);
