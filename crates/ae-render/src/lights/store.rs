@@ -26,6 +26,8 @@ pub struct Ball {
     pub power: f32,
     /// The range of the lamp. The ball around a cone can be smaller.
     pub range: f32,
+    /// How much it is preferred to lamps that matter as much. It never changes for an entity.
+    pub luck: f32,
 }
 
 /// The rest of a lamp.
@@ -101,6 +103,7 @@ impl Shape {
             radius: range,
             power: if is_good { power } else { 0.0 },
             range,
+            luck: 1.0,
         };
         let mut glow = Glow {
             to_lamp: Vec3::ZERO,
@@ -152,8 +155,16 @@ pub struct Lamps {
     pub version: u64,
 }
 
+/// From 0.9 to 10, and so that half of all lamps have less than 1.7.
+fn luck(entity: Entity) -> f32 {
+    let mixed = entity.to_bits().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mixed = (mixed ^ (mixed >> 32)).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+    1.0 / (f32::from((mixed >> 48) as u16) / 65_535.0 + 0.1)
+}
+
 impl Lamps {
-    fn set(&mut self, owner: (Entity, Kind), (ball, glow): (Ball, Glow)) {
+    fn set(&mut self, owner: (Entity, Kind), (mut ball, glow): (Ball, Glow)) {
+        ball.luck = luck(owner.0);
         let slots = &mut self.slots[owner.1 as usize];
         if let Some(&slot) = slots.get(&owner.0) {
             let slot = slot as usize;
@@ -201,22 +212,16 @@ type Changes<L> = Or<(
     Changed<L>,
     Changed<Sector>,
     Changed<Transform>,
+    // In every frame while it moves, as what shows meshes writes to it.
     Changed<Smooth>,
 )>;
 
-type Moving = (
-    Entity,
-    AnyOf<(&'static PointLight, &'static SpotLight)>,
-    Placed,
-);
-
-/// Runs each frame, before the smooth movement of meshes notes that something has come to rest.
+/// Runs each frame.
 pub fn sync(
     time: Res<FrameTime>,
     mut lamps: ResMut<Lamps>,
     points: Query<(Entity, &PointLight, Placed), Changes<PointLight>>,
     spots: Query<(Entity, &SpotLight, Placed), Changes<SpotLight>>,
-    moving: Query<Moving, With<Smooth>>,
 ) {
     let mut gone = std::mem::take(&mut lamps.gone);
     for owner in gone.drain(..) {
@@ -232,17 +237,6 @@ pub fn sync(
     }
     for (entity, light, place) in &spots {
         lamps.set((entity, Kind::Spot), Shape::from(light).at(seen(place)));
-    }
-    for (entity, (point, spot), place) in &moving {
-        if place.2.is_none_or(Smooth::is_settled) {
-            continue;
-        }
-        if let Some(light) = point {
-            lamps.set((entity, Kind::Point), Shape::from(light).at(seen(place)));
-        }
-        if let Some(light) = spot {
-            lamps.set((entity, Kind::Spot), Shape::from(light).at(seen(place)));
-        }
     }
 }
 

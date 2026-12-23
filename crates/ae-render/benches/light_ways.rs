@@ -15,6 +15,12 @@
 //! - **bins**: bits for tiles of the picture, and the first and last lamp for slabs of depth
 //!   (Drobot, 2017).
 //! - **slabs**: bits for tiles, and bits for slabs of depth too.
+//! - **heads**: the same with one more word for each tile and slab, which says which of its
+//!   words are not 0. The lamps are sorted by distance and then by place in the picture, so
+//!   that few are.
+//! - **nested**: as heads, with one loop for words and one in it for bits.
+//! - **ready**: as nested, and what only depends on the surface is calculated once and not for
+//!   each lamp. The engine does this.
 
 use std::time::Instant;
 

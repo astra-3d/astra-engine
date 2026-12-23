@@ -10,7 +10,8 @@
 //! with the lower quartiles of both, in milliseconds.
 //!
 //! "CPU" is the time to bring everything up to date, record the frame and submit it. "GPU" is
-//! that of the pass that draws. "at a pixel" is how many lamps reach it on average.
+//! that of the pass that draws. "at a pixel" is how many lamps reach it on average. GPUs run
+//! slower while they have little to do, so compare with what the same pass takes without lamps.
 //!
 //! `AE_BENCH_PICTURE=folder` saves what it looks like.
 
@@ -220,19 +221,19 @@ fn main() {
     };
     // The numbers are chosen so that about 256 are in view.
     let views = [
-        ("street", street, lamps(1_200, Vec3::ZERO, 330.0, 1.0)),
-        ("hill", hill, lamps(640, Vec3::ZERO, 240.0, 1.0)),
-        ("400 m", above, lamps(360, Vec3::ZERO, 190.0, 1.0)),
+        ("street", street, lamps(1_060, Vec3::ZERO, 310.0, 1.0)),
+        ("hill", hill, lamps(330, Vec3::ZERO, 172.0, 1.0)),
+        ("400 m", above, lamps(276, Vec3::ZERO, 166.0, 1.0)),
         ("20 km", high, lamps(256, Vec3::ZERO, 7_000.0, 30.0)),
         (
-            "street, world of 4,000",
+            "street, more than 512",
             street,
             lamps(4_000, Vec3::ZERO, 600.0, 1.0),
         ),
         (
             "400 m, world of 4,000",
             above,
-            lamps(4_000, Vec3::ZERO, 630.0, 1.0),
+            lamps(4_000, Vec3::ZERO, 970.0, 1.0),
         ),
         (
             "400 m, 4,000 in view",
@@ -246,7 +247,7 @@ fn main() {
         ),
     ];
     println!(
-        "view                       in view   at a pixel    CPU    GPU   worst CPU   sent per frame   (without lamps: CPU, GPU)"
+        "view                       in view   at a pixel    CPU  worst    GPU  worst   sent per frame   (without lamps: CPU, GPU)"
     );
     for (name, view, lamps) in views {
         let mut dark = app(&gpu, view, Lamps { count: 0, ..lamps });
@@ -283,14 +284,16 @@ fn main() {
             Measured::quartile(&mut lit_times.cpu),
             Measured::quartile(&mut lit_times.gpu),
         );
-        let worst = lit_times.cpu.last().expect("there were frames");
+        // They are sorted now.
+        let worst = |times: &[f64]| times.last().copied().unwrap_or(0.0);
         println!(
-            "{name:<26} {:>7} {:>12.1} {:>6.3} {:>6.3} {:>11.3} {:>14} K   ({dark_cpu:.3}, {dark_gpu:.3})",
+            "{name:<26} {:>7} {:>12.1} {:>6.3} {:>6.3} {:>6.3} {:>6.3} {:>14} K   ({dark_cpu:.3}, {dark_gpu:.3})",
             lit.world().resource::<LocalLights>().count(),
             reaching(&mut lit, view),
             cpu - dark_cpu,
+            worst(&lit_times.cpu) - dark_cpu,
             drawn - dark_gpu,
-            worst - dark_cpu,
+            worst(&lit_times.gpu) - dark_gpu,
             sent / 1024,
         );
     }

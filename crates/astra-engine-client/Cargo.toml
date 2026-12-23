@@ -23,6 +23,9 @@ ae-platform.workspace = true
 ae-render.workspace = true
 astra-engine.workspace = true
 
+[dev-dependencies]
+ae-gem-atmosphere-client.workspace = true
+
 [[test]]
 name = "window"
 harness = false

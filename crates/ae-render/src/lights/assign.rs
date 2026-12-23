@@ -45,6 +45,11 @@ const SMALLEST: f32 = 1.0 / 32.0;
 /// it should be.
 const FULLY: f32 = 1.5;
 
+/// Luck decides which lamps are left out if one in the middle of the order counts less than
+/// `ALIKE[0]` times as much as the first one that is left out, and fully from `ALIKE[1]` on. Lamps
+/// on level ground have about 2, and a city seen from far away 1.
+const ALIKE: [f32; 2] = [1.8, 1.2];
+
 /// `Lights` in `lights.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -144,7 +149,7 @@ impl Assignment {
         let pixel = SPREAD * 2.0 * half[1] / size[1].max(1) as f32;
         let spread = pixel * pixel;
         self.look(&lamps.balls, view, spread);
-        let left_out = self.first_left_out();
+        let left_out = self.first_left_out(&lamps.balls);
         self.sort(&axes);
         for seen in &self.seen {
             let ball = &lamps.balls[seen.lamp as usize];
@@ -210,19 +215,38 @@ impl Assignment {
     /// That number changes smoothly when lamps and the camera move, also when lamps change
     /// places in the order. Lamps that matter as little are dark, so nobody sees which of them
     /// are left out.
-    fn first_left_out(&mut self) -> f32 {
+    ///
+    /// If all lamps matter alike, as in a city that is seen from high up, all of them would be
+    /// nearly dark. So the more alike they are, the more the luck of each lamp counts.
+    fn first_left_out(&mut self, balls: &[Ball]) -> f32 {
         let most = LocalLights::MOST;
         if self.seen.len() <= most {
             return 0.0;
         }
+        let limit = self.weight_at(most);
+        let alike = (ALIKE[0] - self.weight_at(most / 2) / limit) / (ALIKE[0] - ALIKE[1]);
+        let alike = alike.clamp(0.0, 1.0);
+        let limit = if alike > 0.0 {
+            for seen in &mut self.seen {
+                seen.weight *= 1.0 + alike * (balls[seen.lamp as usize].luck - 1.0);
+            }
+            self.weight_at(most)
+        } else {
+            limit
+        };
+        self.seen.retain(|seen| seen.weight > limit);
+        limit
+    }
+
+    /// How much the lamp at this place of the order matters.
+    fn weight_at(&mut self, place: usize) -> f32 {
         self.weights.clear();
         self.weights
             .extend(self.seen.iter().map(|seen| seen.weight));
-        let (_, &mut limit, _) = self
+        let (_, &mut weight, _) = self
             .weights
-            .select_nth_unstable_by(most, |a, b| b.total_cmp(a));
-        self.seen.retain(|seen| seen.weight > limit);
-        limit
+            .select_nth_unstable_by(place, |a, b| b.total_cmp(a));
+        weight
     }
 
     fn sort(&mut self, axes: &Axes) {

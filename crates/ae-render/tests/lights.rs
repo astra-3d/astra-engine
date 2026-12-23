@@ -716,28 +716,37 @@ fn too_many_lamps_fade_and_never_jump() {
         let place = Transform::at(dice.within(flat) + Vec3::Y * 5.0);
         app.world_mut().spawn((light, place));
     }
+    let camera = app
+        .world_mut()
+        .spawn((Camera::default(), Transform::IDENTITY))
+        .id();
+    // From high up all lamps matter alike, so luck decides, and at 1,100 m only in part.
     let eye = Vec3::new(-300.0, 80.0, 0.0);
-    let place = Transform::at(eye).looking_at(Vec3::ZERO);
-    let camera = app.world_mut().spawn((Camera::default(), place)).id();
-    // Steps so small that nothing but a jump can change a pixel by much.
-    let mut before: Option<Picture> = None;
-    let mut worst = 0;
-    for step in 0..60 {
-        let mut transform = app.world_mut().get_mut::<Transform>(camera).unwrap();
-        transform.translation = eye + Vec3::new(0.02, 0.0, 0.01) * step as f32;
-        transform.rotation = Quat::from_rotation_y(0.0002 * step as f32) * place.rotation;
-        let picture = Picture::take(&mut app, WIDE);
-        let count = app.world().resource::<LocalLights>().count() as usize;
-        assert!(count > LocalLights::MOST - 20 && count <= LocalLights::MOST);
-        if let Some(before) = &before {
-            let pairs = picture.pixels.iter().zip(&before.pixels);
-            let most = pairs.map(|(a, b)| a[0].abs_diff(b[0])).max().unwrap();
-            worst = worst.max(most);
+    let mut last = None;
+    for from in [Vec3::Y * 2_000.0, Vec3::Y * 1_100.0, eye] {
+        let to = if from == eye { Vec3::ZERO } else { Vec3::NEG_Z };
+        let place = Transform::at(from).looking_at(to);
+        // Steps so small that nothing but a jump can change a pixel by much.
+        let mut before: Option<Picture> = None;
+        let mut worst = 0;
+        for step in 0..60 {
+            let mut transform = app.world_mut().get_mut::<Transform>(camera).unwrap();
+            transform.translation = from + Vec3::new(0.02, 0.02, 0.01) * step as f32;
+            transform.rotation = Quat::from_rotation_y(0.0002 * step as f32) * place.rotation;
+            let picture = Picture::take(&mut app, WIDE);
+            let count = app.world().resource::<LocalLights>().count() as usize;
+            assert!(count > LocalLights::MOST - 20 && count <= LocalLights::MOST);
+            if let Some(before) = &before {
+                let pairs = picture.pixels.iter().zip(&before.pixels);
+                let most = pairs.map(|(a, b)| a[0].abs_diff(b[0])).max().unwrap();
+                worst = worst.max(most);
+            }
+            before = Some(picture);
         }
-        before = Some(picture);
+        println!("the most that a pixel changes in one step: {worst} of 255");
+        assert!(worst <= 5, "{from}: {worst}");
+        last = before;
     }
-    println!("the most that a pixel changes in one step: {worst} of 255");
-    assert!(worst <= 5, "{worst}");
     // Those near the camera are as bright as if the others were not there.
     let mut lamps = app
         .world_mut()
@@ -753,7 +762,7 @@ fn too_many_lamps_fade_and_never_jump() {
     let alone = Picture::take(&mut app, WIDE);
     let count = app.world().resource::<LocalLights>().count() as usize;
     assert!(count > 50 && count < LocalLights::MOST);
-    let crowded = before.unwrap();
+    let crowded = last.unwrap();
     for (x, y) in (0..640).flat_map(|x| (310..360).map(move |y| (x, y))) {
         let (a, b) = (alone.at(x, y), crowded.at(x, y));
         assert!(
@@ -761,6 +770,39 @@ fn too_many_lamps_fade_and_never_jump() {
             "{x} {y}: {a:?} {b:?}"
         );
     }
+}
+
+#[test]
+fn a_city_of_equal_lamps_does_not_go_dark() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    // From so high that all lamps matter alike.
+    let light_of = |count: usize| {
+        let mut app = app(&gpu);
+        let floor = cuboid(&mut app, Vec3::new(9_000.0, 1.0, 9_000.0), DULL);
+        app.world_mut()
+            .spawn((floor, Transform::at(Vec3::Y * -0.5)));
+        let mut dice = Dice(5);
+        for _ in 0..count {
+            let light = PointLight {
+                strength: 200.0,
+                range: 100.0,
+                ..PointLight::default()
+            };
+            let place = dice.within(Vec3::new(1_500.0, 0.0, 800.0)) + Vec3::Y * 20.0;
+            app.world_mut().spawn((light, Transform::at(place)));
+        }
+        let eye = Vec3::Y * 5_000.0;
+        let place = Transform::at(eye).looking_at(Vec3::NEG_Z * 10.0);
+        app.world_mut().spawn((Camera::default(), place));
+        let picture = Picture::take(&mut app, WIDE);
+        let light = picture.pixels.iter().map(|p| decode(p[0]));
+        light.sum::<f32>()
+    };
+    let [dark, full, crowded] = [0, LocalLights::MOST, 4_000].map(light_of);
+    let part = (crowded - dark) / (full - dark);
+    println!("light of 4,000 lamps: {part} of that of as many as there can be");
+    assert!(full > dark * 1.02, "{dark} {full}");
+    assert!(part > 0.6, "{part}");
 }
 
 #[test]

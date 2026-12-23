@@ -88,12 +88,12 @@ fn next_light(walk: ptr<function, LightWalk>) -> u32 {
         if (*walk).words == 0u {
             return NO_LIGHT;
         }
-        let word = firstTrailingBit((*walk).words);
+        let word = countTrailingZeros((*walk).words);
         (*walk).words &= (*walk).words - 1u;
         (*walk).word = word;
         (*walk).bits = local_masks[(*walk).tile + 1u + word] & local_masks[(*walk).slab + 1u + word];
     }
-    let bit = firstTrailingBit((*walk).bits);
+    let bit = countTrailingZeros((*walk).bits);
     (*walk).bits &= (*walk).bits - 1u;
     return (*walk).word * 32u + bit;
 }
@@ -123,7 +123,8 @@ fn light_here(index: u32, place: vec3f) -> LightHere {
     return LightHere(toward, far2 * short, lamp.color * strength, min(sqrt(lamp.radius) * short, 1.0));
 }
 
-// How large a pixel is on a surface.
+// How large a pixel is on a surface. Both sizes are 0 where that is much smaller than the light
+// under a lamp, as for most surfaces that are not far away.
 struct LightGrain {
     // The direction in which it is longest, for a surface that is seen from the side.
     along: vec3f,
@@ -136,11 +137,11 @@ struct LightGrain {
 }
 
 fn light_grain(place: vec3f, normal: vec3f, eye: vec3f, skin: Skin) -> LightGrain {
-    let spread = local_lights.spread * dot(place, place) + 1e-12;
+    let size = local_lights.spread * dot(place, place);
     let along = eye - normal * skin.n_eye;
     let short = inverseSqrt(dot(along, along) + 1e-12);
-    let longer = spread / (skin.n_eye * skin.n_eye + 1e-6) - spread;
-    return LightGrain(along * short, dot(along, eye) * short, spread, longer);
+    let longer = max(size / (skin.n_eye * skin.n_eye + 1e-6) - size - 0.25, 0.0);
+    return LightGrain(along * short, dot(along, eye) * short, max(size - 0.1, 0.0), longer);
 }
 
 // The light of one lamp that a surface sends to the eye.
@@ -158,24 +159,30 @@ fn reflect_light(index: u32, place: vec3f, normal: vec3f, eye: vec3f, skin: Skin
         return vec3f(0.0);
     }
     let end = 1.0 - part * part;
-    let cone = lamp_cone(lamp, way * inverseSqrt(far2));
-    // Raising a lamp by the size of a pixel spreads its light to all sides.
-    let raised = min(sqrt(height * height + grain.spread), height * 10.0);
-    let raised2 = raised * raised;
-    // In the direction in which a pixel is long, the way to the lamp is made shorter. That
-    // stretches the light, up to half the range.
-    let longer = grain.longer / (1.0 + 4.0 * grain.longer * lamp.range);
-    let shorter2 = raised2 / (raised2 + longer);
-    let shorter = sqrt(shorter2);
-    let side = dot(way, grain.along);
-    let near2 = max(far2 - side * side * (1.0 - shorter2), raised2);
-    let short = inverseSqrt(near2);
-    let n_lamp = min(raised * short, 1.0);
-    let to_eye = dot(way, eye) - side * (1.0 - shorter) * grain.along_eye + (raised - height) * skin.n_eye;
+    var near2 = far2;
+    var short = inverseSqrt(far2);
+    var strength = end * end * lamp_cone(lamp, way * short);
+    var raised = height;
+    var to_eye = dot(way, eye);
+    if grain.spread + grain.longer > 0.0 {
+        // Raising a lamp by the size of a pixel spreads its light to all sides.
+        raised = min(sqrt(height * height + grain.spread), height * 10.0);
+        // In the direction in which a pixel is long, the way to the lamp is made shorter. That
+        // stretches the light, up to half the range.
+        let raised2 = raised * raised;
+        let longer = grain.longer / (1.0 + 4.0 * grain.longer * lamp.range);
+        let shorter2 = raised2 / (raised2 + longer);
+        let shorter = sqrt(shorter2);
+        let side = dot(way, grain.along);
+        near2 = max(far2 - side * side * (1.0 - shorter2), raised2);
+        short = inverseSqrt(near2);
+        to_eye += (raised - height) * skin.n_eye - side * (1.0 - shorter) * grain.along_eye;
+        strength *= shorter;
+    }
     // Half the angle of the lamp makes the shine wider.
     let wider = 0.25 * min(lamp.radius * short * short, 1.0);
-    let strength = end * end * cone * shorter / max(near2, lamp.radius);
-    return reflect_lamp(skin, n_lamp, to_eye * short, wider) * lamp.color * strength;
+    strength /= max(near2, lamp.radius);
+    return reflect_lamp(skin, min(raised * short, 1.0), to_eye * short, wider) * lamp.color * strength;
 }
 
 // The light of all lamps that a surface sends to the eye, with the model and the energy of
@@ -190,11 +197,11 @@ fn reflect_lights(place: vec3f, normal: vec3f, eye: vec3f, color: vec3f, roughne
     var sum = vec3f(0.0);
     // Two loops, and not `next_light`, are a little faster.
     while walk.words != 0u {
-        let word = firstTrailingBit(walk.words);
+        let word = countTrailingZeros(walk.words);
         walk.words &= walk.words - 1u;
         var bits = local_masks[walk.tile + 1u + word] & local_masks[walk.slab + 1u + word];
         while bits != 0u {
-            sum += reflect_light(word * 32u + firstTrailingBit(bits), place, normal, eye, skin, grain);
+            sum += reflect_light(word * 32u + countTrailingZeros(bits), place, normal, eye, skin, grain);
             bits &= bits - 1u;
         }
     }

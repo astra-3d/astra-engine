@@ -22,11 +22,6 @@ pub struct Smooth {
 }
 
 impl Smooth {
-    /// Whether it is shown where it is, and stays there until the next tick at least.
-    pub(crate) fn is_settled(&self) -> bool {
-        self.is_settled
-    }
-
     /// Where the entity is seen. `now` is its place, and `fraction` is how much of the time
     /// to the next tick has passed.
     pub fn seen(&self, now: (Sector, Transform), fraction: f32) -> (Sector, Transform) {
