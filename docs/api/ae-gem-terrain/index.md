@@ -16,6 +16,9 @@ ray meets it.
 The land is cut into square pages of 128 × 128 quads. At level 0 a quad is 2 m wide, and
 each level doubles that. The four pages of a level below a page cover the same ground.
 
+With the feature `physics`, `SolidLandGem` lets bodies and characters of `ae-gem-physics` stand
+on it.
+
 ## Network
 
 Nothing here replicates or persists. The files are assets: they are cooked once, and
@@ -32,6 +35,8 @@ servers and clients read the same ones.
 | [`PageId`](pageid.md) | Names a page. |
 | [`Relief`](relief.md) | The heights of the pages that are loaded. |
 | [`Scale`](scale.md) | What the numbers in pages mean. |
+| [`SolidLandGem`](solidlandgem.md) | Makes land solid around everything with a [`Body`](../ae-gem-physics/body.md), for servers and clients. |
+| [`SolidPage`](solidpage.md) | On the entities with the [`Collider`](../ae-gem-physics/collider.md)s of land, so that a game knows what was hit. |
 
 ## Traits
 

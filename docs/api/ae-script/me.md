@@ -48,6 +48,7 @@ Places are in metres from the middle of the world. Very far away, use
 | [`key_pressed`](#key_pressed) | Whether a key was pressed in this frame. |
 | [`button`](#button) | Whether a mouse button is held. |
 | [`find`](#find) | The first object with a name. |
+| [`target`](#target) | The object that was chosen in the editor for a field. |
 | [`spawn`](#spawn) | Puts another one of an object of the scene into the world, with everything inside of it, at a place. |
 | [`destroy`](#destroy) | Takes the object out of the world, with everything inside of it, once the script has done what it does now. |
 | [`get`](#get) | A component of the object. |
@@ -355,6 +356,21 @@ The first object with a name. It looks at all of them, so do it in
 **Parameters**
 
 - `name`: `&str`
+
+**Returns** `Option<Entity>`
+
+### target
+
+```rust
+fn target(&self, target: Target) -> Option<Entity>
+```
+
+The object that was chosen in the editor for a field. Nothing if there is none or it is
+gone.
+
+**Parameters**
+
+- `target`: [`Target`](target.md)
 
 **Returns** `Option<Entity>`
 

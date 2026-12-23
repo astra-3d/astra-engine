@@ -27,12 +27,23 @@ What pulls on free bodies, in m/s². The default is that of the earth, downwards
 
 | Name | What it does |
 |---|---|
+| [`broken`](#broken) | The joints that broke in the last tick, by their entity. |
 | [`touches`](#touches) | Who began and who stopped to touch in the last tick, in this order. |
 | [`touching`](#touching) | Everything solid that touches an entity or a part of its body now, with the way out of it towards the entity. |
 | [`awake`](#awake) | How many free bodies move at the moment. |
 | [`ray`](#ray) | The first collider on the way from a place, up to a distance. |
 | [`ball_ray`](#ball_ray) | The same for a ball that flies along the way. |
 | [`around`](#around) | Everything that a ball around a place touches. |
+
+### broken
+
+```rust
+fn broken(&self) -> &[Entity]
+```
+
+The joints that broke in the last tick, by their entity. They have lost their [`Joint`](joint.md).
+
+**Returns** `&[Entity]`
 
 ### touches
 

@@ -259,3 +259,67 @@ fn a_character_of_a_scene_obeys_its_script() {
     app.run_ticks(5).unwrap();
     assert!(app.world().get::<Character>(entity(&app, hero)).is_none());
 }
+
+#[test]
+fn joints_of_a_scene_hold_and_copies_hold_to_each_other() {
+    script! {
+        /// Opens the gate that was chosen, and says whether it was there.
+        struct Opener { gate: Target = Target::NONE }
+    }
+    impl Script for Opener {
+        fn fixed_update(&mut self, me: &mut Me<'_>) {
+            let gate = me.target(self.gate).unwrap();
+            assert!(me.other(gate).is_held());
+            me.other(gate).run_motor(90.0);
+        }
+    }
+    let mut app = app();
+    app.add_script::<Opener>();
+    let to = |object| Value::Object { object };
+    let kind = |link: &str| part(JOINT).with("link", Value::Text(link.into()));
+    let mut scene = SceneFile::default();
+    let s = &mut scene;
+    let solid = || vec![shape("Box"), part(BODY), part(COLLIDER)];
+    // A post that floats, and a crate that hangs on it through an object inside of the crate.
+    let lamp = add(s, "Lamp", None, [[0.0; 3], ONE], vec![]);
+    let post = vec![part(BODY).with("moves", Value::Text("By scripts".into()))];
+    let post = add(s, "Post", Some(lamp), [[0.0, 5.0, 0.0], ONE], post);
+    let hung = add(s, "Crate", Some(lamp), [[2.0, 5.0, 0.0], ONE], solid());
+    let hook = kind("Rope").with("to", to(post));
+    let hook = add(s, "Hook", Some(hung), [[0.0, 0.5, 0.0], ONE], vec![hook]);
+    // A gate with a motor that stands still at first.
+    let motor = kind("Hinge").with("force", Value::Number(500.0));
+    let gate = [solid(), vec![motor]].concat();
+    let gate = add(s, "Gate", None, [[20.0, 5.0, 0.0], ONE], gate);
+    let opener = part("Opener").with("gate", to(gate));
+    add(s, "Opener", None, [[0.0; 3], ONE], vec![opener]);
+    // Nothing is simulated yet, and the outline goes to the post.
+    show(app.world_mut(), &scene, Path::new(""));
+    let kinds = app.world().resource::<PartKinds>().clone();
+    let lines = kinds.get(JOINT).unwrap();
+    let lines = lines.outline(app.world(), entity(&app, hook));
+    let way = lines.last().unwrap();
+    assert!(
+        way[1].distance(Vec3::new(-2.0, -0.5, 0.0)) < 1e-4,
+        "{way:?}"
+    );
+
+    let far = (Sector::new(4, 0), Transform::at(Vec3::ZERO));
+    let copy = astra_engine_client::scene::spawn(app.world_mut(), lamp, Some(far)).unwrap();
+    app.run_ticks(20).unwrap();
+    let spin = app.world().get::<Velocity>(entity(&app, gate)).unwrap();
+    assert!((spin.angular.y - 90_f32.to_radians()).abs() < 0.05);
+    app.run_ticks(600).unwrap();
+    // As long as the rope and half of the crate, however it swings.
+    let is_held = |at: &Vec3| (2.3..2.7).contains(&at.distance(Vec3::Y * 5.0));
+    // The other post is not the one of the scene, which is 4 km away.
+    let world = app.world_mut();
+    let mut all = world.query::<(&Name, &Sector, &Transform)>();
+    let crates = all.iter(world).filter(|(n, ..)| n.as_str() == "Crate");
+    let crates: Vec<_> = crates.map(|(_, s, t)| (s.x, t.translation)).collect();
+    assert!(
+        crates.len() == 2 && crates.iter().all(|(_, at)| is_held(at)),
+        "{crates:?}"
+    );
+    assert!(world.get_entity(copy).is_ok());
+}

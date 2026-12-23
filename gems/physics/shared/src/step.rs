@@ -82,7 +82,7 @@ fn finite(value: f32, instead: f32) -> f32 {
 }
 
 impl Physics {
-    fn pose(&self, (sector, transform): Place) -> r::Pose {
+    pub(crate) fn pose(&self, (sector, transform): Place) -> r::Pose {
         let local = transform.translation;
         let turn = transform.rotation;
         let turn = if turn.length_squared() > 1e-6 {
@@ -146,6 +146,7 @@ impl Physics {
             self.remove_collider(part, lists);
             lists.rebuild.insert(part);
         }
+        self.unjoin(entry.handle);
         self.world.remove_body(entry.handle);
         lists.weigh.remove(&entity);
     }

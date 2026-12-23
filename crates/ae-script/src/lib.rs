@@ -61,7 +61,7 @@ mod tests;
 mod touch;
 
 use ae_ecs::prelude::Entity;
-pub use field::{Field, Fields, Hue};
+pub use field::{Field, Fields, Hue, Target};
 pub use me::Me;
 pub use run::{AddScript, Reactions, Scripts, end};
 pub use touch::{Collision, Meeting, Meetings};

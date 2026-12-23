@@ -11,9 +11,9 @@ Bodies and colliders of `ae_gem_physics` in scenes, in the editor and in scripts
 
 ## Owns
 
-- The parts `Body`, `Collider` and `Character`, so that a scene can have them. New shapes get a collider
-  by themselves.
-- A collider belongs to the body of the nearest object above it that has one.
+- The parts `Body`, `Collider`, `Character` and `Joint`, so that a scene can have them. New
+  shapes get a collider by themselves.
+- A collider or a joint belongs to the body of the nearest object above it that has one.
 - Scripts are told when their object touches another one, and [`Physical`](physical.md) gives them speed,
   pushes and rays.
 - Bodies are drawn between ticks, so that they move smoothly.
@@ -96,3 +96,11 @@ const COLLIDER: &str = "collider";
 ```
 
 The key of the part that others cannot pass.
+
+### JOINT
+
+```rust
+const JOINT: &str = "joint";
+```
+
+The key of the part that holds a body to another one.

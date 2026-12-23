@@ -4,9 +4,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use astra_engine::prelude::*;
+use rapier3d::parry::shape::{HeightFieldCellStatus, HeightFieldFlags};
+use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::{SharedShape, TriMeshFlags};
 
-use crate::{Shape, Triangles};
+use crate::{Heights, Shape, Triangles};
 
 /// The thinnest thing that there is, in metres. Without any thickness, contacts have no side.
 const THIN: f32 = 1e-3;
@@ -15,12 +17,14 @@ enum Source {
     Hull(Weak<Vec<Vec3>>),
     HullOfMesh(Weak<Triangles>),
     Mesh(Weak<Triangles>),
+    Ground(Weak<Heights>),
 }
 impl Source {
     fn is_gone(&self) -> bool {
         match self {
             Self::Hull(points) => points.strong_count() == 0,
             Self::HullOfMesh(mesh) | Self::Mesh(mesh) => mesh.strong_count() == 0,
+            Self::Ground(heights) => heights.strong_count() == 0,
         }
     }
 }
@@ -99,8 +103,40 @@ impl Cooked {
                 let source = Source::Mesh(Arc::downgrade(mesh));
                 self.get(key, source, || triangles(mesh, signed))?
             }
+            Shape::Ground(_) if is_free => return None,
+            Shape::Ground(heights) => {
+                let key = (Arc::as_ptr(heights) as usize, false, bits);
+                let source = Source::Ground(Arc::downgrade(heights));
+                self.get(key, source, || ground(heights, scale))?
+            }
         })
     }
+}
+
+fn ground(from: &Heights, scale: Vec3) -> Option<SharedShape> {
+    let [x, z] = from.count;
+    let is_sound = x >= 2 && z >= 2 && x.checked_mul(z) == Some(from.heights.len());
+    if !is_sound || !from.heights.iter().all(|h| h.is_finite()) {
+        return None;
+    }
+    let size = Vec3::new(
+        (x - 1) as f32 * from.spacing * scale.x,
+        scale.y,
+        (z - 1) as f32 * from.spacing * scale.z,
+    );
+    if !size.is_finite() || size.min_element() <= 0.0 {
+        return None;
+    }
+    let heights = Array2::from_fn(z, x, |i, j| from.heights[i * x + j]);
+    // Without it, things that slide jump at the edges between triangles.
+    let flags = HeightFieldFlags::FIX_INTERNAL_EDGES;
+    let mut shape = SharedShape::heightfield_with_flags(heights, size, flags);
+    let field = shape.make_mut().as_heightfield_mut()?;
+    // From the first corner to the last, as our land is drawn.
+    for status in field.cells_statuses_mut().data_mut() {
+        status.insert(HeightFieldCellStatus::ZIGZAG_SUBDIVISION);
+    }
+    Some(shape)
 }
 
 fn hull(points: &[Vec3], scale: Vec3) -> Option<SharedShape> {

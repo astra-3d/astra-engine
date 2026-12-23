@@ -28,6 +28,9 @@ Physics for [`Me`](../ae-script/me.md). What needs a body does nothing on an obj
 | [`go`](#go) | Lets a [`Character`](../ae-gem-physics/character.md) walk, in m/s along the axes of the world. |
 | [`jump`](#jump) | Lets a [`Character`](../ae-gem-physics/character.md) jump this high, in metres, as soon as it stands on something. |
 | [`is_on_ground`](#is_on_ground) | Whether it stands on something that is not too steep. |
+| [`is_held`](#is_held) | Whether a [`Joint`](../ae-gem-physics/joint.md) still holds it. |
+| [`let_go`](#let_go) | Lets go of what its [`Joint`](../ae-gem-physics/joint.md) holds. |
+| [`run_motor`](#run_motor) | Lets the motor of its hinge or slider run at another speed, in degrees in a second or in m/s. |
 | [`touching`](#touching) | Everything solid that it touches. |
 | [`ray`](#ray) | The first thing on a way from its place, without itself, up to a distance. |
 
@@ -135,6 +138,37 @@ fn is_on_ground(&self) -> bool
 Whether it stands on something that is not too steep.
 
 **Returns** `bool`
+
+### is_held
+
+```rust
+fn is_held(&self) -> bool
+```
+
+Whether a [`Joint`](../ae-gem-physics/joint.md) still holds it. One that breaks is gone.
+
+**Returns** `bool`
+
+### let_go
+
+```rust
+fn let_go(&mut self)
+```
+
+Lets go of what its [`Joint`](../ae-gem-physics/joint.md) holds.
+
+### run_motor
+
+```rust
+fn run_motor(&mut self, speed: f32)
+```
+
+Lets the motor of its hinge or slider run at another speed, in degrees in a second or in
+m/s. It needs a strength, which is set in the editor.
+
+**Parameters**
+
+- `speed`: `f32`
 
 ### touching
 

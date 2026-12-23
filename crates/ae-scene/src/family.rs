@@ -1,6 +1,9 @@
 //! Objects inside of others while a game runs: they move along, and go with them.
 
+use std::sync::Arc;
+
 use ae_ecs::prelude::*;
+use ae_ecs::system::SystemParam;
 use ae_render::Smooth;
 use ae_world::glam::Affine3A;
 use ae_world::{Position, Sector, Transform};
@@ -215,7 +218,48 @@ pub fn spawn(
         crate::shown::dress(world, &kinds, entity, parts, &object.name, &folder);
         made.push((id, entity));
     }
-    made.first().map(|(_, entity)| *entity)
+    let first = made.first().map(|(_, entity)| *entity);
+    let all: Arc<[_]> = made.into();
+    for (_, entity) in &*all {
+        if let Ok(mut entity) = world.get_entity_mut(*entity) {
+            entity.insert(Copied(Arc::clone(&all)));
+        }
+    }
+    first
+}
+
+/// On everything that was [spawned](spawn) together: which object each entity is.
+#[derive(Component)]
+struct Copied(Arc<[(ObjectId, Entity)]>);
+
+fn find(copied: Option<&Copied>, shown: Option<&Shown>, id: ObjectId) -> Option<Entity> {
+    let of_copy = copied.and_then(|c| c.0.iter().find(|(o, _)| *o == id));
+    of_copy
+        .map(|(_, entity)| *entity)
+        .or_else(|| shown?.entity(id))
+}
+
+/// Which entity an object is, for something `from` the same scene. Things that were
+/// [spawned](spawn) together find each other, and not the ones that they were made from.
+pub fn entity_of(world: &World, from: Entity, id: ObjectId) -> Option<Entity> {
+    let found = find(world.get(from), world.get_resource(), id)?;
+    world.get_entity(found).is_ok().then_some(found)
+}
+
+/// The same as [`entity_of`] for systems.
+#[derive(SystemParam)]
+pub struct Objects<'w, 's> {
+    shown: Option<Res<'w, Shown>>,
+    copied: Query<'w, 's, &'static Copied>,
+    all: Query<'w, 's, ()>,
+}
+
+impl Objects<'_, '_> {
+    /// Which entity an object is, for something `from` the same scene.
+    pub fn entity(&self, from: Entity, id: ObjectId) -> Option<Entity> {
+        let found = find(self.copied.get(from).ok(), self.shown.as_deref(), id)?;
+        self.all.contains(found).then_some(found)
+    }
 }
 
 /// An object, whether or not it is on, and what is on inside of it, parents first.

@@ -21,6 +21,7 @@ public, so it can be changed for something else.
 | [`Body`](body.md) | Makes it move: [freely](moves.md#freely), or [by rules](moves.md#byrules) like a lift |
 | [`Velocity`](velocity.md), [`Pushes`](pushes.md) | How a body moves now, and what acts on it |
 | [`Character`](character.md) | Walks like a person, over steps and slopes |
+| [`Joint`](joint.md) | Holds a body to another one: hinges, sliders, ropes, springs |
 | [`PartOf`](partof.md) | A collider that belongs to the body of another entity |
 | [`Physics`](physics.md) | Gravity, rays, and who touches whom |
 
@@ -71,10 +72,13 @@ result to the last digit.
 | [`Character`](character.md) | Lets an entity walk like a person. |
 | [`Collider`](collider.md) | A form that others cannot pass. |
 | [`Footing`](footing.md) | How a [`Character`](character.md) stands. |
+| [`Heights`](heights.md) | The heights of a [`Shape::Ground`](shape.md#ground), at the corners of squares. |
 | [`Hit`](hit.md) | What a ray has met. |
+| [`Joint`](joint.md) | Holds the [`Body`](body.md) of an entity to another one, or to the world. |
 | [`Layers`](layers.md) | Which colliders meet: both have to be in a layer that the other one looks at. |
 | [`Locks`](locks.md) | Axes of the world along and around which a free body does not move. |
 | [`Look`](look.md) | What a question looks at. |
+| [`Motor`](motor.md) | Turns or moves a [`Joint`](joint.md) by itself. |
 | [`PartOf`](partof.md) | Makes the [`Collider`](collider.md) of this entity belong to the [`Body`](body.md) of another one. |
 | [`Physics`](physics.md) | Everything that is simulated in this application. |
 | [`PhysicsGem`](physicsgem.md) | Lets everything with a [`Body`](body.md) or a [`Collider`](collider.md) move and collide. |
@@ -89,5 +93,6 @@ result to the last digit.
 
 | Name | What it is |
 |---|---|
+| [`Link`](link.md) | The way in which a [`Joint`](joint.md) holds a body. |
 | [`Moves`](moves.md) | What moves a body. |
 | [`Shape`](shape.md) | The form of a [`Collider`](collider.md), around the place of its entity. |

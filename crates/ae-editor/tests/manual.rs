@@ -52,6 +52,7 @@ fn row(kind: &PartKind, property: &Property) -> String {
         Holds::Color(default) => ("A colour".into(), three(default)),
         Holds::Choice(names) => (names.join(", "), names[0].into()),
         Holds::File(endings) => (format!("A file: {}", endings.join(", ")), String::new()),
+        Holds::Object => ("An object".into(), "None".into()),
         Holds::Text(default) => ("Text".into(), default.into()),
     };
     let only = property.only.map(|(key, names)| {

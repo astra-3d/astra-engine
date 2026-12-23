@@ -7,6 +7,7 @@ use astra_engine::prelude::*;
 use rapier3d::prelude as r;
 
 use crate::cook::Cooked;
+use crate::joint::Joints;
 use crate::{Layers, Velocity};
 
 /// Two colliders that began or stopped to touch in the last tick.
@@ -110,6 +111,7 @@ pub struct Physics {
     pub(crate) bodies: EntityHashMap<BodyEntry>,
     pub(crate) colliders: EntityHashMap<ColliderEntry>,
     pub(crate) cooked: Cooked,
+    pub(crate) joints: Joints,
     pub(crate) touches: Vec<Touch>,
     pub(crate) awake: Vec<r::RigidBodyHandle>,
     /// Bodies that move by rules in this tick, and where they go.
@@ -135,6 +137,7 @@ impl Default for Physics {
             bodies: EntityHashMap::default(),
             colliders: EntityHashMap::default(),
             cooked: Cooked::default(),
+            joints: Joints::default(),
             touches: Vec::new(),
             awake: Vec::new(),
             led: Vec::new(),

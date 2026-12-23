@@ -74,6 +74,7 @@ only, as scenes do.
 | [`Meetings`](meetings.md) | Who is told what in this tick. |
 | [`Reactions`](reactions.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). |
 | [`Scripts`](scripts.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which scripts run. |
+| [`Target`](target.md) | Another object of the scene, which is chosen in the editor. |
 
 ## Enums
 
@@ -86,7 +87,7 @@ only, as scenes do.
 | Name | What it is |
 |---|---|
 | [`AddScript`](addscript.md) | Adds scripts to an application. |
-| [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec3` and [`Hue`](hue.md). |
+| [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec3`, [`Hue`](hue.md) and [`Target`](target.md). |
 | [`Fields`](fields.md) | What [`script!`](index.md#script) knows about a script. |
 | [`Script`](script.md) | What an object does. |
 

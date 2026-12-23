@@ -47,6 +47,7 @@ A field without a default is only for the script itself, and the inspector does 
 | `String` | Text |
 | `Vec3` | Three numbers |
 | `Hue` | A colour |
+| `Target` | Another object of the scene |
 
 ## Times
 
@@ -89,6 +90,7 @@ impl Script for Dropper {
 ```
 
 - `me.other(entity)` is another object, with the same functions.
+- `me.target(self.door)` is the object that was chosen for a field `door: Target = Target::NONE`. It stays right when that object gets another name.
 - `me.find("Name")` looks for an object by its name. Do it in `start` and keep the result.
 - `me.get::<C>()` and `me.get_mut::<C>()` reach the components of the engine.
 

@@ -1,0 +1,3559 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          8.5,
+          17
+        ],
+        "rotation": [
+          -24,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -48,
+          -35,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.0,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.42,
+              0.5,
+              0.6
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          60,
+          1,
+          60
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.44,
+              0.5,
+              0.36
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Player",
+      "place": {
+        "position": [
+          0,
+          0.8,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.7,
+          0.8,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.95,
+              0.75,
+              0.25
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Walker"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Gate",
+      "place": {
+        "position": [
+          0,
+          0,
+          6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "name": "Left post",
+      "parent": 5,
+      "place": {
+        "position": [
+          -1.1,
+          1.1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.2,
+          2.2,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.5,
+            "metal": 0.7
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Left fence",
+      "parent": 5,
+      "place": {
+        "position": [
+          -2.8600000000000003,
+          0.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.2,
+          1,
+          0.12
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.36,
+              0.24
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Right post",
+      "parent": 5,
+      "place": {
+        "position": [
+          1.1,
+          1.1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.2,
+          2.2,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.5,
+            "metal": 0.7
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Right fence",
+      "parent": 5,
+      "place": {
+        "position": [
+          2.8600000000000003,
+          0.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.2,
+          1,
+          0.12
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.36,
+              0.24
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Wing",
+      "parent": 5,
+      "place": {
+        "position": [
+          0,
+          1.1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.9,
+          1.9,
+          0.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.44,
+              0.28
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 15.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Hinge",
+      "parent": 10,
+      "place": {
+        "position": [
+          -0.5,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "joint",
+          "settings": {
+            "turn_from": -110.0,
+            "turn_to": 110.0,
+            "force": 4.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Bridge",
+      "place": {
+        "position": [
+          -7,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "name": "Left bank",
+      "parent": 12,
+      "place": {
+        "position": [
+          -3.5,
+          0.6,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          1.2,
+          2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Right bank",
+      "parent": 12,
+      "place": {
+        "position": [
+          3.5,
+          0.6,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          1.2,
+          2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Step 1",
+      "parent": 12,
+      "place": {
+        "position": [
+          3.5,
+          0.48,
+          1.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          0.96,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Step 2",
+      "parent": 12,
+      "place": {
+        "position": [
+          3.5,
+          0.36,
+          1.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          0.72,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Step 3",
+      "parent": 12,
+      "place": {
+        "position": [
+          3.5,
+          0.24,
+          2.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          0.48,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Step 4",
+      "parent": 12,
+      "place": {
+        "position": [
+          3.5,
+          0.12,
+          2.4000000000000004
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          0.24,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.66,
+              0.64,
+              0.6
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Plank 1",
+      "parent": 12,
+      "place": {
+        "position": [
+          -2.25,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.42,
+              0.28
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Plank 2",
+      "parent": 12,
+      "place": {
+        "position": [
+          -1.75,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.36,
+              0.24
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 19
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Plank 3",
+      "parent": 12,
+      "place": {
+        "position": [
+          -1.25,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.42,
+              0.28
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 20
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Plank 4",
+      "parent": 12,
+      "place": {
+        "position": [
+          -0.75,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.36,
+              0.24
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 21
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Plank 5",
+      "parent": 12,
+      "place": {
+        "position": [
+          -0.25,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.42,
+              0.28
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 22
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Plank 6",
+      "parent": 12,
+      "place": {
+        "position": [
+          0.25,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.36,
+              0.24
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 23
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Plank 7",
+      "parent": 12,
+      "place": {
+        "position": [
+          0.75,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.42,
+              0.28
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 24
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Plank 8",
+      "parent": 12,
+      "place": {
+        "position": [
+          1.25,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.36,
+              0.24
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 25
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Plank 9",
+      "parent": 12,
+      "place": {
+        "position": [
+          1.75,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.42,
+              0.28
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 26
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Plank 10",
+      "parent": 12,
+      "place": {
+        "position": [
+          2.25,
+          1.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.46,
+          0.1,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.36,
+              0.24
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 12.0,
+            "spin_drag": 1.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "place": [
+              -0.5434782608695652,
+              0.0,
+              0.0
+            ],
+            "to": {
+              "object": 27
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "End",
+      "parent": 28,
+      "place": {
+        "position": [
+          0.5434782608695652,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "joint",
+          "settings": {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Crane",
+      "place": {
+        "position": [
+          6.5,
+          0,
+          1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "name": "Mast",
+      "parent": 30,
+      "place": {
+        "position": [
+          2.6,
+          3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.3,
+          6,
+          0.3
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.85,
+              0.65,
+              0.2
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Arm",
+      "parent": 30,
+      "place": {
+        "position": [
+          1.2,
+          6,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.4,
+          0.25,
+          0.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.85,
+              0.65,
+              0.2
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Link 1",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          5.754910891108342,
+          0.20391925208324624
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.225,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.4,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 3.0
+          }
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              1.0,
+              0.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Link 2",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          5.564732673325027,
+          0.6117577562497387
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.225,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.4,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 3.0
+          }
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "to": {
+              "object": 33
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Link 3",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          5.374554455541713,
+          1.0195962604162312
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.225,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.4,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 3.0
+          }
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "to": {
+              "object": 34
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Link 4",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          5.184376237758398,
+          1.4274347645827237
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.225,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.4,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 3.0
+          }
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "to": {
+              "object": 35
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Link 5",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          4.994198019975084,
+          1.8352732687492161
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.225,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.4,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 3.0
+          }
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "to": {
+              "object": 36
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "name": "Link 6",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          4.804019802191768,
+          2.2431117729157086
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.225,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.4,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 3.0
+          }
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "to": {
+              "object": 37
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "name": "Link 7",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          4.613841584408454,
+          2.650950277082201
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.225,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.4,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 3.0
+          }
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "to": {
+              "object": 38
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Link 8",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          4.423663366625139,
+          3.0587887812486936
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.225,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.4,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 3.0
+          }
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "to": {
+              "object": 39
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "name": "Ball",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          4.138396039950167,
+          3.6705465374984323
+        ],
+        "rotation": [
+          -65,
+          0,
+          0
+        ],
+        "scale": [
+          0.95,
+          0.95,
+          0.95
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.22,
+              0.24,
+              0.27
+            ],
+            "roughness": 0.35,
+            "metal": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 60.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Ball",
+            "place": [
+              0.0,
+              0.4736842105263158,
+              0.0
+            ],
+            "to": {
+              "object": 40
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Wall",
+      "place": {
+        "position": [
+          6.5,
+          0,
+          -1.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "name": "Crate 1",
+      "parent": 42,
+      "place": {
+        "position": [
+          -1.24,
+          0.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Crate 2",
+      "parent": 42,
+      "place": {
+        "position": [
+          -0.62,
+          0.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "name": "Crate 3",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.0,
+          0.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5599999999999999,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "Crate 4",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.62,
+          0.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "name": "Crate 5",
+      "parent": 42,
+      "place": {
+        "position": [
+          1.24,
+          0.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "name": "Crate 6",
+      "parent": 42,
+      "place": {
+        "position": [
+          -1.24,
+          0.8999999999999999,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "name": "Crate 7",
+      "parent": 42,
+      "place": {
+        "position": [
+          -0.62,
+          0.8999999999999999,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5599999999999999,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "name": "Crate 8",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.0,
+          0.8999999999999999,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "name": "Crate 9",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.62,
+          0.8999999999999999,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "name": "Crate 10",
+      "parent": 42,
+      "place": {
+        "position": [
+          1.24,
+          0.8999999999999999,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5599999999999999,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "name": "Crate 11",
+      "parent": 42,
+      "place": {
+        "position": [
+          -1.24,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5599999999999999,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "name": "Crate 12",
+      "parent": 42,
+      "place": {
+        "position": [
+          -0.62,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "name": "Crate 13",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.0,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "name": "Crate 14",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.62,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5599999999999999,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "name": "Crate 15",
+      "parent": 42,
+      "place": {
+        "position": [
+          1.24,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "name": "Crate 16",
+      "parent": 42,
+      "place": {
+        "position": [
+          -1.24,
+          2.0999999999999996,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "name": "Crate 17",
+      "parent": 42,
+      "place": {
+        "position": [
+          -0.62,
+          2.0999999999999996,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "name": "Crate 18",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.0,
+          2.0999999999999996,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5599999999999999,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "name": "Crate 19",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.62,
+          2.0999999999999996,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "name": "Crate 20",
+      "parent": 42,
+      "place": {
+        "position": [
+          1.24,
+          2.0999999999999996,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "name": "Crate 21",
+      "parent": 42,
+      "place": {
+        "position": [
+          -1.24,
+          2.6999999999999997,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "name": "Crate 22",
+      "parent": 42,
+      "place": {
+        "position": [
+          -0.62,
+          2.6999999999999997,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5599999999999999,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "name": "Crate 23",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.0,
+          2.6999999999999997,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "name": "Crate 24",
+      "parent": 42,
+      "place": {
+        "position": [
+          0.62,
+          2.6999999999999997,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "name": "Crate 25",
+      "parent": 42,
+      "place": {
+        "position": [
+          1.24,
+          2.6999999999999997,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5599999999999999,
+              0.44,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 4.0
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "name": "Carousel",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 69,
+      "name": "Axle",
+      "parent": 68,
+      "place": {
+        "position": [
+          0,
+          0.1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          0.2,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.5,
+            "metal": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "name": "Disc",
+      "parent": 68,
+      "place": {
+        "position": [
+          0,
+          0.33,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.4,
+          0.2,
+          3.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.2,
+              0.45,
+              0.75
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 80.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "turn_speed": 40.0,
+            "force": 4000.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "name": "Handle 1",
+      "parent": 70,
+      "place": {
+        "position": [
+          0.42,
+          4.0,
+          0.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.03,
+          7,
+          0.03
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.9,
+              0.35,
+              0.25
+            ],
+            "roughness": 0.4
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "name": "Handle 2",
+      "parent": 70,
+      "place": {
+        "position": [
+          2.5717582782094416e-17,
+          4.0,
+          0.42
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.03,
+          7,
+          0.03
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.9,
+              0.35,
+              0.25
+            ],
+            "roughness": 0.4
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "name": "Handle 3",
+      "parent": 70,
+      "place": {
+        "position": [
+          -0.42,
+          4.0,
+          5.143516556418883e-17
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.03,
+          7,
+          0.03
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.9,
+              0.35,
+              0.25
+            ],
+            "roughness": 0.4
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "name": "Handle 4",
+      "parent": 70,
+      "place": {
+        "position": [
+          -7.715274834628324e-17,
+          4.0,
+          -0.42
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.03,
+          7,
+          0.03
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.9,
+              0.35,
+              0.25
+            ],
+            "roughness": 0.4
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "name": "Spring",
+      "place": {
+        "position": [
+          0,
+          0,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 76,
+      "name": "Beam",
+      "parent": 75,
+      "place": {
+        "position": [
+          0,
+          5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3,
+          0.2,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.5,
+            "metal": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "name": "Stand",
+      "parent": 75,
+      "place": {
+        "position": [
+          -1.5,
+          2.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.2,
+          5,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.5,
+            "metal": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "name": "Stand",
+      "parent": 75,
+      "place": {
+        "position": [
+          1.5,
+          2.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.2,
+          5,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.5,
+            "metal": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 79,
+      "name": "Weight",
+      "parent": 75,
+      "place": {
+        "position": [
+          0,
+          3.6,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.9,
+              0.35,
+              0.25
+            ],
+            "roughness": 0.4
+          }
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 5.0
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "joint",
+          "settings": {
+            "link": "Spring",
+            "to": {
+              "object": 76
+            },
+            "length": 1.5,
+            "stiffness": 80.0,
+            "damping": 1.0
+          }
+        }
+      ]
+    }
+  ]
+}

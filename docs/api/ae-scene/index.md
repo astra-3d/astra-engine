@@ -50,6 +50,7 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 | [`Meshes`](meshes.md) | The meshes that the shapes of a scene use. |
 | [`Object`](object.md) | A thing in a scene. |
 | [`ObjectId`](objectid.md) | Names an object within its file. |
+| [`Objects`](objects.md) | The same as [`entity_of`](index.md#entity_of) for systems. |
 | [`Part`](part.md) | Something that an object is or does, such as a shape or a light. |
 | [`PartKind`](partkind.md) | A kind of part: what it is called, what it can be set to and what it becomes. |
 | [`PartKinds`](partkinds.md) | All kinds of parts that a project has. |
@@ -89,6 +90,23 @@ their parts have done. Other entities are only despawned.
 
 - `world`: `&mut World`
 - `entity`: `Entity`
+
+### entity_of
+
+```rust
+fn entity_of(world: &World, from: Entity, id: ObjectId) -> Option<Entity>
+```
+
+Which entity an object is, for something `from` the same scene. Things that were
+[spawned](index.md#spawn) together find each other, and not the ones that they were made from.
+
+**Parameters**
+
+- `world`: `&World`
+- `from`: `Entity`
+- `id`: [`ObjectId`](objectid.md)
+
+**Returns** `Option<Entity>`
 
 ### linear
 

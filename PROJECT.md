@@ -213,7 +213,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `ui` | Game interface drawn with Astra, and labels attached to world positions | M7 |
 | `audio` | Positional sound, music, mixing | M7 |
 | `vfx` | Particles, trails and lightning from Astra VFX. Decals later | M7 |
-| `physics` | Rigid bodies and collision through Rapier. Characters that walk. Joints and land come later | started before M5 |
+| `physics` | Rigid bodies and collision through Rapier. Characters that walk, and joints. Land is solid with `ae-gem-terrain` | started before M5 |
 | `cluster` | One world across several server processes | M9 |
 
 Ray casts, overlap tests and picking are in `ae-world`, so a project that needs only these does not need the physics gem.
@@ -645,6 +645,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | New shapes get a collider by themselves, and a body brings one along | It is so in Unity, and nothing falls through a floor by surprise |
 | 2026-12-24 | Proposed | Characters are our own code, and posts to each other | 5,000 in one crowd take 4.6 ms, about a quarter of what casts against each other took, and nobody ends up on the head of another |
 | 2026-12-24 | Required | Documentation in Markdown, with a page for every type. A site made with Nuxt comes later | The user asked for it. It is made from the comments in the code by `ae docs`, so nobody writes names and parameters twice. `serde_json` in `ae-cli` reads what rustdoc writes |
+| 2026-12-24 | Proposed | Settings in scenes can point to other objects by their number, as `Value::Object` | A joint needs it, and scripts have it as `Target`. Copies point to each other, and what is removed is forgotten |
+| 2026-12-24 | Proposed | Land is solid only around bodies, as an optional feature of the terrain gem | Servers have it without drawing. Finding the land below 10,000 bodies takes 0.35 ms |
 
 ## Open items
 

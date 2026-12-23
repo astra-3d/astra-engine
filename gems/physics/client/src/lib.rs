@@ -2,9 +2,9 @@
 //!
 //! # Owns
 //!
-//! - The parts `Body`, `Collider` and `Character`, so that a scene can have them. New shapes get a collider
-//!   by themselves.
-//! - A collider belongs to the body of the nearest object above it that has one.
+//! - The parts `Body`, `Collider`, `Character` and `Joint`, so that a scene can have them. New
+//!   shapes get a collider by themselves.
+//! - A collider or a joint belongs to the body of the nearest object above it that has one.
 //! - Scripts are told when their object touches another one, and [`Physical`] gives them speed,
 //!   pushes and rays.
 //! - Bodies are drawn between ticks, so that they move smoothly.
@@ -48,6 +48,7 @@
 //!
 //! Nothing. See [`ae_gem_physics`].
 
+mod joints;
 mod outline;
 mod parts;
 mod physical;
@@ -60,6 +61,7 @@ use astra_engine_client::prelude::*;
 use astra_engine_client::scene::{Child, Follow, Loose};
 use astra_engine_client::script::{Meeting, Meetings, Reactions, Scripts};
 
+pub use joints::JOINT;
 pub use parts::{BODY, CHARACTER, COLLIDER};
 pub use physical::Physical;
 
@@ -75,6 +77,7 @@ impl Gem for PhysicsClientGem {
     fn build(&self, app: &mut App) {
         PhysicsGem.build(app);
         parts::add(app);
+        joints::add(app);
         app.init_resource::<Meetings>()
             .configure_sets(
                 FixedUpdate,
@@ -82,7 +85,9 @@ impl Gem for PhysicsClientGem {
             )
             .add_systems(
                 FixedUpdate,
-                (parts::fit, settle, attach).chain().in_set(Prepare),
+                (parts::fit, joints::fasten, settle, attach)
+                    .chain()
+                    .in_set(Prepare),
             )
             .add_systems(FixedUpdate, tell.after(Simulate).before(Reactions));
     }
@@ -93,12 +98,12 @@ impl Gem for PhysicsClientGem {
 struct Prepare;
 
 type Parts = (
-    With<Collider>,
+    Or<(With<Collider>, With<Joint>)>,
     Without<Body>,
     Or<(With<Child>, With<PartOf>)>,
 );
 
-/// Finds the body to which each collider belongs.
+/// Finds the body to which each collider and each joint belongs.
 fn attach(
     colliders: Query<(Entity, Option<&PartOf>), Parts>,
     children: Query<&Child>,

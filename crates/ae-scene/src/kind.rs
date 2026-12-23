@@ -8,7 +8,7 @@ use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_world::glam::Vec3;
 
-use crate::{Part, Value};
+use crate::{ObjectId, Part, Value};
 
 /// What a property holds, with its default.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +39,8 @@ pub enum Holds {
     Choice(&'static [&'static str]),
     /// The path of a file in the project, with one of these endings.
     File(&'static [&'static str]),
+    /// Another object of the scene, or none.
+    Object,
     /// Any text, with its default.
     Text(&'static str),
 }
@@ -331,6 +333,14 @@ impl Settings<'_> {
                 Some((Holds::Text(default), _)) => default,
                 _ => "",
             },
+        }
+    }
+
+    /// Another object of the scene. [`Objects`](crate::Objects) says which entity it is.
+    pub fn object(&self, key: &str) -> Option<ObjectId> {
+        match self.find(key) {
+            Some((Holds::Object, Some(Value::Object { object }))) => Some(*object),
+            _ => None,
         }
     }
 

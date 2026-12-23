@@ -27,6 +27,7 @@ default or the nearest that is allowed, so a damaged file cannot do harm.
 | [`color`](#color) | A colour as people write it; see [`linear`](index.md#linear). |
 | [`choice`](#choice) | The chosen name. |
 | [`text`](#text) | A text or the path of a file. |
+| [`object`](#object) | Another object of the scene. |
 | [`is_used`](#is_used) | Whether a property is of use with the other settings. |
 
 ### switch
@@ -127,6 +128,20 @@ A text or the path of a file. The default, or empty, if nothing is set.
 - `key`: `&str`
 
 **Returns** `&str`
+
+### object
+
+```rust
+fn object(&self, key: &str) -> Option<ObjectId>
+```
+
+Another object of the scene. [`Objects`](objects.md) says which entity it is.
+
+**Parameters**
+
+- `key`: `&str`
+
+**Returns** [`Option<ObjectId>`](objectid.md)
 
 ### is_used
 

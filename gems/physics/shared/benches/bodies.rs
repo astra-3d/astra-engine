@@ -5,7 +5,8 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use ae_gem_physics::{
-    Body, Character, Collider, Locks, Look, Physics, PhysicsGem, Shape, Simulate, Velocity, Walk,
+    Body, Character, Collider, Joint, Link, Locks, Look, Physics, PhysicsGem, Shape, Simulate,
+    Velocity, Walk,
 };
 use astra_engine::prelude::*;
 
@@ -102,6 +103,36 @@ fn crowd(count: u16, are_characters: bool) -> App {
     app
 }
 
+/// Chains of ten links each that swing.
+fn chains(count: u16) -> App {
+    let mut app = App::new();
+    app.add_gem(PhysicsGem);
+    app.set_tick_rate(TickRate::new(60).unwrap());
+    let world = app.world_mut();
+    let form = Collider::new(Shape::Capsule {
+        radius: 0.05,
+        height: 0.5,
+    });
+    for i in 0..count {
+        let mut above = None;
+        for link in 0..10_u8 {
+            let joint = Joint::new(above, Link::Ball).at(Vec3::Y * 0.25);
+            let place = Transform {
+                translation: Vec3::new(
+                    f32::from(i % 32) * 2.0,
+                    0.0,
+                    f32::from(i / 32) * 7.0 + f32::from(link) * 0.5,
+                ),
+                rotation: Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+                ..Transform::default()
+            };
+            let body = (Body::default(), form.clone(), joint, place);
+            above = Some(world.spawn(body).id());
+        }
+    }
+    app
+}
+
 fn main() {
     let mut app = pile(10, 10);
     app.run_ticks(10).unwrap();
@@ -121,6 +152,14 @@ fn main() {
     }
     let each = start.elapsed().as_secs_f64() * 1e6 / 10_000.0;
     println!("a ray into the pile: {each:.2} µs");
+
+    for count in [100, 500, 1000] {
+        let mut app = chains(count);
+        app.run_ticks(30).unwrap();
+        let [median, worst] = ticks(&mut app, 200);
+        let links = u32::from(count) * 10;
+        println!("{links} links of chains: {median:.2} ms, 99 % below {worst:.2} ms");
+    }
 
     for (are_characters, name) in [(false, "bodies"), (true, "characters")] {
         for count in [1000, 5000, 10_000] {

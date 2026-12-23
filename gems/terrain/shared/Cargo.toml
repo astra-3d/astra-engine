@@ -11,12 +11,22 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Lets things fall and walk on land.
+physics = ["dep:ae-gem-physics"]
+
 [dependencies]
+ae-gem-physics = { workspace = true, optional = true }
 astra-engine.workspace = true
 bytemuck = "1.25.2"
 png = "0.18.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
+
+[[bench]]
+name = "crowd"
+harness = false
+required-features = ["physics"]
 
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -65,6 +65,13 @@ have no inside.
 
 - [`Arc<Triangles>`](triangles.md)
 
+### Ground
+
+Ground made of heights, which is quicker and smaller than triangles. For things that do
+not move, like [`Mesh`](shape.md#mesh). It cannot be mirrored.
+
+- [`Arc<Heights>`](heights.md)
+
 ## Traits
 
 `Clone`, `Debug`, `PartialEq`

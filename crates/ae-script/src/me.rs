@@ -9,8 +9,8 @@ use ae_scene::Shown;
 use ae_world::glam::{EulerRot, Quat, Vec3};
 use ae_world::{Position, Sector, Transform};
 
-use crate::Script;
 use crate::run::{Doomed, Live};
+use crate::{Script, Target};
 
 /// The object that a script is on, and through it the whole world.
 ///
@@ -219,6 +219,12 @@ impl<'w> Me<'w> {
         let mut query = self.world.query::<(Entity, &Name)>();
         let mut all = query.iter(self.world);
         all.find(|(_, n)| n.as_str() == name).map(|(e, _)| e)
+    }
+
+    /// The object that was chosen in the editor for a field. Nothing if there is none or it is
+    /// gone.
+    pub fn target(&self, target: Target) -> Option<Entity> {
+        ae_scene::entity_of(self.world, self.entity, target.0?)
     }
 
     /// Puts another one of an object of the scene into the world, with everything inside of

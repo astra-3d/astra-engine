@@ -268,6 +268,7 @@ dependencies = [
 name = "ae-gem-terrain"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-physics",
  "astra-engine",
  "bytemuck",
  "png",
@@ -280,6 +281,8 @@ dependencies = [
 name = "ae-gem-terrain-client"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-atmosphere-client",
+ "ae-gem-physics",
  "ae-gem-strategic-camera-client",
  "ae-gem-terrain",
  "astra-engine-client",

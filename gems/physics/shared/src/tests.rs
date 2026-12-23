@@ -5,8 +5,8 @@ use std::sync::Arc;
 use astra_engine::prelude::*;
 
 use crate::{
-    Body, Character, Collider, Footing, Layers, Locks, Look, PartOf, Physics, PhysicsGem, Pushes,
-    Shape, Triangles, Velocity, Walk,
+    Body, Character, Collider, Footing, Heights, Joint, Layers, Link, Locks, Look, Motor, PartOf,
+    Physics, PhysicsGem, Pushes, Shape, Triangles, Velocity, Walk,
 };
 
 const FAR: Sector = Sector::new(976_563, -976_563);
@@ -675,5 +675,315 @@ fn people_do_not_walk_through_each_other() {
             let far = a.distance(place(&app, *b));
             assert!(far > 0.64, "{far}");
         }
+    }
+}
+
+fn join(app: &mut App, body: impl Bundle, joint: Joint, place: Vec3) -> Entity {
+    let body = (Body::default(), body, joint, Transform::at(place));
+    app.world_mut().spawn(body).id()
+}
+
+/// How far it is turned around an axis, in degrees.
+fn turned(app: &App, entity: Entity, axis: Vec3) -> f32 {
+    let turn = app.world().get::<Transform>(entity).unwrap().rotation;
+    let turn = if turn.w < 0.0 { -turn } else { turn };
+    let (sin, cos) = (turn.xyz().dot(axis), turn.w);
+    2.0 * sin.atan2(cos).to_degrees()
+}
+
+#[test]
+fn a_door_turns_on_its_hinge_within_its_range() {
+    let mut app = app();
+    let link = Link::Hinge {
+        range: Some([0.0, 90.0]),
+        motor: None,
+    };
+    let hinge = Joint::new(None, link).at(Vec3::X * -0.5);
+    let form = Collider::new(Shape::Box(Vec3::new(1.0, 2.0, 0.1)));
+    let door = join(&mut app, form, hinge, Vec3::Y);
+    app.run_ticks(5).unwrap();
+    assert!(place(&app, door).distance(Vec3::Y) < 0.01);
+    // Against the clock, as seen from above, and back.
+    for (push, expected) in [(5.0, 90.0), (-5.0, 0.0)] {
+        for _ in 0..40 {
+            let mut pushes = app.world_mut().get_mut::<Pushes>(door).unwrap();
+            pushes.twist(Vec3::Y * push);
+            app.run_ticks(1).unwrap();
+        }
+        let angle = turned(&app, door, Vec3::Y);
+        assert!((angle - expected).abs() < 4.0, "{angle} for {expected}");
+        let turn = app.world().get::<Transform>(door).unwrap().rotation;
+        let hinge = place(&app, door) + turn * (Vec3::X * -0.5);
+        assert!(hinge.distance(Vec3::new(-0.5, 1.0, 0.0)) < 0.02, "{hinge}");
+    }
+}
+
+#[test]
+fn a_motor_turns_a_wheel_and_can_be_changed() {
+    let mut app = app();
+    let motor = |speed| Link::Hinge {
+        range: None,
+        motor: Some(Motor {
+            speed,
+            force: 100.0,
+        }),
+    };
+    let joint = Joint::new(None, motor(180.0)).around(Vec3::Z);
+    let wheel = join(&mut app, cube(1.0), joint, Vec3::Y);
+    app.run_ticks(20).unwrap();
+    let spin = |app: &App| app.world().get::<Velocity>(wheel).unwrap().angular.z;
+    assert!(
+        (spin(&app) - 180_f32.to_radians()).abs() < 0.1,
+        "{}",
+        spin(&app)
+    );
+    app.world_mut().get_mut::<Joint>(wheel).unwrap().link = motor(-90.0);
+    app.run_ticks(20).unwrap();
+    assert!((spin(&app) + 90_f32.to_radians()).abs() < 0.1);
+    assert!(place(&app, wheel).distance(Vec3::Y) < 0.01);
+}
+
+#[test]
+fn a_drawer_slides_and_stops_at_its_end() {
+    let mut app = app();
+    let link = Link::Slider {
+        range: Some([0.0, 0.5]),
+        motor: None,
+    };
+    let drawer = Joint::new(None, link).around(Vec3::Z);
+    let drawer = join(&mut app, cube(0.5), drawer, Vec3::Y);
+    for _ in 0..40 {
+        let mut pushes = app.world_mut().get_mut::<Pushes>(drawer).unwrap();
+        pushes.push(Vec3::new(3.0, 0.0, 10.0));
+        app.run_ticks(1).unwrap();
+    }
+    let end = place(&app, drawer);
+    assert!(end.distance(Vec3::new(0.0, 1.0, 0.5)) < 0.03, "{end}");
+}
+
+#[test]
+fn a_chain_hangs_together_far_from_the_origin() {
+    let mut app = app();
+    let mut above = None;
+    let mut links = vec![];
+    for i in 0..10_u8 {
+        let joint = Joint::new(above, Link::Ball).at(Vec3::X * -0.25);
+        let form = Shape::Box(Vec3::new(0.5, 0.1, 0.1));
+        let link = (Body::default(), Collider::new(form), joint);
+        let start = at(f32::from(i) * 0.5 + 0.25, 0.0, 0.0);
+        let link = app.world_mut().spawn((link, FAR, start)).id();
+        above = Some(link);
+        links.push(link);
+    }
+    // It swings down and calms.
+    app.run_ticks(1200).unwrap();
+    let low = place(&app, links[9]);
+    assert!(low.y < -4.4 && low.y > -5.1, "{low}");
+    for pair in links.windows(2) {
+        let end = |entity, side: f32| {
+            let t = app.world().get::<Transform>(entity).unwrap();
+            t.translation + t.rotation * (Vec3::X * side)
+        };
+        let gap = end(pair[0], 0.25).distance(end(pair[1], -0.25));
+        assert!(gap < 0.02, "{gap}");
+    }
+}
+
+#[test]
+fn ropes_and_springs_hold_at_their_length() {
+    let mut app = app();
+    let rope = Joint {
+        there: Vec3::Y * 2.0,
+        ..Joint::new(None, Link::Rope { length: 3.0 })
+    };
+    let rope = join(&mut app, cube(0.5), rope, Vec3::ZERO);
+    // 1 kg pulls with 9.81 N, so it is 0.0981 m longer.
+    let spring = Link::Spring {
+        length: 1.0,
+        stiffness: 100.0,
+        damping: 5.0,
+    };
+    let hook = app.world_mut().spawn(at(5.0, 1.0, 0.0)).id();
+    let spring = join(
+        &mut app,
+        cube(0.5),
+        Joint::new(Some(hook), spring),
+        Vec3::X * 5.0,
+    );
+    app.run_ticks(200).unwrap();
+    let low = place(&app, rope);
+    assert!(low.distance(Vec3::Y * -1.0) < 0.03, "{low}");
+    let low = place(&app, spring);
+    assert!(low.distance(Vec3::new(5.0, -0.098, 0.0)) < 0.02, "{low}");
+}
+
+#[test]
+fn a_joint_breaks_only_when_it_is_pulled_too_hard() {
+    let mut app = app();
+    let mut x = 0.0;
+    let mut hang = |mass: f32, link| {
+        x += 2.0;
+        let joint = Joint {
+            strength: 100.0,
+            there: Vec3::Y,
+            ..Joint::new(None, link)
+        };
+        let body = Body {
+            mass,
+            ..Body::default()
+        };
+        let all = (body, cube(0.5), joint, at(x, 0.0, 0.0));
+        app.world_mut().spawn(all).id()
+    };
+    let spring = Link::Spring {
+        length: 0.0,
+        stiffness: 5000.0,
+        damping: 800.0,
+    };
+    let rope = Link::Rope { length: 0.0 };
+    // 88 N and 118 N.
+    let light = [Link::Ball, rope, spring].map(|link| hang(9.0, link));
+    let heavy = [Link::Ball, rope, spring].map(|link| hang(12.0, link));
+    let mut broken = vec![];
+    for _ in 0..40 {
+        app.run_ticks(1).unwrap();
+        broken.extend_from_slice(physics(&app).broken());
+    }
+    assert_eq!(broken.len(), 3);
+    assert!(heavy.iter().all(|entity| broken.contains(entity)));
+    for entity in heavy {
+        assert!(app.world().get::<Joint>(entity).is_none());
+        assert!(place(&app, entity).y < -5.0);
+    }
+    for entity in light {
+        assert!(place(&app, entity).y > -0.05);
+    }
+}
+
+#[test]
+fn joints_come_and_go_with_their_bodies() {
+    let mut app = app();
+    // The joint is on a part of the body, and both come at once.
+    let holder = join(
+        &mut app,
+        cube(0.5),
+        Joint::new(None, Link::Fixed),
+        Vec3::ZERO,
+    );
+    let body = (Body::default(), cube(0.5), at(2.0, 0.0, 0.0));
+    let body = app.world_mut().spawn(body).id();
+    let part = PartOf {
+        body,
+        place: Vec3::X * -1.0,
+        turn: Quat::IDENTITY,
+    };
+    let joint = Joint::new(Some(holder), Link::Fixed);
+    let part = app.world_mut().spawn((joint, part, at(1.0, 0.0, 0.0))).id();
+    app.run_ticks(40).unwrap();
+    assert!(place(&app, body).distance(Vec3::X * 2.0) < 0.05);
+    // Without it, it falls. With it, it is held where it is by then.
+    let old = app.world_mut().entity_mut(part).take::<Joint>().unwrap();
+    app.run_ticks(10).unwrap();
+    let low = place(&app, body).y;
+    assert!(low < -1.0);
+    app.world_mut().entity_mut(part).insert(old);
+    app.run_ticks(1).unwrap();
+    app.world_mut().entity_mut(body).insert(Velocity::default());
+    app.run_ticks(40).unwrap();
+    assert!((place(&app, body).y - low).abs() < 0.7);
+    // What holds it goes away.
+    app.world_mut().despawn(holder);
+    app.run_ticks(40).unwrap();
+    assert!(place(&app, body).y < -15.0);
+    app.world_mut().despawn(body);
+    app.run_ticks(2).unwrap();
+}
+
+#[test]
+fn ground_is_as_high_as_its_triangles() {
+    let mut app = app();
+    // One square of 2 m with one high corner, and another flat one beside it.
+    let heights = Heights {
+        count: [3, 2],
+        spacing: 2.0,
+        heights: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    };
+    let ground = Collider::new(Shape::Ground(Arc::new(heights)));
+    let ground = app.world_mut().spawn((ground, at(0.0, 10.0, 0.0))).id();
+    app.run_ticks(1).unwrap();
+    let height = |x: f32, z: f32| {
+        let from = origin(Vec3::new(x, 20.0, z));
+        let hit = physics(&app).ray(from, Vec3::NEG_Y, 50.0, &Look::default());
+        hit.map(|hit| hit.place.local.y)
+    };
+    // The high corner is at x -2 and z 1. The edge goes from (-2, -1) to (0, 1).
+    for (x, z, expected) in [(-1.9, 0.9, 0.9), (-0.5, -0.5, 0.0), (-1.5, 0.5, 0.5)] {
+        let found = height(x, z).unwrap() - 10.0;
+        assert!((found - expected).abs() < 1e-3, "{found} at {x}, {z}");
+    }
+    assert!(height(1.0, 0.0).is_some() && height(2.1, 0.0).is_none());
+    // A free body cannot be ground.
+    app.world_mut().entity_mut(ground).insert(Body::default());
+    app.run_ticks(2).unwrap();
+}
+
+/// The triangles of boxes, each side cut into `parts` × `parts` squares.
+fn building(boxes: &[(Vec3, Vec3)], parts: u8) -> Triangles {
+    let mut all = Triangles::default();
+    for (middle, size) in boxes {
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+            for out in [axis, -axis] {
+                let (a, b) = (
+                    Vec3::new(out.y, out.z, out.x),
+                    Vec3::new(out.z, out.x, out.y),
+                );
+                for i in 0..parts {
+                    for j in 0..parts {
+                        let first = all.points.len() as u32;
+                        for (x, y) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                            let along = |i: u8| f32::from(i) / f32::from(parts) - 0.5;
+                            let point = out * 0.5 + a * along(i + x) + b * along(j + y);
+                            all.points.push(*middle + point * *size);
+                        }
+                        let corners = [[0, 1, 2], [0, 2, 3]];
+                        all.corners.extend(corners.map(|c| c.map(|c| c + first)));
+                    }
+                }
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn a_person_walks_through_a_building_of_triangles() {
+    let mut boxes = vec![(Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 1.0, 6.0))];
+    for i in 0..5_u8 {
+        let high = 0.25 * f32::from(i + 1);
+        let middle = Vec3::new(2.0 + 0.4 * f32::from(i), high / 2.0, 0.0);
+        boxes.push((middle, Vec3::new(0.4, high, 4.0)));
+    }
+    // Upstairs, and a wall at its end.
+    boxes.push((Vec3::new(5.0, 0.625, 0.0), Vec3::new(2.8, 1.25, 4.0)));
+    boxes.push((Vec3::new(6.0, 2.5, 0.0), Vec3::new(0.2, 3.0, 4.0)));
+    // With small triangles there are more near by than are looked at one by one.
+    for parts in [1, 24] {
+        let mut app = app();
+        let mesh = Shape::Mesh(Arc::new(building(&boxes, parts)));
+        app.world_mut()
+            .spawn((Collider::new(mesh), at(0.0, 0.0, 0.0)));
+        let walks = person(&mut app, at(0.0, 0.91, 0.0), Vec3::X * 3.0);
+        // It lands first.
+        app.run_ticks(2).unwrap();
+        for _ in 0..180 {
+            app.run_ticks(1).unwrap();
+            assert!(footing(&app, walks).ground().is_some(), "{parts}");
+        }
+        let end = place(&app, walks);
+        // Its radius away from the wall, on the upper floor.
+        assert!(
+            (end.x - 5.54).abs() < 0.02 && (end.y - 2.16).abs() < 0.01,
+            "{end} with {parts}"
+        );
     }
 }

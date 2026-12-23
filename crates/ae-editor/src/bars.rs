@@ -66,7 +66,7 @@ fn item(icon: Icon, title: &str, act: impl FnMut(&mut EventCx<'_>) + 'static) ->
     MenuEntry::item(title, None, act).icon(icon)
 }
 /// The icon of an object with one part, or with none.
-fn icon_of(parts: &[Part]) -> (Icon, astra::Color) {
+pub(crate) fn icon_of(parts: &[Part]) -> (Icon, astra::Color) {
     let Some(part) = parts.first() else {
         return (look::OBJECT, look::LABEL);
     };

@@ -1,7 +1,9 @@
 //! What scripts can do with bodies.
 
-use ae_gem_physics::{Footing, Hit, Look, Physics, Pushes, Velocity, Walk};
+use ae_gem_physics::{Footing, Hit, Joint, Link, Look, Physics, Pushes, Velocity, Walk};
 use astra_engine_client::prelude::*;
+
+use crate::joints::Fastened;
 
 /// Physics for [`Me`]. What needs a body does nothing on an object without one.
 pub trait Physical {
@@ -26,6 +28,13 @@ pub trait Physical {
     fn jump(&mut self, height: f32);
     /// Whether it stands on something that is not too steep.
     fn is_on_ground(&self) -> bool;
+    /// Whether a [`Joint`] still holds it. One that breaks is gone.
+    fn is_held(&self) -> bool;
+    /// Lets go of what its [`Joint`] holds.
+    fn let_go(&mut self);
+    /// Lets the motor of its hinge or slider run at another speed, in degrees in a second or in
+    /// m/s. It needs a strength, which is set in the editor.
+    fn run_motor(&mut self, speed: f32);
     /// Everything solid that it touches.
     fn touching(&self) -> Vec<Entity>;
     /// The first thing on a way from its place, without itself, up to a distance.
@@ -85,6 +94,33 @@ impl Physical for Me<'_> {
         let physics = self.resource::<Physics>();
         // Up to 45 degrees.
         physics.is_some_and(|p| p.touching(self.entity()).any(|(_, up)| up.y > 0.7))
+    }
+
+    fn is_held(&self) -> bool {
+        let is_waiting = |f: &Fastened| f.is_waiting;
+        self.get::<Joint>().is_some() || self.get::<Fastened>().is_some_and(is_waiting)
+    }
+
+    fn let_go(&mut self) {
+        let entity = self.entity();
+        self.world().entity_mut(entity).remove::<Joint>();
+    }
+
+    fn run_motor(&mut self, speed: f32) {
+        let Some(joint) = self.get::<Joint>().copied() else {
+            return;
+        };
+        let mut new = joint;
+        if let Link::Hinge { motor, .. } | Link::Slider { motor, .. } = &mut new.link
+            && let Some(motor) = motor
+        {
+            motor.speed = speed;
+        }
+        if new != joint
+            && let Some(mut now) = self.get_mut::<Joint>()
+        {
+            *now = new;
+        }
     }
 
     fn touching(&self) -> Vec<Entity> {

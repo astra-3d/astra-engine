@@ -164,6 +164,22 @@ pub enum Shape {
     /// [free](Moves::Freely) body becomes a [`Hull`](Self::Hull) instead, because triangles
     /// have no inside.
     Mesh(Arc<Triangles>),
+    /// Ground made of heights, which is quicker and smaller than triangles. For things that do
+    /// not move, like [`Mesh`](Self::Mesh). It cannot be mirrored.
+    Ground(Arc<Heights>),
+}
+
+/// The heights of a [`Shape::Ground`], at the corners of squares.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Heights {
+    /// How many there are along x and along z. Both at least 2.
+    pub count: [usize; 2],
+    /// From one to the next, in metres.
+    pub spacing: f32,
+    /// In metres. Rows go from low to high z, and in a row x grows. The entity is in the
+    /// middle of them. The first and the last corner of a square are joined by the edge
+    /// between its two triangles.
+    pub heights: Vec<f32>,
 }
 
 /// The triangles of a [`Shape::Mesh`].

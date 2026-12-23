@@ -1,9 +1,12 @@
 //! People and animals: they walk over steps and slopes, slide along walls, and never fall over.
 
+use std::cell::Cell;
+
 use astra_engine::prelude::*;
 use rapier3d::parry::query::{self, ShapeCastOptions};
 use rapier3d::prelude as r;
 
+use crate::facet::{Answer, FACETS, Facet, Form};
 use crate::physics::entity_of;
 use crate::step::STIR;
 use crate::{Body, Collider, Physics, Shape};
@@ -206,6 +209,15 @@ impl Post {
 /// The most things near by that are looked at one by one.
 const NEAR: usize = 24;
 
+/// Something near by.
+#[derive(Clone, Copy)]
+struct Near<'a> {
+    handle: r::ColliderHandle,
+    other: &'a r::Collider,
+    /// All of it that matters is among the facets.
+    is_split: bool,
+}
+
 /// One character that looks around.
 struct Feet<'a> {
     physics: &'a Physics,
@@ -218,7 +230,11 @@ struct Feet<'a> {
     post: Post,
     posts: [Option<Post>; NEAR],
     /// What is near and no character.
-    near: [Option<(r::ColliderHandle, &'a r::Collider)>; NEAR],
+    near: [Option<Near<'a>>; NEAR],
+    /// The triangles of lands and meshes that are near.
+    facets: [Option<Facet>; FACETS],
+    /// Its box, seen from the entity.
+    around: r::Aabb,
     /// The ground that it moves along with is not in its way.
     without: Option<r::ColliderHandle>,
     /// The height of the normal of the steepest ground.
@@ -229,6 +245,18 @@ struct Feet<'a> {
 }
 
 impl<'a> Feet<'a> {
+    fn shaped(&self) -> Form<'a> {
+        Form {
+            shape: self.shape,
+            turn: r::Pose::from_rotation(self.turn) * self.form,
+        }
+    }
+
+    fn near(&self, handle: r::ColliderHandle) -> Option<&'a r::Collider> {
+        let mut near = self.near.iter().map_while(Option::as_ref);
+        near.find(|n| n.handle == handle).map(|n| n.other)
+    }
+
     fn pose(&self, at: Vec3) -> r::Pose {
         r::Pose::from_parts(at, self.turn) * self.form
     }
@@ -239,7 +267,9 @@ impl<'a> Feet<'a> {
         around.mins -= reach;
         around.maxs += reach;
         let world = &self.physics.world;
-        let (mut posts, mut near) = (0, 0);
+        let (mut posts, mut near, mut facets) = (0, 0, 0);
+        let form = self.shaped();
+        let middle = around.center();
         for (handle, other) in world.intersect_aabb_conservative(around, self.filter) {
             if others.contains(entity_of(other.user_data)) {
                 if let Some(free) = self.posts.get_mut(posts) {
@@ -247,8 +277,22 @@ impl<'a> Feet<'a> {
                     posts += 1;
                 }
             } else if let Some(free) = self.near.get_mut(near) {
-                *free = Some((handle, other));
                 near += 1;
+                let first = facets;
+                let is_split = Facet::each(handle, other, &around, middle, &form, |facet| {
+                    let free = self.facets.get_mut(facets);
+                    facets += usize::from(free.is_some());
+                    free.map(|free| *free = Some(facet)).is_some()
+                });
+                if !is_split {
+                    self.facets[first..facets].fill(None);
+                    facets = first;
+                }
+                *free = Some(Near {
+                    handle,
+                    other,
+                    is_split,
+                });
             }
         }
     }
@@ -262,7 +306,7 @@ impl<'a> Feet<'a> {
             ..Default::default()
         };
         // It has to see things before it is too close to them.
-        let mut most = reach + 8.0 * SKIN;
+        let most = Cell::new(reach + 8.0 * SKIN);
         let mut found: Option<Bump> = None;
         let mut take = |far: f32, normal: Vec3, at: Vec3, handle| {
             let towards = -way.dot(normal);
@@ -271,7 +315,7 @@ impl<'a> Feet<'a> {
             }
             let free = (far - SKIN / towards.max(0.125)).max(0.0);
             if free < reach && found.is_none_or(|f| free < f.free) {
-                most = most.min(free + 8.0 * SKIN);
+                most.set(most.get().min(free + 8.0 * SKIN));
                 found = Some(Bump {
                     free,
                     normal,
@@ -290,8 +334,9 @@ impl<'a> Feet<'a> {
             }
         }
         let pose = self.pose(at);
-        for &(handle, other) in self.near.iter().map_while(Option::as_ref) {
-            if self.without == Some(handle) {
+        for near in self.near.iter().map_while(Option::as_ref) {
+            let (handle, other) = (near.handle, near.other);
+            if near.is_split || self.without == Some(handle) {
                 continue;
             }
             let place = other.position();
@@ -309,6 +354,30 @@ impl<'a> Feet<'a> {
             {
                 let at = place.transform_point(hit.witness1);
                 take(hit.time_of_impact, normal, at, handle);
+            }
+        }
+        // First those that are easy, so that few of the others are near enough to matter.
+        let mut unsure = 0_u64;
+        let facets = || self.facets.iter().map_while(Option::as_ref).enumerate();
+        for (i, facet) in facets() {
+            if self.without == Some(facet.handle) {
+                continue;
+            }
+            match facet.meets(at, way, most.get()) {
+                Answer::Free => {}
+                Answer::Meets(far) => {
+                    let touched = facet.touched(at, way * far);
+                    take(far, facet.normal(), touched, facet.handle);
+                }
+                Answer::Unsure => unsure |= 1 << i,
+            }
+        }
+        for (i, facet) in facets() {
+            if unsure & (1 << i) != 0
+                && let Some((far, normal, touched)) =
+                    facet.cast(&self.shaped(), &self.around, at, way, most.get())
+            {
+                take(far, normal, touched, facet.handle);
             }
         }
         found
@@ -334,16 +403,22 @@ impl<'a> Feet<'a> {
                 }
             }
             let pose = self.pose(*at);
-            for &(_, other) in self.near.iter().map_while(Option::as_ref) {
+            for near in self.near.iter().map_while(Option::as_ref) {
+                let other = near.other;
                 let body = other.parent();
                 let body = body.and_then(|b| self.physics.world.bodies.get(b));
                 // Those go away by themselves.
-                if body.is_some_and(r::RigidBody::is_dynamic) {
+                if near.is_split || body.is_some_and(r::RigidBody::is_dynamic) {
                     continue;
                 }
                 let found = query::contact(other.position(), other.shape(), &pose, self.shape, 0.0);
                 if let Ok(Some(contact)) = found {
                     add(contact.normal1 * (SKIN * 0.5 - contact.dist));
+                }
+            }
+            for facet in self.facets.iter().map_while(Option::as_ref) {
+                if let Some(more) = facet.leaves(&self.shaped(), *at, SKIN * 0.5) {
+                    add(more);
                 }
             }
             if out.length_squared() < 1e-10 || !out.is_finite() {
@@ -362,8 +437,7 @@ impl<'a> Feet<'a> {
         let out = (bump.at - at).with_y(0.0).normalize_or_zero();
         let from = bump.at + out * SKIN + Vec3::Y * 0.05;
         let ray = r::Ray::new(from, Vec3::NEG_Y);
-        let near = self.near.iter().map_while(Option::as_ref);
-        let (_, other) = near.into_iter().find(|(h, _)| *h == bump.handle)?;
+        let other = self.near(bump.handle)?;
         let hit = (other.shape()).cast_ray_and_get_normal(other.position(), &ray, 0.08, false)?;
         (hit.normal.y >= self.steep).then_some(hit.normal)
     }
@@ -371,8 +445,7 @@ impl<'a> Feet<'a> {
     /// Tries to walk up a step. Gives the way that is left.
     fn climb(&self, at: &mut Vec3, way: Vec3, bump: &Bump) -> Option<Vec3> {
         // Nobody climbs on others. And what has no parts is a wall if it is high.
-        let near = self.near.iter().map_while(Option::as_ref);
-        let (_, other) = near.into_iter().find(|(h, _)| *h == bump.handle)?;
+        let other = self.near(bump.handle)?;
         let highest = at.y - self.leg + self.step + 2.0 * SKIN;
         if other.shape().as_composite_shape().is_none() && other.compute_aabb().maxs.y > highest {
             return None;
@@ -549,6 +622,8 @@ impl Physics {
             post: Post::new(own.handle, &around),
             posts: [None; NEAR],
             near: [None; NEAR],
+            facets: [None; FACETS],
+            around,
             without: None,
             shape,
             turn,

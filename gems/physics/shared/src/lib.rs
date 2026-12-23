@@ -12,6 +12,7 @@
 //! | [`Body`] | Makes it move: [freely](Moves::Freely), or [by rules](Moves::ByRules) like a lift |
 //! | [`Velocity`], [`Pushes`] | How a body moves now, and what acts on it |
 //! | [`Character`] | Walks like a person, over steps and slopes |
+//! | [`Joint`] | Holds a body to another one: hinges, sliders, ropes, springs |
 //! | [`PartOf`] | A collider that belongs to the body of another entity |
 //! | [`Physics`] | Gravity, rays, and who touches whom |
 //!
@@ -57,6 +58,8 @@
 mod body;
 mod character;
 mod cook;
+mod facet;
+mod joint;
 mod physics;
 mod step;
 #[cfg(test)]
@@ -64,8 +67,11 @@ mod tests;
 
 use astra_engine::prelude::*;
 
-pub use body::{Body, Collider, Layers, Locks, Moves, PartOf, Pushes, Shape, Triangles, Velocity};
+pub use body::{
+    Body, Collider, Heights, Layers, Locks, Moves, PartOf, Pushes, Shape, Triangles, Velocity,
+};
 pub use character::{Character, Footing, Walk};
+pub use joint::{Joint, Link, Motor};
 pub use physics::{Hit, Look, Physics, Touch};
 
 /// The part of [`FixedUpdate`] in which bodies move. What pushes them runs before it, and what
@@ -86,7 +92,13 @@ impl Gem for PhysicsGem {
         WorldGem.build(app);
         app.init_resource::<Physics>().add_systems(
             FixedUpdate,
-            (step::gather, character::walk, step::advance)
+            (
+                step::gather,
+                joint::join,
+                character::walk,
+                step::advance,
+                joint::tear,
+            )
                 .chain()
                 .in_set(Simulate),
         );

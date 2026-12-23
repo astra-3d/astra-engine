@@ -125,6 +125,78 @@ impl Script for Hero {
 
 Characters do not get `on_collision_enter` from walls, only from bodies that fall freely, and from triggers.
 
+## Joints
+
+The **Joint** part holds a body to another object, or to the world if you choose none.
+
+| Kind | For |
+|---|---|
+| Hinge | Doors, wheels, bridges. It turns around its axis |
+| Ball | Chains and lamps. It turns in every way |
+| Slider | Drawers and lifts. It goes along its axis |
+| Fixed | Things that are glued together, until they break |
+| Rope | Holds back only when it is tight |
+| Spring | Pulls and pushes until it has its length |
+
+Put everything where it belongs first, as a joint keeps what it finds. The simplest way to make a door:
+
+1. A box with a **Body**.
+2. An empty object inside of it, at the side where the hinge is, with a **Joint**. Its outline shows the axis, and how far the door can turn.
+3. If the door has a frame, leave a small gap. Walls always collide.
+
+With a **Strength**, a hinge or slider has a motor. Without a speed it is a brake, so that a door does not swing for ever. With **Breaks at**, a joint is gone once something pulls too hard.
+
+A script can use them too:
+
+```rust
+use ae_gem_physics_client::Physical;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Drops what hangs on something, or lets its motor run.
+    pub struct Lever {
+        /// The object with the joint.
+        what: Target = Target::NONE,
+        /// How fast its motor runs from now on.
+        #[range(-360.0..=360.0)]
+        #[unit("°/s")]
+        speed: f32 = 45.0,
+    }
+}
+
+impl Script for Lever {
+    fn update(&mut self, me: &mut Me) {
+        let Some(what) = me.target(self.what) else {
+            return;
+        };
+        if me.key_pressed(KeyCode::KeyE) {
+            me.other(what).run_motor(self.speed);
+        }
+        if me.key_pressed(KeyCode::KeyQ) {
+            me.other(what).let_go();
+        }
+    }
+}
+```
+
+`scenes/playground.ascene` of the example project has a gate, a bridge, a wrecking ball, a carousel and a spring.
+
+## Land
+
+Land of the terrain gem becomes solid with the feature `physics` of `ae-gem-terrain`, or of `ae-gem-terrain-client`:
+
+```rust,ignore
+app.add_gem(PhysicsGem)
+    .add_gem(SolidLandGem::new(land.clone()))
+    .add_gem(TerrainGem::new(land));
+```
+
+It is solid only around bodies, wherever in the world they are, and loads by itself. The editor cannot show land yet. To walk over hills with 2,000 others:
+
+```sh
+cargo run --release -p ae-gem-terrain-client --features physics --example walk
+```
+
 ## Rays
 
 A ray finds the first thing on a way: what a shot hits, or whether a guard sees the player.
@@ -157,10 +229,11 @@ Measured on an Apple M4, with 60 ticks in a second, which leaves 16.7 ms for eac
 |---|---|
 | 1,000 things that lie still | under 0.01 ms |
 | 5,000 bodies that run and push each other | about 3 ms |
-| 5,000 characters in one crowd | about 5 ms |
+| 5,000 characters in one crowd, on a floor or on hills | about 5 ms |
+| 1,000 chains of 10 links that swing | about 3.5 ms |
 
 What costs time is what moves. Give a body only to what has to move, and use simple forms: **Box**, **Ball** and **Capsule** are the cheapest, **Hull** is good for things that fall, and the triangles of a model are for buildings and other things that stay.
 
 ## Not there yet
 
-Joints, such as hinges and ropes, and land from the terrain gem as a collider.
+Ropes that are seen as ropes, land in the editor, and vehicles.

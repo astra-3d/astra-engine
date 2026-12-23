@@ -41,6 +41,12 @@ The name of a choice, a text, or the path of a file in the project.
 
 - `String`
 
+### Object
+
+Another object of the scene.
+
+- `object`: [`ObjectId`](objectid.md). Which one
+
 ## Traits
 
 `Clone`, `Debug`, `Deserialize`, `PartialEq`, `Serialize`

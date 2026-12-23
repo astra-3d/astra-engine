@@ -361,6 +361,7 @@ So regions cost a little more, and are worth it when one thread is not enough. A
 - **Pages.** Land is cut into pages of 128 × 128 quads at eight levels. Level 0 has quads of 2 m, a page of level 2 is as large as a sector, and one of level 7 is 32 km wide. A page has 100 KB: heights as `u16`, normals, and the weights of eight ground layers. The land has one scale for its heights, with steps between 1/64 m and 1 m.
 - **Cooking.** `cook` turns any `Source` into files. Coarse pages take every second height, and averages of normals and weights that look into the neighbours, so equal places have equal values in all pages.
 - **Import.** `Export` reads the node Export World of Astra Terrain, set to Godot. Its tiles do not match sectors, so it is resampled. Objects, bridges and houses are not read.
+- **Solid land** (`solid.rs`, feature `physics`). `SolidLandGem` gives pages of level 0 a `Shape::Ground` while a body is near: 16 m around it, and as far ahead as it gets in a second. A thread reads them. If a body is about to touch land that is not there yet, the tick reads it itself, so nothing falls through. Pages that nobody needed for ten seconds go away; bodies that sleep are asked too, once in a second. Finding the land below 10,000 moving bodies takes 0.35 ms.
 - **Selection.** The CPU lists quarters of pages by distance. Level `l` is used up to 640 × 2^l m, and near that limit its shape turns into that of the next level, and so do its light and colours, which are read from both pages there. Distances use one height of the camera over the ground for the whole picture, so steep land cannot break the order of levels. Skirts hide what is left while pages load.
 - **Ridges.** Where a ridge crosses the grid, triangles on the near side have a corner on the far one, and would get its light as a line of dashes. Where the light of a pixel faces the eye much less than its triangle, the land is read up to one height nearer. This costs about 0.1 ms at 2560 × 1440.
 - **Streaming.** Two threads read pages, coarse ones first. A frame takes at most eight of them. 1,024 pages, 100 MB, stay on the GPU. A missing or damaged page leaves the coarser one in its place.
@@ -537,7 +538,9 @@ Playback owns optional checked parameters and entity sockets. The client records
 - **Colliders of children.** `PartOf` says to which body a collider belongs. The client finds the nearest object above with a `Body`. A free body does not follow the object above it (`Loose` in `ae-scene`).
 - **Shapes.** A collider is `Like the shape` by default: exact for the forms of the engine, and the triangles of a model. A free body cannot have triangles, as they have no inside, and gets their hull. Hulls and triangles are prepared once for all that share them.
 - **Characters.** `Character` is our own code on top of the shapes and casts of Rapier. Each tick it goes out of what it is in, slides along what is in its way (up to four things), tries a step up at a low obstacle, and looks for the ground below. What it stands on takes it along at the end, because everything is still where it was. It is a body that moves by rules, so nothing pushes it; it pushes free bodies with a limited force. It looks for its neighbours once in a tick, and other characters are upright posts to it, so meeting one is a bit of arithmetic. That made a crowd four times cheaper than asking the physics world each time. All characters walk at the same time on all cores and see each other where they were after the last tick; two that overlap both go half of the way out.
-- **Order in a tick.** Scripts, what scenes describe, `Simulate`, children follow, `Reactions`. In `Simulate`: changes go in, characters walk, time passes.
+- **Triangles near a character** (`facet.rs`). Once in a tick it takes those of land and meshes out of their trees, up to 48. For most of them the plane decides, which is a few products, and only edges and corners need a real cast. On hills this made 5,000 characters take 5.0 ms instead of 13.4 ms. If there are more triangles, the whole thing is searched as before.
+- **Joints.** `Joint` is on the body, or on something that is `PartOf` it, so a body can have many. Its ends are where the two are when it is made, and stay when only a motor, a range or a length changes. What has no body is held by one fixed body that stands for the world and moves along with the origin. A joint waits for its body and comes loose when what holds it goes away. `tear` compares the impulses of the last part of a step with `strength`.
+- **Order in a tick.** Scripts, what scenes describe, `Simulate`, children follow, `Reactions`. In `Simulate`: changes go in, bodies are joined, characters walk, time passes, joints break.
 
 Measured on an M4 on 2026-12-24, in ticks of 1/60 s, with bodies that all run to one point and push each other:
 
@@ -547,11 +550,11 @@ Measured on an M4 on 2026-12-24, in ticks of 1/60 s, with bodies that all run to
 | 5,000 | 2.5 ms | 3.2 ms |
 | 10,000 | 4.6 ms | 5.3 ms |
 
-With characters instead of bodies, 1,000 take 0.8 ms, 5,000 take 4.6 ms and 10,000 take 8.8 ms.
+With characters instead of bodies, 1,000 take 0.8 ms, 5,000 take 4.6 ms and 10,000 take 8.8 ms. A thousand chains of ten links that swing take 3.3 ms.
 
 About a tenth of the time of bodies is ours and the rest Rapier. One core needs 10.9 ms for the last row, so it uses all of them (`parallel`), and eight contacts at a time (`simd8`). Run `cargo bench -p ae-gem-physics`; `cargo bench -p ae-gem-physics-client` is the same with a script on each. 1,000 bodies that sleep cost 0.005 ms, and a ray into them 0.2 µs. The scene `horde` of the editor's example shows 5,000 monsters with scripts.
 
-What is missing: joints, and land from `ae-gem-terrain` as a collider.
+What is missing: ropes that are drawn as ropes, and vehicles.
 
 ## Strategic camera
 

@@ -75,6 +75,6 @@ pub(crate) fn outline(world: &World, entity: Entity) -> Vec<Vec<Vec3>> {
             let line = |a: Vec3| vec![middle + a * r - y * up, middle + y * up];
             [ring(-up, r)].into_iter().chain(sides.map(line)).collect()
         }
-        Shape::Hull(_) | Shape::Mesh(_) => vec![],
+        Shape::Hull(_) | Shape::Mesh(_) | Shape::Ground(_) => vec![],
     }
 }

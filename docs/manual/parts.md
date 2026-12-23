@@ -15,6 +15,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Body](#body)
 - [Character](#character)
 - [Collider](#collider)
+- [Joint](#joint)
 
 ## Shape
 
@@ -103,3 +104,27 @@ Others cannot pass through it. (`collider`)
 | Trigger | Others pass through it, and scripts are told who is in it. | On or off | Off |
 | Friction | 0 is ice, and 1 is rubber. | 0 to 10 | 0.5 |
 | Bounce | 0 is sand, and 1 never loses speed. | 0 to 1 | 0 |
+
+## Joint
+
+Holds its body, or the one that it is inside of, to another object. (`joint`)
+
+| Setting | What it does | Values | Default |
+|---|---|---|---|
+| Kind | Hinge for doors and wheels, ball for chains, slider for drawers. A rope only holds back, and a spring pulls and pushes. | Hinge, Ball, Slider, Fixed, Rope, Spring | Hinge |
+| Held by | The object that holds it. Without one, it is held by the world. | An object | None |
+| Place | Where it is held, seen from the object, before its scale. | Three numbers | 0, 0, 0 |
+| Other end | Seen from what holds it, before its scale. Without an object, seen from the place. Only if Kind is Rope or Spring. | Three numbers | 0, 0, 0 |
+| Axis | What it turns around or slides along, seen from the object. Only if Kind is Hinge or Slider. | Three numbers | 0, 1, 0 |
+| Turns from | How far it turns with the clock. All the way with -180 and 180. Only if Kind is Hinge. | -180 to 180 ° | -180 |
+| Turns to | How far it turns against the clock. Only if Kind is Hinge. | -180 to 180 ° | 180 |
+| Slides from | How far it goes against the axis. Only if Kind is Slider. | -10000 to 10000 m | 0 |
+| Slides to | How far it goes along the axis. Only if Kind is Slider. | -10000 to 10000 m | 1 |
+| Motor | How fast its motor turns it. The motor needs a strength too. Only if Kind is Hinge. | -100000 to 100000 °/s | 0 |
+| Motor | How fast its motor moves it. The motor needs a strength too. Only if Kind is Slider. | -1000 to 1000 m/s | 0 |
+| Strength | The most that its motor can do, in N or N·m. Without a speed, it is a brake. Only if Kind is Hinge or Slider. | 0 to 10000000 | 0 |
+| Length | 0 for as long as it is in the scene. Only if Kind is Rope or Spring. | 0 to 10000 m | 0 |
+| Stiffness | How hard the spring pulls for each metre. Only if Kind is Spring. | 0 to 10000000 N/m | 100 |
+| Damping | How quickly it stops to swing. Only if Kind is Spring. | 0 to 1000000 | 5 |
+| Collide | The two still collide with each other. Things without a body always do. | On or off | Off |
+| Breaks at | How hard something has to pull to break it. 0 for never. | 0 to 1000000000 N | 0 |

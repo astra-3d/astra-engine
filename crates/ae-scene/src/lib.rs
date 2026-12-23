@@ -36,7 +36,7 @@ mod shapes;
 mod shown;
 
 pub use builtin::{CAMERA, LIGHT, SHAPE, SUN};
-pub use family::{Child, Follow, Loose, despawn, spawn};
+pub use family::{Child, Follow, Loose, Objects, despawn, entity_of, spawn};
 pub use file::{Branch, Object, ObjectId, Part, Place, SceneError, SceneFile, Value};
 pub use kind::{AddPart, Holds, PartKind, PartKinds, Property, Settings};
 pub use pool::Meshes;

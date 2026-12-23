@@ -7,6 +7,9 @@
 //! The land is cut into square pages of 128 × 128 quads. At level 0 a quad is 2 m wide, and
 //! each level doubles that. The four pages of a level below a page cover the same ground.
 //!
+//! With the feature `physics`, `SolidLandGem` lets bodies and characters of `ae-gem-physics` stand
+//! on it.
+//!
 //! # Network
 //!
 //! Nothing here replicates or persists. The files are assets: they are cooked once, and
@@ -17,9 +20,13 @@ mod export;
 mod files;
 mod page;
 mod relief;
+#[cfg(feature = "physics")]
+mod solid;
 
 pub use cook::{Area, Ground, Source, cook};
 pub use export::Export;
 pub use files::{Land, Scale};
 pub use page::{LAYERS, LEVELS, PAGE_QUADS, Page, PageId, SPACING, WEIGHT_QUADS};
 pub use relief::Relief;
+#[cfg(feature = "physics")]
+pub use solid::{SolidLandGem, SolidPage};

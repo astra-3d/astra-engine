@@ -62,6 +62,10 @@ The path of a file in the project, with one of these endings.
 
 - `&'static [&'static str]`
 
+### Object
+
+Another object of the scene, or none.
+
 ### Text
 
 Any text, with its default.

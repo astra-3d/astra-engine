@@ -14,7 +14,7 @@ use astra::widgets::{
     TextCache, TextField, Toggle, Tooltip,
 };
 use astra::{Color, CursorIcon, Insets, NamedKey, Point, PointerButton, Rect};
-use astra_engine_client::scene::{Holds, Object, Part, PartKind, Place, Property, Value};
+use astra_engine_client::scene::{Holds, Object, ObjectId, Part, PartKind, Place, Property, Value};
 use std::collections::BTreeSet;
 
 /// Height of a row.
@@ -705,6 +705,7 @@ fn spaced(unit: &'static str) -> &'static str {
         "m/s" => " m/s",
         "m/s²" => " m/s²",
         "N" => " N",
+        "N/m" => " N/m",
         "/s" => " /s",
         other => other,
     }
@@ -854,6 +855,28 @@ fn property_row(
                 arrow: IconText::default(),
             })
         }
+        Holds::Object => {
+            let chosen = move || {
+                let object = document.active().and_then(|id| document.object(id));
+                object.and_then(|o| value(document, kind, &o, |s| s.object(key)))?
+            };
+            Element::new(Filled {
+                name: property.label,
+                text: Box::new(move || {
+                    let object = chosen().and_then(|id| document.object(id));
+                    object.map_or_else(|| "None".into(), |o| o.name)
+                }),
+                color: None,
+                act: Box::new(move |cx| {
+                    let menu = Dropdown::new(objects(document, untrack(chosen), put));
+                    let menu = menu.width(cx.rect().width().max(240.));
+                    menu.searchable("Search objects", "The scene has no such object.")
+                        .open(cx);
+                }),
+                cache: TextCache::default(),
+                arrow: IconText::default(),
+            })
+        }
         Holds::File(endings) => {
             let path = move || {
                 let object = document.active().and_then(|id| document.object(id));
@@ -922,6 +945,31 @@ fn property_row(
     };
     let row = Element::new(row).child(field).child(reset);
     Some(Tooltip::new(property.about).with(row))
+}
+
+/// All objects that a setting can point to, with what they are inside of.
+fn objects(
+    document: Document,
+    now: Option<ObjectId>,
+    put: impl Fn(Value) + Copy + 'static,
+) -> Vec<MenuEntry> {
+    let scene = document.now();
+    let own = untrack(|| document.active());
+    let others = scene.objects().iter().filter(|o| Some(o.id) != own);
+    let others = others.map(|object| {
+        let id = object.id;
+        let above = object.parent.and_then(|p| scene.get(p));
+        let set = move |_: &mut EventCx<'_>| {
+            document.settle();
+            put(Value::Object { object: id });
+            document.settle();
+        };
+        MenuEntry::item(object.name.clone(), None, set)
+            .selected(now == Some(id))
+            .detail(above.map(|o| o.name.clone()).unwrap_or_default())
+            .icon_in(crate::bars::icon_of(&object.parts))
+    });
+    others.collect()
 }
 
 /// A setting of three numbers.

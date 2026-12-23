@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use ae_scene::{Holds, Property, Settings};
+use ae_scene::{Holds, ObjectId, Property, Settings};
 use ae_world::glam::Vec3;
 
 /// What [`script!`](crate::script) knows about a script. It writes this by itself.
@@ -24,7 +24,7 @@ pub trait Fields: Default + Send + Sync + 'static {
 }
 
 /// A type that a field in the editor can have: [`f32`], [`i32`], [`u32`], [`bool`],
-/// [`String`], [`Vec3`] and [`Hue`].
+/// [`String`], [`Vec3`], [`Hue`] and [`Target`].
 pub trait Field: Sized {
     /// What a range has at its ends. Nothing for types without a range.
     type End;
@@ -161,6 +161,28 @@ impl Field for Hue {
 
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.color(key))
+    }
+}
+
+/// Another object of the scene, which is chosen in the editor. Unlike a name, it stays right
+/// when that object is renamed. [`Me::target`](crate::Me::target) gives its entity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Target(pub(crate) Option<ObjectId>);
+
+impl Target {
+    /// Nothing, until something is chosen.
+    pub const NONE: Self = Self(None);
+}
+
+impl Field for Target {
+    type End = ();
+
+    fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
+        Holds::Object
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        Self(from.object(key))
     }
 }
 

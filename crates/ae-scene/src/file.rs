@@ -24,6 +24,11 @@ pub enum Value {
     Vector([f32; 3]),
     /// The name of a choice, a text, or the path of a file in the project.
     Text(String),
+    /// Another object of the scene.
+    Object {
+        /// Which one.
+        object: ObjectId,
+    },
 }
 
 impl Value {
@@ -31,7 +36,7 @@ impl Value {
         match self {
             Self::Number(v) => v.is_finite(),
             Self::Vector(v) => v.iter().all(|v| v.is_finite()),
-            Self::Switch(_) | Self::Text(_) => true,
+            Self::Switch(_) | Self::Text(_) | Self::Object { .. } => true,
         }
     }
 }
@@ -157,6 +162,21 @@ impl Object {
     /// Its part of a kind.
     pub fn part(&self, kind: &str) -> Option<&Part> {
         self.parts.iter().find(|p| p.kind == kind)
+    }
+
+    /// Lets its settings point to other objects, or to none.
+    fn point(&mut self, to: impl Fn(ObjectId) -> Option<ObjectId>) {
+        for part in &mut self.parts {
+            part.settings.retain(|_, value| {
+                if let Value::Object { object } = value {
+                    let Some(new) = to(*object) else {
+                        return false;
+                    };
+                    *object = new;
+                }
+                true
+            });
+        }
     }
 }
 
@@ -394,6 +414,10 @@ impl SceneFile {
     pub fn remove(&mut self, ids: &[ObjectId]) {
         let all = self.with_children(ids);
         self.objects.retain(|o| !all.contains(&o.id));
+        // Or they would point to whatever gets the number next.
+        for object in &mut self.objects {
+            object.point(|id| Some(id).filter(|id| !all.contains(id)));
+        }
     }
 
     /// These objects with everything inside of them, as a scene of their own.
@@ -428,6 +452,11 @@ impl SceneFile {
         for object in &other.objects {
             let mut object = object.clone();
             object.id = new[&object.id];
+            // To the new one, or to one that is here already.
+            object.point(|id| {
+                let copy = new.get(&id).copied();
+                copy.or(Some(id).filter(|id| id.0 < first && self.get(*id).is_some()))
+            });
             match object.parent {
                 Some(p) => object.parent = Some(new[&p]),
                 None => {
@@ -649,5 +678,39 @@ mod tests {
         file.get_mut(house).unwrap().off = true;
         let on = |id| file.tree().iter().any(|b| b.object.id == id && b.is_on);
         assert!(!on(house) && !on(door) && on(tree));
+    }
+
+    #[test]
+    fn settings_point_to_the_copy_and_never_to_a_stranger() {
+        let mut scene = SceneFile::default();
+        let points = |object| Part::new("joint").with("to", Value::Object { object });
+        let post = scene.add("Post", None, vec![]);
+        let group = scene.add("Group", None, vec![]);
+        let door = scene.add("Door", Some(group), vec![]);
+        scene.add("Handle", Some(group), vec![points(door), points(post)]);
+        let again = SceneFile::from_text(&scene.to_text()).unwrap();
+        assert_eq!(again, scene);
+        let target = |scene: &SceneFile, name: &str, part: usize| {
+            let all = scene.objects().iter().rev();
+            let object = all.clone().find(|o| o.name == name).unwrap();
+            match object.parts[part].settings.get("to") {
+                Some(Value::Object { object }) => Some(*object),
+                _ => None,
+            }
+        };
+        let copy = scene.part_of(&[group]);
+        scene.add_all(&copy, None);
+        let new_door = scene.objects().iter().rfind(|o| o.name == "Door");
+        let new_door = new_door.unwrap().id;
+        assert_ne!(new_door, door);
+        assert_eq!(target(&scene, "Handle", 0), Some(new_door));
+        assert_eq!(target(&scene, "Handle", 1), Some(post));
+        // In another scene there is no post.
+        let mut other = SceneFile::default();
+        other.add_all(&copy, None);
+        assert!(target(&other, "Handle", 0).is_some());
+        assert_eq!(target(&other, "Handle", 1), None);
+        scene.remove(&[post]);
+        assert_eq!(target(&scene, "Handle", 1), None);
     }
 }
