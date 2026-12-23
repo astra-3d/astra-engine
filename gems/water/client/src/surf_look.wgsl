@@ -24,9 +24,10 @@ struct Surf {
 const NO_SURF = Surf(vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), 0.0, 1.0, 0.0, 0.0, false);
 
 // How much foam to show where a wave ends before water behind it. Such an edge would jump from
-// pixel to pixel, so foam gets thinner in the last one. `facing` is 0 at the edge.
+// pixel to pixel, so foam gets thinner in the last one. `facing` is 0 at the edge. Beyond it, the grid
+// still shows a front that is less steep than the real one, and that has its foam.
 fn rim_of(facing: f32) -> f32 {
-    return smoothstep(-0.5, 1.5, facing / max(fwidth(facing), 1e-5));
+    return smoothstep(-0.5, 1.5, abs(facing) / max(fwidth(facing), 1e-5));
 }
 
 // What waves do to a pixel. The water is asked for at three places: here, and a little before and

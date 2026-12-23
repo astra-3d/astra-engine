@@ -5,7 +5,7 @@ use std::time::Duration;
 use ae_gem_atmosphere_client::*;
 use ae_gem_water_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Look, Picture, SceneGem, Tone};
+use astra_engine_client::render::{Look, Picture, Primitive, SceneGem, Tone, Vertex};
 
 const SIZE: [u32; 2] = [480, 270];
 
@@ -613,24 +613,87 @@ fn deep_water_is_not_black() {
     }
 }
 
+/// How high the ground of the beach is.
+fn sand(x: f32, z: f32) -> f32 {
+    let out = z + (x * 0.02).sin() * 6.0;
+    if out < 0.0 {
+        out * -0.07
+    } else {
+        (1.0 - (out * 0.03 + 1.0).powf(1.2)).max(-60.0)
+    }
+}
+
 /// A beach that rises towards negative z, with land from z = 0 on. There is no ground to see.
 fn beach(gpu: &Gpu, shot: &Shot) -> App {
     let mut app = app(gpu, shot, Sector::ORIGIN);
     let ground = |place: Position| {
         let way = place - Position::default();
-        let bays = (way.x * 0.02).sin() * 6.0;
-        let out = way.z + bays;
-        if out < 0.0 {
-            out * -0.07
-        } else {
-            (1.0 - (out * 0.03 + 1.0).powf(1.2)).max(-60.0)
-        }
+        sand(way.x, way.z)
     };
     let bed = Bed::cook(Sector::new(-2, -1), [4, 4], 0.0, ground).unwrap();
     app.world_mut().insert_resource(bed);
     app.world_mut().resource_mut::<WaterLook>().see_through = false;
     app.run_ticks(1).unwrap();
     app
+}
+
+/// Puts ground on the beach, with points 2 m apart like those of land. It is `lower` than the bed
+/// says.
+fn add_sand(app: &mut App, color: [f32; 4], lower: f32) {
+    const SIDE: u32 = 451;
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let material = scene.add_material(Material {
+        base_color: color,
+        ..Material::default()
+    });
+    let mut mesh = Mesh::default();
+    for i in 0..SIDE * SIDE {
+        let [x, z] = [i % SIDE, i / SIDE].map(|at| at as f32 * 2.0 - 450.0);
+        mesh.vertices.push(Vertex {
+            position: [x, sand(x, z) - lower, z],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.0; 2],
+        });
+    }
+    let quads = (0..SIDE * (SIDE - 1)).filter(|i| i % SIDE < SIDE - 1);
+    let corners = [0, SIDE, 1, 1, SIDE, SIDE + 1];
+    mesh.primitives.push(Primitive {
+        indices: quads.flat_map(|i| corners.map(|to| i + to)).collect(),
+        material,
+    });
+    let mesh = MeshInstance(scene.add_mesh(&mesh).unwrap());
+    app.world_mut().spawn((Transform::IDENTITY, mesh));
+}
+
+/// The bed knows the ground to a few centimetres. Where wet sand of the bed stands before the sea
+/// behind a beach, that must not be a black line.
+#[test]
+fn the_edge_of_a_beach_is_not_black() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let (mut black, mut sandy) = (0, 0);
+    for around in [104.0, 110.0, 118.0, 242.0, 252.0] {
+        let mut app = beach(&gpu, &shot(12.0, 14.0, 2.0, around, 0.5).close());
+        app.world_mut().resource_mut::<WaterLook>().see_through = true;
+        add_sand(&mut app, [0.6, 0.5, 0.35, 1.0], 0.15);
+        for i in 0..6 {
+            let moment = Duration::from_millis(100_000 + i * 3_100);
+            let (x, z) = (i as f32 * 20.0 - 50.0, -12.0);
+            move_camera(&mut app, Vec3::new(x, sand(x, z) + 1.0, z));
+            app.world_mut().resource_mut::<SeaTime>().0 = moment;
+            app.run_ticks(1).unwrap();
+            app.world_mut().resource_mut::<SeaTime>().0 = moment;
+            let picture = Picture::take(&mut app, SIZE);
+            save(&picture, &format!("edge-{around}-{i}"));
+            for k in 0..SIZE[0] * SIZE[1] {
+                let [r, g, b, _] = picture.at(k % SIZE[0], k / SIZE[0]);
+                black += u32::from(r.max(g).max(b) < 50);
+                sandy += u32::from(r > b.saturating_add(20));
+            }
+        }
+    }
+    println!("{black} black pixels, {sandy} of sand");
+    assert!(sandy > 50_000, "{sandy}");
+    assert!(black < 10, "{black}");
 }
 
 /// In breaking waves and on the beach too, the water is where questions find it.
@@ -694,11 +757,103 @@ fn surf_is_where_its_height_says() {
     assert!(steep >= 3 && highest > 0.8, "{steep} {highest}");
 }
 
+/// Where there is water on the beach, no ground sticks out of it, from wherever one looks.
+///
+/// The ground is red. Every pixel that shows it is a place on the beach, and there the water must
+/// not be more than 5 cm deep.
+#[test]
+fn no_ground_shows_through_the_surf() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let (mut ground, mut holes, mut worst) = (0, 0, String::new());
+    for (view, shot) in [
+        shot(12.0, 14.0, 1.8, 150.0, 8.0),
+        shot(12.0, 14.0, 1.8, 107.0, 3.0),
+        shot(7.0, 14.0, 6.0, 200.0, 12.0),
+        shot(22.0, 14.0, 40.0, 180.0, 35.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut app = beach(&gpu, shot);
+        add_sand(&mut app, [1.0, 0.0, 0.0, 1.0], 0.0);
+        for i in 0..16 {
+            let moment = Duration::from_millis(100_000 + i * 2_630);
+            let (x, z) = (i as f32 * 14.0 - 105.0, -9.0 + (i % 4) as f32 * 3.0);
+            let eye = Vec3::new(x, sand(x, z).max(0.0) + shot.height, z);
+            move_camera(&mut app, eye);
+            app.world_mut().resource_mut::<SeaTime>().0 = moment;
+            app.run_ticks(1).unwrap();
+            app.world_mut().resource_mut::<SeaTime>().0 = moment;
+            let picture = Picture::take(&mut app, SIZE);
+            save(&picture, &format!("no-holes-{view}-{i}"));
+            let world = app.world();
+            let waters = Waters {
+                waves: world.resource::<Waves>(),
+                bed: world.resource::<Bed>(),
+                bodies: world.resource::<Bodies>(),
+            };
+            let deep = |x: f32, z: f32| {
+                let at = Position::new(Sector::ORIGIN, Vec3::new(x, 0.0, z));
+                let water = waters.at(at, Moment::after(moment));
+                water.map_or(0.0, |water| water.height - sand(x, z))
+            };
+            let turn = Quat::from_rotation_y(shot.around.to_radians())
+                * Quat::from_rotation_x(-shot.down.to_radians());
+            let high = (shot.fov.to_radians() * 0.5).tan();
+            for (column, row) in (0..SIZE[0] * SIZE[1] / 9)
+                .map(|k| (k % (SIZE[0] / 3) * 3 + 1, k / (SIZE[0] / 3) * 3 + 1))
+            {
+                let [r, g, _, _] = picture.at(column, row);
+                if r <= 60 || r <= g.saturating_mul(2) {
+                    continue;
+                }
+                let to = |at: u32, size: u32| (at as f32 + 0.5) / size as f32 * 2.0 - 1.0;
+                let wide = high * SIZE[0] as f32 / SIZE[1] as f32;
+                let way =
+                    turn * Vec3::new(to(column, SIZE[0]) * wide, -to(row, SIZE[1]) * high, -1.0);
+                // To the ground in small steps.
+                let mut away = 0.5;
+                while away < 150.0 {
+                    let at = eye + way * away;
+                    if at.y <= sand(at.x, at.z) {
+                        break;
+                    }
+                    away *= 1.002;
+                }
+                let at = eye + way * away;
+                if away >= 150.0 || at.x.abs() > 190.0 {
+                    continue;
+                }
+                ground += 1;
+                // The edge of the water is as exact as the points of its grid.
+                let near = (away / 54.0).max(0.5);
+                let least = [
+                    (0.0, 0.0),
+                    (near, 0.0),
+                    (-near, 0.0),
+                    (0.0, near),
+                    (0.0, -near),
+                ]
+                .map(|(x, z)| deep(at.x + x, at.z + z))
+                .into_iter()
+                .fold(f32::MAX, f32::min);
+                if least > 0.05 {
+                    holes += 1;
+                    worst = format!("{view} {i}: {column} {row}, {at} is {least} m deep");
+                }
+            }
+        }
+    }
+    println!("{ground} pixels of ground, {holes} of them under water. {worst}");
+    assert!(ground > 8_000, "{ground}");
+    assert_eq!(holes, 0, "{worst}");
+}
+
 /// Breaking waves, their foam and the water on the beach change from frame to frame only as
 /// much as they really do.
 ///
-/// This is one moment. At others, 7, 23 and 41 s later, the view at 12 m/s is up to 18 % over
-/// the limit, and the open sea was up to 130 %: outlines and lace as fine as a pixel need
+/// This is one moment. At others, 7 to 85 s later, the view at 12 m/s is up to 36 % over the
+/// limit, and the open sea was up to 130 %: outlines and lace as fine as a pixel need
 /// anti-aliasing.
 #[test]
 fn surf_does_not_flicker() {

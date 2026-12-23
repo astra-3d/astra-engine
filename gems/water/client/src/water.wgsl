@@ -215,7 +215,8 @@ fn glitter_of(toward: vec3f, size: f32, to_eye: vec3f, normal: vec3f, slope: vec
     let rough_light = dot(to_light * to_light, rough.xy) + 2.0 * to_light.x * to_light.y * rough.z;
     let free = 1.0 + hidden(eye_up, rough_along) + hidden(max(dot(normal, toward), 0.02), rough_light);
     let square = half_way.y * half_way.y;
-    return min(PI * mirrored(dot(half_way, to_eye)) * many / (4.0 * square * square * eye_up * free), 200.0);
+    // Steep water has more surface than the place that it covers.
+    return min(PI * mirrored(dot(half_way, to_eye)) * many * normal.y / (4.0 * square * square * eye_up * free), 200.0);
 }
 
 @fragment
@@ -256,7 +257,8 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     if !IS_BODY {
         surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw), in.traits_0, in.traits_1, in.traits_2, in.traits_3, in.remains, foot.y * 2.0, patches.x);
         slope += surf.slope;
-        rim = rim_of(dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye));
+        // Close by, one sees that the grid goes on there.
+        rim = mix(1.0, rim_of(dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye)), smoothstep(0.02, 0.05, away * water.pixel));
         if any(surf.slope != vec2f(0.0)) {
             // The front of a wave faces the eye more than the water around it.
             faces = dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye);
@@ -270,6 +272,15 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let foam_y = 0.8 * dpdy(on_water + flow.from_first);
     // The chance of foam changes inside of a pixel too, which is like more differences there.
     let foam_spread = fwidth(surf.fresh);
+    // A front gets steep within a pixel or two. Without the slopes between them, the sun would
+    // draw a dotted line along it.
+    let bend_x = dpdx(surf.slope);
+    let bend_y = dpdy(surf.slope);
+    let bend = vec2f(length(vec2f(dot(bend_x, water.wind), dot(bend_y, water.wind))), length(vec2f(dot(bend_x, side), dot(bend_y, side))));
+    turned += min(0.25 * bend * bend, vec2f(0.3)) + 0.01 * smoothstep(0.1, 0.7, length(surf.slope));
+    // On steep water, the same ripples are larger differences in slope. Without this, the sun has an
+    // image there that is many times too bright.
+    turned *= pow(1.0 + dot(surf.slope, surf.slope), 1.5);
     // An eye close to the water does not see the backs of ripples, and those that it sees hide
     // others. A picture of slopes knows nothing of that, so there the short ones are
     // roughness, however many pixels there are.
@@ -377,6 +388,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let through = pow(max(dot(sun, -to_eye), 0.0), 4.0) * pow(0.5 - 0.5 * dot(sun, normal), 3.0);
     let crest = saturate(in.shown.z * water.high) * through * 6.0;
     body += water.crest * sunlight * crest;
+    // The front of a wave that breaks mirrors little of the sky, but the wave is thin, and the
+    // light of the day comes through from behind.
+    let thin_front = saturate(dot(surf.slope, ahead)) * saturate(0.3 + in.shown.z * water.high);
+    body += water.crest * (0.5 * sunlight * max(sun.y, 0.0) + view.ambient) * thin_front;
 
     // Bubbles send light back before the water takes much of it.
     body = mix(body, water.crest * 1.6 * (sunlight * max(sun.y, 0.0) + view.ambient), air * 0.6);
@@ -396,7 +411,16 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // The bed knows better than the picture behind how thick water on the beach is. Sand is still
     // wet where it was.
     if in.shore.x < 0.5 && !IS_BODY {
-        let sand = mix(behind.light, behind.light * 0.75 + mirror * 0.8, surf.wet);
+        var ground = behind.light;
+        if behind.depth > 0.4 && water.see > 0.0 {
+            // The bed knows the ground to a few centimetres only. Over the edge of a beach that is
+            // seen from the side, sand that is too high stands before the sea, and what lies behind
+            // it is the dark ground of that. The sand is a little lower in the picture.
+            let lower = clamp(0.25 / (away * water.pixel), 1.0, 12.0);
+            let at = min(in.position.xy + vec2f(0.0, lower), vec2f(water.pixels_x, water.pixels_y) - 1.0);
+            ground = textureLoad(behind_color, vec2i(at), 0).rgb;
+        }
+        let sand = mix(ground, ground * 0.75 + mirror * 0.8, surf.wet);
         light = mix(sand, light, smoothstep(0.0, 0.015, surf.film));
     }
 
