@@ -1,5 +1,6 @@
 //! The passes that compute and show sky and haze.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use astra_engine_client::math::Mat3;
@@ -23,6 +24,8 @@ const SKY_SIZE: [u32; 2] = [192, 108];
 const HAZE_SIZE: [u32; 3] = [32, 32, 32];
 /// The picture for reflections, and how high over the ground it is seen from, in kilometres.
 const LOW_SIZE: u32 = 256;
+/// The smallest version of pictures for reflections has at least this many texels along a side.
+const LEAST_SIZE: u32 = 6;
 const LOW: f32 = 0.001;
 
 #[repr(C)]
@@ -33,7 +36,8 @@ struct Uniform {
     height: f32,
     to_sun: [f32; 3],
     near: f32,
-    ground: [f32; 4],
+    ground: [f32; 3],
+    cover_depth: f32,
     tint: [f32; 4],
     corner: [f32; 4],
     across: [f32; 4],
@@ -42,7 +46,7 @@ struct Uniform {
     skybox: u32,
     skybox_brightness: f32,
     overcast: f32,
-    padding: f32,
+    cover_height: f32,
     shade: ShadeUniform,
 }
 
@@ -56,10 +60,55 @@ pub struct AirOnGpu {
     pub group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     sampler: wgpu::Sampler,
-    /// Both tables, the sky, the haze, and the sky as seen from the ground.
-    views: [wgpu::TextureView; 5],
+    /// For [`below`](Self::below).
+    below: (wgpu::Buffer, wgpu::BindGroup),
+    /// Both tables, the sky, the haze, the clear sky as seen from the ground, and what covers it.
+    views: [wgpu::TextureView; 6],
     /// The picture that is on the GPU. One dark pixel if there is no skybox.
     skybox: SkyImage,
+}
+
+/// What hides the sky in reflections, such as clouds.
+///
+/// This gem does not know what it is. A gem says with [`height`](Self::height) that there is
+/// something, draws it in a pass before [`AIR_PASS`] and calls [`changed`](Self::changed).
+/// `sky_light_below` and the functions like it then show it in front of the clear sky.
+#[derive(Resource)]
+pub struct SkyCover {
+    /// Light, and in alpha what gets through from the sky behind. A render target and storage
+    /// texture of the format [`FORMAT`](Self::FORMAT), [`SIZE`](Self::SIZE) texels wide and
+    /// high. `disc_way` in [`AIR_WGSL`](crate::AIR_WGSL) says which direction a texel shows.
+    pub map: wgpu::TextureView,
+    /// How high over the ground these things are, in metres. Water at other places sees them
+    /// at other places of the sky. Without it nothing hides the sky.
+    pub height: Option<f32>,
+    has_changed: AtomicBool,
+}
+
+impl SkyCover {
+    /// The format of the map.
+    pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+    /// Width and height of the map in texels.
+    pub const SIZE: u32 = 384;
+
+    /// Where the map is seen from: as far under the ground as the camera is over it. A level
+    /// mirror shows the same as an eye there would see through the ground.
+    #[must_use]
+    pub fn eye(camera: Position) -> Position {
+        let mut eye = camera;
+        eye.local.y = -height_over_ground(camera) * 1000.0;
+        eye
+    }
+
+    /// Says that the map has new content in this frame.
+    pub fn changed(&self) {
+        self.has_changed.store(true, Ordering::Relaxed);
+    }
+}
+
+/// In kilometres. The lowest place that is not in the ground.
+fn height_over_ground(camera: Position) -> f32 {
+    (camera.local.y * 0.001).clamp(0.001, 99.0)
 }
 
 /// The name of the pass that computes the sky and the haze.
@@ -84,46 +133,115 @@ struct Drawing {
     compute_sky: wgpu::ComputePipeline,
     compute_haze: wgpu::ComputePipeline,
     compute_low_sky: wgpu::ComputePipeline,
+    shrink: wgpu::ComputePipeline,
+    /// For each smaller version of the clear sky and of what covers it, how wide it is.
+    smaller: [Vec<(wgpu::BindGroup, u32)>; 2],
     depth_layout: wgpu::BindGroupLayout,
     show_sky: wgpu::RenderPipeline,
     show_haze: wgpu::RenderPipeline,
 }
 
-impl AirOnGpu {
-    fn bind(&mut self, gpu: &Gpu, image: SkyImage) {
-        self.group = air_group(
-            gpu,
-            &self.layout,
-            (&self.uniform, &self.sampler, &self.views),
-            &image,
-        );
-        self.skybox = image;
+impl Uniform {
+    /// Air and light as they are now, for an eye that has no screen.
+    fn new(world: &World, eye: Position) -> Self {
+        let atmosphere = world.resource::<Atmosphere>();
+        let skybox = world.get_resource::<Skybox>();
+        let turn = skybox.map_or(Mat3::IDENTITY, |skybox| {
+            Mat3::from_quat(skybox.rotation.normalize().inverse())
+        });
+        let to_sun = world.resource::<Sun>().direction.normalize_or(Vec3::Y);
+        // With a low sun only the blue overhead gets brighter, or the horizon would be green.
+        let low = Vec3::ONE + (Vec3::from(atmosphere.tint) - Vec3::ONE) * Vec3::new(0.1, 0.24, 0.5);
+        let high = ((to_sun.y - 0.05) / 0.3).clamp(0.0, 1.0);
+        let height = height_over_ground(eye);
+        Self {
+            air: Air::with_haze(atmosphere.haze.max(0.0)),
+            sun: (Vec3::from(atmosphere.sun) * std::f32::consts::PI).to_array(),
+            height,
+            to_sun: to_sun.to_array(),
+            near: 0.0,
+            ground: atmosphere.ground,
+            cover_depth: height,
+            tint: low
+                .lerp(atmosphere.tint.into(), high)
+                .extend(0.0)
+                .to_array(),
+            corner: [0.0; 4],
+            across: [0.0; 4],
+            down: [0.0; 4],
+            turn: turn.to_cols_array_2d().map(|[x, y, z]| [x, y, z, 0.0]),
+            skybox: skybox.map_or(0, |skybox| match skybox.place {
+                SkyboxPlace::Behind => 1,
+                SkyboxPlace::Instead => 2,
+            }),
+            skybox_brightness: skybox.map_or(0.0, |skybox| skybox.brightness),
+            overcast: atmosphere.overcast.clamp(0.0, 1.0),
+            cover_height: 0.0,
+            shade: ShadeUniform::default(),
+        }
     }
 }
 
-fn air_group(
+impl AirOnGpu {
+    fn bind(&mut self, gpu: &Gpu, image: SkyImage) {
+        let what = ([&self.uniform, &self.below.0], &self.sampler, &self.views);
+        [self.group, self.below.1] = air_groups(gpu, &self.layout, what, &image);
+        self.skybox = image;
+    }
+
+    /// The same as [`group`](Self::group) for another eye, which may be under the ground, and
+    /// with this much of the sky hidden. What is made for the camera, such as the haze, is not
+    /// for that eye, but all formulas are. Only this group can be bound while
+    /// [`SkyCover::map`] is written. There is one such eye in each frame.
+    pub fn below(
+        &self,
+        world: &World,
+        gpu: &Gpu,
+        eye: Position,
+        overcast: f32,
+    ) -> &wgpu::BindGroup {
+        let values = Uniform {
+            height: eye.local.y * 0.001,
+            overcast,
+            shade: world.resource::<SunShade>().uniform(eye),
+            ..Uniform::new(world, eye)
+        };
+        let bytes = bytemuck::bytes_of(&values);
+        gpu.queue.write_buffer(&self.below.0, 0, bytes);
+        &self.below.1
+    }
+}
+
+/// The groups for the camera and for the eye of [`AirOnGpu::below`].
+fn air_groups(
     gpu: &Gpu,
     layout: &wgpu::BindGroupLayout,
-    (uniform, sampler, views): (&wgpu::Buffer, &wgpu::Sampler, &[wgpu::TextureView; 5]),
+    (uniforms, sampler, views): ([&wgpu::Buffer; 2], &wgpu::Sampler, &[wgpu::TextureView; 6]),
     skybox: &SkyImage,
-) -> wgpu::BindGroup {
-    let [through, again, sky, haze, low_sky] =
+) -> [wgpu::BindGroup; 2] {
+    let [through, again, sky, haze, low_sky, cover] =
         views.each_ref().map(wgpu::BindingResource::TextureView);
     let skybox = skybox.upload(gpu);
-    group(
-        gpu,
-        layout,
-        [
-            uniform.as_entire_binding(),
-            wgpu::BindingResource::Sampler(sampler),
-            through,
-            again,
-            sky,
-            haze,
-            wgpu::BindingResource::TextureView(&skybox),
-            low_sky,
-        ],
-    )
+    // Who uses the second one is drawing the cover, and nobody can read it at the same time.
+    let covers = [cover, low_sky.clone()];
+    let [mine, below] = [0, 1].map(|i| {
+        group(
+            gpu,
+            layout,
+            [
+                uniforms[i].as_entire_binding(),
+                wgpu::BindingResource::Sampler(sampler),
+                through.clone(),
+                again.clone(),
+                sky.clone(),
+                haze.clone(),
+                wgpu::BindingResource::TextureView(&skybox),
+                low_sky.clone(),
+                covers[i].clone(),
+            ],
+        )
+    });
+    [mine, below]
 }
 
 /// Sends another picture to the GPU.
@@ -143,8 +261,9 @@ pub fn start(
 ) {
     let [color, depth] = [COLOR_TEXTURE, DEPTH_TEXTURE]
         .map(|name| graph.find(name).expect("the scene has this texture"));
-    let (drawing, air) = Drawing::new(&gpu, &shade);
+    let (drawing, air, cover) = Drawing::new(&gpu, &shade);
     commands.insert_resource(air);
+    commands.insert_resource(cover);
     let drawing = Arc::new(drawing);
     let computing = drawing.clone();
     graph.add(
@@ -165,9 +284,9 @@ pub fn start(
 }
 
 impl Drawing {
-    fn new(gpu: &Gpu, shade: &SunShade) -> (Self, AirOnGpu) {
+    fn new(gpu: &Gpu, shade: &SunShade) -> (Self, AirOnGpu, SkyCover) {
         let device = &gpu.device;
-        let texture = |label, [width, height, depth]: [u32; 3], usage| {
+        let texture_with = |label, [width, height, depth]: [u32; 3], usage, mip_level_count| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
@@ -175,7 +294,7 @@ impl Drawing {
                     height,
                     depth_or_array_layers: depth,
                 },
-                mip_level_count: 1,
+                mip_level_count,
                 sample_count: 1,
                 dimension: match depth {
                     1 => wgpu::TextureDimension::D2,
@@ -187,6 +306,7 @@ impl Drawing {
                 texture_binding_view_dimension: None,
             })
         };
+        let texture = |label, size, usage| texture_with(label, size, usage, 1);
         let table = |label, [width, height]: [usize; 2]| {
             let size = [width as u32, height as u32, 1];
             texture(label, size, wgpu::TextureUsages::COPY_DST)
@@ -196,13 +316,32 @@ impl Drawing {
         let [width, height] = SKY_SIZE;
         let stored = wgpu::TextureUsages::STORAGE_BINDING;
         let sky = texture("sky", [width, height, 1], stored);
-        let low_sky = texture("sky from the ground", [LOW_SIZE, LOW_SIZE, 1], stored);
+        // With smaller versions of themselves, for rough water.
+        let disc = |label, size: u32, usage| {
+            let levels = (size / LEAST_SIZE).ilog2() + 1;
+            texture_with(label, [size, size, 1], usage, levels)
+        };
+        let low_sky = disc("sky from the ground", LOW_SIZE, stored);
+        let target = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let cover = disc("what covers the sky", SkyCover::SIZE, stored | target);
+        let levels = |texture: &wgpu::Texture| -> Vec<_> {
+            (0..texture.mip_level_count())
+                .map(|level| {
+                    texture.create_view(&wgpu::TextureViewDescriptor {
+                        base_mip_level: level,
+                        mip_level_count: Some(1),
+                        ..Default::default()
+                    })
+                })
+                .collect()
+        };
+        let [low_levels, cover_levels] = [levels(&low_sky), levels(&cover)];
         let haze_volume = texture("haze", HAZE_SIZE, stored);
         // A binding of its own, because a texture cannot be written at two places at once.
         let unused = texture("unused haze", [1, 1, 2], stored);
-        let [sky, low_sky, haze_volume, unused] =
-            [sky, low_sky, haze_volume, unused].map(|t| t.create_view(&Default::default()));
-        let [uniform, low_uniform] = [(); 2].map(|()| {
+        let [sky, low_sky, cover, haze_volume, unused] =
+            [sky, low_sky, cover, haze_volume, unused].map(|t| t.create_view(&Default::default()));
+        let [uniform, low_uniform, below_uniform] = [(); 3].map(|()| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("air"),
                 size: size_of::<Uniform>() as u64,
@@ -267,6 +406,7 @@ impl Drawing {
                 texture_binding(wgpu::TextureViewDimension::D3, true),
                 texture_binding(wgpu::TextureViewDimension::Cube, true),
                 texture_binding(wgpu::TextureViewDimension::D2, true),
+                texture_binding(wgpu::TextureViewDimension::D2, true),
             ],
             &[],
         );
@@ -304,6 +444,43 @@ impl Drawing {
             })
         };
         let [compute_sky, compute_haze, compute_low_sky] = ["sky", "haze", "low_sky"].map(compute);
+
+        let shrink_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shrink"),
+            entries: &[
+                texture_binding(wgpu::TextureViewDimension::D2, true),
+                storage(wgpu::TextureViewDimension::D2),
+            ]
+            .map(|ty| wgpu::BindGroupLayoutEntry {
+                binding: u32::from(matches!(ty, wgpu::BindingType::StorageTexture { .. })),
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty,
+                count: None,
+            }),
+        });
+        let module = gpu.shader("shrink", &[SHADE_WGSL, AIR, wgsl!("shrink.wgsl")]);
+        let shrink = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("shrink"),
+            layout: Some(&pipeline_layout(&[
+                Some(&compute_layout),
+                Some(&shrink_layout),
+            ])),
+            module: &module,
+            entry_point: Some("shrink"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let smaller = [&low_levels, &cover_levels].map(|levels| {
+            levels
+                .windows(2)
+                .zip(1..)
+                .map(|(pair, level)| {
+                    let views = [&pair[0], &pair[1]].map(wgpu::BindingResource::TextureView);
+                    let size = pair[1].texture().width() >> level;
+                    (group(gpu, &shrink_layout, views), size)
+                })
+                .collect()
+        });
 
         let module = gpu.shader("sky", &[SHADE_WGSL, AIR, READ, wgsl!("show.wgsl")]);
         let layout = pipeline_layout(&[Some(&air_layout), Some(&depth_layout)]);
@@ -356,8 +533,8 @@ impl Drawing {
         let dark = SkyImage::dark();
         let views = [through.clone(), again.clone()].map(|t| t.create_view(&Default::default()));
         let [through_view, again_view] = views;
-        let views = [through_view, again_view, sky, haze_volume, low_sky];
-        let [through_view, again_view, sky, haze_volume, low_sky] =
+        let views = [through_view, again_view, sky, haze_volume, low_sky, cover];
+        let [through_view, again_view, sky, haze_volume, ..] =
             views.each_ref().map(wgpu::BindingResource::TextureView);
         let [shade_map, shade_sampler] = shade.entries(6).map(|entry| entry.resource);
         let compute_group = |uniform: &wgpu::Buffer, sky, haze| {
@@ -378,12 +555,20 @@ impl Drawing {
         };
         let low_group = compute_group(
             &low_uniform,
-            low_sky,
+            wgpu::BindingResource::TextureView(&low_levels[0]),
             wgpu::BindingResource::TextureView(&unused),
         );
         let compute_group = compute_group(&uniform, sky, haze_volume);
+        let what = ([&uniform, &below_uniform], &sampler, &views);
+        let [air_group, below_group] = air_groups(gpu, &air_layout, what, &dark);
+        let cover = SkyCover {
+            map: cover_levels[0].clone(),
+            height: None,
+            has_changed: AtomicBool::new(false),
+        };
         let air = AirOnGpu {
-            group: air_group(gpu, &air_layout, (&uniform, &sampler, &views), &dark),
+            group: air_group,
+            below: (below_uniform, below_group),
             layout: air_layout,
             uniform: uniform.clone(),
             sampler,
@@ -402,11 +587,13 @@ impl Drawing {
             compute_sky,
             compute_haze,
             compute_low_sky,
+            shrink,
+            smaller,
             depth_layout,
             show_sky,
             show_haze,
         };
-        (drawing, air)
+        (drawing, air, cover)
     }
 
     fn compute(&self, world: &World, cx: &mut PassContext<'_>) {
@@ -421,47 +608,17 @@ impl Drawing {
             fill(cx.gpu, &self.again, &tables.again);
             *haze = Some(atmosphere.haze);
         }
-        let skybox = world.get_resource::<Skybox>();
-        let turn = skybox.map_or(Mat3::IDENTITY, |skybox| {
-            Mat3::from_quat(skybox.rotation.normalize().inverse())
-        });
         let rays = view.rays();
         let wide = |v: Vec3| v.extend(0.0).to_array();
-        let sun = Vec3::from(atmosphere.sun) * std::f32::consts::PI;
-        let [r, g, b] = atmosphere.ground;
+        let cover = world.resource::<SkyCover>();
         let values = Uniform {
-            air: Air::with_haze(atmosphere.haze.max(0.0)),
-            sun: sun.to_array(),
-            // In kilometres. The lowest place that is not in the ground.
-            height: (view.position().local.y * 0.001).clamp(0.001, 99.0),
-            to_sun: world
-                .resource::<Sun>()
-                .direction
-                .normalize_or(Vec3::Y)
-                .to_array(),
             near: rays.near,
-            ground: [r, g, b, 0.0],
-            // With a low sun only the blue overhead gets brighter, or the horizon would be green.
-            tint: wide(
-                (Vec3::ONE + (Vec3::from(atmosphere.tint) - Vec3::ONE) * Vec3::new(0.1, 0.24, 0.5))
-                    .lerp(
-                        atmosphere.tint.into(),
-                        ((world.resource::<Sun>().direction.normalize_or(Vec3::Y).y - 0.05) / 0.3)
-                            .clamp(0.0, 1.0),
-                    ),
-            ),
             corner: wide(rays.corner),
             across: wide(rays.across),
             down: wide(rays.down),
-            turn: turn.to_cols_array_2d().map(|[x, y, z]| [x, y, z, 0.0]),
-            skybox: skybox.map_or(0, |skybox| match skybox.place {
-                SkyboxPlace::Behind => 1,
-                SkyboxPlace::Instead => 2,
-            }),
-            skybox_brightness: skybox.map_or(0.0, |skybox| skybox.brightness),
-            overcast: atmosphere.overcast.clamp(0.0, 1.0),
-            padding: 0.0,
+            cover_height: cover.height.map_or(0.0, |height| height.max(1.0) * 0.001),
             shade: world.resource::<SunShade>().uniform(view.position()),
+            ..Uniform::new(world, view.position())
         };
         let bytes = bytemuck::bytes_of(&values);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
@@ -473,6 +630,8 @@ impl Drawing {
             across: [0.0; 4],
             down: [0.0; 4],
             overcast: 0.0,
+            cover_depth: 0.0,
+            cover_height: 0.0,
             shade: ShadeUniform::default(),
             ..values
         };
@@ -497,6 +656,19 @@ impl Drawing {
             pass.set_bind_group(0, &self.low_group, &[]);
             pass.dispatch_workgroups(LOW_SIZE / 8, LOW_SIZE / 8, 1);
             pass.set_bind_group(0, &self.compute_group, &[]);
+        }
+        let is_covered = cover.has_changed.swap(false, Ordering::Relaxed);
+        pass.set_pipeline(&self.shrink);
+        for (smaller, _) in self
+            .smaller
+            .iter()
+            .zip([is_new, is_covered])
+            .filter(|(_, is_new)| *is_new)
+        {
+            for (group, size) in smaller {
+                pass.set_bind_group(1, group, &[]);
+                pass.dispatch_workgroups(size.div_ceil(8), size.div_ceil(8), 1);
+            }
         }
         pass.set_pipeline(&self.compute_haze);
         pass.dispatch_workgroups(HAZE_SIZE[0] / 8, HAZE_SIZE[1] / 8, 1);

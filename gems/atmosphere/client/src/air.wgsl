@@ -14,6 +14,8 @@ struct Air {
     // How far away things are that are drawn with a depth of 1, in metres.
     near: f32,
     ground: vec3f,
+    // How far under the ground the eye of `cover_picture` is, in kilometres.
+    cover_depth: f32,
     // Makes the light of the molecules brighter, for the eye only. 1 is real air.
     tint: vec3f,
     // The way through the top left corner of the picture, and from there to the others.
@@ -27,6 +29,8 @@ struct Air {
     skybox_brightness: f32,
     // How much of the sky is hidden by clouds.
     overcast: f32,
+    // How high over the ground the things in `cover_picture` are, in kilometres. 0 without any.
+    cover_height: f32,
     // In metres, relative to the camera.
     shade: Shade,
 }
@@ -44,6 +48,10 @@ const SUN_RADIUS = 0.00465;
 const FAR = 128.0;
 const SLICES = 32.0;
 const SKY_SIZE = vec2f(192.0, 108.0);
+// Pictures for reflections show the sky as a disc, with the horizon as a circle. So much wider
+// than the disc is the picture. What is outside is the sky once more, mirrored at the horizon,
+// so that smaller versions of the picture have no edge there.
+const DISC_ROOM = 1.2;
 
 fn to_top(height: f32, up: f32) -> f32 {
     let b = (GROUND + height) * up;
@@ -162,4 +170,16 @@ fn sky_place(direction: vec3f) -> vec2f {
     // Both sides of the sun look the same, and close to it there are more columns.
     let away = acos(clamp(dot(flat_ray, flat_sun), -1.0, 1.0));
     return vec2f(sqrt(away / PI), y);
+}
+
+// Where a direction is in a picture for reflections. Circles in the sky are circles there.
+fn disc_place(direction: vec3f) -> vec2f {
+    return direction.xz / ((1.0 + max(direction.y, 0.0)) * 2.0 * DISC_ROOM) + 0.5;
+}
+
+// The inverse, for all places in the picture.
+fn disc_way(at: vec2f) -> vec3f {
+    let flat_part = (at * 2.0 - 1.0) * DISC_ROOM;
+    let square = dot(flat_part, flat_part);
+    return vec3f(2.0 * flat_part.x, abs(1.0 - square), 2.0 * flat_part.y) / (1.0 + square);
 }
