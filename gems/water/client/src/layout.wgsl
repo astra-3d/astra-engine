@@ -51,6 +51,10 @@ struct Water {
     time: f32,
     // How high waves are that run to the shore, in metres.
     surf: f32,
+    // How much light a metre of water turns aside.
+    scatter: vec3f,
+    // How strong ripples in the sand of the bed are.
+    sand: f32,
     // 2 pi divided by the length of the waves of the open sea with the most energy.
     surf_number: f32,
     padding_1: f32,
@@ -88,8 +92,11 @@ struct Point {
     towards: u32,
     // How many seconds waves need from here to the shore.
     time: f32,
-    // The bends of the waves that run there. See `packed_bends` in `surf.wgsl`.
-    bends: array<vec2u, 4>,
+    // The waves that run there. See `packed_traits` in `surf.wgsl`.
+    traits: array<vec2u, 4>,
+    // See `remains_of` there. The first two are one number.
+    remains: u32,
+    carried: f32,
 }
 
 struct Square {

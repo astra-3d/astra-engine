@@ -142,7 +142,8 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
     var aside = moved.aside;
     var slope = slope_of(moved);
     var coast = Coast(ground.depth, 0.0, vec2f(0.0));
-    var bends: array<vec2u, 4>;
+    var traits: array<vec2u, 4>;
+    var remains = vec3f(1.0, 1.0, 0.0);
     if ground.is_near {
         let beach = beach_at(rest);
         if has_surf(beach.coast) {
@@ -153,11 +154,12 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
             var fronts: array<Front, FRONTS>;
             for (var i = 0; i < FRONTS; i++) {
                 let number = last + 1.0 - f32(i);
-                let here = bends_of(rest + water.corner, number);
-                fronts[i] = front_of(here, number, shoal, apart);
-                bends[slot_of(number)] = packed_bends(here);
+                let here = traits_of(bends_of(rest + water.corner, number), shoal, apart);
+                fronts[i] = front_of(here, number, shoal.to_go, shoal.speed, shoal.depth, apart);
+                traits[slot_of(number)] = packed_traits(here);
             }
             let lifted = lift(coast, &fronts, height, 0.0);
+            remains = remains_of(coast, &fronts);
             let to_shore = normalize(coast.towards);
             height = lifted.height;
             aside += to_shore * lifted.aside;
@@ -182,7 +184,9 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
         pack2x16float(vec2f(coast.depth, 0.0)),
         pack2x16snorm(coast.towards),
         coast.time,
-        bends,
+        traits,
+        pack2x16unorm(remains.xy),
+        remains.z,
     );
 }
 

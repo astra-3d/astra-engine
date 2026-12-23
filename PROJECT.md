@@ -604,6 +604,11 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-23 | Proposed | The depth that waves feel is stored apart from the real one, and changes by at most 0.35 m per metre | Waves do not fold. It costs waves next to cliffs |
 | 2026-12-23 | Proposed | The bed of the sea has points 8 m apart | 133 kB per sector in memory. With 4 m it would be four times as much |
 | 2026-12-23 | Proposed | Where a river meets other water, that water rules | There is no step between them, and no second formula |
+| 2026-12-23 | Proposed | Short ripples get the energy that Cox and Munk measured, and sharp crests | The user saw oil and not water: half of the real steepness was only blur |
+| 2026-12-23 | Proposed | Shafts under water are a table of exact sums along lines, not steps per pixel | Steps gave smears and bands, and hiding them needs noise that changes |
+| 2026-12-23 | Proposed | The eye gets used to the depth in the water's own shader, not through `Look::exposure` | A picture that is half under water stays right |
+| 2026-12-23 | Proposed | The water gem draws ripples in the sand, only on the `Bed` | Terrain has no textures for it yet |
+| 2026-12-23 | Proposed | No particles from breaking crests | US 8,878,856. Foam from below is part of the surface |
 | 2026-12-23 | Proposed | Floating uses an implicit step | Explicit forces threw light things into the air at 20 ticks per second |
 | 2026-12-23 | Proposed | Lakes and rivers are triangles that stay in their places, drawn by the shader of the sea | They follow their banks exactly and do not jump. One shader keeps them alike. Only rivers blend with what is behind, as blending costs up to 1 ms on an M4 |
 | 2026-12-22 | Proposed | The CPU chooses which pieces of terrain are drawn, unlike for meshes | There are only a few hundred, and the same walk decides what to load |
@@ -611,6 +616,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Offsets count from the middle of a sector, not from a corner | Half the largest number, so twice the precision, and a small scene around the origin stays in one sector |
 | 2026-12-22 | Proposed | `glam` 0.33 and not the newest | The version that Bevy's reflection uses, so there will be one set of vector types |
 | 2026-12-22 | Proposed | `tracing` and `tracing-subscriber` for logs, `bevy_tasks` for the thread pool, `serde_json`, `tempfile` and `stats_alloc` in tests | Structured logs are part of the headless runner; Bevy's `par_iter` needs its own pool |
+| 2026-12-23 | Proposed | Surf is a row of numbered waves, each a formula of place and moment, and not a simulation | Servers and players agree without sending anything, and nothing is stored. The price is that waves do not react to each other or to things in the water |
+| 2026-12-23 | Proposed | Bed files have a new version: the time to the shore goes on over land | Waves need it to run up the beach as one. Old `.bed` files are refused and have to be cooked again |
+| 2026-12-23 | Open | Surf costs 1.2 to 1.4 ms on an M4 where the goal was 0.4 ms | A pipeline without surf for squares of open sea is the next step. Looking for the highest water makes questions in the surf 6 times as expensive as elsewhere |
 
 ## Open items
 

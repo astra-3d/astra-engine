@@ -343,6 +343,8 @@ struct RipplesUniform {
     wide: f32,
     longest: f32,
     shortest: f32,
+    more: f32,
+    unused: [f32; 7],
 }
 
 /// Which waves a picture of ripples has, all in metres.
@@ -384,6 +386,7 @@ pub struct Ripples {
     follow_wind: wgpu::ComputePipeline,
     rows: wgpu::ComputePipeline,
     columns: wgpu::ComputePipeline,
+    sharpen: wgpu::ComputePipeline,
     smaller: Smaller,
 }
 
@@ -433,7 +436,7 @@ impl Ripples {
         let numbers = chances(count * 2, band.seed);
         gpu.queue
             .write_buffer(&chance, 0, bytemuck::cast_slice(&numbers));
-        let between = buffer("ripples in rows", count * 8, Usage::STORAGE);
+        let between = buffer("ripples in rows", count * 16, Usage::STORAGE);
         let waves = buffer("ripples of the wind", count * 16, Usage::STORAGE);
         let uniform_type = buffer_type(wgpu::BufferBindingType::Uniform);
         let storage = |read_only| buffer_type(wgpu::BufferBindingType::Storage { read_only });
@@ -460,7 +463,7 @@ impl Ripples {
             ],
         );
         let module = gpu.shader("ripples", &[wgsl!("ripples.wgsl")]);
-        let [follow_wind, rows, columns] = ["follow_wind", "rows", "columns"]
+        let [follow_wind, rows, columns, sharpen] = ["follow_wind", "rows", "columns", "sharpen"]
             .map(|entry| compute(gpu, &module, Some(&layout), entry));
         Self {
             band,
@@ -471,6 +474,7 @@ impl Ripples {
             follow_wind,
             rows,
             columns,
+            sharpen,
             smaller: Smaller::new(gpu, &texture),
         }
     }
@@ -492,6 +496,14 @@ impl Ripples {
             wide: self.band.wide,
             longest: self.band.longest,
             shortest: self.band.shortest,
+            more: spectrum.map_or(0.0, |spectrum| {
+                more(
+                    spectrum.peak,
+                    spectrum.strength,
+                    f64::from(Vec2::from(sea.wind).length().min(60.0)),
+                )
+            }) as f32,
+            unused: [0.0; 7],
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -506,8 +518,25 @@ impl Ripples {
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups(RIPPLE_SIZE, 1, 1);
         }
+        pass.set_pipeline(&self.sharpen);
+        pass.dispatch_workgroups(RIPPLE_SIZE / 8, RIPPLE_SIZE / 8, 1);
         self.smaller.run(pass);
     }
+}
+
+/// How much more energy the shortest ripples have than the formula for long waves gives them.
+///
+/// That formula leaves them the same in every wind. On real seas they grow with it: Cox and Munk
+/// measured in 1954 how steep all waves together are. What is missing goes to the ripples, except
+/// for a part that belongs to waves of less than a few centimetres.
+fn more(peak: f64, strength: f64, speed: f64) -> f64 {
+    let real = 0.85 * (0.003 + 0.00512 * speed);
+    // Each time waves are 2.7 times shorter, they add half of the strength.
+    let longest = std::f64::consts::TAU * 9.81 / (peak * peak);
+    let there = 0.5 * strength * ((longest / f64::from(FINE.shortest)).ln() - 0.8).max(0.0);
+    // Over as many of these steps is it added.
+    let steps = 3.0;
+    ((real - there) / (0.5 * strength * steps)).clamp(0.0, 4.0)
 }
 
 /// Whether a wave with this number is in [`ShortSlopes`].
@@ -603,7 +632,14 @@ mod tests {
                 let part = part * part * (3.0 - 2.0 * part);
                 let way = z.atan2(x);
                 let energy = spectrum.energy(number) * spectrum.share(number, way);
-                let steep = energy * step * step * part * part;
+                let short = ((4.0 / size).ln() / (4.0_f64 / 0.28).ln()).clamp(0.0, 1.0);
+                let short = short * short * (3.0 - 2.0 * short);
+                let more = more(
+                    spectrum.peak,
+                    spectrum.strength,
+                    f64::from(Vec2::from(SEA.wind).length()),
+                );
+                let steep = energy * (1.0 + more * short) * step * step * part * part;
                 let (sin, cos) = (way - spectrum.towards).sin_cos();
                 wanted[0] += steep * cos * cos;
                 wanted[1] += steep * sin * sin;

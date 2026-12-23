@@ -17,9 +17,11 @@ struct Surf {
     wet: f32,
     // How much of this place is in the thin water on the beach.
     sheet: f32,
+    // Whether waves can break here at all.
+    is_near: bool,
 }
 
-const NO_SURF = Surf(vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), 0.0, 1.0, 0.0, 0.0);
+const NO_SURF = Surf(vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), 0.0, 1.0, 0.0, 0.0, false);
 
 // How much foam to show where a wave ends before water behind it. Such an edge would jump from
 // pixel to pixel, so foam gets thinner in the last one. `facing` is 0 at the edge.
@@ -27,79 +29,156 @@ fn rim_of(facing: f32) -> f32 {
     return smoothstep(-0.5, 1.5, facing / max(fwidth(facing), 1e-5));
 }
 
-// `slots` are the bends of the waves, `wide` how long a pixel is in metres, and `patch_here` a number from 0
-// to 1 that is another one every few metres.
-fn surf_at(coast: Coast, slots: array<vec4f, FRONTS>, wide: f32, patch_here: f32) -> Surf {
+// What waves do to a pixel. The water is asked for at three places: here, and a little before and
+// behind, which gives its slope.
+struct Seen {
+    height: vec3f,
+    aside: vec3f,
+    // The surface of the thin water on the beach.
+    sheet: f32,
+    fresh: f32,
+    line: f32,
+    wet: f32,
+}
+
+struct Pixel {
+    to_go: f32,
+    speed: f32,
+    // See `piled_depth`.
+    depth: f32,
+    // The height of the ground, and how much of this place belongs to the beach.
+    ground: f32,
+    on_beach: f32,
+    // The number of the wave that comes, and how close places are that differ, in metres.
+    coming: f32,
+    apart: f32,
+}
+
+// The wave in a slot.
+fn number_in(coming: f32, slot: u32) -> f32 {
+    return coming - f32((u32(coming + 800.0) - slot) & 3u);
+}
+
+// Adds a wave, as far as `part` says. This is `lift_of` of `surf.wgsl` for three places at once.
+fn add_wave(before: Seen, here: Pixel, front: Front, part: f32) -> Seen {
+    var out = before;
+    let since = front.age * here.speed + vec3f(0.0, 0.5, -0.5) * here.apart;
+    let is_before = since < vec3f(0.0);
+    let x = since / select(vec3f(front.behind), vec3f(front.before), is_before);
+    let y = 1.0 / (1.0 + x * x);
+    let shape = y * mix(y, select(sqrt(y), y, is_before), front.broken);
+    let mean = (front.before + front.behind) * 0.78 / (here.speed * BEAT) * (1.0 - 0.8 * front.broken);
+    out.height += front.height * part * (shape - mean);
+    out.aside += front.lean * part * part * shape * shape;
+    // White water falls down the front from the crest, and more of it the longer it goes on.
+    let edge = 1.0 - front.broken * 1.02;
+    let old = max(front.age, 0.0);
+    let young = 1.0 / (1.0 + old * old * 0.6);
+    out.fresh = max(out.fresh, part * smoothstep(edge - 0.1, edge + 0.25, shape.x * (0.4 + 0.6 * young)) * front.broken * step(-front.before * 2.5, since.x));
+    return out;
+}
+
+// Adds a wave where its water runs up the beach and back.
+fn add_wash(before: Seen, here: Pixel, traits: vec4f, slot: u32) -> Seen {
+    let front = front_of(traits, number_in(here.coming, slot), here.to_go, here.speed, here.depth, here.apart);
+    if front.age < -5.8 && front.landed <= 0.0 {
+        return before;
+    }
+    let kept = smoothstep(-5.8, -4.4, front.age) * (1.0 - smoothstep(9.5, 13.5, front.age));
+    var out = add_wave(before, here, front, kept);
+    if front.landed <= 0.0 {
+        return out;
+    }
+    let inside = climbed(front) - here.ground;
+    out.sheet = max(out.sheet, sheet_of(front, inside));
+    let strong = saturate(front.climbs * 5.0);
+    if inside > 0.0 {
+        // A rim of foam runs ahead, and lace follows it.
+        let rim = 1.0 - smoothstep(0.02, 0.10 + 0.12 * front.climbs, inside);
+        let runs = 1.0 - smoothstep(0.8 * front.up, 1.6 * front.up, front.landed);
+        out.fresh = max(out.fresh, rim * runs * strong * here.on_beach);
+        out.wet = 1.0;
+    } else if here.ground < front.climbs {
+        // The water has been here, and has left again.
+        let left_at = front.up + front.up * 1.45 * sqrt(max(1.0 - here.ground / front.climbs, 0.0));
+        let dry = max(front.landed - left_at, 0.0);
+        out.wet = max(out.wet, smoothstep(0.0, 0.06, front.climbs - here.ground) / (1.0 + dry * dry * 0.02));
+    }
+    // A line of bubbles stays where it turned back.
+    if front.landed > front.up * 0.8 {
+        let off = (here.ground - front.climbs * 0.97) / (0.006 + 0.014 * front.climbs);
+        let line = exp(-off * off) * strong / (1.0 + max(front.landed - front.up, 0.0) * 0.35);
+        out.line = max(out.line, 0.45 * line);
+    }
+    return out;
+}
+
+// The four `traits` are those of the waves in the slots, and `remains` what they leave behind.
+// `wide` is how long a pixel is in metres, and `patch_here` a number from 0 to 1 that is another one
+// every few metres.
+fn surf_at(coast: Coast, traits_0: vec4f, traits_1: vec4f, traits_2: vec4f, traits_3: vec4f, remains: vec3f, wide: f32, patch_here: f32) -> Surf {
     let close = close_look(coast.depth);
     if close <= 0.0 || !has_surf(coast) {
         return NO_SURF;
     }
+    let pixel = Pixel(
+        still_to_go(coast),
+        surf_speed(coast.depth),
+        piled_depth(coast),
+        -coast.depth,
+        1.0 - smoothstep(0.0, 0.9, coast.depth),
+        last_wave(coast) + 1.0,
+        max(wide, 0.06),
+    );
     var out = NO_SURF;
-    let ahead = normalize(coast.towards);
-    let apart = max(wide, 0.06);
-    var fronts = fronts_from(coast, slots, apart);
-    let speed = surf_speed(coast.depth);
-    let here = lift(coast, &fronts, 0.0, 0.0);
-    out.sheet = here.sheet;
-    out.slope = ahead * clamp(surf_slope(coast, &fronts, apart), -2.5, 2.5) * close;
-    var bare = 1.0;
-    var clear = 1.0;
-    var carried = 0.0;
-    let ground = -coast.depth;
-    // Foam does not get old equally fast everywhere, which gives it ragged ends and holes.
-    let hurry = 0.35 + 1.5 * patch_here * patch_here;
-    let on_beach = 1.0 - smoothstep(0.0, 0.9, coast.depth);
-    for (var i = 0; i < FRONTS; i++) {
-        let front = fronts[i];
-        let since = front.age * speed;
-        let shape = shape_of(front, since);
-        // White water falls down the front from the crest, and more of it the longer it goes on.
-        let edge = 1.0 - front.broken * 1.02;
-        let old = max(front.age, 0.0) * hurry;
-        let young = 1.0 / (1.0 + old * old * 0.8);
-        out.fresh = max(out.fresh, smoothstep(edge - 0.1, edge + 0.25, shape * (0.4 + 0.6 * young)) * front.broken * step(-front.before * 2.5, since));
-        // What it leaves behind gets thinner.
-        let passed = smoothstep(-0.3, 0.5, front.age);
-        bare *= 1.0 - 0.62 * front.broken * passed / (1.0 + old * old * 0.05);
-        clear *= 1.0 - 0.75 * front.broken * passed / (1.0 + old * old * 0.02);
-        // Water goes along with the front, and slowly back.
-        let ebb = 1.0 - smoothstep(1.0, 9.0, front.age);
-        carried += front.height * (0.5 + 1.3 * front.broken) * smoothstep(-0.8, 1.6, front.age) * ebb * (1.0 - on_beach);
-
-        // On the beach.
-        if on_beach > 0.0 && front.landed > 0.0 {
-            let edge_now = climbed(front);
-            let inside = edge_now - ground;
-            carried += max(edge_now, 0.0) * 9.0 * on_beach * (1.0 - smoothstep(5.0, 9.0, front.landed));
-            let strong = saturate(front.climbs * 5.0);
-            if inside > 0.0 {
-                // A rim of foam runs ahead, and lace follows it.
-                let rim = 1.0 - smoothstep(0.02, 0.10 + 0.12 * front.climbs, inside);
-                let runs = 1.0 - smoothstep(0.8 * front.up, 1.6 * front.up, front.landed);
-                out.fresh = max(out.fresh, rim * runs * strong * (1.0 - smoothstep(0.0, 0.9, coast.depth)));
-                bare *= 1.0 - strong * 0.75 * on_beach / (1.0 + front.landed * front.landed * 0.08 * hurry);
-                out.wet = 1.0;
-            } else if ground < front.climbs {
-                // The water has been here, and has left again.
-                let left_at = front.up + front.up * 1.45 * sqrt(max(1.0 - ground / front.climbs, 0.0));
-                let dry = max(front.landed - left_at, 0.0);
-                out.wet = max(out.wet, smoothstep(0.0, 0.06, front.climbs - ground) / (1.0 + dry * dry * 0.02));
-            }
-            // A line of bubbles stays where it turned back.
-            if front.landed > front.up * 0.8 {
-                let off = (ground - front.climbs * 0.97) / (0.006 + 0.014 * front.climbs);
-                let line = exp(-off * off) * strong / (1.0 + max(front.landed - front.up, 0.0) * 0.35);
-                out.line = max(out.line, 0.45 * line);
-            }
+    var seen = Seen(vec3f(0.0), vec3f(0.0), -9.0, 0.0, 0.0, 0.0);
+    if coast.depth < 0.5 {
+        seen = add_wash(seen, pixel, traits_0, 0u);
+        seen = add_wash(seen, pixel, traits_1, 1u);
+        seen = add_wash(seen, pixel, traits_2, 2u);
+        seen = add_wash(seen, pixel, traits_3, 3u);
+        // As in `lift`.
+        let sheet = seen.sheet + pixel.ground;
+        let part = saturate(0.5 + 0.5 * (vec3f(sheet) - seen.height) / 0.03);
+        seen.height = mix(seen.height, vec3f(sheet), part) + 0.03 * part * (1.0 - part);
+        out.sheet = part.x;
+    } else {
+        // Far before and behind its crest a wave is nearly level, so the one with the closest
+        // crest is enough. Half way between two crests, neither counts.
+        let numbers = vec4f(number_in(pixel.coming, 0u), number_in(pixel.coming, 1u), number_in(pixel.coming, 2u), number_in(pixel.coming, 3u));
+        let ages = (water.time / BEAT - numbers) * BEAT + vec4f(traits_0.x, traits_1.x, traits_2.x, traits_3.x) + pixel.to_go;
+        let off = abs(ages - 0.7);
+        let pairs = min(off.xy, off.zw);
+        let least = min(pairs.x, pairs.y);
+        let is_it = off <= vec4f(least);
+        // The second one is the closest of the others.
+        let others = select(off, vec4f(99.0), is_it);
+        let next = min(min(others.x, others.y), min(others.z, others.w));
+        let part = (1.0 - smoothstep(2.6, 3.8, least)) * smoothstep(0.0, 0.8, next - least);
+        if part > 0.0 {
+            var traits = traits_0;
+            traits = select(traits, traits_1, is_it.y);
+            traits = select(traits, traits_2, is_it.z);
+            traits = select(traits, traits_3, is_it.w);
+            let number = dot(select(vec4f(0.0), numbers, is_it), vec4f(1.0));
+            seen = add_wave(seen, pixel, front_of(traits, number, pixel.to_go, pixel.speed, pixel.depth, pixel.apart), part);
         }
     }
-    out.left = (1.0 - bare) * close;
+
+    let ahead = normalize(coast.towards);
+    let way = max(pixel.apart + seen.aside.z - seen.aside.y, 0.25 * pixel.apart);
+    out.slope = ahead * clamp((seen.height.z - seen.height.y) / way, -2.5, 2.5) * close;
+    out.is_near = true;
+    out.fresh = seen.fresh * close;
+    // Foam does not get old equally fast everywhere, which gives it ragged ends and holes.
+    out.left = (1.0 - pow(max(remains.x, 0.01), 1.6 - 1.2 * patch_here * patch_here)) * close;
     // The holes in the foam of a wave that breaks are full of bubbles too, and not dark.
-    out.air = max(1.0 - clear, saturate(out.fresh * 2.0)) * close;
-    out.fresh *= close;
-    out.from_place = -ahead * carried;
+    out.air = max(1.0 - remains.y, saturate(seen.fresh * 2.0)) * close;
+    out.from_place = -ahead * remains.z;
+    out.line = seen.line;
+    out.wet = seen.wet;
     if coast.depth < 0.5 {
-        out.film = here.height - ground;
+        out.film = seen.height.x - pixel.ground;
         let covered_by = smoothstep(0.0, 0.012, out.film);
         out.fresh *= covered_by;
         out.left = max(out.left * covered_by, out.line);

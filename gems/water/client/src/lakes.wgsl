@@ -46,9 +46,10 @@ fn body_vertex(in: BodyPoint) -> VertexOut {
     out.flow = in.flow;
     out.reach = in.water.z;
     out.time = 0.0;
-    out.bends_0 = vec4f(0.0);
-    out.bends_1 = vec4f(0.0);
-    out.bends_2 = vec4f(0.0);
-    out.bends_3 = vec4f(0.0);
+    out.traits_0 = vec4f(0.0);
+    out.traits_1 = vec4f(0.0);
+    out.traits_2 = vec4f(0.0);
+    out.traits_3 = vec4f(0.0);
+    out.remains = vec3f(1.0, 1.0, 0.0);
     return out;
 }
