@@ -10,8 +10,8 @@ use astra_engine::prelude::*;
 use astra_engine::world::SECTOR_SIZE;
 
 use super::{
-    BED_BEFORE, BED_LOWEST, BED_QUADS, BED_SIDE, BED_SPACING, BED_STEPS, Bed, MOST_CALM, MOST_HEIGHT, Page,
-    TIDE,
+    BED_BEFORE, BED_LOWEST, BED_QUADS, BED_SIDE, BED_SPACING, BED_STEPS, Bed, MOST_CALM,
+    MOST_HEIGHT, Page, TIDE,
 };
 use crate::sea::GRAVITY;
 use crate::shallow::STEEPEST;

@@ -152,9 +152,13 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
 
     var roughness = 0.95;
     if terrain.wet_reach > 0.0 {
-        let over = (in.place.y - terrain.wet_level) / terrain.wet_reach;
+        // Water does not reach equally high everywhere. Whole waves of this fit into a sector.
+        let along = (in.place.xz + view.camera.xz) * (6.28318531 / 1024.0);
+        let ragged = 0.08 * sin(dot(along, vec2f(13.0, 7.0))) + 0.06 * sin(dot(along, vec2f(-11.0, 23.0)) + 1.3)
+            + 0.03 * sin(dot(along, vec2f(47.0, -41.0)) + 4.0);
+        let over = (in.place.y - terrain.wet_level) / terrain.wet_reach + ragged;
         // Below the water it slowly gets as it is, as nobody sees the shine of wet ground there.
-        let wet = (1.0 - smoothstep(0.55, 1.0, over)) * smoothstep(-4.0, -0.5, over);
+        let wet = (1.0 - smoothstep(0.62, 0.92, over)) * smoothstep(-4.0, -0.5, over);
         // Light is caught in wet ground, and goes on in it.
         color *= mix(vec3f(1.0), vec3f(0.50, 0.47, 0.44), wet);
         roughness = mix(0.95, 0.4, wet);

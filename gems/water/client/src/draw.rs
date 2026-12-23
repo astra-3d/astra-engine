@@ -452,7 +452,12 @@ impl Drawing {
             })
             .collect();
         let high = waves.significant_height();
-        select(view, waves.level(), (high * 1.2).max(waves.surf().highest() * 0.6), &mut self.found);
+        select(
+            view,
+            waves.level(),
+            (high * 1.2).max(waves.surf().highest() * 0.6),
+            &mut self.found,
+        );
         self.list.clear();
         let nearest = self.found.iter().take(MOST_SQUARES);
         if has_sea(world.resource::<Bed>()) {

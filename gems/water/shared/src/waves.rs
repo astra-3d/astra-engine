@@ -511,7 +511,13 @@ impl Waves {
     }
 
     /// How fast the water moves that is at rest `off` metres from a place.
-    pub(crate) fn motion(&self, position: Position, off: [f32; 2], moment: Moment, under: Shallow) -> Vec3 {
+    pub(crate) fn motion(
+        &self,
+        position: Position,
+        off: [f32; 2],
+        moment: Moment,
+        under: Shallow,
+    ) -> Vec3 {
         if under.calm <= 0.0 || self.are_too_long(under.reach) {
             return Vec3::ZERO;
         }

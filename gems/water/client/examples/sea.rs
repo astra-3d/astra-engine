@@ -52,7 +52,7 @@ fn wet_sand(waves: Res<Waves>, wet: Option<ResMut<WetGround>>) {
     if let Some(mut wet) = wet {
         let now = WetGround {
             level: waves.level(),
-            reach: 0.25 + (waves.significant_height() * 0.2).min(0.8),
+            reach: waves.surf().climbs(),
         };
         if *wet != now {
             *wet = now;

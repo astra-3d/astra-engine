@@ -34,6 +34,8 @@ mod foam;
 mod lakes;
 mod select;
 mod slopes;
+#[cfg(test)]
+mod surf;
 mod under;
 mod wake;
 

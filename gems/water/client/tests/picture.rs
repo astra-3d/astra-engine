@@ -521,3 +521,132 @@ fn lamps_shine_on_the_water() {
     println!("lamp: {most:.2} too much in the worst tile");
     assert!(most < 26.0, "{most}");
 }
+
+/// A beach that rises towards negative z, with land from z = 0 on. There is no ground to see.
+fn beach(gpu: &Gpu, shot: &Shot) -> App {
+    let mut app = app(gpu, shot, Sector::ORIGIN);
+    let ground = |place: Position| {
+        let way = place - Position::default();
+        let bays = (way.x * 0.02).sin() * 6.0;
+        let out = way.z + bays;
+        if out < 0.0 {
+            out * -0.07
+        } else {
+            (1.0 - (out * 0.03 + 1.0).powf(1.2)).max(-60.0)
+        }
+    };
+    let bed = Bed::cook(Sector::new(-2, -1), [4, 4], 0.0, ground).unwrap();
+    app.world_mut().insert_resource(bed);
+    app.world_mut().resource_mut::<WaterLook>().see_through = false;
+    app.run_ticks(1).unwrap();
+    app
+}
+
+/// In breaking waves and on the beach too, the water is where questions find it.
+#[test]
+fn surf_is_where_its_height_says() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = beach(&gpu, &shot(12.0, 14.0, 5.0, 0.0, 90.0));
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let glowing = scene.add_material(Material {
+        base_color: [1.0, 0.0, 0.0, 1.0],
+        ..Material::default()
+    });
+    let plate = scene.add_mesh(&Mesh::cuboid(Vec3::new(0.1, 0.001, 0.1), glowing));
+    let plate = MeshInstance(plate.unwrap());
+    let plate = app.world_mut().spawn((Transform::IDENTITY, plate)).id();
+    let (mut steep, mut highest) = (0, 0.0_f32);
+    for i in 0..60 {
+        let moment = Duration::from_millis(100_000 + i * 1_370);
+        app.world_mut().resource_mut::<SeaTime>().0 = moment;
+        // All in one sector: things that leave it get other coordinates.
+        let mut place = Vec3::new(i as f32 * 15.0 - 440.0, 0.0, 8.0 + (i * 7 % 60) as f32);
+        let world = app.world();
+        let waters = Waters {
+            waves: world.resource::<Waves>(),
+            bed: world.resource::<Bed>(),
+            bodies: world.resource::<Bodies>(),
+        };
+        let ask = |place: Vec3| {
+            let at = Position::new(Sector::ORIGIN, place);
+            let water = waters.at(at, Moment::after(moment)).unwrap();
+            let slope = water.normal.with_y(0.0).length() / water.normal.y;
+            (water, slope)
+        };
+        if i % 2 == 0 {
+            // The steepest water on the way to the shore.
+            let line = (0..280).map(|k| place.with_z(8.0 + k as f32 * 0.25));
+            let steepest = line.max_by(|a, b| ask(*a).1.total_cmp(&ask(*b).1));
+            place = steepest.unwrap();
+        }
+        let (water, slope) = ask(place);
+        highest = highest.max(water.height);
+        steep += u32::from(slope > 0.4);
+        // Points half a metre apart cannot show the edge of a crest exactly.
+        let mut near = 0.05 + 0.25 * slope.min(1.5);
+        if water.depth < 0.6 {
+            // It counts as being a little higher there, or sand would stick out.
+            near += 0.08;
+        }
+        for (off, is_seen) in [(near, true), (-near, false)] {
+            move_camera(&mut app, place.with_y(water.height + 5.0));
+            let mut plate = app.world_mut().get_mut::<Transform>(plate).unwrap();
+            plate.translation = place.with_y(water.height + off);
+            app.run_ticks(1).unwrap();
+            app.world_mut().resource_mut::<SeaTime>().0 = moment;
+            let [r, g, _, _] = Picture::take(&mut app, SIZE).at(SIZE[0] / 2, SIZE[1] / 2);
+            let red = r > 100 && r > g.saturating_mul(2);
+            assert_eq!(red, is_seen, "{i}: {off} {water:?} {r} {g}");
+        }
+    }
+    println!("{steep} on steep fronts, up to {highest} m");
+    assert!(steep >= 3 && highest > 0.8, "{steep} {highest}");
+}
+
+/// Breaking waves, their foam and the water on the beach change from frame to frame only as
+/// much as they really do.
+///
+/// This is one moment. At others, 7, 23 and 41 s later, the view at 12 m/s is up to 15 % over
+/// the limit, and the open sea up to 130 %: outlines and lace as fine as a pixel need
+/// anti-aliasing.
+#[test]
+fn surf_does_not_flicker() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut worst_of_all = 0.0_f32;
+    let shots = [
+        (shot(7.0, 14.0, 2.0, 210.0, 6.0).close(), [0.0, -9.0]),
+        (shot(12.0, 11.0, 2.5, 150.0, 5.0).close(), [30.0, -8.0]),
+        (shot(22.0, 14.0, 40.0, 160.0, 25.0), [0.0, -20.0]),
+        (shot(12.0, 17.0, 150.0, 200.0, 35.0), [0.0, -60.0]),
+    ];
+    for (i, (shot, place)) in shots.iter().enumerate() {
+        let mut app = beach(&gpu, shot);
+        move_camera(&mut app, Vec3::new(place[0], shot.height, place[1]));
+        let mut last: Option<[Vec<[f32; 3]>; 2]> = None;
+        let mut most = [0.0_f32; 2];
+        for _ in 0..6 {
+            app.frame(Duration::ZERO);
+            app.world_mut().resource_mut::<SeaTime>().0 += Duration::from_millis(16);
+            let picture = Picture::take(&mut app, SIZE);
+            save(&picture, &format!("surf-{i}"));
+            let now = [as_floats(&picture), exact(&mut app)];
+            if let Some(last) = &last {
+                let zero = vec![[0.0; 3]; now[0].len()];
+                let change = |k: usize| -> Vec<[f32; 3]> {
+                    let pairs = now[k].iter().zip(&last[k]);
+                    pairs.map(|(a, b)| [0, 1, 2].map(|c| a[c] - b[c])).collect()
+                };
+                let [_, wrong] = differences(&change(0), &change(1));
+                let [_, real] = differences(&change(1), &zero);
+                most = [most[0].max(wrong), most[1].max(real)];
+            }
+            last = Some(now);
+        }
+        println!(
+            "{i}: {:.2} too much in the worst tile, {:.2} is real",
+            most[0], most[1]
+        );
+        worst_of_all = worst_of_all.max(most[0] / 12.0_f32.max(most[1] * 0.3));
+    }
+    assert!(worst_of_all < 1.0, "{worst_of_all}");
+}

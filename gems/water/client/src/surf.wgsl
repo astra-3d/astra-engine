@@ -110,14 +110,18 @@ fn front_of(coast: Coast, place: vec2f, number: f32, apart: f32) -> Front {
     let square = full * full;
     front.height = swell / sqrt(sqrt(1.0 + square * square));
     front.broken = smoothstep(0.8, 1.35, full);
+    // White water is lumpy.
+    let lumps = 0.12 * sine(sector, 71.0, -67.0, a + d) + 0.13 * sine(sector, -103.0, -89.0, c + d)
+        + 0.09 * sine(sector, 151.0, 197.0, b);
+    front.height *= 1.0 + front.broken * lumps * (1.0 - smoothstep(1.2, 3.0, apart));
     let tips = smoothstep(0.5, 1.0, full) * (1.0 - 0.6 * smoothstep(1.1, 1.8, full));
     front.lean = tips * front.height * 0.9;
 
     let speed = surf_speed(coast.depth);
     // A single wave in shallow water is this long.
     let long = min(depth * sqrt(4.0 * depth / (3.0 * max(front.height, 0.01))) * 1.2, speed * 1.5);
-    front.before = max(mix(long * (1.0 - 0.4 * tips), front.height * 0.8 + 0.12, front.broken), 0.8 * apart);
-    front.behind = max(mix(long, speed * 1.5, front.broken), 0.8 * apart);
+    front.before = max(mix(long * (1.0 - 0.4 * tips), front.height * 0.9 + 0.2, front.broken), 1.3 * apart);
+    front.behind = max(mix(long, speed * 1.5, front.broken), 1.3 * apart);
 
     front.climbs = min(0.04 + 0.5 * size, 1.4) * near
         * (1.0 + 0.2 * sine(sector, 41.0, 23.0, a) + 0.12 * sine(sector, -67.0, 61.0, d));

@@ -119,8 +119,7 @@ impl Front {
         let age = since / speed;
         let kept = smoothstep(-5.8, -4.4, age) * (1.0 - smoothstep(9.5, 13.5, age));
         let shape = self.shape(since) * kept;
-        let mean =
-            (self.before + self.behind) * 0.78 / (speed * BEAT) * (1.0 - 0.8 * self.broken);
+        let mean = (self.before + self.behind) * 0.78 / (speed * BEAT) * (1.0 - 0.8 * self.broken);
         [
             self.height * (shape - mean * kept),
             self.lean * shape * shape,
@@ -131,7 +130,11 @@ impl Front {
         if self.landed <= 0.0 {
             return -9.0;
         }
-        let takes = if self.landed < self.up { self.up } else { self.up * 1.45 };
+        let takes = if self.landed < self.up {
+            self.up
+        } else {
+            self.up * 1.45
+        };
         let way = (self.landed - self.up) / takes;
         self.climbs * (1.0 - way * way)
     }
@@ -158,7 +161,11 @@ impl Surf {
     pub(crate) fn new(sea: &Sea, significant: f32) -> Self {
         let wind = Vec2::from(sea.wind);
         let speed = wind.length();
-        let speed = if speed.is_finite() { speed.min(60.0) } else { 0.0 };
+        let speed = if speed.is_finite() {
+            speed.min(60.0)
+        } else {
+            0.0
+        };
         // However long a weak wind blows, it makes no high waves.
         let most = 0.0214 * speed * speed;
         let height = (significant * 0.62).min(most).clamp(0.09, 2.6);
@@ -175,6 +182,12 @@ impl Surf {
         self.height * 2.8
     }
 
+    /// How high over the level of the sea the beach gets wet, in metres: as far as the higher
+    /// ones of the waves run up.
+    pub fn climbs(&self) -> f32 {
+        (0.04 + 0.65 * self.height).min(1.5)
+    }
+
     fn front(&self, coast: &Coast, place: Vec2, moment: f64, number: f64) -> Front {
         let wave = (number + 800.0) as u32 % 400;
         let [a, b, c, d] = [0, 1, 2, 3].map(|kind| chance_of(wave, kind));
@@ -189,18 +202,13 @@ impl Surf {
         let landed = ((moment / f64::from(BEAT) - number) * f64::from(BEAT)) as f32 + late;
         let age = landed + still_to_go(coast);
 
-        let ends = 0.36 * sine(7.0, -4.0, d)
-            + 0.30 * sine(6.0, 11.0, a + b)
-            + 0.20 * sine(-19.0, 13.0, c);
+        let ends =
+            0.36 * sine(7.0, -4.0, d) + 0.30 * sine(6.0, 11.0, a + b) + 0.20 * sine(-19.0, 13.0, c);
         let near = coast.towards.length().min(1.0);
         let with_wind = coast.towards.dot(Vec2::from(self.wind)) / near.max(1e-3);
         let set = 1.0 + 0.3 * sine_of(wave as f32 * 57.0 / 400.0);
-        let size = self.height
-            * set
-            * (0.62 + 0.55 * a)
-            * (1.0 + ends)
-            * (0.8 + 0.2 * with_wind)
-            * near;
+        let size =
+            self.height * set * (0.62 + 0.55 * a) * (1.0 + ends) * (0.8 + 0.2 * with_wind) * near;
 
         let held = held(self.number, coast.depth, 1e6);
         let grown = (1.0 - held * held).max(0.0).sqrt();
@@ -209,14 +217,17 @@ impl Surf {
         let swell = size * grown * shoal;
         let full = swell / (0.78 * depth);
         let square = full * full;
-        let height = swell / (1.0 + square * square).sqrt().sqrt();
         let broken = smoothstep(0.8, 1.35, full);
+        let lumps = 0.12 * sine(71.0, -67.0, a + d)
+            + 0.13 * sine(-103.0, -89.0, c + d)
+            + 0.09 * sine(151.0, 197.0, b);
+        let height = swell / (1.0 + square * square).sqrt().sqrt() * (1.0 + broken * lumps);
         let tips = smoothstep(0.5, 1.0, full) * (1.0 - 0.6 * smoothstep(1.1, 1.8, full));
 
         let speed = speed(coast.depth);
         let long = depth * (4.0 * depth / (3.0 * height.max(0.01))).sqrt() * 1.2;
         let long = long.min(speed * 1.5);
-        let before = mix(long * (1.0 - 0.4 * tips), height * 0.8 + 0.12, broken);
+        let before = mix(long * (1.0 - 0.4 * tips), height * 0.9 + 0.2, broken);
         let climbs = (0.04 + 0.5 * size).min(1.4)
             * near
             * (1.0 + 0.2 * sine(41.0, 23.0, a) + 0.12 * sine(-67.0, 61.0, d));
@@ -224,8 +235,8 @@ impl Surf {
             age,
             landed,
             height,
-            before: before.max(0.8 * APART),
-            behind: mix(long, speed * 1.5, broken).max(0.8 * APART),
+            before: before.max(1.3 * APART),
+            behind: mix(long, speed * 1.5, broken).max(1.3 * APART),
             broken,
             lean: tips * height * 0.9,
             climbs,
@@ -310,7 +321,11 @@ impl Surf {
                 let [mut low, mut high] = [last, (off, miss)];
                 for k in 0..12 {
                     // The secant is fast, and halves make sure that it ends.
-                    let part = if k % 3 == 2 { 0.5 } else { low.1 / (low.1 - high.1) };
+                    let part = if k % 3 == 2 {
+                        0.5
+                    } else {
+                        low.1 / (low.1 - high.1)
+                    };
                     let middle = low.0 + (high.0 - low.0) * part.clamp(0.02, 0.98);
                     let (miss, _) = over(middle);
                     if (miss >= 0.0) == (low.1 >= 0.0) {
@@ -322,7 +337,11 @@ impl Surf {
                         break;
                     }
                 }
-                let off = if low.1.abs() < high.1.abs() { low.0 } else { high.0 };
+                let off = if low.1.abs() < high.1.abs() {
+                    low.0
+                } else {
+                    high.0
+                };
                 let (_, lifted) = over(off);
                 if best.is_none_or(|(_, other)| lifted.height > other.height) {
                     best = Some((off, lifted));

@@ -87,9 +87,10 @@ fn wake_at(place: vec2f, ahead: vec2f, across: vec2f, foot: vec2f) -> vec4f {
 // The depth for the GPU of thin water on a beach. The bed knows the ground every 8 m only, so
 // the water counts as being a little higher than it is, or sand would stick out of it.
 fn raised(position: vec4f, place: vec3f, depth: f32) -> f32 {
-    let up = (0.10 + 0.0005 * length(place)) * (1.0 - smoothstep(0.1, 0.6, depth));
-    let higher = view.view_projection * vec4f(place + vec3f(0.0, up, 0.0), 1.0);
-    return select(position.z, higher.z / higher.w * position.w, up > 0.0 && higher.w > 0.0 && position.w > 0.0);
+    let up = (0.07 + 0.0005 * length(place)) * (1.0 - smoothstep(0.1, 0.6, depth));
+    // On its way from the eye, light meets water that is higher so much earlier.
+    let part = min(up / max(-place.y, 0.1), 0.5);
+    return position.z / (1.0 - part);
 }
 
 @vertex
@@ -196,7 +197,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let ahead = normalize(in.place.xz + vec2f(1e-6, 0.0));
     let across = across_of(ahead);
     let facing = dot(normalize(vec3f(-in.slope.x, 1.0, -in.slope.y)), to_eye);
-    let foot = footprint(away, facing);
+    var foot = footprint(away, facing);
 
     // What a pixel cannot show of the waves goes into the roughness, up to that of a real sea.
     let side = across_of(water.wind);
@@ -219,12 +220,26 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     if flows {
         flow = flowing(on_water, in.flow.xy);
     }
+    let patches = foam_at(on_water / 128.0, ahead * foot.x / 128.0, across * foot.y / 128.0);
     var surf = NO_SURF;
+    var rim = 1.0;
     if !IS_BODY {
-        surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw), on_water, foot.x);
+        surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw), on_water, foot.y * 2.0, patches.x);
         slope += surf.slope;
+        rim = rim_of(dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye));
+        if any(surf.slope != vec2f(0.0)) {
+            // The front of a wave faces the eye more than the water around it.
+            foot = footprint(away, dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye));
+        }
         flow.from_first = surf.from_place;
     }
+    // Waves that lean squeeze the pattern of the foam, so there its footprint is measured. Smaller
+    // levels of a picture are a little softer than a pixel, which the factor makes up for.
+    let foam_x = 0.8 * dpdx(on_water + flow.from_first);
+    let foam_y = 0.8 * dpdy(on_water + flow.from_first);
+    let in_surf = max(surf.fresh, surf.left) > 0.0;
+    // The chance of foam changes inside of a pixel too, which is like more differences there.
+    let foam_spread = fwidth(surf.fresh);
     var ripples = slopes_at(ripple_slopes, (on_water + flow.from_first) / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
     if flows {
         let last = slopes_at(ripple_slopes, (on_water + flow.from_last) / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
@@ -252,8 +267,6 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     slope += (water.wind * fine.x + side * fine.y) * fine_clear * rippled;
     turned += max(fine.zw - fine.xy * fine.xy * fine_clear * fine_clear, vec2f(0.0)) * rippled * rippled;
     turned = max(turned, vec2f(LEAST_ROUGH));
-    // Waves shorter than the points can show also feel the ground.
-    let patches = foam_at(on_water / 128.0, ahead * foot.x / 128.0, across * foot.y / 128.0);
     if IS_BODY {
         // Rapids.
         surf.fresh = in.flow.z * 0.8;
@@ -336,6 +349,13 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         lamps += lamp.color * up;
     }
 
+    // The bed knows better than the picture behind how thick water on the beach is. Sand is still
+    // wet where it was.
+    if in.shore.x < 0.5 && !IS_BODY {
+        let sand = mix(behind.light, behind.light * 0.75 + mirror * 0.8, surf.wet);
+        light = mix(sand, light, smoothstep(0.0, 0.015, surf.film));
+    }
+
     // Foam. Waves that are too small to be shown leave a chance that there is some.
     let ragged = (patches.x - 0.5) * sqrt(12.0 * RAGGED);
     let hidden_push = sqrt(max(in.push.zw, vec2f(0.0)) + RAGGED * patches.y + SOFT);
@@ -352,7 +372,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         chance.y = max(chance.y, 0.5 * (1.0 - smoothstep(0.05, 0.5, behind.depth)));
     }
     if max(chance.x, chance.y) > 0.0 {
-        var threads = foam_at((on_water + flow.from_first) / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
+        let foam_along = select(ahead * foot.x, foam_x, in_surf);
+        let foam_across = select(across * foot.y, foam_y, in_surf);
+        var threads = foam_at((on_water + flow.from_first) / 16.0, foam_along / 16.0, foam_across / 16.0);
+        threads.y = saturate(threads.y + foam_spread * foam_spread);
         if flows {
             let last = foam_at((on_water + flow.from_last) / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
             threads = mix(last, threads, flow.part);
@@ -368,15 +391,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         let round = normalize(vec3f(-slope.x * 0.35, 1.0, -slope.y * 0.35));
         let lit = saturate(dot(round, sun) * 0.8 + 0.2 * step(0.0, sun.y));
         let foam = water.foam * (1.0 - 0.45 * shade) * (sunlight * lit + lamps + view.ambient);
-        light = mix(light, foam, white);
+        light = mix(light, foam, white * select(1.0, rim, in_surf));
     }
     // Water that ends does so softly.
-    if in.shore.x < 0.5 && !IS_BODY {
-        // The bed knows better than the picture behind how thick water on the beach is.
-        let edge = smoothstep(0.0, 0.015, surf.film);
-        let sand = mix(behind.light, behind.light * 0.75 + mirror * 0.8, surf.wet);
-        light = mix(sand, light, max(edge, 0.0));
-    } else if behind.depth < SOFT_EDGE {
+    if (in.shore.x >= 0.5 || IS_BODY) && behind.depth < SOFT_EDGE {
         light = mix(behind.light, light, smoothstep(0.0, SOFT_EDGE, behind.depth));
     }
     return vec4f(light, in.flow.w);

@@ -82,14 +82,23 @@ fn a_wave_passes_the_shore_as_one() {
         let least = times.iter().copied().fold(f32::MAX, f32::min);
         let allowed = if away == 0.0 { 0.3 } else { 0.35 };
         assert!(most - least < allowed, "{away}: from {least} to {most}");
-        assert!((least + most) * away <= 0.0, "{away}: from {least} to {most}");
+        assert!(
+            (least + most) * away <= 0.0,
+            "{away}: from {least} to {most}"
+        );
     }
     // Smooth across the border of two sectors.
     for i in 0..100 {
         let z = i as f32 * 10.0 - 500.0;
         let side = |x: i32, local: f32| {
             let local = Vec3::new(local, 0.0, z);
-            bed.coast(Position { sector: Sector::new(x, 0), local }, 0.0)
+            bed.coast(
+                Position {
+                    sector: Sector::new(x, 0),
+                    local,
+                },
+                0.0,
+            )
         };
         assert_eq!(side(0, 512.0), side(1, -512.0));
     }

@@ -351,8 +351,8 @@ impl Bed {
     /// What waves that run to the shore need to know of a place, for water with this level.
     /// `ground_at` in `points.wgsl` does the same.
     pub fn coast(&self, position: Position, level: f32) -> Coast {
-        let at = [position.local.x, position.local.z]
-            .map(|v| (v + SECTOR_SIZE / 2.0) / BED_SPACING);
+        let at =
+            [position.local.x, position.local.z].map(|v| (v + SECTOR_SIZE / 2.0) / BED_SPACING);
         let nearest = at.map(|v| (v + 0.5).floor());
         let [x, z] = [0, 1].map(|axis| {
             let off = at[axis] - nearest[axis];

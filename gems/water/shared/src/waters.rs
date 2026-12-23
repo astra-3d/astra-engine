@@ -316,8 +316,7 @@ impl Waters<'_> {
                     true => waves.motion(position, back, moment, here),
                     false => Vec3::ZERO,
                 };
-                let (mut surface, more) =
-                    self.with_surf(position, moment, (surface, back), moves);
+                let (mut surface, more) = self.with_surf(position, moment, (surface, back), moves);
                 // Between two waves, the edge of the sea can be dry.
                 surface.height = surface.height.max(waves.level() - calm.depth);
                 (surface, motion + more)
