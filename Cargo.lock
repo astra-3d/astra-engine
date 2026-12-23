@@ -269,6 +269,7 @@ name = "ae-gem-vfx"
 version = "0.0.0"
 dependencies = [
  "astra-engine",
+ "stats_alloc",
 ]
 
 [[package]]
@@ -277,6 +278,7 @@ version = "0.0.0"
 dependencies = [
  "ae-gem-atmosphere-client",
  "ae-gem-clouds-client",
+ "ae-gem-terrain",
  "ae-gem-vfx",
  "ae-gem-water-client",
  "astra-engine-client",
@@ -4876,7 +4878,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vfx-gpu"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-vfx?rev=efee2ca049906beb528ff8229f5d3e7751e6b513#efee2ca049906beb528ff8229f5d3e7751e6b513"
+source = "git+https://github.com/astra-3d/astra-vfx?rev=399ff2428cab692e0fffbde51f8267162cab700e#399ff2428cab692e0fffbde51f8267162cab700e"
 dependencies = [
  "bytemuck",
  "pollster 0.4.0",
@@ -4886,7 +4888,7 @@ dependencies = [
 [[package]]
 name = "vfx-model"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-vfx?rev=efee2ca049906beb528ff8229f5d3e7751e6b513#efee2ca049906beb528ff8229f5d3e7751e6b513"
+source = "git+https://github.com/astra-3d/astra-vfx?rev=399ff2428cab692e0fffbde51f8267162cab700e#399ff2428cab692e0fffbde51f8267162cab700e"
 dependencies = [
  "libm",
  "serde",
@@ -4896,7 +4898,7 @@ dependencies = [
 [[package]]
 name = "vfx-plan"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-vfx?rev=efee2ca049906beb528ff8229f5d3e7751e6b513#efee2ca049906beb528ff8229f5d3e7751e6b513"
+source = "git+https://github.com/astra-3d/astra-vfx?rev=399ff2428cab692e0fffbde51f8267162cab700e#399ff2428cab692e0fffbde51f8267162cab700e"
 dependencies = [
  "bytemuck",
  "glam",
@@ -4907,7 +4909,7 @@ dependencies = [
 [[package]]
 name = "vfx-spark"
 version = "0.0.0"
-source = "git+https://github.com/astra-3d/astra-vfx?rev=efee2ca049906beb528ff8229f5d3e7751e6b513#efee2ca049906beb528ff8229f5d3e7751e6b513"
+source = "git+https://github.com/astra-3d/astra-vfx?rev=399ff2428cab692e0fffbde51f8267162cab700e#399ff2428cab692e0fffbde51f8267162cab700e"
 dependencies = [
  "bytemuck",
  "vfx-gpu",

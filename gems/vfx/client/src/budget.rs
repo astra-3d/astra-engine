@@ -198,9 +198,12 @@ impl Player {
                     && !self.lit[request.asset as usize];
                 let (detail, cost) = lens.map_or((1., Vec2::ZERO), |l| {
                     l.cost(
-                        self.positions[slot],
-                        self.bounds[request.asset as usize],
-                        look,
+                        self.placed[slot].at,
+                        self.placed[slot].extent,
+                        Appearance {
+                            size: look.size * self.placed[slot].parameters.size(),
+                            ..look
+                        },
                     )
                 });
                 level.target = detail;

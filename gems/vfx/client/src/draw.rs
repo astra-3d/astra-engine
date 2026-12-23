@@ -40,9 +40,12 @@ struct Owner {
     newest: u32,
     lit: u32,
     weight: f32,
+    turn: [f32; 4],
+    tint: [f32; 3],
+    width: f32,
 }
 
-const _: () = assert!(size_of::<Owner>() == 48 && size_of::<Uniform>() == 272);
+const _: () = assert!(size_of::<Owner>() == 80 && size_of::<Uniform>() == 272);
 
 struct Drawing {
     color: TargetId,
@@ -226,8 +229,12 @@ impl Drawing {
                 };
                 let index = request.slot as usize;
                 let offset = index * size_of::<Owner>();
+                let place = player.placed[index];
                 let owner = Owner {
-                    origin: (player.positions[index] - view.position()).to_array(),
+                    origin: (place.at - view.position()).to_array(),
+                    turn: place.turn.to_array(),
+                    tint: place.parameters.tint(),
+                    width: place.parameters.size(),
                     size: look.size,
                     variety: look.variety,
                     since: look.since,

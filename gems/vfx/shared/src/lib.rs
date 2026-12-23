@@ -12,7 +12,9 @@
 //!
 //! Nothing replicates or persists yet. The client reads the seed from its asset.
 
+mod controls;
 use astra_engine::prelude::*;
+pub use controls::{Attachment, Controls, Parameters, Space, Value};
 
 /// Adds bounded playback to this region.
 #[derive(Default, Clone, Copy, Debug)]
@@ -68,6 +70,8 @@ impl Handle {
 #[derive(Resource, Debug)]
 pub struct Playback {
     slots: Vec<Option<(Handle, Start, u8)>>,
+    settings: Vec<Controls>,
+    attached: usize,
     free: Vec<u32>,
     active: Vec<u32>,
     index: Vec<usize>,
@@ -78,6 +82,8 @@ impl Default for Playback {
     fn default() -> Self {
         Self {
             slots: vec![None; CAPACITY],
+            attached: 0,
+            settings: vec![Controls::default(); CAPACITY],
             active: Vec::with_capacity(CAPACITY),
             index: vec![0; CAPACITY],
             free: (1..CAPACITY as u32).rev().collect(),
@@ -86,12 +92,13 @@ impl Default for Playback {
     }
 }
 
-impl Start {
-    fn valid(self) -> bool {
-        let p = self.at.local;
-        let half = astra_engine::world::SECTOR_SIZE * 0.5;
-        p.is_finite() && (-half..=half).contains(&p.x) && (-half..=half).contains(&p.z)
-    }
+fn valid_position(at: Position) -> bool {
+    let p = at.local;
+    let half = astra_engine::world::SECTOR_SIZE * 0.5;
+    p.is_finite()
+        && p.y.abs() <= 1e6
+        && (-half..=half).contains(&p.x)
+        && (-half..=half).contains(&p.z)
 }
 
 impl Playback {
@@ -105,13 +112,15 @@ impl Playback {
             self.index[slot as usize] = self.active.len();
             self.active.push(slot);
         }
+        self.attached -= usize::from(self.settings[slot as usize].attachment.is_some());
+        self.settings[slot as usize] = Controls::default();
         self.slots[slot as usize] = Some((handle, start, priority));
         handle
     }
 
     /// Replace the primary request. Invalid coordinates leave it alone.
     pub fn play(&mut self, start: Start) -> bool {
-        if !start.valid() {
+        if !valid_position(start.at) {
             return false;
         }
         self.put(0, start, u8::MAX);
@@ -132,7 +141,7 @@ impl Playback {
 
     /// Start another effect. Only a higher priority can displace an existing one.
     pub fn spawn(&mut self, start: Start, priority: u8) -> Option<Handle> {
-        if !start.valid() {
+        if !valid_position(start.at) {
             return None;
         }
         let slot = self.free.pop().or_else(|| {
@@ -153,6 +162,8 @@ impl Playback {
             return false;
         }
         *entry = None;
+        let settings = &mut self.settings[handle.slot as usize];
+        self.attached -= usize::from(settings.attachment.take().is_some());
         let at = self.index[handle.slot as usize];
         self.active.swap_remove(at);
         if let Some(&other) = self.active.get(at) {
@@ -162,6 +173,11 @@ impl Playback {
             self.free.push(handle.slot);
         }
         true
+    }
+
+    /// Whether any emitter needs a parent pose.
+    pub fn has_attachments(&self) -> bool {
+        self.attached != 0
     }
 
     /// Whether the region has no requests, including future ones.

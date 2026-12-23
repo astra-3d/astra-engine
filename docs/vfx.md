@@ -1,12 +1,136 @@
 # Live effects in Astra Engine
 
+## Phase 5. Live controls and ground contact
+
+The [client](../gems/vfx/client/src/lib.rs) uses [Astra VFX 399ff24](https://github.com/astra-3d/astra-vfx/tree/399ff2428cab692e0fffbde51f8267162cab700e).
+Run the [moving example](../gems/vfx/client/examples/follow.rs) from the engine workspace.
+
+```sh
+cargo run --release -p ae-gem-vfx-client --example follow
+AE_REQUIRE_GPU=1 cargo test -p ae-gem-vfx-client --test controls
+```
+
+The upper gold cloud travels with its parent. The lower blue particles
+stay in the world after birth. A bolt points at the moving lower source.
+The path crosses a sector boundary a million sectors away.
+
+### Game inputs
+
+Keep the handle from Playback::spawn or use Playback::primary after play.
+Supply the full set to Playback::configure. A stale handle cannot change
+the new occupant of a reused slot. Omitted values reset to defaults.
+Parameters::new accepts at most four pairs, rejects duplicates, unknown
+names, invalid coordinates, nonfinite numbers and wrong types.
+
+| Name | Value | Range and meaning |
+|---|---|---|
+| colour | Value::Rgb | Three linear multipliers from 0 to 16 |
+| strength | Value::Number | Light multiplier from 0 to 8 |
+| size | Value::Number | Width multiplier from 0.01 to 16 |
+| target | Value::Point | Lightning endpoint within 4,096 m of the start and current source origin |
+
+Colour, strength and size affect drawing only. The shader scales the width
+before the pixel filter. The area estimate includes the size multiplier.
+A changed target updates current strikes even at a frozen tick. The
+authored end shape is replaced. Other authored colliders can still stop
+the bolt. A target on a particle asset is invalid. The shared crate cannot
+inspect files. The client removes invalid requests when resolving the asset.
+
+An Attachment follows the parent's sector and transform. The offset uses
+the parent's scale and rotation. Particle widths use the size parameter.
+Local space rotates and moves the whole effect, including history. World
+space transforms only new particles. Forces and file colliders remain in
+the original frame. Use Start.at close to the source. World particle
+emitters retire beyond 4,096 m from that anchor to preserve precision.
+A world bolt follows the source with axes fixed to the world. Removing
+the parent removes its effect.
+
+FixedLast records rigid poses for world births and local ground contact.
+Each slot has a bounded ring covering its batch's longest lifetime plus
+one slow tick. Samples take 28 bytes each, at most 662 per slot, or
+18,980,864 bytes for 1,024 slots. Slots reuse their memory across
+generations. Steps between ticks use the pose of that tick. The local
+draw frame follows Smooth when present. Missing samples before initial
+attachment use the earliest recorded pose. A fresh client cannot infer
+past entity motion from a single current transform. Do not promise exact
+network replay for these inputs. Frame-only pose changes also lack tick
+history. Ordinary local effects need no saved poses.
+
+### Ground
+
+Build VfxGround::new from a level-zero PageId, a Scale, a square array
+of borrowed terrain pages in row order and a game revision. Install it
+before RenderStartup. Calls to VfxAsset::on_ground opt particle assets in.
+An absent grid cancels these requests. Pages must have consistent edges.
+No terrain streaming, readback or CPU height query runs per particle.
+The grid is immutable for that batch. At most four 256 m pages fit along
+each axis. The largest grid is 513 × 513 f32 heights, 1,052,676 bytes
+each on CPU and GPU. The application must choose a region that covers
+the effect and use matching revisions for replay.
+
+The solver transforms the segment to grid coordinates and walks integer
+x, z and x minus z crossings. Each interval lies in a single terrain
+triangle. Test signed height at both ends, stop at the first contact,
+then reflect velocity using the file's bounce. There are at most 18
+interval tests. A point leaving the grid or moving more than 7 cells
+in combined horizontal distance in one step retires. This bounds work
+at the cost of losing extreme outliers. There is one contact per step.
+The test follows the particle centre. No dynamic mesh or overhang collision
+is provided beyond authored analytic bodies.
+
+### Measurements
+
+M4, release, same idle checks and units as below. A one-dimensional CPU
+prototype used 200,000 paths with start x in [4,8), distance in [0,6)
+and height in [0.5,1). A triangular ridge peaks at height 1 at x = 8
+and reaches zero one cell to either side. Exclude paths starting inside.
+Over 300 timed passes after ten warm-ups, a single endpoint gave 15,312
+hits at 0.3673 / 1.0334 / 1.2352 ms. Four equally spaced tests found
+66,590 at 1.2015 / 1.3584 / 1.3943 ms. Visiting crossed grid edges found
+128,756 at 1.6322 / 1.8891 / 1.9680 ms. The full GPU solver also visits
+the diagonal. A GPU fixture launches a point at 240 m/s across a ridge
+and checks the contact position and reflected velocity.
+
+Run measure_batch in the tool with --live and with --live --ground.
+Both measured the tenth step of 300 effects with 200,000 living points
+and one force in three rounds of 100. With ground, sources were distributed
+over a 513 × 513 grid with heights repeating 0, 0.02 and 0.04 m.
+
+| Case | CPU median / p99 / max, ms | GPU median / p99 / max, ms |
+|---|---|---|
+| No ground | 0.0895 / 0.2008 / 0.3048 | 0.0620 / 0.0737 / 0.0958 |
+| Ground | 0.0927 / 0.1941 / 0.2242 | 0.0887 / 0.0939 / 0.0955 |
+
+The engine run uses the same settings as the earlier grid below. The
+extra case adds 1,000 separate stationary entities with local attachments
+and tint. These costs cover rendering, including entity queries. The
+fixed tick that records moving poses is outside the render timer.
+
+| Scene at 2560 × 1440 | CPU median / p99 / max, ms | GPU draw median / p99 / max, ms |
+|---|---|---|
+| Without gem | 0.0476 / 0.0823 / 0.0900 | No pass |
+| Empty gem | 0.0456 / 0.0796 / 0.1124 | No pass |
+| Grid, 300 | 0.2055 / 0.2510 / 0.5477 | 0.8412 / 0.8640 / 0.8943 |
+| Inside, 300 | 0.1990 / 0.2693 / 0.2995 | 0.2720 / 0.2872 / 0.3123 |
+| Grid, 1,000 | 0.2694 / 0.3623 / 0.3822 | 0.9110 / 0.9862 / 1.3242 |
+| Attached, 1,000 | 0.2890 / 0.3610 / 0.4047 | 0.9152 / 0.9659 / 1.0427 |
+
+The 0.30 ms CPU target still fails at p99 and on the slowest frames.
+The 300-effect grid stayed below 1 ms. The same sparse close view still
+cannot establish the cost of a dense explosion. The moving example ran
+for 70 window frames on M4. The 36 paired reference frames retained the
+earlier worst errors. A separate check compared 140 ticks of moving
+births with and without intermediate pictures across a sector edge.
+Forcing every step to use the last pose broke pixel equality. Restoring
+the recorded sequence made it pass again.
+
 ## M4 results for phases 1 to 4
 
 2026-12-23, Apple M4, 10 CPU and 10 GPU cores, 16 GiB, Metal, release.
 All triples are median / p99 / maximum in milliseconds. Before each run,
 wait for two samples with at least 80% idle CPU, GPU use at most 15% and
 one-minute load below 5. These checks cannot rule out later contention.
-The client pins [the four core crates](https://github.com/astra-3d/astra-vfx/tree/efee2ca049906beb528ff8229f5d3e7751e6b513).
+This earlier run used [the four core crates](https://github.com/astra-3d/astra-vfx/tree/efee2ca049906beb528ff8229f5d3e7751e6b513).
 The shared crate's all-features tree contains neither ae-render nor wgpu.
 
 ### Simulation
@@ -227,8 +351,8 @@ Opaque scene and terrain → water → sky and haze
   camera ray or separate a thin high layer. Water depth hides effects behind
   the surface. The water pass takes its refraction picture before effects.
   Submerged effects seen from above therefore lack a refracted image.
-- Each active view uploads 272 bytes plus 48 bytes per slot through the last
-  occupied slot, at most 49,424 bytes in total. The shader broadens the cubic
+- Each active view uploads 272 bytes plus 80 bytes per slot through the last
+  occupied slot, at most 82,192 bytes in total after adding live controls. The shader broadens the cubic
   profile by the variance of a pixel and accounts for the area of the end
   caps and strip. For tiny dots, four pixel weights sum to one. The 128 pixel
   radius cap still limits close shots. The budget estimates screen coverage before drawing.
