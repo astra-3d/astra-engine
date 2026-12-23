@@ -1,4 +1,4 @@
-//! Draws the [`Sea`], with the light of the sun and the sky on it.
+//! Draws the [`Sea`], lakes and rivers, with the light of the sun and the sky on it.
 //!
 //! ```no_run
 //! use ae_gem_atmosphere_client::AtmosphereGem;
@@ -31,6 +31,7 @@ mod caustics;
 mod draw;
 mod dry;
 mod foam;
+mod lakes;
 mod select;
 mod slopes;
 mod under;
@@ -51,6 +52,13 @@ pub struct WaterViewGem;
 /// How long the waves have run. The gem lets it go on with every frame.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SeaTime(pub std::time::Duration);
+
+/// How a lake or a river looks, if it is not as [`WaterLook`] says. For the entity that has the
+/// [`Lake`] or the [`River`].
+///
+/// `see_through`, `foam_amount` and what is behind it are always those of the resource.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct OwnLook(pub WaterLook);
 
 /// The light that comes out of the water.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]

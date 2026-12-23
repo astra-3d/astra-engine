@@ -62,6 +62,18 @@ impl TerrainGem {
     }
 }
 
+/// Ground that is dark and shiny because waves have just been there.
+///
+/// This gem does not know any water, so the project says how high waves reach. By default
+/// nothing is wet.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct WetGround {
+    /// The height of the water at rest, in metres above 0.
+    pub level: f32,
+    /// How much higher the ground gets wet, in metres. With 0, none is wet.
+    pub reach: f32,
+}
+
 #[derive(Resource)]
 struct Settings(TerrainGem);
 
@@ -73,6 +85,7 @@ impl Gem for TerrainGem {
     fn build(&self, app: &mut App) {
         app.insert_resource(Relief::new(self.land.scale()))
             .insert_resource(Settings(self.clone()))
+            .init_resource::<WetGround>()
             .add_systems(RenderStartup, start.after(SceneStartup))
             .add_systems(Render, stream::stream.in_set(RenderSet::Prepare));
     }

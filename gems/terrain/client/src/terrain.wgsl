@@ -7,6 +7,9 @@ struct Terrain {
     step: f32,
     // The camera over the ground. `select.rs` says why distances use it.
     above: f32,
+    // See `WetGround`. The level is relative to the camera.
+    wet_level: f32,
+    wet_reach: f32,
 }
 
 struct Patch {
@@ -147,8 +150,18 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // Rounding leaves the sum a little off.
     color /= max(dot(first + second, vec4f(1.0)), 0.01);
 
-    let sun = reflect_sun(normal, to_eye, view.sun_direction, color, 0.95, 0.0);
+    var roughness = 0.95;
+    if terrain.wet_reach > 0.0 {
+        let over = (in.place.y - terrain.wet_level) / terrain.wet_reach;
+        // Below the water it slowly gets as it is, as nobody sees the shine of wet ground there.
+        let wet = (1.0 - smoothstep(0.55, 1.0, over)) * smoothstep(-4.0, -0.5, over);
+        // Light is caught in wet ground, and goes on in it.
+        color *= mix(vec3f(1.0), vec3f(0.50, 0.47, 0.44), wet);
+        roughness = mix(0.95, 0.4, wet);
+    }
+
+    let sun = reflect_sun(normal, to_eye, view.sun_direction, color, roughness, 0.0);
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
-    let lamps = reflect_lights(in.place, normal, to_eye, color, 0.95, 0.0);
+    let lamps = reflect_lights(in.place, normal, to_eye, color, roughness, 0.0);
     return vec4f(color * view.ambient + sun * view.sun_color * reached + lamps, 1.0);
 }

@@ -1,9 +1,12 @@
 //! An island with beaches, a lagoon behind a reef, a lake in the hills, and a river from there
 //! to the sea.
 
+pub mod boat;
+
 use std::io::Result;
 
 use ae_gem_terrain_client::*;
+use ae_gem_water_client::{Bed, Lake, LakeShape, Refused, River, RiverPoint};
 use astra_engine_client::prelude::*;
 
 /// Sectors along a side of the land. The middle of the island is the middle of sector (0, 0).
@@ -99,7 +102,11 @@ pub fn height(x: f64, z: f64) -> f64 {
     height += (water + 1.0 - height).min(0.0) * step(70.0, wide * 1.3, off);
     if height > water - 4.0 {
         let bed = water - 2.4 * (1.0 - (off / wide).powi(2)).max(-0.4);
-        height += (bed - height) * step(wide * 1.35, wide * 0.95, off);
+        // Banks are raised where the land is too low, but not in the lake or the sea.
+        let on_land = step(edge * 1.0, edge * 1.12, away) * step(10.0, 90.0, inland);
+        let change = bed - height;
+        let part = if change > 0.0 { on_land } else { 1.0 };
+        height += change * part * step(wide * 1.35, wide * 0.95, off);
     }
     height
 }
@@ -147,4 +154,43 @@ pub fn cook_island(folder: &std::path::Path) -> Result<Land> {
     // Outside of the land there is deep water, and not a floor as high as the sea.
     scale.empty = -120.0;
     cook(&Island, area, scale, folder)
+}
+
+/// The lake and the river of the island. Their banks are where the ground is as high as the
+/// water.
+pub fn waters(bed: &Bed) -> std::result::Result<(Lake, River), Refused> {
+    let ([x, z], level, wide) = LAKE;
+    let outline = (0..180).map(|i| {
+        let way = Vec2::from_angle(-f32::to_radians(i as f32 * 2.0));
+        let mut away = wide * 0.5;
+        // Where the river leaves, there is no bank.
+        while away < wide * 1.12 {
+            let at = Vec2::new(x, z) + way * away;
+            if height(f64::from(at.x), f64::from(at.y)) as f32 > level {
+                break;
+            }
+            away += 0.25;
+        }
+        Vec2::new(x, z) + way * away
+    });
+    let mut shape = LakeShape {
+        outline: outline.collect(),
+        level,
+        ..LakeShape::default()
+    };
+    shape.fit(Sector::ORIGIN, |place| {
+        let way = place - Position::default();
+        Some(height(f64::from(way.x), f64::from(way.z)) as f32)
+    })?;
+    let lake = Lake::new(Sector::ORIGIN, shape)?;
+    let points = RIVER.map(|[x, z, water]| RiverPoint {
+        place: Vec3::new(x, water, z),
+        width: RIVER_WIDE * 2.0,
+        depth: 2.4,
+        speed: 1.2,
+    });
+    let river = River::new(Sector::ORIGIN, &points)?
+        .out_of_water(lake.level(), |place| lake.distance(place) > 0.0)?
+        .into_water(0.0, |place| bed.depth(place, 0.0) > 0.0)?;
+    Ok((lake, river))
 }

@@ -110,6 +110,36 @@ impl Near {
     }
 }
 
+impl Near {
+    /// The same for water whose surface is nearly flat around the camera of `view`. That is
+    /// `deep` metres under it.
+    pub fn flat(view: &View, deep: f32, normal: Vec3) -> Self {
+        let rays = view.rays();
+        let corners = [Vec3::ZERO, rays.across, rays.down, rays.across + rays.down]
+            .map(|way| (rays.corner + way) * rays.near);
+        let reach = corners.iter().map(|c| c.length()).fold(0.0, f32::max) * 1.5;
+        let mut line = Line {
+            count: 0,
+            depth: deep,
+            padding: [0.0; 2],
+            triangles: [[0.0; 4]; MOST * 3],
+        };
+        if deep.abs() <= reach {
+            line.count = 1;
+            let places = [[-50.0, -50.0], [-50.0, 100.0], [100.0, -50.0]];
+            for (corner, [x, z]) in line.triangles.iter_mut().zip(places) {
+                *corner = [x, deep - (normal.x * x + normal.z * z) / normal.y, z, 0.0];
+            }
+        }
+        Self {
+            wet: deep > -reach,
+            // Crests around the camera may be higher than it.
+            below: deep > -2.0,
+            line,
+        }
+    }
+}
+
 /// How far the camera is outside of a triangle that is seen from above.
 fn outside([a, b, c]: [Vec3; 3]) -> f32 {
     let flat = |p: Vec3| Vec2::new(p.x, p.z);

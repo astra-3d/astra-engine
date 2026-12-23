@@ -26,7 +26,9 @@ struct Uniform {
     floor: f32,
     step: f32,
     above: f32,
-    padding: f32,
+    wet_level: f32,
+    wet_reach: f32,
+    padding: [f32; 3],
 }
 
 pub struct Drawing {
@@ -137,7 +139,9 @@ impl Drawing {
                 floor: scale.floor,
                 step: scale.step,
                 above: 0.0,
-                padding: 0.0,
+                wet_level: 0.0,
+                wet_reach: 0.0,
+                padding: [0.0; 3],
             },
             scale,
         }
@@ -150,6 +154,10 @@ impl Drawing {
         select(eye, Some(view), &|id| terrain.page(id), &mut self.list);
         self.list.truncate(MAX_PATCHES);
         self.values.above = eye.above;
+        let wet = world.resource::<crate::WetGround>();
+        // Relative to the camera, like places in the shader.
+        self.values.wet_level = wet.level - view.position().local.y;
+        self.values.wet_reach = wet.reach.max(0.0);
         let write = |buffer, bytes: &[u8]| gpu.queue.write_buffer(buffer, 0, bytes);
         write(&self.view, view.uniform());
         write(&self.uniform, bytemuck::bytes_of(&self.values));

@@ -17,6 +17,48 @@ struct VertexOut {
     @location(4) push: vec4f,
     // The depth, how many seconds waves need to the shore, and the way there.
     @location(5) shore: vec4f,
+    // For lakes and rivers: the current, how white it is, and how much of a river is left.
+    @location(6) flow: vec4f,
+    // For lakes and rivers: the longest wave, divided by 2 pi.
+    @location(7) @interpolate(flat) reach: f32,
+}
+
+// Whether this is a lake or a river, and not the sea.
+override IS_BODY = false;
+
+// The seconds after which the pattern on flowing water begins again. Time has 800 of them.
+const FLOW_TIME = 4.096;
+
+// Two patterns of flowing water. Each goes with the current for a while and then begins again,
+// and is hidden when it does.
+struct Flowing {
+    // From where in the pattern a place gets its water.
+    from_first: vec2f,
+    from_last: vec2f,
+    // The part of the first one.
+    part: f32,
+}
+
+fn flowing(place: vec2f, flow: vec2f) -> Flowing {
+    // Not everywhere at once, or one would see a beat.
+    let sector = place * (TURN / 1024.0);
+    let bends = 0.35 * sin(dot(sector, vec2f(31.0, 17.0))) + 0.3 * sin(dot(sector, vec2f(-23.0, 47.0)) + 2.0);
+    let turn = water.time / FLOW_TIME + bends;
+    let first = fract(turn);
+    let last = fract(turn + 0.5);
+    // Another part of the pattern each time. After 800 times, these are whole pictures.
+    let other = vec2f(12.16, 4.48);
+    return Flowing(
+        floor(turn) * other - flow * (first - 0.5) * FLOW_TIME,
+        floor(turn + 0.5) * other + vec2f(61.0, 23.0) - flow * (last - 0.5) * FLOW_TIME,
+        1.0 - abs(2.0 * first - 1.0),
+    );
+}
+
+// The average of two patterns, that is as rough as each of them: slopes, and their squares.
+fn both(first: vec4f, last: vec4f, part: f32) -> vec4f {
+    let found = mix(last, first, part);
+    return vec4f(found.xy / sqrt(part * part + (1.0 - part) * (1.0 - part)), found.zw);
 }
 
 // What ships have left behind at a place: how the water goes up along x and z, foam and
@@ -52,6 +94,8 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> 
     out.shown = vec3f(shown, unpack2x16float(point.height).x);
     out.push = vec4f(unpack2x16float(point.push), unpack2x16float(point.push_hidden));
     out.shore = vec4f(unpack2x16float(point.shore), unpack2x16snorm(point.towards));
+    out.flow = vec4f(0.0, 0.0, 0.0, 1.0);
+    out.reach = 1e6;
     return out;
 }
 
@@ -182,7 +226,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
 
     // What a pixel cannot show of the waves goes into the roughness, up to that of a real sea.
     let side = across_of(water.wind);
-    let far = 1.0 - near_part(away);
+    let far = select(1.0 - near_part(away), 1.0, IS_BODY);
     var slope = in.slope;
     var turned = water.rough - in.shown.xy - water.short_rough;
     if far > 0.0 {
@@ -190,30 +234,52 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         let short = textureSampleGrad(short_slopes, wave_sampler, at, ahead * foot.x / 1024.0, across * foot.y / 1024.0);
         let clear = repeats(1024.0, away);
         // They are around 12 m long.
-        let left = far * held(0.52, max(in.shore.x, 0.0), 1e6);
+        let left = far * held(0.52, max(in.shore.x, 0.0), in.reach);
         slope += (water.wind * short.x + side * short.y) * left * clear;
         turned += max(short.zw - short.xy * short.xy * clear * clear, vec2f(0.0)) * left * left;
     }
-    let at = (in.rest + water.corner) / 32.0;
-    let ripples = slopes_at(ripple_slopes, at, ahead * foot.x / 32.0, across * foot.y / 32.0);
+    let on_water = in.rest + water.corner;
+    var flow = Flowing(vec2f(0.0), vec2f(0.0), 1.0);
+    if IS_BODY {
+        flow = flowing(on_water, in.flow.xy);
+    }
+    var ripples = slopes_at(ripple_slopes, (on_water + flow.from_first) / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
+    if IS_BODY {
+        let last = slopes_at(ripple_slopes, (on_water + flow.from_last) / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
+        ripples = both(ripples, last, flow.part);
+    }
     let clear = repeats(32.0, away);
     // Ripples die where there is hardly any water.
-    let rippled = mix(0.25, 1.0, saturate(in.shore.x * 1.5));
+    var rippled = mix(0.25, 1.0, saturate(in.shore.x * 1.5));
+    if IS_BODY {
+        // Currents stir up the water.
+        rippled *= 1.0 + min(0.35 * length(in.flow.xy), 1.2);
+    }
     slope += (water.wind * ripples.x + side * ripples.y) * clear * rippled;
     turned += max(ripples.zw - ripples.xy * ripples.xy * clear * clear, vec2f(0.0)) * rippled * rippled;
     let fine_clear = repeats(4.0, away);
     var fine = vec4f(0.0, 0.0, textureLoad(fine_slopes, vec2i(0), 8).zw);
     if fine_clear > 0.0 {
-        fine = slopes_at(fine_slopes, (in.rest + water.corner) / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
+        fine = slopes_at(fine_slopes, (on_water + flow.from_first) / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
+        if IS_BODY {
+            let last = slopes_at(fine_slopes, (on_water + flow.from_last) / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
+            fine = both(fine, last, flow.part);
+        }
     }
     slope += (water.wind * fine.x + side * fine.y) * fine_clear * rippled;
     turned += max(fine.zw - fine.xy * fine.xy * fine_clear * fine_clear, vec2f(0.0)) * rippled * rippled;
     turned = max(turned, vec2f(LEAST_ROUGH));
     // Waves shorter than the points can show also feel the ground.
-    let on_water = in.rest + water.corner;
     let patches = foam_at(on_water / 128.0, ahead * foot.x / 128.0, across * foot.y / 128.0);
-    let surf = surf_at(in.shore, on_water, foot.x);
-    slope += surf.slope;
+    var surf = Surf(vec2f(0.0), 0.0, 0.0);
+    if IS_BODY {
+        // Rapids.
+        surf.fresh = in.flow.z * 0.8;
+        surf.left = in.flow.z;
+    } else {
+        surf = surf_at(in.shore, on_water, foot.x);
+        slope += surf.slope;
+    }
     var stirred = 0.0;
     var air = 0.0;
     if water.wakes > 0u {
@@ -305,7 +371,11 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         chance.y = max(chance.y, 0.5 * (1.0 - smoothstep(0.05, 0.5, behind.depth)));
     }
     if max(chance.x, chance.y) > 0.0 {
-        let threads = foam_at(on_water / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
+        var threads = foam_at((on_water + flow.from_first) / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
+        if IS_BODY {
+            let last = foam_at((on_water + flow.from_last) / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
+            threads = mix(last, threads, flow.part);
+        }
         // What is fresh is thick, and what is left behind has holes.
         let fresh = covered(chance.x, threads);
         let thin = min(chance.y * 0.9, 0.5);
@@ -321,7 +391,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     if behind.depth < SOFT_EDGE {
         light = mix(behind.light, light, smoothstep(0.0, SOFT_EDGE, behind.depth));
     }
-    return vec4f(light, 1.0);
+    return vec4f(light, in.flow.w);
 }
 
 // The water from below: a round window to the sky, and around it a mirror of the depths.
@@ -334,14 +404,15 @@ fn from_below(in: VertexOut) -> @location(0) vec4f {
     let across = across_of(ahead);
     let foot = footprint(away, abs(to_eye.y));
     let side = across_of(water.wind);
-    let far = 1.0 - near_part(away);
+    let far = select(1.0 - near_part(away), 1.0, IS_BODY);
     var slope = in.slope;
     var turned = water.rough - in.shown.xy - water.short_rough;
     let on_water = in.rest + water.corner;
     if far > 0.0 {
         let short = textureSampleGrad(short_slopes, wave_sampler, on_water / 1024.0 + 0.5, ahead * foot.x / 1024.0, across * foot.y / 1024.0);
-        slope += (water.wind * short.x + side * short.y) * far;
-        turned += max(short.zw - short.xy * short.xy, vec2f(0.0)) * far * far;
+        let left = far * held(0.52, max(in.shore.x, 0.0), in.reach);
+        slope += (water.wind * short.x + side * short.y) * left;
+        turned += max(short.zw - short.xy * short.xy, vec2f(0.0)) * left * left;
     }
     let ripples = textureSampleGrad(ripple_slopes, wave_sampler, on_water / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
     slope += water.wind * ripples.x + side * ripples.y;
@@ -387,5 +458,5 @@ fn from_below(in: VertexOut) -> @location(0) vec4f {
             light += view.sun_color * reached * min(glow, 60.0);
         }
     }
-    return vec4f(light, 1.0);
+    return vec4f(light, in.flow.w);
 }

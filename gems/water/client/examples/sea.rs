@@ -9,7 +9,7 @@
 //! Keys 1 to 5 change wind and weather, which takes ten seconds: calm, a breeze, fresh wind, a
 //! storm and a hurricane. The arrow keys left and right change the time of the day. Drag with
 //! the right mouse button to look around. W, A, S, D, Q and E fly, also under water, and Shift
-//! makes it fast.
+//! makes it fast. B goes on board of the red boat and off it. There, W, A, S and D steer it.
 
 mod land;
 
@@ -38,6 +38,66 @@ struct Change {
 
 #[derive(Resource)]
 struct Hour(f32);
+
+/// The boat to steer, and whether the camera is on board.
+#[derive(Resource)]
+struct Mine {
+    boat: Entity,
+    is_on_board: bool,
+    was_pressed: bool,
+}
+
+/// How far waves run up the beach makes it wet.
+fn wet_sand(waves: Res<Waves>, wet: Option<ResMut<WetGround>>) {
+    if let Some(mut wet) = wet {
+        let now = WetGround {
+            level: waves.level(),
+            reach: 0.25 + (waves.significant_height() * 0.2).min(0.8),
+        };
+        if *wet != now {
+            *wet = now;
+        }
+    }
+}
+
+fn steer(
+    time: Res<FrameTime>,
+    input: Res<Input>,
+    mut mine: ResMut<Mine>,
+    mut boats: Query<(&Hull, &Sector, &Transform, &Smooth, &mut Drift), Without<Camera>>,
+    mut cameras: Query<(&mut Sector, &mut Transform, &mut Looking), With<Camera>>,
+) {
+    let pressed = input.key(KeyCode::KeyB);
+    if pressed && !mine.was_pressed {
+        mine.is_on_board = !mine.is_on_board;
+    }
+    mine.was_pressed = pressed;
+    let Ok((hull, &sector, &place, smooth, mut drift)) = boats.get_mut(mine.boat) else {
+        return;
+    };
+    (drift.push, drift.turn) = (Vec3::ZERO, Vec3::ZERO);
+    if !mine.is_on_board {
+        return;
+    }
+    let along =
+        |more, less| f32::from(u8::from(input.key(more))) - f32::from(u8::from(input.key(less)));
+    let ahead = place.rotation * Vec3::NEG_Z;
+    let ahead = Vec3::new(ahead.x, 0.0, ahead.z).normalize_or_zero();
+    drift.push = ahead * along(KeyCode::KeyW, KeyCode::KeyS) * hull.mass() * 2.5;
+    drift.turn = Vec3::Y * along(KeyCode::KeyA, KeyCode::KeyD) * hull.inertia.y * 0.8;
+    let (sector, place) = smooth.seen((sector, place), time.fraction);
+    let (mut at, mut camera, mut looking) = cameras.single_mut().expect("one camera");
+    if input.button(MouseButton::Right) {
+        let [x, y] = input.motion();
+        looking.around -= x * 0.004;
+        looking.up = (looking.up - y * 0.004).clamp(-1.5, 1.5);
+    }
+    camera.rotation = Quat::from_rotation_y(looking.around) * Quat::from_rotation_x(looking.up);
+    let behind = Quat::from_rotation_y(looking.around) * Vec3::new(0.0, 2.6, 8.0);
+    let now = Position::new(sector, place.translation) + behind;
+    *at = now.sector;
+    camera.translation = now.local;
+}
 
 /// Where the camera looks, in radians: around, and up.
 #[derive(Component)]
@@ -94,8 +154,12 @@ fn fly(
     time: Res<FrameTime>,
     input: Res<Input>,
     relief: Option<Res<Relief>>,
+    mine: Res<Mine>,
     mut cameras: Query<(&mut Sector, &mut Transform, &mut Looking)>,
 ) {
+    if mine.is_on_board {
+        return;
+    }
     let (mut sector, mut place, mut looking) = cameras.single_mut().expect("one camera");
     if input.button(MouseButton::Right) {
         let [x, y] = input.motion();
@@ -121,6 +185,26 @@ fn fly(
     place.translation = now.local;
 }
 
+fn launch_boats(world: &mut World, is_island: bool) {
+    let sea = if is_island { 1_530.0 } else { -40.0 };
+    let mut launch = |[x, y, z]: [f32; 3], heading, color| {
+        let place = Position::new(Sector::ORIGIN, Vec3::new(x, y, z));
+        land::boat::launch(world, place, heading, color)
+    };
+    let boat = launch([-28.0, 0.0, sea], 1.2, [0.45, 0.06, 0.04]);
+    launch([-42.0, 0.0, sea + 14.0], 2.0, [0.55, 0.52, 0.45]);
+    launch([-60.0, 0.0, sea - 6.0], 0.4, [0.05, 0.16, 0.30]);
+    if is_island {
+        let ([x, z], level, _) = land::LAKE;
+        launch([x + 60.0, level, z + 20.0], 0.7, [0.30, 0.18, 0.08]);
+    }
+    world.insert_resource(Mine {
+        boat,
+        is_on_board: false,
+        was_pressed: false,
+    });
+}
+
 fn number(name: &str, otherwise: f32) -> Result<f32, std::num::ParseFloatError> {
     let text = std::env::args().skip_while(|a| a != name).nth(1);
     text.map_or(Ok(otherwise), |text| text.parse())
@@ -138,7 +222,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let mut app = App::new();
     // Deleted at the end.
     let folder = tempfile::tempdir()?;
-    if std::env::args().any(|a| a == "--island") {
+    let is_island = std::env::args().any(|a| a == "--island");
+    let mut lake_and_river = None;
+    if is_island {
         let land = land::cook_island(folder.path())?;
         app.add_gem(TerrainGem::new(land));
         // How deep the sea is, for waves that come to the beach.
@@ -148,12 +234,14 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             let way = place - Position::default();
             land::height(f64::from(way.x), f64::from(way.z)) as f32
         })?;
+        lake_and_river = Some(land::waters(&bed)?);
         app.insert_resource(bed);
     }
     app.add_gem(ClientGem::default())
         .add_gem(AtmosphereGem)
         .add_gem(CloudGem::default())
         .add_gem(WaterGem)
+        .add_gem(FloatGem)
         .add_gem(WaterViewGem)
         .insert_resource(clouds)
         .insert_resource(Hour(hour))
@@ -175,9 +263,22 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
                     around: around.to_radians(),
                     up: -0.05,
                 };
-                commands.spawn((Camera::default(), Transform::at(Vec3::Y * height), looking));
+                // On the island, over the beach.
+                let place = Vec3::new(0.0, height, if is_island { 1_470.0 } else { 0.0 });
+                let place = Position::new(Sector::ORIGIN, place);
+                commands.spawn((
+                    Camera::default(),
+                    place.sector,
+                    Transform::at(place.local),
+                    looking,
+                ));
+                if let Some((lake, river)) = lake_and_river.take() {
+                    commands.spawn(lake);
+                    commands.spawn(river);
+                }
+                commands.queue(move |world: &mut World| launch_boats(world, is_island));
             },
         )
-        .add_systems(Update, (change, fly));
+        .add_systems(Update, (change, fly, steer, wet_sand));
     Ok(app.run())
 }
