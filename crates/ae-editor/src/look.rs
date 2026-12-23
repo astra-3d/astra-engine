@@ -228,6 +228,12 @@ pub const KEYS: Icon = duotone("\u{e2d8}", "\u{e2d9}");
 pub const CLOSE: Icon = duotone("\u{e4f8}", "\u{e4f9}");
 pub const MARK: Icon = duotone("\u{e0e8}", "\u{e0e9}");
 pub const ADD: Icon = duotone("\u{e3d6}", "\u{e3d7}");
+pub const PANEL_ICON: Icon = duotone("\u{e5da}", "\u{e5db}"); // app-window
+pub const LETTERS: Icon = duotone("\u{e48a}", "\u{e48b}"); // text-t
+pub const POINTER: Icon = duotone("\u{e7c8}", "\u{e7c9}"); // cursor-click
+pub const LEVEL: Icon = duotone("\u{e0c4}", "\u{e0c5}"); // battery-medium
+pub const SLIDERS: Icon = duotone("\u{e434}", "\u{e435}"); // sliders-horizontal
+pub const TOGGLE: Icon = duotone("\u{e676}", "\u{e677}"); // toggle-right
 pub const LIST: Icon = outline("\u{e2f3}"); // list-bullets
 pub const TILES: Icon = outline("\u{e465}"); // squares-four
 pub const SEARCH: Icon = outline("\u{e30d}"); // magnifying-glass
@@ -262,6 +268,15 @@ impl Pictured for astra::widgets::MenuEntry {
     }
 }
 
+/// The icon of a menu with things that a gem offers.
+pub fn menu(name: &str) -> Icon {
+    match name {
+        "Interface" => PANEL_ICON,
+        "Sound" => SOUND,
+        _ => PART,
+    }
+}
+
 /// The icon of a kind of part and its colour.
 pub fn part(key: &str) -> (Icon, Color) {
     match key {
@@ -273,6 +288,14 @@ pub fn part(key: &str) -> (Icon, Color) {
         "character" => (PERSON, hex(0xFFD166)),
         "joint" => (CHAIN, hex(0xC9A6FF)),
         "collider" => (EDGES, hex(0x7BE08C)),
+        "place" => (EDGES, hex(0x8FA3B8)),
+        "panel" => (PANEL_ICON, hex(0x5CC8E8)),
+        "text" => (LETTERS, hex(0x5CC8E8)),
+        "button" => (POINTER, hex(0x5CC8E8)),
+        "bar" => (LEVEL, hex(0x5CC8E8)),
+        "slider" => (SLIDERS, hex(0x5CC8E8)),
+        "switch" => (TOGGLE, hex(0x5CC8E8)),
+        "picture" => (IMAGE, hex(0x5CC8E8)),
         // Types have capital letters, and only scripts are types.
         _ if key.starts_with(char::is_uppercase) => (RUST, RUST_COLOR),
         _ => (PART, hex(0xB49CF5)),
@@ -294,7 +317,8 @@ mod tests {
             REDO, CUT, COPY, PASTE, DUPLICATE, RENAME, BIN, ALL, NONE, BALL, CYLINDER, CONE,
             CAPSULE, PLANE, PERSON, WEIGHT, CHAIN, EDGES, SPOT, SHAPES, GROUP, POWER, FROM_HERE,
             SHOW, EVERYTHING, LOOK_FROM, TO_TOP, TO_BOTTOM, TO_LEFT, TO_RIGHT, FORWARD, TREE,
-            CONSOLE, SETTINGS, GAME, KEYS, CLOSE, MARK, ADD,
+            CONSOLE, SETTINGS, GAME, KEYS, CLOSE, MARK, ADD, PANEL_ICON, LETTERS, POINTER, LEVEL,
+            SLIDERS, TOGGLE,
         ];
         let parts = ["light", "sun", "camera"].map(|key| part(key).0);
         for icon in all.into_iter().chain(parts) {

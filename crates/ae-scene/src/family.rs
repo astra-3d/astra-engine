@@ -10,7 +10,7 @@ use ae_render::Smooth;
 use ae_world::glam::Affine3A;
 use ae_world::{Position, Sector, Transform};
 
-use crate::{ObjectId, PartKinds, SceneFile, Shown};
+use crate::{ObjectId, Order, PartKinds, SceneFile, Shown};
 
 /// What is directly inside of an entity, kept in step with every [`Child`].
 #[derive(Component, Debug, Default)]
@@ -279,14 +279,16 @@ pub fn spawn(
     // Scenes are around the middle of the world, and its new place can be far away.
     let way = into * first.inverse();
     let mut made: Vec<(ObjectId, Entity)> = Vec::new();
-    for (id, depth, matrix) in branches {
+    let order = shown_order(world, &file, object);
+    for (nth, (id, depth, matrix)) in branches.into_iter().enumerate() {
         let object = file.get(id)?;
         let world_matrix = if made.is_empty() { into } else { way * matrix };
         if !world_matrix.is_finite() {
             continue;
         }
         let name = ae_ecs::name::Name::new(object.name.clone());
-        let entity = world.spawn((name, place(world_matrix, from))).id();
+        let order = Order(order + nth as u32);
+        let entity = world.spawn((name, order, place(world_matrix, from))).id();
         let parent = made.iter().find(|(p, _)| Some(*p) == object.parent);
         if let Some(&(parent, above)) = parent {
             let local = file.in_world(parent).inverse() * matrix;
@@ -306,6 +308,22 @@ pub fn spawn(
         }
     }
     first
+}
+
+/// Where an object is in the list of the editor.
+fn shown_order(world: &World, file: &SceneFile, object: ObjectId) -> u32 {
+    let shown = world.get_resource::<Shown>();
+    let known = shown.and_then(|s| world.get::<Order>(s.entity(object)?));
+    known.map_or_else(
+        // Patterns that are turned off have no entity.
+        || {
+            file.tree()
+                .iter()
+                .take_while(|b| b.object.id != object)
+                .count() as u32
+        },
+        |order| order.0,
+    )
 }
 
 /// On everything that was [spawned](spawn) together: which object each entity is.

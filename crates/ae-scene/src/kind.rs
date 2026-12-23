@@ -354,13 +354,37 @@ impl Settings<'_> {
 
 /// All kinds of parts that a project has.
 #[derive(Resource, Clone, Debug, Default)]
-pub struct PartKinds(Vec<PartKind>);
+pub struct PartKinds(Vec<PartKind>, Vec<Offer>);
+
+/// Something that the editor offers to add, ready to use: an object with some parts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    /// The menu in which it is.
+    pub menu: &'static str,
+    /// What the object is called.
+    pub name: &'static str,
+    /// What it is made of.
+    pub parts: Vec<Part>,
+}
 
 impl PartKinds {
     /// Adds a kind, instead of one with the same key.
     pub fn add(&mut self, kind: PartKind) {
         self.0.retain(|k| k.key != kind.key);
         self.0.push(kind);
+    }
+
+    /// Adds everything of others.
+    pub(crate) fn add_all(&mut self, others: Self) {
+        for kind in others.0 {
+            self.add(kind);
+        }
+        self.1.extend(others.1);
+    }
+
+    /// What the editor offers besides the objects that it knows itself.
+    pub fn offers(&self) -> &[Offer] {
+        &self.1
     }
 
     /// The kind with a key.
@@ -383,12 +407,20 @@ impl PartKinds {
 pub trait AddPart {
     /// Adds a kind of part, which scenes can use and the editor offers.
     fn add_part(&mut self, kind: PartKind) -> &mut Self;
+    /// Lets the editor offer an object that is made of such parts.
+    fn add_offer(&mut self, offer: Offer) -> &mut Self;
 }
 
 impl AddPart for App {
     fn add_part(&mut self, kind: PartKind) -> &mut Self {
         self.init_resource::<PartKinds>();
         self.world_mut().resource_mut::<PartKinds>().add(kind);
+        self
+    }
+
+    fn add_offer(&mut self, offer: Offer) -> &mut Self {
+        self.init_resource::<PartKinds>();
+        self.world_mut().resource_mut::<PartKinds>().1.push(offer);
         self
     }
 }

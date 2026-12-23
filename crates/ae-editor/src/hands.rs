@@ -228,7 +228,11 @@ fn balls(eye: Eye, r: Rect) -> [(Point, usize, bool); 6] {
     all.map(|(_, ball)| ball)
 }
 fn has_sign(object: &Object) -> bool {
-    object.part(SHAPE).is_none()
+    // What is on the screen has no place in the world.
+    let is_on_screen = object
+        .part("place")
+        .is_some_and(|p| !p.settings.contains_key("on"));
+    object.part(SHAPE).is_none() && !is_on_screen
 }
 impl Hands {
     fn lens(&self, area: Rect) -> Lens {

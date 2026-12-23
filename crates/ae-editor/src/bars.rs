@@ -349,7 +349,7 @@ pub fn objects(d: Document, at: Option<Vec3>) -> Vec<MenuEntry> {
         entry.detail(folder.unwrap_or_default())
     });
     let cone = Part::new(LIGHT).with("shines", Value::Text("In a cone".into()));
-    vec![
+    let mut all = vec![
         add("Empty object", vec![]),
         MenuEntry::submenu("Shape", None, shapes.into()).icon(look::SHAPES),
         MenuEntry::submenu("Model", None, models.collect())
@@ -361,7 +361,32 @@ pub fn objects(d: Document, at: Option<Vec3>) -> Vec<MenuEntry> {
         add("Sun", vec![Part::new(SUN)]),
         MenuEntry::separator(),
         add("Camera", vec![Part::new(CAMERA)]),
-    ]
+    ];
+    all.extend(offers(d, add));
+    all
+}
+/// What the gems of the project offer, one menu below the other.
+fn offers(
+    d: Document,
+    add: impl Fn(&'static str, Vec<Part>) -> MenuEntry,
+) -> impl Iterator<Item = MenuEntry> {
+    let kinds = d.kinds();
+    let mut menus: Vec<(&'static str, Vec<MenuEntry>)> = vec![];
+    for offer in kinds.offers() {
+        let entry = add(offer.name, offer.parts.clone());
+        match menus.iter_mut().find(|(name, _)| *name == offer.menu) {
+            Some((_, entries)) => entries.push(entry),
+            None => menus.push((offer.menu, vec![entry])),
+        }
+    }
+    let line = (!menus.is_empty()).then(MenuEntry::separator);
+    let menus = menus
+        .into_iter()
+        .map(|(name, entries)| MenuEntry::submenu(name, None, entries).icon(look::menu(name)));
+    line.into_iter()
+        .chain(menus)
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 /// The menu over an object.
 pub fn on_objects(d: Document) -> Vec<MenuEntry> {
@@ -378,7 +403,7 @@ pub fn on_objects(d: Document) -> Vec<MenuEntry> {
             vec![Part::new(SHAPE).with("form", Value::Text(form.into()))],
         )
     };
-    let children = vec![
+    let mut children = vec![
         inside("Empty object", vec![]),
         shape("Box"),
         shape("Ball"),
@@ -386,6 +411,7 @@ pub fn on_objects(d: Document) -> Vec<MenuEntry> {
         inside("Lamp", vec![Part::new(LIGHT)]),
         inside("Camera", vec![Part::new(CAMERA)]),
     ];
+    children.extend(offers(d, inside));
     let more = [
         MenuEntry::separator(),
         MenuEntry::submenu("Add inside", None, children).icon(look::ADD),

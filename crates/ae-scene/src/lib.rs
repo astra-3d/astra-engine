@@ -42,9 +42,11 @@ pub use family::{
 #[doc(hidden)]
 pub use family::{follow as __follow, is_needed as __is_needed};
 pub use file::{Branch, Object, ObjectId, Part, Place, SceneError, SceneFile, Value};
-pub use kind::{AddPart, Holds, PartKind, PartKinds, Property, Settings};
+pub use kind::{AddPart, Holds, Offer, PartKind, PartKinds, Property, Settings};
 pub use pool::Meshes;
-pub use shown::{FromScene, SceneFileGem, Shown, add_part, open, part, set, show, take_part};
+pub use shown::{
+    FromScene, Order, SceneFileGem, Shown, add_part, open, part, set, show, take_part,
+};
 
 /// A colour as people and files write it, to the linear light that the renderer takes.
 pub fn linear(color: [f32; 3]) -> [f32; 3] {

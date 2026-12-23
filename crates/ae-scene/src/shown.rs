@@ -19,6 +19,11 @@ use crate::{ObjectId, Part, PartKinds, SceneFile, Value};
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FromScene(pub ObjectId);
 
+/// Which place an entity has among all objects of its scene, from top to bottom as the editor
+/// lists them. Copies have that of the object that they were made from.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Order(pub u32);
+
 /// Which entities [`show`] has made, and from what.
 #[derive(Resource, Default)]
 pub struct Shown {
@@ -74,8 +79,9 @@ pub fn show(world: &mut World, file: &SceneFile, folder: &Path) {
         }
         stays
     });
-    for branch in tree.iter().filter(|b| b.is_on) {
+    for (order, branch) in tree.iter().enumerate().filter(|(_, b)| b.is_on) {
         let object = branch.object;
+        let order = Order(order as u32);
         let entry = shown.entries.entry(object.id).or_insert_with(|| Entry {
             entity: world.spawn(FromScene(object.id)).id(),
             name: String::new(),
@@ -87,6 +93,9 @@ pub fn show(world: &mut World, file: &SceneFile, folder: &Path) {
         // What the game has taken away stays away, until it is turned off and on again.
         if world.get_entity(entity).is_err() {
             continue;
+        }
+        if world.get::<Order>(entity) != Some(&order) {
+            world.entity_mut(entity).insert(order);
         }
         if entry.name != object.name {
             entry.name.clone_from(&object.name);
@@ -323,10 +332,8 @@ impl Gem for SceneFileGem {
         // What the project has added stays, also if it uses the same key.
         let own = app.world_mut().remove_resource::<PartKinds>();
         builtin::add(app);
-        for kind in own.iter().flat_map(PartKinds::iter) {
-            app.world_mut()
-                .resource_mut::<PartKinds>()
-                .add(kind.clone());
+        if let Some(own) = own {
+            app.world_mut().resource_mut::<PartKinds>().add_all(own);
         }
         app.init_resource::<Shown>();
         WorldGem.build(app);

@@ -69,9 +69,11 @@ impl WindowSurface {
             .get_default_config(&gpu.adapter, 1, 1)
             .ok_or_else(|| GpuError::NoSurface("no format in common".into()))?;
         let view_format = config.format.add_srgb_suffix();
-        if view_format != config.format {
-            config.view_formats = vec![view_format];
-        }
+        // Both ways: the picture is drawn as light, and an interface over it in plain colours.
+        config.view_formats = [view_format, view_format.remove_srgb_suffix()]
+            .into_iter()
+            .filter(|format| *format != config.format)
+            .collect();
         config.present_mode = wgpu::PresentMode::AutoVsync;
         let surface = Self {
             create,

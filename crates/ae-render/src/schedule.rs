@@ -24,6 +24,33 @@ pub enum RenderSet {
     Draw,
 }
 
+/// What the next frame is drawn on. Whoever shows the frames sets it before each
+/// [`Render`], or in [`RenderSet::Start`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Screen {
+    /// Width and height in pixels. Both are 0 as long as there is none.
+    pub size: [u32; 2],
+    /// Whether what lies over the picture is drawn, such as the interface of a game. An editor
+    /// turns it off while it looks at a scene from elsewhere.
+    pub has_overlay: bool,
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self::of([0; 2])
+    }
+}
+
+impl Screen {
+    /// A screen of this size, with everything on it.
+    pub fn of(size: [u32; 2]) -> Self {
+        Self {
+            size,
+            has_overlay: true,
+        }
+    }
+}
+
 /// Sets up the render schedules of an application. The gem that provides the screen does
 /// this once.
 pub fn configure(app: &mut App) {
@@ -37,6 +64,7 @@ pub fn configure(app: &mut App) {
         )
             .chain(),
     )
+    .init_resource::<Screen>()
     // Exists even if no gem uses it.
     .add_systems(RenderStartup, || {});
 }

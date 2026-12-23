@@ -4,7 +4,9 @@ use ae_app::{App, AppExit, ExitRequest, Gem, GemInfo, Render, gem_info};
 use ae_core::log;
 use ae_ecs::prelude::*;
 use ae_platform::{MainWindow, WindowGem};
-use ae_render::{Gpu, Pass, RenderGraph, RenderSet, RenderStartup, SceneGem, WindowSurface, wgpu};
+use ae_render::{
+    Gpu, Pass, RenderGraph, RenderSet, RenderStartup, SceneGem, Screen, WindowSurface, wgpu,
+};
 
 /// The window and the renderer of a client.
 ///
@@ -38,6 +40,7 @@ impl Gem for ClientGem {
                 start
                     .in_set(RenderSet::Start)
                     .run_if(not(resource_exists::<Gpu>)),
+                measure.after(RenderSet::Start).before(RenderSet::Prepare),
                 draw.in_set(RenderSet::Draw),
             ),
         );
@@ -86,6 +89,12 @@ fn start(world: &mut World) {
     world.insert_resource(surface);
     world.insert_resource(graph);
     world.run_schedule(RenderStartup);
+}
+
+fn measure(window: Option<Res<MainWindow>>, mut screen: ResMut<Screen>) {
+    if let Some(window) = window {
+        screen.set_if_neq(Screen::of(window.size()));
+    }
 }
 
 fn draw(world: &mut World) {

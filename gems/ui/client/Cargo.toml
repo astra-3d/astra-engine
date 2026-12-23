@@ -1,0 +1,25 @@
+[package]
+name = "ae-gem-ui-client"
+description = "The interface of a game: texts, buttons, bars and menus, over the picture and over things."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-engine-client.workspace = true
+# The parts of Astra that draw and set text, without its windows and widgets. The same commit as in
+# the editor, which Cargo.lock holds.
+astra-core = { git = "https://github.com/astra-3d/astra-gui" }
+astra-render = { git = "https://github.com/astra-3d/astra-gui" }
+astra-text = { git = "https://github.com/astra-3d/astra-gui" }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+
+[[bench]]
+name = "labels"
+harness = false

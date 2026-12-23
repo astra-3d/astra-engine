@@ -3,7 +3,7 @@
 use ae_app::{App, Render};
 use ae_ecs::prelude::*;
 
-use crate::{Gpu, RenderGraph, RenderStartup};
+use crate::{Gpu, RenderGraph, RenderStartup, Screen};
 
 /// A finished picture, four bytes per pixel, row by row from the top left.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +39,7 @@ impl Picture {
     /// Like [`draw`](Self::draw).
     pub fn take(app: &mut App, size: [u32; 2]) -> Self {
         let world = app.world_mut();
+        world.insert_resource(Screen::of(size));
         world.run_schedule(Render);
         let gpu = world.resource::<Gpu>().clone();
         world.resource_scope(|world, mut graph: Mut<RenderGraph>| {
@@ -83,7 +84,7 @@ impl Picture {
             dimension: wgpu::TextureDimension::D2,
             format: Self::FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: &[Self::FORMAT.remove_srgb_suffix()],
             texture_binding_view_dimension: None,
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());

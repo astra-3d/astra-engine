@@ -32,7 +32,7 @@ pub use scene::{
     Model, ModelError, OPAQUE_PASS, Picker, Primitive, SCENE_WGSL, Scene, SceneBuffers, SceneGem,
     SceneStartup, Smooth, TextureId, Vertex,
 };
-pub use schedule::{RenderSet, RenderStartup, configure};
+pub use schedule::{RenderSet, RenderStartup, Screen, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};
 pub use shader::Wgsl;
 pub use surface::{Frame, WindowSurface};

@@ -10,7 +10,7 @@ use astra_engine_client::ecs::query::QueryState;
 use astra_engine_client::ecs::system::SystemState;
 use astra_engine_client::math::Affine3A;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{self, Picture, SceneGem, wgpu};
+use astra_engine_client::render::{self, Picture, SceneGem, Screen, wgpu};
 use astra_engine_client::scene::{
     FromScene, Meshes, ObjectId, PartKinds, SceneFile, SceneFileGem, Shown, linear,
 };
@@ -111,7 +111,12 @@ impl Engine {
         world.resource_scope(|_, mut graph: Mut<RenderGraph>| over::add_passes(gpu, &mut graph));
         self.gpu = Some(gpu.clone());
     }
-    fn draw(&mut self, frame: GpuFrame<'_>, eye: Option<Eye>) -> Result<(), String> {
+    fn draw(
+        &mut self,
+        frame: GpuFrame<'_>,
+        eye: Option<Eye>,
+        has_overlay: bool,
+    ) -> Result<(), String> {
         let gpu = self.gpu.clone().ok_or("there is no GPU")?;
         let size = [frame.target.width, frame.target.height];
         let fits = |t: &&wgpu::Texture| [t.width(), t.height()] == size;
@@ -125,7 +130,7 @@ impl Engine {
                 dimension: wgpu::TextureDimension::D2,
                 format: Picture::FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
+                view_formats: &[Picture::FORMAT.remove_srgb_suffix()],
                 texture_binding_view_dimension: None,
             })
         });
@@ -153,6 +158,7 @@ impl Engine {
                 None => extra = Some(world.spawn(eye.camera()).id()),
             }
         }
+        world.insert_resource(Screen { size, has_overlay });
         world.run_schedule(Render);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let view = screen.create_view(&Default::default());
@@ -372,7 +378,10 @@ impl Stage {
         } else {
             engine.app.world_mut().remove_resource::<Over>();
         }
-        guard(|| engine.draw(frame, shot.eye))?
+        // Over the scene it would be in the way, except while somebody works on it.
+        let mut selected = shot.selected.iter().filter_map(|id| self.scene.get(*id));
+        let has_overlay = shot.eye.is_none() || selected.any(|o| o.part("place").is_some());
+        guard(|| engine.draw(frame, shot.eye, has_overlay))?
     }
 
     /// Lines that the parts of an object want to show, seen from its place.

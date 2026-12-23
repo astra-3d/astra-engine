@@ -334,9 +334,10 @@ impl<'w> Me<'w> {
         Some((camera.place(), camera.rotation() * way))
     }
 
-    /// Whether a mouse button was pressed in this frame.
+    /// Whether a mouse button was pressed in this frame. Not if that was on a button or a panel
+    /// of the interface; [`input`](Self::input) also knows about those.
     pub fn button_pressed(&self, button: MouseButton) -> bool {
-        self.input().button_just_pressed(button)
+        self.input().button_just_pressed(button) && !self.input().is_covered()
     }
 
     /// Whether a mouse button was let go in this frame.
