@@ -249,17 +249,18 @@ fn project(corner: u32, instance: u32, far_side: bool) -> Vertex {
 
 // A batch of plain emissive points needs no history, lamps or segment
 // projection. Use the same pixel filter and soft intersection as paths.
+// All three corners have the same depth and w = 1. Read reversed
+// depth from the fragment position and interpolate offsets in pixels.
 struct Dot {
     @builtin(position) at: vec4f,
-    @location(0) offset: vec2f,
+    @location(0) @interpolate(linear) offset: vec2f,
     @location(1) @interpolate(flat) light: vec3f,
     @location(2) @interpolate(flat) radius: f32,
-    @location(3) @interpolate(flat) z: f32,
 }
 
 @vertex
 fn dots(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) page: u32) -> Dot {
-    let outside = Dot(vec4f(0., 0., 2., 1.), vec2f(0.), vec3f(0.), 1., 1.);
+    let outside = Dot(vec4f(0., 0., 2., 1.), vec2f(0.), vec3f(0.), 1.);
     let span = spans[page];
     let lane = vertex_id / 3u;
     if lane >= span.count { return outside; }
@@ -283,12 +284,12 @@ fn dots(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) page: u3
     let pixel = view.forward.w * place.xy / place.z + offset;
     let clip = pixel * vec2f(view.right.w, view.up.w);
     let light = color.rgb * owner.tint * (min(left * 8., 1.) * coverage * strength) * 6.;
-    return Dot(vec4f(clip, 0., 1.), offset, light, radius, view.near / place.z);
+    return Dot(vec4f(clip, view.near / place.z, 1.), offset, light, radius);
 }
 
 @fragment
 fn disc(in: Dot) -> @location(0) vec4f {
-    return shade_pixel(Vertex(in.at, in.offset, in.light, 0., vec2f(in.z), in.radius, vec2f(1.), vec3f(0.)));
+    return shade_pixel(Vertex(in.at, in.offset, in.light, 0., vec2f(in.at.z), in.radius, vec2f(1.), vec3f(0.)));
 }
 
 @fragment

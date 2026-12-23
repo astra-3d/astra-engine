@@ -284,10 +284,18 @@ fn prepare(
     }
 }
 
+/// Finish simulation after running Render without recording the graph.
+/// Normal frames submit it with the draw. This does not wait for the GPU.
+pub fn submit_simulation(world: &World) {
+    if let Some(player) = world.get_resource::<Player>() {
+        player.batch.submit_pending();
+    }
+}
+
 fn advance(player: &mut Player, playback: &mut Playback, stats: &mut VfxStats) {
     for _ in 0..8 {
         player.history.apply(&mut player.inputs);
-        let result = player.batch.advance_with(&player.requests, &player.inputs);
+        let result = player.batch.stage_with(&player.requests, &player.inputs);
         stats.running = result.running;
         stats.dropped += result.dropped;
         // Do not let a rejected request restart on the next catch-up tick.

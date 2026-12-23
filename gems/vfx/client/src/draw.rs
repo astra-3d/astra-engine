@@ -47,6 +47,12 @@ struct Owner {
 
 const _: () = assert!(size_of::<Owner>() == 80 && size_of::<Uniform>() == 272);
 
+struct Cache {
+    binding: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    view: Uniform,
+    owners: Vec<Owner>,
+}
+
 struct Drawing {
     color: TargetId,
     depth: TargetId,
@@ -54,7 +60,7 @@ struct Drawing {
     owners: wgpu::Buffer,
     indices: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
-    cache: Mutex<Option<(wgpu::TextureView, wgpu::BindGroup)>>,
+    cache: Mutex<Cache>,
     dots: wgpu::RenderPipeline,
     front: [wgpu::RenderPipeline; 2],
     back: Option<[wgpu::RenderPipeline; 2]>,
@@ -158,7 +164,11 @@ pub(super) fn register(
         uniform,
         owners,
         layout,
-        cache: Mutex::new(None),
+        cache: Mutex::new(Cache {
+            binding: None,
+            view: Uniform::zeroed(),
+            owners: vec![Owner::zeroed(); super::CAPACITY],
+        }),
         front,
         back,
     });
@@ -197,7 +207,8 @@ impl Drawing {
         player: &super::Player,
         cx: &PassContext<'_>,
         view: &View,
-    ) -> bool {
+        cache: &mut Cache,
+    ) {
         let mut u = Uniform::zeroed();
         let rays = view.rays();
         let sun = world.resource::<Sun>();
@@ -210,45 +221,44 @@ impl Drawing {
         u.shade = world.resource::<SunShade>().uniform(view.position());
         u.near = rays.near;
         u.split = u32::from(self.back.is_some() && world.resource::<SunShade>().area.is_some());
-        let end = player
-            .last
-            .iter()
-            .map(|r| r.slot + 1)
-            .max()
-            .unwrap_or_default();
-        let Some(bytes) = wgpu::BufferSize::new(u64::from(end) * size_of::<Owner>() as u64) else {
-            return false;
-        };
-        {
-            let Some(mut upload) = cx.gpu.queue.write_buffer_with(&self.owners, 0, bytes) else {
-                return false;
+        // Keep the previous bytes of the two fixed buffers. Sparse slots
+        // between the first and last changes retain their previous contents.
+        let mut first = super::CAPACITY;
+        let mut end = 0;
+        for request in &player.last {
+            let Some(look) = player.batch.appearance(request.slot) else {
+                continue;
             };
-            for request in &player.last {
-                let Some(look) = player.batch.appearance(request.slot) else {
-                    continue;
-                };
-                let index = request.slot as usize;
-                let offset = index * size_of::<Owner>();
-                let place = player.placed[index];
-                let owner = Owner {
-                    origin: (place.at - view.position()).to_array(),
-                    turn: place.turn.to_array(),
-                    tint: place.parameters.tint(),
-                    width: place.parameters.size(),
-                    size: look.size,
-                    variety: look.variety,
-                    since: look.since,
-                    apart: look.apart,
-                    trail: look.trail,
-                    rows: look.rows,
-                    newest: look.newest,
-                    lit: u32::from(player.lit[request.asset as usize]),
-                    weight: player.levels[index].weight,
-                };
-                upload
-                    .slice(offset..offset + size_of::<Owner>())
-                    .copy_from_slice(bytemuck::bytes_of(&owner));
+            let index = request.slot as usize;
+            let place = player.placed[index];
+            let owner = Owner {
+                origin: (place.at - view.position()).to_array(),
+                turn: place.turn.to_array(),
+                tint: place.parameters.tint(),
+                width: place.parameters.size(),
+                size: look.size,
+                variety: look.variety,
+                since: look.since,
+                apart: look.apart,
+                trail: look.trail,
+                rows: look.rows,
+                newest: look.newest,
+                lit: u32::from(player.lit[request.asset as usize]),
+                weight: player.levels[index].weight,
+            };
+            let old = &mut cache.owners[index];
+            if bytemuck::bytes_of(old) != bytemuck::bytes_of(&owner) {
+                *old = owner;
+                first = first.min(index);
+                end = end.max(index + 1);
             }
+        }
+        if first < end {
+            cx.gpu.queue.write_buffer(
+                &self.owners,
+                (first * size_of::<Owner>()) as u64,
+                bytemuck::cast_slice(&cache.owners[first..end]),
+            );
         }
         let [w, h] = cx.size.map(|n| n as f32);
 
@@ -256,15 +266,17 @@ impl Drawing {
         u.up = (-rays.down.normalize()).extend(2. / h).to_array();
         let ahead = rays.corner + (rays.across + rays.down) * 0.5;
         u.forward = ahead.extend(h / rays.down.length()).to_array();
-        cx.gpu
-            .queue
-            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
-
-        true
+        if bytemuck::bytes_of(&cache.view) != bytemuck::bytes_of(&u) {
+            cx.gpu
+                .queue
+                .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+            cache.view = u;
+        }
     }
 
     fn run(&self, world: &World, cx: &mut PassContext<'_>, far: bool) {
         let player = world.resource::<super::Player>();
+        player.batch.record_pending(cx.encoder);
         let data = player.batch.groups();
         if data.count == 0 || world.resource::<super::VfxStats>().visible == 0 {
             return;
@@ -287,15 +299,15 @@ impl Drawing {
         // Only the first pass uploads. Both draws use the same snapshot.
         // Drop the cache on failure so the second pass never draws stale data.
         if far || !split {
-            if !View::of_frame(world, cx.size)
-                .is_some_and(|view| self.upload(world, player, cx, &view))
-            {
-                *cached = None;
+            let Some(view) = View::of_frame(world, cx.size) else {
+                cached.binding = None;
                 return;
-            }
-        } else if cached.is_none() {
+            };
+            self.upload(world, player, cx, &view, &mut cached);
+        } else if cached.binding.is_none() {
             return;
         }
+        let cached = &mut cached.binding;
         let depth = self.depth;
         let color = self.color;
         if cached.as_ref().is_none_or(|(old, _)| old != cx.view(depth)) {

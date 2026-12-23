@@ -216,3 +216,32 @@ fn skipped_draws_keep_the_birth_positions_of_a_moving_source() {
     let restored = run(false);
     assert_eq!(continuous, restored);
 }
+
+#[test]
+fn editing_one_slot_at_a_frozen_tick_leaves_the_other_alone() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let at = Position::new(SECTOR, Vec3::ZERO);
+    let (mut app, _) = setup(&gpu, VfxAsset::from_bytes(ID, DUST).unwrap(), at, None);
+    let first = Picture::take(&mut app, SIZE);
+    let second = app
+        .world_mut()
+        .resource_mut::<Playback>()
+        .spawn(
+            Start {
+                id: ID,
+                at: at + Vec3::X * 2.,
+                tick: 0,
+            },
+            1,
+        )
+        .unwrap();
+    let both = Picture::take(&mut app, SIZE);
+    assert!(count(&both, true) > count(&first, true));
+    set(&mut app, second, &[("strength", Value::Number(0.))], None);
+    assert_eq!(Picture::take(&mut app, SIZE), first);
+    set(&mut app, second, &[], None);
+    assert_eq!(Picture::take(&mut app, SIZE), both);
+    assert_eq!(app.world().resource::<VfxStats>().dispatches, 0);
+    app.world_mut().resource_mut::<Playback>().cancel(second);
+    assert_eq!(Picture::take(&mut app, SIZE), first);
+}

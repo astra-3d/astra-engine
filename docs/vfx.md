@@ -1,5 +1,247 @@
 # Live effects in Astra Engine
 
+## Frame costs after phase 7
+
+The client pins [Astra VFX 126422e](https://github.com/astra-3d/astra-vfx/commit/126422ebaa9c203fc96f99aa674eb4cf5045ba0c).
+The phase 7 tables below describe the previous build at engine 95fed08.
+
+### Submission order
+
+```text
+Render preparation
+    submit any outstanding step before reusing its inputs
+    upload the next step, publish the last draw list
+Frame encoder
+    first VFX pass records the outstanding simulation once
+    draw behind clouds if needed
+    draw in front
+Scene submission
+```
+
+A frame with no visible ranges still runs any required simulation.
+An empty batch records nothing. Multiple views use the same result.
+Call `submit_simulation(world)` to finish a simulation-only frame
+without recording the graph. The next step does this automatically
+if the graph was skipped. Neither call waits for the device.
+
+The shared core compares the exact bytes of bodies, forces and sources.
+It reserves three 32 KiB snapshots. A larger write invalidates its snapshot.
+This also checks birth counts and offsets in a changing mix of plans.
+The editor can still submit immediately. Both callers use the same solver.
+
+### How to compare
+
+Run the [release measurements](#repeat-the-measurements) below.
+In the step-ten comparison the benchmark explicitly submits the nine
+preparation steps before starting the clock. Step ten still includes all
+CPU work through queue submission. The graph query measures the draw
+pass. Simulation is measured separately. Use this extra command to
+include ongoing births, expiry and page rotation without rewinding.
+
+```sh
+cargo run --release -p ae-gem-vfx-client --example measure_vfx -- --steady
+```
+
+The continuous grid emits 20,000 points per tick. After warm-up its
+320,000 candidates include a retirement tick. Use the original step-ten
+run for the 200,000 living particle target.
+
+### Drawing and image checks
+
+The scene caches the last 272 bytes of view data and 1,024 owner
+records of 80 bytes each. It only uploads a changed view and the span
+from the first changed owner to the last. Never key this cache on time.
+An edit at the same tick must reach the GPU. A test changes the strength
+of the second of two emitters at a frozen tick, restores it and removes
+the emitter. Ignoring playback changes in an experimental cache made
+the new test fail. Dropping a pending simulation step also made the
+core comparison fail against the immediate path. Both faults were removed.
+
+All three vertices of an emissive point have the same reversed depth
+and clip w of one. Use the rasterizer's position for depth and linear
+interpolation for pixel offsets. Keep the soft intersection, HDR blend,
+filter, trail path and all budgets. No additional depth attachment.
+At 2560 × 1440, four RGB pixels in the short battle comparison changed
+by one level out of 255. The burst and the other ten images matched.
+Sharing the queue submission alone matched all twelve images.
+
+At 1280 × 720 one pixel changed by one level in the battle
+demo. The six other demos matched. All twelve weather images with
+and without effects matched. The dark sea at night and low contrast
+against the sun remain visible. Looking from inside, nearby sparks
+look like soft discs. The mixed stress picture had 1,000 running
+effects, 994 visible, 215,548 point candidates, 10,240 lightning pieces
+and no drops. Sixty paired frames with fixed and moving cameras had
+worst tile errors of 0.005990 spatially and 0.008357 in the change
+between frames. Both limits stayed at 0.02.
+
+### Short experiments
+
+Apple M4, 16 GiB, Metal, release, 2560 × 1440. All timing triples
+are median / p99 / worst in ms. Before each run two successive samples
+required at least 80% idle CPU, GPU use at most 15% and one-minute
+load below 5. Other work sometimes started during a run. We kept
+the slow samples. The short comparisons use 30 warm-ups and three
+rounds of 100. The short table shows the middle of the three medians,
+the largest round p99 and the worst frame across all three rounds.
+
+| Draw method | Battle GPU | Burst GPU |
+|---|---|---|
+| Previous build | 1.0617 / 1.1415 / 1.1808 | 0.9637 / 0.9734 / 0.9814 |
+| Share the submission | 1.0228 / 1.1042 / 1.1498 | 0.9271 / 0.9798 / 1.0402 |
+| Snap triangle edges to sample coordinates | 0.9803 / 1.1238 / 1.3757 | 0.9407 / 1.0025 / 1.0731 |
+| Pass the centre without interpolation | 1.0132 / 1.1129 / 1.1688 | 0.8592 / 1.0002 / 1.0831 |
+| Attach read-only depth | 1.0078 / 1.1008 / 1.1356 | 0.8995 / 0.9720 / 0.9792 |
+| Tighter equilateral triangle with depth | 1.0166 / 1.1445 / 1.1515 | 0.9181 / 1.0012 / 1.1975 |
+| Move the triangle base up | 1.0320 / 1.0971 / 1.1127 | 0.9155 / 1.4215 / 1.4805 |
+| Additional pipeline for uniform dots | 1.0251 / 1.0693 / 1.0985 | 0.9085 / 0.9670 / 0.9691 |
+| Final, reuse fragment depth | 0.9770 / 1.0957 / 1.1182 | 0.8488 / 0.9893 / 1.0287 |
+
+We dropped the extra pipeline, alternative triangle shapes and centre
+reconstruction. They had no consistent advantage over the simpler final
+shader. Keeping a sorted copy of the playback list also had no clear
+benefit. In a short 1,000-instance run with that cache and a tighter
+triangle the CPU took 0.2662 / 0.3940 / 0.4409. The final version
+without that cache took 0.2438 / 0.3494 / 0.3768. Several things changed
+between these runs, so this comparison cannot isolate the cost of sorting.
+In another trial GPU time for that grid reached 1.9082 / 2.7869 / 4.9995.
+A quiet start cannot guarantee constant load.
+
+### Memory and simulation
+
+The continuous allocation counter includes wgpu, the scene and graph.
+After 1,000 warm-ups, each round has 500 frames. Values are calls per
+frame, including reallocations. The zero allocation goal remains open.
+
+| Case | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| Previous, 1,000 | 248 / 251 / 251 | 248 / 251 / 251 | 248 / 249 / 251 |
+| Shared submission | 212 / 212 / 213 | 212 / 212 / 212 | 212 / 212 / 213 |
+| Reuse simulation inputs | 206 / 206 / 207 | 206 / 206 / 206 | 206 / 206 / 207 |
+| Final, disabled | 128 / 128 / 129 | 128 / 128 / 128 | 128 / 128 / 129 |
+| Final, empty | 129 / 129 / 130 | 129 / 129 / 129 | 129 / 129 / 130 |
+| Final, 1,000 | 204 / 204 / 205 | 204 / 204 / 204 | 204 / 204 / 205 |
+
+The original single-effect solver did not change. Each live run
+uses three rounds of 100 at 300 instances and 200,000 living particles.
+GPU simulation was below 0.5 ms in all three runs.
+
+| Run | CPU | GPU simulation |
+|---|---|---|
+| 1 | 0.0836 / 0.1861 / 0.2187 | 0.0641 / 0.0776 / 0.0954 |
+| 2 | 0.0836 / 0.1730 / 0.2049 | 0.0648 / 0.0777 / 0.1043 |
+| 3 | 0.0847 / 0.1979 / 0.3917 | 0.0650 / 0.0755 / 0.0885 |
+
+### Long runs
+
+The camera path, count, clock, budget and resolution are the same as
+in phase 7. Each case has 1,000 warm-ups and three rounds of 500.
+The middle battle GPU median went from 1.0676 to 0.9485 ms. All
+three medians met 1 ms. The highest p99 rose from 1.0923 to 1.1394
+and the worst rose from 1.1394 to 1.1933. Both missed 1 ms.
+The middle burst median went from 0.9638 to 0.8437. Its slowest
+frame rose from 1.0678 to 1.2556 and still met 2 ms. The pictures
+changed 12.75% and 69.39% of the scene respectively, as before.
+
+| Case | CPU | GPU draw |
+|---|---|---|
+| battle off round 1 | 0.0919 / 0.1371 / 0.1727 | No draw |
+| battle off round 2 | 0.0923 / 0.1373 / 0.1507 | No draw |
+| battle off round 3 | 0.0909 / 0.1411 / 0.1630 | No draw |
+| battle empty round 1 | 0.0930 / 0.1338 / 0.1761 | No draw |
+| battle empty round 2 | 0.0934 / 0.1371 / 0.1652 | No draw |
+| battle empty round 3 | 0.0932 / 0.1433 / 0.1556 | No draw |
+| battle on round 1 | 0.2605 / 0.3300 / 0.3569 | 0.9515 / 1.1338 / 1.1797 |
+| battle on round 2 | 0.2626 / 0.3342 / 0.5612 | 0.9485 / 1.1394 / 1.1854 |
+| battle on round 3 | 0.2697 / 0.3233 / 0.3649 | 0.9407 / 1.1331 / 1.1933 |
+| burst off round 1 | 0.0936 / 0.1432 / 0.1781 | No draw |
+| burst off round 2 | 0.1061 / 0.2083 / 0.5373 | No draw |
+| burst off round 3 | 0.0946 / 0.1425 / 0.1615 | No draw |
+| burst empty round 1 | 0.0929 / 0.1429 / 0.1707 | No draw |
+| burst empty round 2 | 0.0948 / 0.2106 / 0.2355 | No draw |
+| burst empty round 3 | 0.1165 / 0.2632 / 0.5263 | No draw |
+| burst on round 1 | 0.2797 / 0.3463 / 0.3763 | 0.8423 / 0.9694 / 1.0145 |
+| burst on round 2 | 0.2828 / 0.4239 / 0.7537 | 0.8437 / 1.0869 / 1.2556 |
+| burst on round 3 | 0.2765 / 0.3582 / 0.4881 | 0.8487 / 0.9651 / 0.9692 |
+
+The short grid below pools three rounds of 100 after 30 warm-ups.
+
+| Case | CPU | GPU draw |
+|---|---|---|
+| off 0 | 0.0492 / 0.0803 / 0.0884 | No draw |
+| empty 0 | 0.0480 / 0.0721 / 0.0815 | No draw |
+| grid 300 | 0.1852 / 0.2309 / 0.2511 | 0.8661 / 0.9244 / 0.9447 |
+| inside 300 | 0.1829 / 0.2390 / 0.2806 | 0.2619 / 0.2953 / 0.4024 |
+| many 1000 | 0.2438 / 0.3494 / 0.3768 | 0.9373 / 1.0760 / 1.1714 |
+| attached 1000 | 0.2594 / 0.3171 / 0.3336 | 0.9421 / 0.9942 / 1.0440 |
+
+The repeat below used 1,000 warm-ups followed by 1,500 timed frames.
+
+| Case | CPU | GPU draw |
+|---|---|---|
+| off 0 | 0.0477 / 0.0821 / 0.1731 | No draw |
+| empty 0 | 0.0466 / 0.0749 / 0.0913 | No draw |
+| grid 300 | 0.1776 / 0.2433 / 0.2710 | 0.8603 / 0.8995 / 1.0001 |
+| inside 300 | 0.1755 / 0.2233 / 0.2550 | 0.2586 / 0.2714 / 0.3531 |
+| many 1000 | 0.2495 / 0.3104 / 0.3772 | 0.9375 / 0.9893 / 1.0627 |
+| attached 1000 | 0.2642 / 0.3399 / 0.3767 | 0.9395 / 0.9952 / 1.0826 |
+
+No Rust compiler appeared in the repeat samples. The 1,000 grid went
+from 0.2732 / 0.3315 / 0.4123 to 0.2495 / 0.3104 / 0.3772 on CPU.
+With attachments it went from 0.2992 / 0.3688 / 1.3096 to 0.2642 /
+0.3399 / 0.3767. The medians met 0.30 ms. The tails missed. Grid
+GPU draw medians increased from 0.9110 to 0.9375 and from 0.9159
+to 0.9395 respectively.
+
+A separate grid run started with 91.79% idle CPU, load 4.98
+and 7% GPU use. Other builds began during the run. CPU idle
+fell to 0% and load reached 11.95 during a spot check. At 1,000
+effects CPU time reached 1.0456 / 15.7145 / 41.2617 ms. With
+attachments it was 0.3550 / 1.8590 / 13.1918. We report this
+run separately because the CPU was saturated.
+
+In the short run, the 1,000-instance grid and the attached case both met 0.30 ms
+at the median. Both missed at p99 and worst. The previous short
+grid gave 0.3422 / 1.1308 / 2.8984 and 0.3483 / 1.3845 / 1.7935
+respectively, with a GPU outlier of 14.0195 ms. The original long
+runs in phase 7 were steadier. Do not extrapolate from these short
+samples to a guaranteed frame time.
+
+### Continuous comparison
+
+Three rounds of 100 after 30 warm-ups. The previous build used the
+same extra benchmark loop with immediate simulation submissions.
+
+Previous engine
+
+| Case | CPU | GPU draw |
+|---|---|---|
+| off 0 | 0.0465 / 0.0811 / 0.1030 | No draw |
+| empty 0 | 0.0466 / 0.0844 / 0.1001 | No draw |
+| grid 300 | 0.1993 / 0.2666 / 0.2802 | 1.1570 / 1.1923 / 1.2438 |
+| inside 300 | 0.1932 / 0.2406 / 0.2512 | 0.3669 / 0.3952 / 0.3982 |
+| many 1000 | 0.2643 / 0.4009 / 0.4480 | 1.2125 / 1.2695 / 1.2806 |
+| attached 1000 | 0.2979 / 0.6425 / 0.7030 | 1.2121 / 1.2744 / 1.3380 |
+
+Final engine
+
+| Case | CPU | GPU draw |
+|---|---|---|
+| off 0 | 0.0467 / 0.0880 / 0.1103 | No draw |
+| empty 0 | 0.0440 / 0.0790 / 0.0885 | No draw |
+| grid 300 | 0.1400 / 0.2352 / 0.2520 | 1.1780 / 1.2292 / 1.5011 |
+| inside 300 | 0.1383 / 0.1947 / 0.2314 | 0.3721 / 0.4065 / 0.4106 |
+| many 1000 | 0.2020 / 0.3173 / 0.3513 | 1.2333 / 1.2927 / 1.3470 |
+| attached 1000 | 0.2160 / 0.3224 / 0.3672 | 1.2396 / 1.3027 / 1.3110 |
+
+The continuous run cut median CPU time for the 1,000 grid from 0.2643
+to 0.2020 and for the attached grid from 0.2979 to 0.2160. Both still
+exceed 0.30 at p99. GPU draw medians on these denser grids rose by
+0.0208 and 0.0275 ms respectively. Keep the change for the savings in
+battle, burst and CPU time. It does not improve every workload.
+The seven-mode window tour finished. Stress frame intervals including
+presentation were 6.041 / 7.384 / 7.895 ms.
+
 ## Phase 7. Try the effects
 
 Run from the engine workspace. The [showcase](../gems/vfx/client/examples/showcase.rs)

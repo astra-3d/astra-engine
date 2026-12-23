@@ -1,5 +1,6 @@
 //! Off-screen release benchmark. Query results are read after the timed frame.
 //! Pass --arena for moving views of the firing range and the burst.
+//! Pass --steady to keep emitting on the grid without rewinding.
 mod arena;
 use ae_gem_vfx_client::*;
 use astra_engine_client::prelude::*;
@@ -35,13 +36,26 @@ fn report(label: &str, mut times: Vec<f64>) {
 
 // Cycle from step one to ten. The first nine steps create the exact population.
 // The measured frame includes the tenth simulation step and the scene draw.
-fn frame(app: &mut App, gpu: &Gpu, screen: &wgpu::TextureView, count: usize) -> (f64, Option<f64>) {
+fn frame(
+    app: &mut App,
+    gpu: &Gpu,
+    screen: &wgpu::TextureView,
+    count: usize,
+    steady: bool,
+) -> (f64, Option<f64>) {
     let world = app.world_mut();
-    for step in 1..10 {
-        world.resource_mut::<TickTime>().tick = step;
-        world.run_schedule(Render);
-    }
-    world.resource_mut::<TickTime>().tick = 10;
+    let tick = if steady {
+        world.resource::<TickTime>().tick + 1
+    } else {
+        for step in 1..10 {
+            world.resource_mut::<TickTime>().tick = step;
+            world.run_schedule(Render);
+        }
+        // Submit the nine preparation steps before timing step ten.
+        submit_simulation(world);
+        10
+    };
+    world.resource_mut::<TickTime>().tick = tick;
     let begin = Instant::now();
     world.run_schedule(Render);
     world.resource_scope(|world, mut graph: Mut<RenderGraph>| {
@@ -53,7 +67,15 @@ fn frame(app: &mut App, gpu: &Gpu, screen: &wgpu::TextureView, count: usize) -> 
         let cpu = begin.elapsed().as_secs_f64() * 1000.;
         if let Some(stats) = world.get_resource::<VfxStats>() {
             assert_eq!(stats.running as usize, count);
-            assert_eq!(stats.points, if count == 0 { 0 } else { 200_000 });
+            // The grid emits 20,000 per tick and retains 15 ticks plus
+            // one retirement tick. This includes candidates past their life.
+            let points = if count == 0 {
+                0
+            } else {
+                20_000 * tick.min(16) as u32
+            };
+            assert_eq!(stats.points, points);
+            assert_eq!(stats.dropped, 0);
             assert_eq!(stats.warming, 0);
         }
         let draw = graph
@@ -80,6 +102,10 @@ fn main() {
         }
         return;
     }
+    let steady = std::env::args().any(|a| a == "--steady");
+    if steady {
+        println!("Continuous grid, 320,000 candidates at steady state");
+    }
     for (name, enabled, count, inside) in [
         ("off", false, 0, false),
         ("empty", true, 0, false),
@@ -98,7 +124,7 @@ fn main() {
         let mut cpu = Vec::new();
         let mut draw = Vec::new();
         for i in 0..(3 * samples + warmup) {
-            let (elapsed, cost) = frame(&mut app, &gpu, &screen, count);
+            let (elapsed, cost) = frame(&mut app, &gpu, &screen, count, steady);
             if i >= warmup {
                 cpu.push(elapsed);
                 draw.extend(cost);
@@ -171,7 +197,7 @@ fn range(gpu: &Gpu, screen: &wgpu::TextureView, inside: bool) {
             for i in 0..samples + warm {
                 let phase = (i as f32 - warm as f32) * std::f32::consts::TAU / samples as f32;
                 *app.world_mut().get_mut::<Transform>(eye).unwrap() = arena::camera(inside, phase);
-                let (cpu, draw) = frame(&mut app, gpu, screen, count);
+                let (cpu, draw) = frame(&mut app, gpu, screen, count, false);
                 if i >= warm {
                     costs.push(cpu);
                     draws.extend(draw);
