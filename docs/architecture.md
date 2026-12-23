@@ -397,8 +397,8 @@ The parts that other gems share:
 
 Each frame:
 
-1. **Light.** A volume with three levels of 128 × 128 × 32 holds how much cloud there is towards the sun. They go 6.4, 32 and 160 km to each side. The finest is made in each frame, and the other two in turns. It leans along the light, so each column is one ray of the sun, and one walk down it is exact for all heights. Its lowest layer becomes the `SunShade`.
-2. **Rays.** In `High`, one for each 4 × 4 pixels of a large screen, 3 × 3 up to about 1080p and 2 × 2 up to 720p, through another one of them in each frame. Steps are long in clear air and short in a cloud, which hides everything behind it after about 100 metres.
+1. **Light.** A volume with three levels of 128 × 128 × 32 holds how much cloud there is towards the sun. They go 6.4, 32 and 160 km to each side. Each frame makes one of them, in turns. It leans along the light, so each column is one ray of the sun, and one walk down it is exact for all heights. Its lowest layer becomes the `SunShade`.
+2. **Rays.** In `High`, the kept picture has at most 1520 × 855 pixels, because clouds are soft. There is one ray for each 4 × 4 of them, or 3 × 3 up to 720p, through another one in each frame. Steps are long in clear air and short in a cloud, which hides everything behind it after about 100 metres. A sample is at another place within its step in each frame, mostly in the front of a dense one.
 3. **Kept picture**, as large as the screen. New rays go into the picture of the last frames, moved to where the clouds are now. How far away they are is decided for each pixel, smoothly between the rays; one distance for a whole cell tears edges in flight. What does not look like the new rays is dropped, so nothing trails behind.
 4. **Show.** Over the finished picture, in front of or behind things by their depth.
 
@@ -410,17 +410,20 @@ The volume of light moves along in whole texels, counted in the clouds. This nee
 
 A ray must never run out of steps, or far clouds come and go in flight. With 64 steps they did. With 128, pictures are the same as with 192, and a test looks for lost clouds.
 
-`cargo run --release -p ae-gem-clouds-client --example weather` shows them. On an Apple M4 on 2026-12-23, whole frames with clouds took this much longer than without (medians, in turns; at 1280 × 720 two runs differ by up to 0.7 ms, else by up to 0.3):
+`cargo run --release -p ae-gem-clouds-client --example weather` shows them. On an Apple M4 on 2026-12-23, the passes of clouds took (the best of three medians, as other programs were running; whole frames with and without clouds differ by about as much when it is quiet):
 
 | ms | 2560 × 1440 | 1920 × 1080 | 1280 × 720 |
 | --- | --- | --- | --- |
-| Cumulus, `High` | 3.4 | 2.7 | 2.2 |
-| Broken clouds, `High` | 4.0 | 3.3 | 2.8 |
-| Overcast, `High` | 5.1 | 4.2 | 3.6 |
-| Altocumulus, `High` | 2.3 | 1.3 | 0.7 |
-| Broken clouds, `Low` | 2.1 | 1.4 | 0.7 |
+| Cumulus, `High` | 1.3 | 1.2 | 1.0 |
+| Broken clouds, `High` | 1.6 | 1.4 | 1.3 |
+| Overcast, `High` | 1.7 | 1.5 | 1.4 |
+| Cumulonimbus, `High` | 1.8 | 1.7 | 1.5 |
+| Altocumulus, `High` | 1.0 | 0.8 | 0.5 |
+| Broken clouds, `Low` | 1.1 | 1.0 | 0.5 |
 
-Earlier numbers here were said to be for 2560 × 1440, but were measured at 1920 × 1080. The goal of 1.0 to 1.5 ms is reached only by `Low` up to 1080p.
+The goal is 1.0 to 1.5 ms. Closed skies at 1440p and storms miss it by up to 0.3 ms. About 0.8 ms of the time at 1440p goes into keeping the picture and laying it over the screen.
+
+What made it two to three times as fast: steps twice as long (the detail of textures must not follow the length of a step, or clouds get blurry), and a kept picture of limited size. Steps that are also longer far away make edges grainy. Clouds are about 1 % darker than with short steps.
 
 Things that were tried and did not help: volumes with one or two channels instead of four were slower by about 0.9 ms or more, half the size of the noise and fewer steps gained nothing certain. The finest noise is what costs most, so it is read only where it decides something.
 

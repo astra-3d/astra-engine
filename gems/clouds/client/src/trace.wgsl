@@ -47,7 +47,7 @@ fn step_at(t: f32) -> f32 {
 
 // And in the clear air between them.
 fn stride_at(t: f32) -> f32 {
-    return max(min(clouds.step * 2.0, clouds.step * 0.5 + t * 0.05), t * 0.025);
+    return max(min(clouds.step * 2.0, clouds.step * 0.5 + t * 0.05), t * (0.01 + 0.015 * clouds.rough));
 }
 
 struct Seen {
@@ -148,15 +148,18 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     }
     // The furthest thing in the part of the screen that this ray stands for.
     let screen = vec2f(textureDimensions(depths));
-    let cell = clouds.scale * clouds.cell;
+    let cell = f32(clouds.cell) * screen / clouds.kept_size;
+    let first = vec2u(vec2f(id.xy) * cell);
+    let last_pixel = min(vec2u(ceil(vec2f(id.xy + 1u) * cell)), vec2u(screen));
     var depth = 1.0;
-    for (var y = 0u; y < cell; y++) {
-        for (var x = 0u; x < cell; x++) {
-            let pixel = min(id.xy * cell + vec2u(x, y), vec2u(screen) - 1u);
-            depth = min(depth, textureLoad(depths, pixel, 0));
+    // Four at a time.
+    for (var y = first.y; y < last_pixel.y; y += 2u) {
+        for (var x = first.x; x < last_pixel.x; x += 2u) {
+            let four = textureGather(depths, smooth_sampler, vec2f(vec2u(x, y) + 1u) / screen);
+            depth = min(depth, min(min(four.x, four.y), min(four.z, four.w)));
         }
     }
-    let place = (vec2f(id.xy * clouds.cell + clouds.offset) + 0.5) * f32(clouds.scale) / screen;
+    let place = (vec2f(id.xy * clouds.cell + clouds.offset) + 0.5) / clouds.kept_size;
     let ray = ray_through(place);
     let direction = normalize(ray);
     let limit = select(END * 4.0, air.near / max(depth, 1e-12) * length(ray), depth > 0.0);
@@ -200,20 +203,32 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
         let slope = shade_slope(air.to_sun);
         let to_sun = vec3f(slope.x, 1.0, slope.y) / sqrt(1.0 + dot(slope, slope));
         let grained = grain(vec2f(id.xy));
-        var t = start + grained * stride_at(start);
+        // Where the next step starts. What it finds is at some place within it, or long steps
+        // would see all clouds too late.
+        var from_here = start;
         var is_near = false;
+        // What the last step has lost per metre.
+        var lost_before = 0.0;
         // Where the search for the edge ends.
         var search = 0.0;
         for (var i = 0u; i < clouds.steps; i++) {
             // The step grows with what is hidden already: what is deep in a cloud hardly counts.
-            let fine = step_at(t) * (1.0 + 3.0 * (1.0 - seen.through));
-            if t >= end || seen.through < 0.01 {
+            let fine = step_at(from_here) * clouds.rough * (1.0 + 3.0 * (1.0 - seen.through));
+            if from_here >= end || seen.through < 0.02 {
                 break;
             }
+            let stride = select(stride_at(from_here), fine, is_near);
+            // Of a dense step one sees mostly the front, so most places are there.
+            let hides = lost_before * stride;
+            var part = grained;
+            if hides > 0.05 {
+                part = -log(1.0 - grained * (1.0 - exp(-hides))) / hides;
+            }
+            let t = from_here + part * stride;
             let way = direction * t;
             let above = height_after(height, direction.y, t * 0.001) * 1000.0;
             let h = saturate((above - clouds.bottom) / clouds.thick);
-            let wide = max(t * clouds.pixel * 1.3, fine * 0.3);
+            let wide = max(t * clouds.pixel * 1.3, fine / clouds.rough * 0.3);
             let weather = weather_at(way.xz, wide);
             var dense = 0.0;
             if weather.x > 0.0 {
@@ -221,32 +236,36 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
             }
             // So little is always eaten.
             if dense <= 0.03 {
+                lost_before = 0.0;
                 is_near = is_near && t < search;
-                t += select(stride_at(t), fine, is_near);
+                // Without any weather, the next cloud is not close.
+                from_here += stride * select(1.0, 2.5, weather.x <= 0.0 && !is_near);
                 continue;
             }
             if !is_near {
-                // The edge is somewhere in the last large step.
+                // The edge is somewhere since the last place.
                 is_near = true;
                 search = t + fine;
-                t = max(start + grained * fine, t - stride_at(t) + grained * fine);
+                from_here = max(start, from_here - stride * (1.0 - grained));
                 continue;
             }
-            search = max(search, t + stride_at(t) * 0.5);
+            search = max(search, t + stride_at(t) * 0.25);
             dense = carve(dense, way, h, weather.y, wide, t);
             if dense <= 0.0 {
                 // The further from a cloud, the longer the step.
-                t += fine * (1.0 + min(-dense * 12.0, 3.0));
+                from_here += fine * (1.0 + min(-dense * 12.0, 3.0));
+                lost_before = 0.0;
                 continue;
             }
             let lost = loss(dense, h, weather.z);
+            lost_before = lost;
             // Large parts come from the volume, and small ones from two places close by.
             let base = way.xz - slope * (h * clouds.thick);
             // Moved a little up or down, so that its layers do not show with a low sun.
             let layer = h + (grained - 0.5) / f32(textureDimensions(lights).z);
             let found = light_before(base, layer);
             var shaded = found.r;
-            if t < 20000.0 && seen.through > 0.3 && shaded < 12.0 {
+            if t < 10000.0 && seen.through > 0.4 && shaded < 8.0 {
                 let near = 35.0 + t * 0.004;
                 for (var k = 0; k < 2; k++) {
                     let far = near * select(1.0, 3.0, k == 1);
@@ -254,7 +273,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
                     let hp = h + to_sun.y * far / clouds.thick;
                     if hp < 1.0 {
                         var other = body(p, hp, weather, wide);
-                        if k == 0 && t < 8000.0 && other > 0.0 {
+                        if k == 0 && t < 5000.0 && other > 0.0 {
                             other = max(carve(other, p, hp, weather.y, wide, 1e6), 0.0);
                         } else {
                             other = over(other, 0.12);
@@ -268,7 +287,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
             let once = round.x * exp(-shaded);
             // The last part fades slowly, as light does that wanders through a thick cloud.
             let often = round.y * 0.85 * exp(-shaded * 0.34) + round.z * 0.85 / (1.0 + shaded * 0.3);
-            let from_sky = clouds.sky * mix(0.5, 1.0, h) * (0.45 + 0.55 * exp(-found.g * 0.08));
+            let from_sky = clouds.sky * mix(0.5, 1.0, h) * (0.2 + 0.8 / (1.0 + found.g * 0.045));
             let from_ground = clouds.ground * (1.0 - h) * 0.5;
             let light = sun * (once + often) * 1.3 + (from_sky + from_ground) * mix(1.4, 0.7, dense) * mix(1.0, 0.6, weather.z);
             let after = exp(-lost * fine);
@@ -278,11 +297,11 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
             middle += t * taken;
             weight += taken;
             front = min(front, t);
-            back = max(back, t + fine);
-            t += fine;
+            back = max(back, from_here + fine);
+            from_here += fine;
         }
-        // Rays end a little early, so nothing is left of the last hundredth.
-        let left = saturate((seen.through - 0.01) / 0.99);
+        // Rays end a little early, so nothing is left of the last two hundredths.
+        let left = saturate((seen.through - 0.02) / 0.98);
         seen.light *= (1.0 - left) / max(1.0 - seen.through, 1e-4);
         seen.through = left;
         // Clouds end softly where rays do.
@@ -292,8 +311,12 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     }
 
     let high_height = clouds.high_altitude * 0.001;
-    let high_sun = air.sun * sun_at(high_height, sun_after(direction, 0.0));
-    let sheet = high_layer(direction, limit, high_sun, along, grain(vec2f(id.xy)));
+    var sheet = vec4f(0.0, 0.0, 0.0, 1.0);
+    // Not if other clouds hide it.
+    if seen.through > 0.0 || clouds.altitude > clouds.bottom {
+        let high_sun = air.sun * sun_at(high_height, sun_after(direction, 0.0));
+        sheet = high_layer(direction, limit, high_sun, along, grain(vec2f(id.xy)));
+    }
     var away = middle / max(weight, 1e-6);
     if weight <= 0.0 {
         away = END;

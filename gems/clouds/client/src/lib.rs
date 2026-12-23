@@ -229,8 +229,8 @@ impl Clouds {
     pub const STRATUS: Self = Self {
         coverage: 1.0,
         kind: 0.0,
-        rain: 0.35,
-        density: 0.07,
+        rain: 0.55,
+        density: 0.12,
         bottom: 700.0,
         thick: 1_100.0,
         high: HighClouds::NONE,
@@ -250,8 +250,8 @@ impl Clouds {
 
     /// A thick dark layer on a day when the rain does not stop.
     pub const NIMBOSTRATUS: Self = Self {
-        coverage: 0.97,
-        kind: 0.2,
+        coverage: 1.0,
+        kind: 0.06,
         rain: 0.85,
         density: 0.08,
         bottom: 800.0,

@@ -38,8 +38,30 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
     let is_empty = hidden < 1e-4;
 
     let cell = clouds.cell;
+    // What the rays say, first for each row of pixels and column of rays.
+    var sums: array<vec4f, 3>;
+    var all_squares: array<vec4f, 3>;
+    // Their share, how near clouds are, and how much of them there is.
+    var others: array<vec3f, 3>;
     for (var i = 0u; i < cell * cell; i++) {
         let corner = vec2u(i % cell, i / cell);
+        if corner.x == 0u && !is_empty {
+            let y = shares((f32(corner.y) + 0.5) / f32(cell));
+            for (var j = 0; j < 3; j++) {
+                sums[j] = vec4f(0.0);
+                all_squares[j] = vec4f(0.0);
+                others[j] = vec3f(0.0);
+                for (var k = 0; k < 3; k++) {
+                    let at = j + k * 3;
+                    let share = y[k] * fits[at];
+                    let part = colors[at] * share;
+                    let there = share * (1.0 - colors[at].a);
+                    sums[j] += part;
+                    all_squares[j] += part * colors[at];
+                    others[j] += vec3f(share, nears[at] * there, there);
+                }
+            }
+        }
         let pixel = id.xy * cell + corner;
         if any(pixel >= size) {
             continue;
@@ -50,25 +72,12 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
         }
         // What the rays say about this pixel. Their shares change smoothly from one pixel to
         // the next, also from cell to cell. Otherwise edges would tear when things move.
-        let f = (vec2f(corner) + 0.5) / f32(cell);
-        let x = vec3f(0.5 * (1.0 - f.x) * (1.0 - f.x), 0.5 + f.x - f.x * f.x, 0.5 * f.x * f.x);
-        let y = vec3f(0.5 * (1.0 - f.y) * (1.0 - f.y), 0.5 + f.y - f.y * f.y, 0.5 * f.y * f.y);
-        var sum = vec4f(0.0);
-        var squares = vec4f(0.0);
-        var weight = 0.0;
-        var near = 0.0;
-        var clouded = 0.0;
-        for (var j = 0; j < 9; j++) {
-            let share = x[j % 3] * y[j / 3] * fits[j];
-            sum += colors[j] * share;
-            squares += colors[j] * colors[j] * share;
-            weight += share;
-            near += nears[j] * share * (1.0 - colors[j].a);
-            clouded += share * (1.0 - colors[j].a);
-        }
-        let mean = sum / weight;
-        let spread = sqrt(max(squares / weight - mean * mean, vec4f(0.0))) * 2.0 + 0.004 * mean;
-        let away = select(clouded / max(near, 1e-9), ways.y, clouded < 1e-5);
+        let x = shares((f32(corner.x) + 0.5) / f32(cell));
+        let other = others[0] * x.x + others[1] * x.y + others[2] * x.z;
+        let mean = (sums[0] * x.x + sums[1] * x.y + sums[2] * x.z) / other.x;
+        let squares = (all_squares[0] * x.x + all_squares[1] * x.y + all_squares[2] * x.z) / other.x;
+        let spread = sqrt(max(squares - mean * mean, vec4f(0.0))) * 2.0 + 0.004 * mean;
+        let away = select(other.z / max(other.y, 1e-9), ways.y, other.z < 1e-5);
 
         let from_ray = vec2f(corner) - vec2f(clouds.offset);
         // Between the new rays, if they belong together.
@@ -92,6 +101,11 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
         }
         textureStore(color_out, pixel, color);
     }
+}
+
+// How much three rays in a row say about a place in the cell of the middle one.
+fn shares(f: f32) -> vec3f {
+    return vec3f(0.5 * (1.0 - f) * (1.0 - f), 0.5 + f - f * f, 0.5 * f * f);
 }
 
 // The last picture between its pixels. The usual way to read there would blur a little more

@@ -104,9 +104,12 @@ fn detail(@builtin(global_invocation_id) id: vec3u) {
 fn weather(@builtin(global_invocation_id) id: vec3u) {
     let p = vec3f((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(map_out)), 0.37);
     let groups = many_waves(p, 5, 4, 110u);
-    let single = many_bubbles(p, 26, 120u) - 0.45;
+    // Large and small clouds, and places that have more of the one or of the other.
+    let large = many_bubbles(p, 17, 120u) - 0.45;
+    let little = many_bubbles(p, 47, 123u) - 0.45;
+    let which = smoothstep(-0.25, 0.25, waves(p * 13.0, 13, 126u));
     // More of single clouds than of groups, or half of the sky would be empty.
-    let red = 0.5 + groups * 0.55 + single * 1.0;
+    let red = 0.6 + groups * 0.45 + mix(large * 1.05 + little * 0.35, large * 0.35 + little * 1.05, which);
     let green = 0.5 + many_waves(p + 0.31, 7, 4, 130u) * 1.1;
     let blue = 0.5 + many_waves(p + 0.77, 6, 3, 140u) * 1.2;
     // Streaks lie along x, and larger waves bend them.

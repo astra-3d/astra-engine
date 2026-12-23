@@ -17,6 +17,16 @@ const PERIOD: f64 = 131_072.0;
 const SHAPE: Wgsl = wgsl!("shape.wgsl");
 pub const LIGHT_SIZE: [u32; 3] = [128 * SunShade::LEVELS, 128, 32];
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// In high quality, the kept picture of the clouds has no more pixels than this.
+const KEPT_PIXELS: f32 = 1520.0 * 855.0;
+/// And in low quality.
+const LOW_PIXELS: f32 = 960.0 * 540.0;
+/// Screens up to this size get more rays per pixel.
+const SMALL_PICTURE: f32 = 1_100_000.0;
+/// How much longer steps are in high quality. Frames start them at other places, so what one
+/// misses the next ones find.
+const ROUGH: f32 = 2.0;
+
 /// Clouds rise through their pattern so fast, in metres per second, which changes their shape.
 const RISE: f64 = 1.5;
 
@@ -36,7 +46,7 @@ struct Uniform {
     step: f32,
     steps: u32,
     frame: u32,
-    scale: u32,
+    rough: f32,
     sky: [f32; 3],
     spread: f32,
     offset: [u32; 2],
@@ -58,13 +68,13 @@ struct Uniform {
     high_count: f32,
     level: u32,
     high_rows: f32,
-    padding: [u32; 2],
+    kept_size: [f32; 2],
 }
 
 /// The textures that a size of the screen needs.
 struct Targets {
+    /// Of the kept picture.
     size: [u32; 2],
-    scale: u32,
     cell: u32,
     /// Light and distances of the new rays.
     new: [wgpu::TextureView; 2],
@@ -93,7 +103,7 @@ struct Lit {
 #[derive(Default)]
 struct State {
     lit: Option<Lit>,
-    /// The level of the light that is made in this frame with the finest, or 0 for all.
+    /// The level of the light that is made in this frame, or their number for all.
     level: u32,
     targets: Option<Targets>,
     last: Option<Last>,
@@ -579,22 +589,23 @@ impl Drawing {
             state.lit = None;
             return false;
         };
-        let (scale, cell, steps, step) = match world.resource::<CloudQuality>() {
-            CloudQuality::Low => (2, 3, 96, 1.5),
-            // A small picture gets more rays per pixel, for about the same cost.
+        let pixels = (cx.size[0] * cx.size[1]) as f32;
+        let (part, cell, steps, step, rough) = match world.resource::<CloudQuality>() {
+            CloudQuality::Low => ((LOW_PIXELS / pixels).sqrt().min(0.5), 3, 64, 1.0, ROUGH),
+            // A small picture gets more rays per pixel, for about the same cost. Clouds are
+            // soft, so a large one keeps them with fewer pixels than the screen has.
             CloudQuality::High => {
-                let cell = match cx.size[0] * cx.size[1] {
-                    0..=1_100_000 => 2,
-                    1_100_001..=2_400_000 => 3,
-                    _ => 4,
-                };
-                (1, cell, 128, 1.0)
+                let cell = if pixels <= SMALL_PICTURE { 3 } else { 4 };
+                ((KEPT_PIXELS / pixels).sqrt().min(1.0), cell, 96, 1.0, ROUGH)
             }
-            CloudQuality::Film => (1, 1, 400, 0.5),
+            CloudQuality::Film => (1.0, 1, 400, 0.5, 1.0),
         };
-        let is_other = |t: &Targets| t.size != cx.size || t.scale != scale || t.cell != cell;
+        let kept = cx
+            .size
+            .map(|side| ((side as f32 * part).round() as u32).max(1));
+        let is_other = |t: &Targets| t.size != kept || t.cell != cell;
         if state.targets.as_ref().is_none_or(is_other) {
-            state.targets = Some(Targets::new(cx.gpu, cx.size, scale, cell));
+            state.targets = Some(Targets::new(cx.gpu, kept, cell));
             state.last = None;
         }
         let drift = *world.resource::<CloudDrift>();
@@ -645,9 +656,9 @@ impl Drawing {
             }
         });
         state.level = if lit.is_some() && state.lit == lit {
-            1 + state.frame % (SunShade::LEVELS - 1)
+            state.frame % SunShade::LEVELS
         } else {
-            0
+            SunShade::LEVELS
         };
         state.lit = lit;
         let map_way = map.map_or(Vec3::ZERO, |map| map.middle - camera);
@@ -666,10 +677,11 @@ impl Drawing {
             rain: clouds.rain.clamp(0.0, 1.0),
             high: clouds.high.coverage.clamp(0.0, 1.0),
             high_altitude: clouds.high.altitude.max(100.0),
-            step: (clouds.thick / 40.0).clamp(25.0, 90.0) * step,
+            step: (clouds.thick / 40.0).clamp(25.0, 60.0) * step,
             steps,
             frame: state.frame,
-            scale,
+            // Flat layers are soft.
+            rough: rough * (1.0 + 0.4 * (1.0 - clouds.kind * 3.0).clamp(0.0, 1.0)),
             // Between closed clouds, light has lost the blue of the sky.
             sky: sky
                 .lerp(Vec3::splat(sky.element_sum() / 3.0), hidden * 0.7)
@@ -685,7 +697,7 @@ impl Drawing {
             last_across: before.rays.across.to_array(),
             map_z: map_way.z,
             last_down: before.rays.down.to_array(),
-            pixel: rays.down.length() / size_of_middle(&rays) * scale as f32 / cx.size[1] as f32,
+            pixel: rays.down.length() / size_of_middle(&rays) / kept[1] as f32,
             ground: ground.to_array(),
             cell,
             high_heaps: clouds.high.heaps.clamp(0.0, 1.0),
@@ -697,7 +709,7 @@ impl Drawing {
                 .max(1.0),
             level: state.level,
             high_rows: clouds.high.rows.clamp(0.0, 1.0),
-            padding: [0; 2],
+            kept_size: kept.map(|side| side as f32),
         };
         let bytes = bytemuck::bytes_of(&uniform);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
@@ -716,10 +728,10 @@ impl Drawing {
         pass.set_bind_group(1, &own, &[]);
         // One level is as wide as it is high.
         let level = self.state.lock().expect("no panic while held").level;
-        let width = if level == 0 {
+        let width = if level == SunShade::LEVELS {
             LIGHT_SIZE[0]
         } else {
-            2 * LIGHT_SIZE[1]
+            LIGHT_SIZE[1]
         };
         pass.dispatch_workgroups(width.div_ceil(8), LIGHT_SIZE[1].div_ceil(8), 1);
         drop(pass);
@@ -854,18 +866,16 @@ const SHAPE_SLOTS: [Slot; 7] = [
 ];
 
 impl Targets {
-    fn new(gpu: &Gpu, size: [u32; 2], scale: u32, cell: u32) -> Self {
-        let make = |label, scale: u32| {
-            let [width, height] = size.map(|side| side.div_ceil(scale).max(1));
+    fn new(gpu: &Gpu, size: [u32; 2], cell: u32) -> Self {
+        let make = |label, cell: u32| {
+            let [width, height] = size.map(|side| side.div_ceil(cell));
             whole(&texture(gpu, label, [width, height, 1], FORMAT, 1))
         };
-        let rays = scale * cell;
-        let kept = || [make("kept clouds", scale), make("kept ways", rays)];
+        let kept = || [make("kept clouds", 1), make("kept ways", cell)];
         Self {
             size,
-            scale,
             cell,
-            new: [make("cloud rays", rays), make("cloud ways", rays)],
+            new: [make("cloud rays", cell), make("cloud ways", cell)],
             kept: [kept(), kept()],
         }
     }

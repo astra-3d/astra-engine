@@ -12,9 +12,9 @@ fn light(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= size.xy) {
         return;
     }
-    // Texels stay where they are in the clouds, so the wide levels can wait for their turn.
+    // Texels stay where they are in the clouds, so levels can wait for their turn.
     var level = id.x / size.y;
-    if level == 1u && clouds.level > 0u {
+    if clouds.level < size.x / size.y {
         level = clouds.level;
     }
     let texel_out = vec2u(level * size.y + id.x % size.y, id.y);

@@ -20,8 +20,8 @@ struct Clouds {
     step: f32,
     steps: u32,
     frame: u32,
-    // Pixels of the screen along a side of a pixel of the kept picture.
-    scale: u32,
+    // How much longer steps in clouds are than for a perfect picture.
+    rough: f32,
     // The light of the clear sky.
     sky: vec3f,
     spread: f32,
@@ -53,10 +53,12 @@ struct Clouds {
     high_dense: f32,
     // How often the texture of small heaps repeats within `PERIOD`.
     high_count: f32,
-    // The level of the light that is made in this frame together with the finest, or 0 for all.
+    // The level of the light that is made in this frame, or their number for all.
     level: u32,
     // How much small heaps stand in rows. The others are soft lumps.
     high_rows: f32,
+    // Of the kept picture, in pixels.
+    kept_size: vec2f,
 }
 
 const PERIOD = 131072.0;
@@ -122,7 +124,7 @@ fn body(way: vec3f, h: f32, weather: vec3f, wide: f32) -> f32 {
     let noise = textureSampleLevel(shapes, repeat_sampler, place / SHAPE_PERIOD, level);
     let shape = mix(noise.g * 0.55 + noise.r * 0.45, noise.r, saturate(kind * 2.5));
     // Heaps hang down from the bottom, and light gets in between them.
-    let lift = saturate(noise.b * 2.6 - 0.75) * 0.27 * saturate(kind * 2.5);
+    let lift = saturate(noise.b * 2.8 - 0.75) * 0.34 * saturate(kind * 2.5);
     return over(shape * full * smoothstep(lift - 0.04, lift + 0.08, h), 1.0 - coverage) * mix(coverage, 1.0, 0.3);
 }
 
@@ -148,11 +150,11 @@ fn carve(body: f32, way: vec3f, h: f32, kind: f32, wide: f32, away: f32) -> f32 
     // it still repeats after `PERIOD`.
     let place = vec3f(2.0 * straight.x + straight.z, 2.0 * straight.y, 2.0 * straight.z - straight.x) * 0.5;
     let noise = textureSampleLevel(details, repeat_sampler, place / DETAIL_PERIOD, level).rg;
-    // Threads at the bottom, round heads further up.
-    let heads = saturate(h * 6.0);
+    // More threads at the bottom, and round heads further up.
+    let heads = saturate(h * 6.0 + 0.35);
     var piece = mix(noise.g * 0.8, 1.0 - noise.r, heads) * deep;
     // Close by, the same once more and smaller, but only where it decides something.
-    let near = (1.0 - smoothstep(6000.0, 16000.0, away)) * 0.45 * deep;
+    let near = (1.0 - smoothstep(4000.0, 10000.0, away)) * 0.45 * deep;
     let least = piece - near * 0.5;
     if near > 0.0 && body > least && (body - piece - near * 0.5) * hard < 1.0 {
         let finer_level = log2(max(wide * 64.0 * 4.25 / DETAIL_PERIOD, 1.0)) + 0.5;
