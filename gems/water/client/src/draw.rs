@@ -6,8 +6,9 @@ use ae_gem_atmosphere_client::{AIR_WGSL, AirOnGpu, SKY_PASS};
 use ae_gem_water::{ACTIVE, Bed, Moment, SHALLOW_WGSL, Sea, Wave, Waves};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, OPAQUE_PASS, PassContext, SCENE_WGSL, SunShade,
-    TONE_PASS, TextureDescription, View, Wgsl, wgpu, wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, LIGHTS_WGSL, LocalLights,
+    NO_LIGHTS_WGSL, OPAQUE_PASS, PassContext, SCENE_WGSL, SunShade, TONE_PASS, TextureDescription,
+    View, Wgsl, wgpu, wgsl,
 };
 
 use crate::bottom::Bottom;
@@ -101,6 +102,8 @@ struct WaveOnGpu {
 struct Drawing {
     pipeline: wgpu::RenderPipeline,
     from_below: wgpu::RenderPipeline,
+    /// The same two for pictures with lamps.
+    with_lamps: [wgpu::RenderPipeline; 2],
     behind: wgpu::BindGroupLayout,
     caustics: Caustics,
     under: Under,
@@ -130,12 +133,13 @@ struct Drawing {
 pub fn start(
     gpu: Res<Gpu>,
     shade: Res<SunShade>,
+    lights: Res<LocalLights>,
     air: Res<AirOnGpu>,
     mut graph: ResMut<RenderGraph>,
 ) {
     let [color, depth] = [COLOR_TEXTURE, DEPTH_TEXTURE]
         .map(|name| graph.find(name).expect("the scene has this texture"));
-    let drawing = Arc::new(Mutex::new(Drawing::new(&gpu, &shade, &air)));
+    let drawing = Arc::new(Mutex::new(Drawing::new(&gpu, &shade, &lights, &air)));
     let computing = drawing.clone();
     graph.add(
         Pass::new(WAVES_PASS)
@@ -228,7 +232,7 @@ fn indices() -> Vec<u16> {
 }
 
 impl Drawing {
-    fn new(gpu: &Gpu, shade: &SunShade, air: &AirOnGpu) -> Self {
+    fn new(gpu: &Gpu, shade: &SunShade, lights: &LocalLights, air: &AirOnGpu) -> Self {
         use wgpu::BufferUsages as Usage;
         let buffer = |label, size: usize, usage| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -345,11 +349,17 @@ impl Drawing {
         });
         let behind = behind_layout(gpu);
         let groups = [Some(&air.layout), Some(&layout), Some(&behind)];
+        let all = [groups[0], groups[1], groups[2], Some(lights.layout())];
         let numbers: Vec<u32> = (0..MOST_SQUARES as u32).collect();
         let indices = indices();
         Self {
             pipeline: pipeline(gpu, &groups, ("fragment", wgpu::Face::Back)),
             from_below: pipeline(gpu, &groups, ("from_below", wgpu::Face::Front)),
+            with_lamps: [
+                ("fragment", wgpu::Face::Back),
+                ("from_below", wgpu::Face::Front),
+            ]
+            .map(|kind| pipeline(gpu, &all, kind)),
             under: Under::new(gpu, [&air.layout, &layout]),
             caustics,
             wakes,
@@ -583,10 +593,16 @@ impl Drawing {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         pass.set_vertex_buffer(0, self.numbers.slice(..));
         let count = self.list.len() as u32;
-        pass.set_pipeline(&self.pipeline);
+        let lights = world.resource::<LocalLights>();
+        let mut pipelines = [&self.pipeline, &self.from_below];
+        if lights.count() > 0 {
+            pipelines = self.with_lamps.each_ref();
+            pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
+        }
+        pass.set_pipeline(pipelines[0]);
         pass.draw_indexed(0..self.index_count, 0, 0..count);
         if near.below {
-            pass.set_pipeline(&self.from_below);
+            pass.set_pipeline(pipelines[1]);
             pass.draw_indexed(0..self.index_count, 0, 0..count);
         }
     }
@@ -699,6 +715,12 @@ fn pipeline(
             air,
             read,
             SCENE_WGSL,
+            LIGHT_WGSL,
+            if groups.len() == 4 {
+                LIGHTS_WGSL
+            } else {
+                NO_LIGHTS_WGSL
+            },
             SHALLOW,
             wgsl!("layout.wgsl"),
             wgsl!("common.wgsl"),

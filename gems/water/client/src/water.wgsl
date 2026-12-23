@@ -150,6 +150,26 @@ fn covered(part: f32, threads: vec2f) -> f32 {
     return saturate((part * (1.0 + soft) - 0.5 * soft - lowest) / (highest - lowest));
 }
 
+// The image of a light: how many facets have the slope that sends it to the eye.
+fn glitter_of(toward: vec3f, size: f32, to_eye: vec3f, normal: vec3f, slope: vec2f, rough_sea: vec3f, ahead: vec2f) -> f32 {
+    let half_way = normalize(toward + to_eye);
+    if toward.y <= -0.02 || half_way.y <= 0.01 { return 0.0; }
+    // A lamp with a size shines in more facets: half its angle, as a slope.
+    let rough = rough_sea + vec3f(vec2f(0.25 * size * size), 0.0);
+    let rough_along = dot(ahead * ahead, rough.xy) + 2.0 * ahead.x * ahead.y * rough.z;
+    let wanted = -half_way.xz / half_way.y - slope;
+    let area = rough.x * rough.y - rough.z * rough.z;
+    let unlikely = (rough.y * wanted.x * wanted.x - 2.0 * rough.z * wanted.x * wanted.y
+        + rough.x * wanted.y * wanted.y) / area;
+    let many = exp(-0.5 * unlikely) / (TURN * sqrt(area));
+    let eye_up = max(dot(normal, to_eye), 0.02);
+    let to_light = normalize(toward.xz + vec2f(1e-6, 0.0));
+    let rough_light = dot(to_light * to_light, rough.xy) + 2.0 * to_light.x * to_light.y * rough.z;
+    let free = 1.0 + hidden(eye_up, rough_along) + hidden(max(dot(normal, toward), 0.02), rough_light);
+    let square = half_way.y * half_way.y;
+    return min(PI * mirrored(dot(half_way, to_eye)) * many / (4.0 * square * square * eye_up * free), 200.0);
+}
+
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4f {
     let away = length(in.place);
@@ -239,22 +259,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, sun, in.place);
     let sunlight = view.sun_color * reached;
 
-    // The image of the sun: how many facets have the slope that sends it to the eye.
-    let half_way = normalize(sun + to_eye);
-    var glitter = 0.0;
-    if sun.y > -0.02 && half_way.y > 0.01 {
-        let wanted = -half_way.xz / half_way.y - slope;
-        let size = rough.x * rough.y - rough.z * rough.z;
-        let unlikely = (rough.y * wanted.x * wanted.x - 2.0 * rough.z * wanted.x * wanted.y
-            + rough.x * wanted.y * wanted.y) / size;
-        let many = exp(-0.5 * unlikely) / (TURN * sqrt(size));
-        let eye_up = max(dot(normal, to_eye), 0.02);
-        let to_sun = normalize(sun.xz + vec2f(1e-6, 0.0));
-        let rough_sun = dot(to_sun * to_sun, rough.xy) + 2.0 * to_sun.x * to_sun.y * rough.z;
-        let free = 1.0 + hidden(eye_up, rough_along) + hidden(max(dot(normal, sun), 0.02), rough_sun);
-        let square = half_way.y * half_way.y;
-        glitter = PI * mirrored(dot(half_way, to_eye)) * many / (4.0 * square * square * eye_up * free);
-    }
+    let glitter = glitter_of(sun, 0.0, to_eye, normal, slope, rough, ahead);
 
     // What comes out of the water: its own light, and what lies in it.
     let into = 1.0 - sent_back;
@@ -272,7 +277,17 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // Bubbles send light back before the water takes much of it.
     body = mix(body, water.crest * 1.6 * (sunlight * max(sun.y, 0.0) + view.ambient), air * 0.6);
 
-    var light = mirror + min(glitter, 200.0) * sunlight + into * body;
+    var light = mirror + glitter * sunlight + into * body;
+
+    // Lamps: their image on the waves, and what they light in the water and in foam.
+    var lamps = vec3f(0.0);
+    var walk = lights_at(in.place);
+    for (var i = next_light(&walk); i != NO_LIGHT; i = next_light(&walk)) {
+        let lamp = light_here(i, in.place);
+        let up = max(dot(normal, lamp.toward), 0.0);
+        light += lamp.color * (glitter_of(lamp.toward, lamp.size, to_eye, normal, slope, rough, ahead) + into * water.deep * up);
+        lamps += lamp.color * up;
+    }
 
     // Foam. Waves that are too small to be shown leave a chance that there is some.
     let ragged = (patches.x - 0.5) * sqrt(12.0 * RAGGED);
@@ -299,7 +314,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         // Thin foam lets the water through, and bubbles have shade between them.
         let shade = mix(threads.x, 0.5 * max(chance.x, thin), threads.y);
         let lit = saturate(dot(normal, sun) * 0.8 + 0.2 * step(0.0, sun.y));
-        let foam = water.foam * (1.0 - 0.45 * shade) * (sunlight * lit + view.ambient);
+        let foam = water.foam * (1.0 - 0.45 * shade) * (sunlight * lit + lamps + view.ambient);
         light = mix(light, foam, white);
     }
     // Water that ends does so softly.
