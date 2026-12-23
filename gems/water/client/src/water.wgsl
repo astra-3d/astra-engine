@@ -255,7 +255,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     var rim = 1.0;
     var faces = facing;
     if !IS_BODY {
-        surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw), in.traits_0, in.traits_1, in.traits_2, in.traits_3, in.remains, foot.y * 2.0, patches.x);
+        surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw), in.traits_0, in.traits_1, in.traits_2, in.traits_3, in.remains, foot.y * 2.0, patches.x, on_water);
         slope += surf.slope;
         // Close by, one sees that the grid goes on there.
         rim = mix(1.0, rim_of(dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye)), smoothstep(0.02, 0.05, away * water.pixel));
@@ -368,7 +368,9 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
 
     // Clouds spread most of the light that they let through, so in their shade the sun has no
     // sharp image on the waves long before it is dark there.
-    let glitter = glitter_of(sun, 0.0, to_eye, normal, slope, rough, ahead) * smoothstep(0.35, 0.9, reached);
+    let glitter = glitter_of(sun, 0.0, to_eye, normal, slope, rough, ahead) * smoothstep(0.35, 0.9, reached)
+        // The steep front of a wave is torn by water that falls, and is no mirror.
+        * (1.0 - 0.85 * smoothstep(0.3, 0.9, length(surf.slope)));
 
     // What comes out of the water: its own light, and what lies in it.
     let into = 1.0 - sent_back;
@@ -393,6 +395,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let thin_front = saturate(dot(surf.slope, ahead)) * saturate(0.3 + in.shown.z * water.high);
     body += water.crest * (0.5 * sunlight * max(sun.y, 0.0) + view.ambient) * thin_front;
 
+    // Thin water on the beach has few bubbles over each other, and shows the sand.
+    let is_beach = in.shore.x < 0.5 && !IS_BODY;
+    let thick = select(1.0, 1.0 - exp(-4.0 * max(surf.film, 0.0)), is_beach);
+    air *= thick;
     // Bubbles send light back before the water takes much of it.
     body = mix(body, water.crest * 1.6 * (sunlight * max(sun.y, 0.0) + view.ambient), air * 0.6);
 
@@ -410,7 +416,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
 
     // The bed knows better than the picture behind how thick water on the beach is. Sand is still
     // wet where it was.
-    if in.shore.x < 0.5 && !IS_BODY {
+    if is_beach {
         var ground = behind.light;
         if behind.depth > 0.4 && water.see > 0.0 {
             // The bed knows the ground to a few centimetres only. Over the edge of a beach that is
@@ -450,6 +456,12 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
             let last = foam_at((on_water + flow.from_last) / 8.0, ahead * foot.x / 8.0, across * foot.y / 8.0);
             threads = mix(last, threads, flow.part);
         }
+        // Close by, white water has smaller bubbles in its large ones. They only change its
+        // light: at the edges of foam they would flicker.
+        var froth = vec4f(0.5, 1.0, 0.0, 0.0);
+        if surf.is_near {
+            froth = foam_at((on_water.yx + flow.from_first.yx) / 3.2, foam_along.yx / 3.2, foam_across.yx / 3.2);
+        }
         // What is fresh is thick, and what is left behind has holes.
         let fresh = covered(chance.x, threads.xy);
         let thin = min(chance.y * 0.9, 0.5);
@@ -458,15 +470,15 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         // Around foam and under it, the water is full of bubbles, which send light back.
         let bubbles = saturate(max(chance.x * 1.2, chance.y * 0.6)) * (1.0 - white);
         let cloudy = water.crest * 1.8 * (sunlight * max(sun.y, 0.0) + lamps + view.ambient);
-        light = mix(light, mirror + glitter * sunlight + into * cloudy, bubbles * 0.75);
+        light = mix(light, mirror + glitter * sunlight + into * cloudy, bubbles * 0.75 * thick);
         // Thick foam stands up in heaps, which have a side in the light and one in the shade.
         // Light goes on inside of foam, so the steep front of a wave is not dark.
         let round = normalize(vec3f(-slope.x * 0.35, 1.0, -slope.y * 0.35));
         // Light inside of foam fills the shade that a low sun would leave.
         let relief = mix(1.2, 1.8, saturate(chance.x)) * mix(0.15, 1.0, saturate(sun.y * 2.0));
-        let heaps = normalize(round - vec3f(threads.z, 0.0, threads.w) * relief);
+        let heaps = normalize(round - vec3f(threads.z + 0.5 * froth.w, 0.0, threads.w + 0.5 * froth.z) * relief);
         // Thin foam lets the water through, and bubbles have shade between them.
-        let shade = mix(threads.x, 0.5 * max(chance.x, thin), threads.y);
+        let shade = mix(threads.x, 0.5 * max(chance.x, thin), threads.y) * mix(1.0, 2.0 * froth.x, 0.6 * (1.0 - froth.y));
         // Light also goes around in foam, so what faces away from the sun is not dark. It is no
         // more light than comes down, or foam would be orange in the evening.
         let lit = saturate(dot(heaps, sun) * 0.75 + 0.25 * sun.y) * step(0.0, sun.y);
