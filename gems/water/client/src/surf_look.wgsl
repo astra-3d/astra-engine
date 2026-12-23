@@ -27,9 +27,9 @@ fn rim_of(facing: f32) -> f32 {
     return smoothstep(-0.5, 1.5, facing / max(fwidth(facing), 1e-5));
 }
 
-// `place` is in the sector, `wide` how long a pixel is in metres, and `patch_here` a number from 0
+// `slots` are the bends of the waves, `wide` how long a pixel is in metres, and `patch_here` a number from 0
 // to 1 that is another one every few metres.
-fn surf_at(coast: Coast, place: vec2f, wide: f32, patch_here: f32) -> Surf {
+fn surf_at(coast: Coast, slots: array<vec4f, FRONTS>, wide: f32, patch_here: f32) -> Surf {
     let close = close_look(coast.depth);
     if close <= 0.0 || !has_surf(coast) {
         return NO_SURF;
@@ -37,7 +37,7 @@ fn surf_at(coast: Coast, place: vec2f, wide: f32, patch_here: f32) -> Surf {
     var out = NO_SURF;
     let ahead = normalize(coast.towards);
     let apart = max(wide, 0.06);
-    var fronts = fronts_at(coast, place, apart);
+    var fronts = fronts_from(coast, slots, apart);
     let speed = surf_speed(coast.depth);
     let here = lift(coast, &fronts, 0.0, 0.0);
     out.sheet = here.sheet;

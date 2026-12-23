@@ -281,7 +281,7 @@ impl Drawing {
         let size = MOST_SQUARES * size_of::<Square>();
         let squares = buffer("water squares", size, Usage::STORAGE);
         // As in `layout.wgsl`: four numbers and seven pairs, up to a multiple of 16 bytes.
-        let size = MOST_SQUARES * (QUADS as usize + 1).pow(2) * 48;
+        let size = MOST_SQUARES * (QUADS as usize + 1).pow(2) * 80;
         let points = buffer("water points", size, Usage::STORAGE);
         let bottom = Bottom::new(gpu);
         let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };

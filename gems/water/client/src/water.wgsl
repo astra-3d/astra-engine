@@ -23,6 +23,11 @@ struct VertexOut {
     @location(7) @interpolate(flat) reach: f32,
     // The way to the shore in seconds, exactly.
     @location(8) time: f32,
+    // What makes the waves that run to the shore differ, one of them in each.
+    @location(9) bends_0: vec4f,
+    @location(10) bends_1: vec4f,
+    @location(11) bends_2: vec4f,
+    @location(12) bends_3: vec4f,
 }
 
 // Whether this is a lake or a river, and not the sea.
@@ -101,6 +106,10 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> 
     out.position = view.view_projection * vec4f(out.place, 1.0);
     out.position.z = raised(out.position, out.place, unpack2x16float(point.shore).x);
     out.time = point.time;
+    out.bends_0 = unpacked_bends(point.bends[0]);
+    out.bends_1 = unpacked_bends(point.bends[1]);
+    out.bends_2 = unpacked_bends(point.bends[2]);
+    out.bends_3 = unpacked_bends(point.bends[3]);
     out.rest = at_rest(squares[square_index], index);
     out.slope = unpack2x16float(point.slope);
     // The last level has one pixel: the average of all ripples.
@@ -224,7 +233,8 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     var surf = NO_SURF;
     var rim = 1.0;
     if !IS_BODY {
-        surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw), on_water, foot.y * 2.0, patches.x);
+        let bends = array(in.bends_0, in.bends_1, in.bends_2, in.bends_3);
+        surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw), bends, foot.y * 2.0, patches.x);
         slope += surf.slope;
         rim = rim_of(dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye));
         if any(surf.slope != vec2f(0.0)) {

@@ -88,6 +88,8 @@ struct Point {
     towards: u32,
     // How many seconds waves need from here to the shore.
     time: f32,
+    // The bends of the waves that run there. See `packed_bends` in `surf.wgsl`.
+    bends: array<vec2u, 4>,
 }
 
 struct Square {
