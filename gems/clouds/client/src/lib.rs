@@ -154,6 +154,12 @@ impl HighClouds {
 
     /// Between two layers of the same form, all values go over. Other forms fade out and in.
     fn blend(&self, other: &Self, part: f32) -> Self {
+        if part <= 0.0 {
+            return *self;
+        }
+        if part >= 1.0 {
+            return *other;
+        }
         let mix = |a: f32, b: f32| a + (b - a) * part;
         let coverage = mix(self.coverage, other.coverage);
         let is_same = self.heaps == other.heaps && self.size == other.size;
@@ -199,10 +205,11 @@ impl Clouds {
         wind: [8.0, 3.0],
     };
 
-    /// Single white heaps on a summer's day.
+    /// Single white heaps on a summer's day, with nothing over them. See [`Clouds::under`].
     pub const CUMULUS: Self = Self {
         coverage: 0.61,
         thick: 1_400.0,
+        high: HighClouds::NONE,
         ..Self::CLEAR
     };
 
@@ -211,6 +218,7 @@ impl Clouds {
         coverage: 0.64,
         kind: 0.5,
         thick: 2_200.0,
+        high: HighClouds::NONE,
         ..Self::CLEAR
     };
 
