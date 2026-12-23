@@ -16,8 +16,6 @@ const MOST: usize = 12;
 const MOTES: [u32; 2] = [8192, 1024];
 /// The distance between points of the grid at the camera. As in `select.rs`.
 const SPACING: f32 = 0.5;
-/// As in `layout.wgsl`.
-const BEAT: f64 = 8.192;
 
 /// Where the water cuts the picture, as `under.wgsl` reads it.
 #[repr(C)]
@@ -122,7 +120,7 @@ impl Near {
             .map(|way| (rays.corner + way) * rays.near);
         let reach = corners.iter().map(|c| c.length()).fold(0.0, f32::max);
         let mut line = Line::new(waves.level() - eye.local.y, eye);
-        let highest = waves.significant_height() * 1.6 + 0.5;
+        let highest = waves.significant_height() * 1.6 + waves.surf().highest() + 0.5;
         let calm = Self {
             wet: line.depth > 0.0,
             below: line.depth > 0.0,
@@ -239,25 +237,13 @@ fn moved(waves: &Waves, bed: &Bed, eye: Position, moment: Moment, rest: Vec2) ->
         let aside = number.normalize() * wave.height * waves.aside() * sin * part;
         place -= Vec3::new(aside.x, 0.0, aside.y);
     }
-    place.y = place.y.max(-0.9 * shallow.calm) + wash(waves, bed, here, moment);
-    place.y += waves.level() - eye.local.y;
+    let coast = bed.coast(here, waves.level());
+    let sea = place.y.max(-0.9 * shallow.calm);
+    let lifted = waves.surf().lift(&coast, here, moment, sea);
+    let aside = coast.towards.normalize_or_zero() * lifted.aside;
+    place += Vec3::new(aside.x, 0.0, aside.y);
+    place.y = lifted.height + waves.level() - eye.local.y;
     place
-}
-
-/// `wash` of `layout.wgsl`.
-fn wash(waves: &Waves, bed: &Bed, place: Position, moment: Moment) -> f32 {
-    let depth = bed.depth(place, waves.level());
-    let smooth = |from: f32, to: f32| {
-        let part = ((depth - from) / (to - from)).clamp(0.0, 1.0);
-        part * part * (3.0 - 2.0 * part)
-    };
-    let zone = (1.0 - smooth(0.0, 1.2)) * smooth(-1.5, -0.5);
-    if zone <= 0.0 {
-        return 0.0;
-    }
-    let time = bed.shore(place).map_or(0.0, |shore| shore.time);
-    let turn = (f64::from(time) + moment.seconds()) / BEAT * std::f64::consts::TAU;
-    crate::draw::surf(waves) * 0.22 * zone * turn.cos() as f32
 }
 
 /// Draws it.

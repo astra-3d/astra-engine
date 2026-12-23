@@ -10,8 +10,8 @@ use astra_engine::prelude::*;
 use astra_engine::world::SECTOR_SIZE;
 
 use super::{
-    BED_LOWEST, BED_QUADS, BED_SIDE, BED_SPACING, BED_STEPS, Bed, MOST_CALM, MOST_HEIGHT, Page,
-    TIDE,
+    BED_BEFORE, BED_LOWEST, BED_QUADS, BED_SIDE, BED_SPACING, BED_STEPS, Bed, MOST_CALM,
+    MOST_HEIGHT, Page, TIDE,
 };
 use crate::sea::GRAVITY;
 use crate::shallow::STEEPEST;
@@ -33,6 +33,13 @@ const GROWS: [i32; 2] = {
 const SHORE: f32 = 600.0;
 /// How many points a wave is followed on its way to the shore.
 const FOLLOWED: u16 = 120;
+/// The same for the land that it can run up.
+const CLIMBED: u16 = 14;
+/// Up to this many metres from the shore, more or less.
+const BEACH: f32 = 64.0;
+/// Water at the shore is this much deeper on average than without waves, so they are not
+/// endlessly slow there. In metres.
+const PILED: f32 = 0.5;
 
 /// The heights of the points of a sector, as the numbers in [`BedPoint`](super::BedPoint). Without the last
 /// ones, which belong to the next sector. Only one, if all are the same.
@@ -237,24 +244,27 @@ fn spread(numbers: &mut [i32], [along, across]: [i32; 2]) {
 
 /// How waves reach the shore, for all points.
 struct ToShore {
-    /// In seconds. Infinite if no wave from here was followed to the shore.
+    /// In seconds, and negative on land, where the wave has passed the shore. Not finite where
+    /// no wave was followed.
     times: Vec<f32>,
-    is_land: Vec<bool>,
+    /// How well the time is known: less at the end of the land that waves can run up.
+    known: Vec<f32>,
     /// The distance to the nearest land, in centimetres.
     away: Vec<i32>,
 }
 
-/// None if there is no shore.
+/// How fast a wave is over this depth, in metres per second.
+fn speed(depth: f32) -> f32 {
+    (GRAVITY as f32 * (depth.max(0.0) + PILED)).sqrt()
+}
+
+/// The seconds that waves take between the shore and each point of the sea, or of the land.
+/// Infinite if none was followed there.
 ///
-/// The waves are followed from the shore outwards, always the earliest one first (the fast
-/// marching method by J. Sethian, 1996).
-fn shore(depths: &[i32]) -> Option<ToShore> {
-    let is_land: Vec<bool> = depths.iter().map(|depth| *depth <= 0).collect();
-    if is_land.iter().all(|land| *land == is_land[0]) {
-        return None;
-    }
+/// They are followed from the shore, always the earliest one first (the fast marching method
+/// by J. Sethian, 1996).
+fn march(depths: &[i32], is_land: &[bool], on_land: bool, followed: u16) -> Vec<f32> {
     let metres = |i: usize| depths[i] as f32 / BED_STEPS;
-    let speed = |depth: f32| (GRAVITY as f32 * depth).sqrt();
     let around = |i: usize| {
         let (x, z) = (i % WIDE, i / WIDE);
         [
@@ -262,18 +272,19 @@ fn shore(depths: &[i32]) -> Option<ToShore> {
             [(z > 0).then(|| i - WIDE), (z + 1 < WIDE).then(|| i + WIDE)],
         ]
     };
+    let is_other = |i: usize| is_land[i] != on_land;
     let mut times = vec![f32::INFINITY; POINTS];
     let mut steps = vec![0_u16; POINTS];
-    let mut is_done = is_land.clone();
+    let mut is_done: Vec<bool> = (0..POINTS).map(is_other).collect();
     let mut next = BinaryHeap::new();
     // Between a point in the water and one on land, the bed is a slope.
-    for i in (0..POINTS).filter(|i| !is_land[*i]) {
+    for i in (0..POINTS).filter(|i| !is_other(*i)) {
         let depth = metres(i);
         let mut sum = 0.0;
         for pair in around(i) {
-            let ways = pair.into_iter().flatten().filter(|n| is_land[*n]);
-            let way = ways.map(|n| BED_SPACING * depth / (depth - metres(n)));
-            let time = 2.0 * way.fold(f32::INFINITY, f32::min) / speed(depth);
+            let ways = pair.into_iter().flatten().filter(|n| is_other(*n));
+            let way = ways.map(|n| BED_SPACING * (depth / (depth - metres(n))).max(0.01));
+            let time = way.fold(f32::INFINITY, f32::min) / speed(depth / 2.0);
             sum += 1.0 / (time * time);
         }
         if sum > 0.0 {
@@ -286,7 +297,7 @@ fn shore(depths: &[i32]) -> Option<ToShore> {
             continue;
         }
         is_done[i] = true;
-        if steps[i] >= FOLLOWED {
+        if steps[i] >= followed {
             continue;
         }
         for n in around(i).into_iter().flatten().flatten() {
@@ -296,13 +307,13 @@ fn shore(depths: &[i32]) -> Option<ToShore> {
             let mut most_steps = 0;
             let earliest = around(n).map(|pair| {
                 let from = pair.into_iter().flatten();
-                let from = from.filter(|m| is_done[*m] && !is_land[*m] && steps[*m] < FOLLOWED);
+                let from = from.filter(|m| is_done[*m] && !is_other(*m) && steps[*m] < followed);
                 from.fold(f32::INFINITY, |least, m| {
                     most_steps = most_steps.max(steps[m]);
                     least.min(times[m])
                 })
             });
-            let takes = BED_SPACING / speed(metres(n).max(0.1));
+            let takes = BED_SPACING / speed(metres(n));
             let [a, b] = earliest;
             let time = if (a - b).abs() < takes {
                 (a + b + (2.0 * takes * takes - (a - b) * (a - b)).sqrt()) / 2.0
@@ -316,6 +327,23 @@ fn shore(depths: &[i32]) -> Option<ToShore> {
             }
         }
     }
+    times
+}
+
+/// None if there is no shore.
+fn shore(depths: &[i32]) -> Option<ToShore> {
+    let is_land: Vec<bool> = depths.iter().map(|depth| *depth <= 0).collect();
+    if is_land.iter().all(|land| *land == is_land[0]) {
+        return None;
+    }
+    let mut times = march(depths, &is_land, false, FOLLOWED);
+    let on_land = march(depths, &is_land, true, CLIMBED);
+    let last = BEACH / speed(0.0);
+    let mut known = vec![1.0; POINTS];
+    for i in (0..POINTS).filter(|i| is_land[*i]) {
+        times[i] = -on_land[i];
+        known[i] = ((1.0 - on_land[i] / last) * 3.0).clamp(0.0, 1.0);
+    }
     let mut away: Vec<i32> = is_land
         .iter()
         .map(|l| if *l { 0 } else { 1 << 20 })
@@ -325,11 +353,7 @@ fn shore(depths: &[i32]) -> Option<ToShore> {
         &mut away,
         [step, (step as f64 * std::f64::consts::SQRT_2) as i32],
     );
-    Some(ToShore {
-        times,
-        is_land,
-        away,
-    })
+    Some(ToShore { times, known, away })
 }
 
 impl ToShore {
@@ -337,9 +361,8 @@ impl ToShore {
     fn numbers(&self, i: usize) -> [u16; 2] {
         let part = (self.away[i] as f32 / 100.0 / SHORE).min(1.0);
         let part = ((1.0 - part) * 2.0).min(1.0);
-        let near = part * part * (3.0 - 2.0 * part);
-        // Over all eight points around, so that points on land next to water have a way too.
-        let time = |n: usize| if self.is_land[n] { 0.0 } else { self.times[n] };
+        let near = part * part * (3.0 - 2.0 * part) * self.known[i];
+        let time = |n: usize| self.times[n];
         let rows = [i - WIDE, i, i + WIDE];
         let around = rows.map(|row| [row - 1, row, row + 1].map(time));
         let mut way = Vec2::ZERO;
@@ -356,7 +379,7 @@ impl ToShore {
         if (x, z) == (0, 0) {
             return [0; 2];
         }
-        let time = (time(i) * BED_STEPS).round() as u16;
+        let time = ((time(i) + BED_BEFORE) * BED_STEPS).round() as u16;
         [time, u16::from_le_bytes([x as u8, z as u8])]
     }
 }

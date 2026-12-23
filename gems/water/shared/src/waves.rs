@@ -9,6 +9,7 @@ use astra_engine::world::SECTOR_SIZE;
 use crate::Sea;
 use crate::sea::GRAVITY;
 use crate::shallow::{STEEPEST, Shallow, TROUGH, held};
+use crate::surf::Surf;
 
 /// How many different waves there are to choose from.
 pub const SLOTS: usize = 256;
@@ -108,6 +109,7 @@ pub struct Waves {
     numbers: [f32; 2],
     /// The heights of all waves together.
     highest: f32,
+    surf: Surf,
 }
 
 /// Waves side by side, as the sum needs them.
@@ -237,8 +239,10 @@ impl Waves {
                 group
             })
             .collect();
+        let square: f32 = list.iter().map(|w| w.height * w.height / 2.0).sum();
         Self {
             highest: list.iter().map(|wave| wave.height).sum(),
+            surf: Surf::new(sea, 4.0 * square.sqrt()),
             list,
             level: sea.level,
             aside,
@@ -250,6 +254,12 @@ impl Waves {
     /// The waves, from the longest to the shortest.
     pub fn list(&self) -> &[Wave] {
         &self.list
+    }
+
+    /// What reaches the shores. It is not part of [`surface`](Self::surface), but of
+    /// [`Waters::at`](crate::Waters::at).
+    pub fn surf(&self) -> Surf {
+        self.surf
     }
 
     /// The height of the water without waves.
@@ -303,7 +313,7 @@ impl Waves {
         (surface, back)
     }
 
-    /// How high the water can be over its level at most, in metres.
+    /// How high the water can be over its level at most, in metres. Without surf.
     pub fn highest(&self) -> f32 {
         self.highest
     }
@@ -347,7 +357,7 @@ impl Waves {
     }
 
     /// The surface, where its water is at rest, and what waves feel there.
-    fn find(
+    pub(crate) fn find(
         &self,
         position: Position,
         moment: Moment,
@@ -501,7 +511,13 @@ impl Waves {
     }
 
     /// How fast the water moves that is at rest `off` metres from a place.
-    fn motion(&self, position: Position, off: [f32; 2], moment: Moment, under: Shallow) -> Vec3 {
+    pub(crate) fn motion(
+        &self,
+        position: Position,
+        off: [f32; 2],
+        moment: Moment,
+        under: Shallow,
+    ) -> Vec3 {
         if under.calm <= 0.0 || self.are_too_long(under.reach) {
             return Vec3::ZERO;
         }
@@ -538,7 +554,7 @@ fn places(position: Position, off: [f32; 2]) -> [u32; 2] {
 /// Only sums and products, so that shaders and every kind of processor can do the same.
 // Without `always` it can stay a call, and the sums over waves take three times as long.
 #[inline(always)]
-fn sin_cos(turn: u32) -> (f32, f32) {
+pub(crate) fn sin_cos(turn: u32) -> (f32, f32) {
     let quarter = turn.wrapping_add(1 << 29) >> 30;
     let rest = turn.wrapping_sub(quarter << 30) as i32;
     let x = rest as f32 * (PI / 2_147_483_648.0) as f32;

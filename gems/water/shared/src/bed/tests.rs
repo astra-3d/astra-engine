@@ -42,7 +42,8 @@ fn a_beach_has_the_right_depth_and_shore() {
     for x in [-20.0_f32, -100.0, -250.0, -500.0] {
         let shore = bed.shore(at(x, 21.0)).unwrap();
         // The time over a slope, worked out by hand.
-        let time = 2.0 * (-x / (9.81 * 0.05)).sqrt();
+        let speed = |x: f32| (9.81 * (0.5 - x * 0.05)).sqrt();
+        let time = 2.0 * (speed(x) - speed(0.0)) / (9.81 * 0.05);
         assert!(
             (shore.time - time).abs() < time * 0.04 + 0.2,
             "{x}: {} {time}",
@@ -53,6 +54,54 @@ fn a_beach_has_the_right_depth_and_shore() {
     }
     assert_eq!(bed.shore(at(-650.0, 0.0)), None);
     assert_eq!(bed.shore(at(20.0, 0.0)), None);
+}
+
+/// A wave reaches a straight shore everywhere at once, whichever way the grid lies, and goes on
+/// over the land.
+#[test]
+fn a_wave_passes_the_shore_as_one() {
+    let slanted = |place: Position| {
+        let way = place - Position::default();
+        (way.x * 0.9205 + way.z * 0.3907) * 0.05
+    };
+    let bed = cook(Sector::new(-1, -1), [3, 3], slanted);
+    let along = Vec2::new(-0.3907, 0.9205);
+    let ahead = Vec2::new(0.9205, 0.3907);
+    for away in [-30.0_f32, -10.0, 0.0, 10.0, 25.0] {
+        let times: Vec<f32> = (-400..400)
+            .map(|i| {
+                let place = along * i as f32 + ahead * away;
+                let coast = bed.coast(at(place.x, place.y), 0.0);
+                assert!((coast.depth + away * 0.05).abs() < 0.02, "{coast:?}");
+                assert!((coast.towards - ahead).length() < 0.06, "{coast:?}");
+                assert!((coast.slope + ahead * 0.05).length() < 0.003, "{coast:?}");
+                coast.time
+            })
+            .collect();
+        let most = times.iter().copied().fold(f32::MIN, f32::max);
+        let least = times.iter().copied().fold(f32::MAX, f32::min);
+        let allowed = if away == 0.0 { 0.3 } else { 0.35 };
+        assert!(most - least < allowed, "{away}: from {least} to {most}");
+        assert!(
+            (least + most) * away <= 0.0,
+            "{away}: from {least} to {most}"
+        );
+    }
+    // Smooth across the border of two sectors.
+    for i in 0..100 {
+        let z = i as f32 * 10.0 - 500.0;
+        let side = |x: i32, local: f32| {
+            let local = Vec3::new(local, 0.0, z);
+            bed.coast(
+                Position {
+                    sector: Sector::new(x, 0),
+                    local,
+                },
+                0.0,
+            )
+        };
+        assert_eq!(side(0, 512.0), side(1, -512.0));
+    }
 }
 
 #[test]
@@ -158,7 +207,7 @@ fn a_file_gives_back_the_same_bed() {
     assert_eq!(file.read(Sector::new(70, 0)).unwrap(), None);
     let bytes = bed.to_bytes();
     let each = bytes.len() / bed.pages().count();
-    assert!(each < 60_000, "{each} bytes for a sector");
+    assert!(each < 65_000, "{each} bytes for a sector");
 }
 
 #[test]

@@ -616,6 +616,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-22 | Proposed | Offsets count from the middle of a sector, not from a corner | Half the largest number, so twice the precision, and a small scene around the origin stays in one sector |
 | 2026-12-22 | Proposed | `glam` 0.33 and not the newest | The version that Bevy's reflection uses, so there will be one set of vector types |
 | 2026-12-22 | Proposed | `tracing` and `tracing-subscriber` for logs, `bevy_tasks` for the thread pool, `serde_json`, `tempfile` and `stats_alloc` in tests | Structured logs are part of the headless runner; Bevy's `par_iter` needs its own pool |
+| 2026-12-23 | Proposed | Surf is a row of numbered waves, each a formula of place and moment, and not a simulation | Servers and players agree without sending anything, and nothing is stored. The price is that waves do not react to each other or to things in the water |
+| 2026-12-23 | Proposed | Bed files have a new version: the time to the shore goes on over land | Waves need it to run up the beach as one. Old `.bed` files are refused and have to be cooked again |
+| 2026-12-23 | Open | Surf costs 1.2 to 1.4 ms on an M4 where the goal was 0.4 ms | A pipeline without surf for squares of open sea is the next step. Looking for the highest water makes questions in the surf 6 times as expensive as elsewhere |
 
 ## Open items
 

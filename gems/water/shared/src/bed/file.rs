@@ -19,7 +19,7 @@ use astra_engine::prelude::*;
 
 use super::{BED_SIDE, Bed, BedPoint, MOST_CALM, MOST_HEIGHT, Page};
 
-const MAGIC: [u8; 8] = *b"AEBED\x01\0\0";
+const MAGIC: [u8; 8] = *b"AEBED\x02\0\0";
 /// The mark, the level, the point outside and the number of pages.
 const HEAD: usize = 8 + 4 + 8 + 4;
 const ENTRY: usize = 16;

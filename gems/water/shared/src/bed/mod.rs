@@ -29,6 +29,10 @@ pub const BED_HIGHEST: f32 = 8.0;
 /// How many steps of a point's numbers make a metre, or a second.
 pub const BED_STEPS: f32 = 128.0;
 
+/// The time to the shore that the number 0 stands for is this many seconds after a wave has
+/// passed it: on land, times are negative.
+pub const BED_BEFORE: f32 = 32.0;
+
 /// How far below 0 the depth for waves goes on under land, so that the level can rise a bit.
 const TIDE: f32 = 2.0;
 
@@ -36,10 +40,11 @@ const TIDE: f32 = 2.0;
 ///
 /// 0. The height of the ground: `level - 256 + n / 128` metres.
 /// 1. The depth that waves feel, as in [`Shallow::calm`]: `n / 128 - 2` metres.
-/// 2. How long a wave takes from here to the shore: `n / 128` seconds.
+/// 2. How long a wave takes from here to the shore: `n / 128 - 32` seconds. Up to about 60 m
+///    from the shore on land, the seconds since it has passed the shore, and negative.
 /// 3. The way to the shore along x in the lower byte and along z in the upper one, both signed
 ///    and multiplied by 127. The vector is 1 long up to 300 m from land, and gets shorter from
-///    there. At 600 m it is 0, and there the third number is 0 too and means nothing.
+///    there. At 600 m it is 0, as on land that no wave reaches, and there the third number is 0 too and means nothing.
 pub type BedPoint = [u16; 4];
 
 /// The bed of one sector.
@@ -102,12 +107,31 @@ fn between([a, b, c, d]: [f32; 4], [x, z]: [f32; 2]) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shore {
     /// How many seconds a wave takes from here to the shore. Waves in shallow water are as
-    /// fast as the root of gravity times depth.
+    /// fast as the root of gravity times depth. Breaking ones pile up water, which counts as
+    /// half a metre.
     pub time: f32,
     /// The way to the shore, 1 long.
     pub towards: Vec2,
     /// 1 near the shore, and less from 300 m on, down to 0 at 600 m.
     pub near: f32,
+}
+
+/// What a wave that runs to the shore needs to know of a place.
+///
+/// Unlike all else, this is smooth: a parabola in both directions over the nine closest
+/// points, so that waves and the edge of the water have no corners where squares of the bed
+/// meet. So the depth is not quite the one from [`Bed::depth`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Coast {
+    /// The depth of the water at rest. Negative on land.
+    pub depth: f32,
+    /// How the depth changes along x and z, in metres per metre.
+    pub slope: Vec2,
+    /// The seconds to the shore, negative on land.
+    pub time: f32,
+    /// The way to the shore, at most 1 long. Shorter far away from the shore, and 0 where no
+    /// wave runs to it.
+    pub towards: Vec2,
 }
 
 /// The bed of the sea: how high the ground is below it.
@@ -166,6 +190,48 @@ impl Bed {
     /// Forgets a page. Returns whether it was there.
     pub fn remove(&mut self, sector: Sector) -> bool {
         self.pages.remove(&sector).is_some()
+    }
+
+    /// Keeps the waves that run to the shore away from a place, such as the mouth of a river or
+    /// a harbour. There are none up to half of `radius` metres away, and all of them from
+    /// `radius` on. Waves of the open sea still come.
+    ///
+    /// Rivers have no such waves, so without this there can be a step where one flows into the
+    /// sea.
+    pub fn shelter(&mut self, position: Position, radius: f32) {
+        let reach = radius.max(0.0) + BED_SPACING;
+        let steps = (reach / SECTOR_SIZE).ceil().min(64.0) as i32;
+        for z in -steps..=steps {
+            for x in -steps..=steps {
+                let sector = Sector::new(
+                    position.sector.x.wrapping_add(x),
+                    position.sector.z.wrapping_add(z),
+                );
+                let Some(page) = self.pages.get_mut(&sector) else {
+                    continue;
+                };
+                if page.is_flat() {
+                    continue;
+                }
+                let corner = Vec2::new(x as f32, z as f32) * SECTOR_SIZE
+                    - Vec2::splat(SECTOR_SIZE / 2.0)
+                    - Vec2::new(position.local.x, position.local.z);
+                let mut points = page.points().to_vec();
+                for (i, point) in points.iter_mut().enumerate() {
+                    let at = Vec2::new((i % BED_SIDE) as f32, (i / BED_SIDE) as f32);
+                    let away = (corner + at * BED_SPACING).length();
+                    let part = (away / radius.max(1e-3) * 2.0 - 1.0).clamp(0.0, 1.0);
+                    if part < 1.0 {
+                        let way = point[3].to_le_bytes();
+                        let way = way.map(|v| (f32::from(v as i8) * part).round() as i8 as u8);
+                        point[3] = u16::from_le_bytes(way);
+                    }
+                }
+                if points != page.points() {
+                    *page = Page::new(points);
+                }
+            }
+        }
     }
 
     /// The page of a sector. None if it is all like [`outside`](Self::outside), or not loaded.
@@ -260,10 +326,72 @@ impl Bed {
             return None;
         }
         Some(Shore {
-            time: between(points.map(|p| f32::from(p[2])), part) / BED_STEPS,
+            time: between(points.map(|p| f32::from(p[2])), part) / BED_STEPS - BED_BEFORE,
             towards: way.normalize(),
             near,
         })
+    }
+
+    /// The point that is this many points along x and z from the lowest corner of a sector.
+    #[inline]
+    fn point(&self, sector: Sector, at: [i32; 2]) -> BedPoint {
+        let side = BED_QUADS as i32;
+        let sector = Sector::new(
+            sector.x.wrapping_add(at[0].div_euclid(side)),
+            sector.z.wrapping_add(at[1].div_euclid(side)),
+        );
+        let [x, z] = at.map(|n| n.rem_euclid(side) as usize);
+        match self.pages.get(&sector) {
+            Some(page) if page.is_flat() => page.0[0],
+            Some(page) => page.0[z * BED_SIDE + x],
+            None => self.outside,
+        }
+    }
+
+    /// What waves that run to the shore need to know of a place, for water with this level.
+    /// `ground_at` in `points.wgsl` does the same.
+    pub fn coast(&self, position: Position, level: f32) -> Coast {
+        let at =
+            [position.local.x, position.local.z].map(|v| (v + SECTOR_SIZE / 2.0) / BED_SPACING);
+        let nearest = at.map(|v| (v + 0.5).floor());
+        let [x, z] = [0, 1].map(|axis| {
+            let off = at[axis] - nearest[axis];
+            [
+                0.5 * (0.5 - off) * (0.5 - off),
+                0.75 - off * off,
+                0.5 * (0.5 + off) * (0.5 + off),
+            ]
+        });
+        // How the weights change.
+        let [more_x, more_z] = [0, 1].map(|axis| {
+            let off = at[axis] - nearest[axis];
+            [off - 0.5, -2.0 * off, off + 0.5]
+        });
+        let first = nearest.map(|v| v as i32 - 1);
+        let mut sums = [0.0_f32; 4];
+        let mut slope = Vec2::ZERO;
+        for k in 0..9 {
+            let (i, j) = (k % 3, k / 3);
+            let point = self.point(position.sector, [first[0] + i as i32, first[1] + j as i32]);
+            let [low, high] = point[3].to_le_bytes();
+            let parts = [
+                f32::from(point[0]),
+                f32::from(point[2]),
+                f32::from(low as i8) / 127.0,
+                f32::from(high as i8) / 127.0,
+            ];
+            let weight = x[i] * z[j];
+            for (sum, part) in sums.iter_mut().zip(parts) {
+                *sum += part * weight;
+            }
+            slope += Vec2::new(more_x[i] * z[j], x[i] * more_z[j]) * parts[0];
+        }
+        Coast {
+            depth: BED_LOWEST - sums[0] / BED_STEPS + (level - self.level),
+            slope: slope / -(BED_STEPS * BED_SPACING),
+            time: sums[1] / BED_STEPS - BED_BEFORE,
+            towards: Vec2::new(sums[2], sums[3]),
+        }
     }
 }
 

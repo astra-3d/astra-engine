@@ -1,5 +1,5 @@
 //! 200 ships that ask for the water at 8 places each, as a server does in every tick: over a
-//! deep sea without and with the question how deep it is, and near a coast.
+//! deep sea without and with the question how deep it is, near a coast, and in the surf.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -30,6 +30,9 @@ fn main() {
     let deep = Bed::default();
     let bumps = |place: Position| -20.0 + (place.local.x * 0.02).sin() * 15.0;
     let shallow = Bed::cook(Sector::new(0, 2), [201, 3], 0.0, bumps).unwrap();
+    // All ships are in the surf: 0 to 4 m deep, with the shore along x.
+    let slope = |place: Position| (place.local.z - 60.0) * 0.04;
+    let beach = Bed::cook(Sector::new(0, 2), [201, 3], 0.0, slope).unwrap();
     for speed in [3.0, 10.0, 22.0] {
         let sea = Sea {
             wind: [speed, 0.0],
@@ -65,6 +68,7 @@ fn main() {
             ),
             ("all water, deep", through(&deep)),
             ("all water, 5 to 35 m deep", through(&shallow)),
+            ("all water, in the surf", through(&beach)),
         ] {
             println!(
                 "  {name:26} lower quartile {low:.3} ms, median {middle:.3}, \

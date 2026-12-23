@@ -15,12 +15,21 @@ struct VertexOut {
     // How much waves push the water together, now and on average over the last seconds, in
     // spreads of a bell curve. Then the parts of these curves that are not shown.
     @location(4) push: vec4f,
-    // The depth, how many seconds waves need to the shore, and the way there.
+    // The depth, nothing, and the way to the shore.
     @location(5) shore: vec4f,
     // For lakes and rivers: the current, how white it is, and how much of a river is left.
     @location(6) flow: vec4f,
     // For lakes and rivers: the longest wave, divided by 2 pi.
     @location(7) @interpolate(flat) reach: f32,
+    // The way to the shore in seconds, exactly.
+    @location(8) time: f32,
+    // The waves that run to the shore, one in each. See `traits_of`.
+    @location(9) traits_0: vec4f,
+    @location(10) traits_1: vec4f,
+    @location(11) traits_2: vec4f,
+    @location(12) traits_3: vec4f,
+    // What these waves leave behind. See `remains_of`.
+    @location(13) remains: vec3f,
 }
 
 // Whether this is a lake or a river, and not the sea.
@@ -82,12 +91,28 @@ fn wake_at(place: vec2f, ahead: vec2f, across: vec2f, foot: vec2f) -> vec4f {
     return found;
 }
 
+// The depth for the GPU of thin water on a beach. The bed knows the ground every 8 m only, so
+// the water counts as being a little higher than it is, or sand would stick out of it.
+fn raised(position: vec4f, place: vec3f, depth: f32) -> f32 {
+    let up = (0.07 + 0.0005 * length(place)) * (1.0 - smoothstep(0.1, 0.6, depth));
+    // On its way from the eye, light meets water that is higher so much earlier.
+    let part = min(up / max(-place.y, 0.1), 0.5);
+    return position.z / (1.0 - part);
+}
+
 @vertex
 fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> VertexOut {
     let point = points[square_index * SIDE * SIDE + index];
     var out: VertexOut;
     out.place = point.place;
     out.position = view.view_projection * vec4f(out.place, 1.0);
+    out.position.z = raised(out.position, out.place, unpack2x16float(point.shore).x);
+    out.time = point.time;
+    out.traits_0 = unpacked_traits(point.traits[0]);
+    out.traits_1 = unpacked_traits(point.traits[1]);
+    out.traits_2 = unpacked_traits(point.traits[2]);
+    out.traits_3 = unpacked_traits(point.traits[3]);
+    out.remains = vec3f(unpack2x16unorm(point.remains), point.carried);
     out.rest = at_rest(squares[square_index], index);
     out.slope = unpack2x16float(point.slope);
     // The last level has one pixel: the average of all ripples.
@@ -106,46 +131,6 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> 
 const FACED = 0.65;
 // How many metres wide the average of ripples is where they are seen from the side.
 const BLURRED = 0.1;
-
-struct Surf {
-    slope: vec2f,
-    // The chance of foam that is new, and that is left.
-    fresh: f32,
-    left: f32,
-}
-
-// Waves that break on their way to the shore. `place` is in a sector, and `wide` how long a pixel
-// is in metres.
-fn surf_at(shore: vec4f, place: vec2f, wide: f32) -> Surf {
-    let near = length(shore.zw);
-    let depth = shore.x;
-    // They break where the water is not much deeper than they are high.
-    let breaks = (1.0 - smoothstep(0.9, 2.0, depth / water.surf)) * smoothstep(-0.3, 0.02, depth) * smoothstep(0.2, 0.6, near);
-    if breaks <= 0.0 {
-        return Surf(vec2f(0.0), 0.0, 0.0);
-    }
-    // They do not arrive everywhere at once. Whole numbers of waves fit into a sector.
-    let sector = place * (TURN / 1024.0);
-    let bends = sin(dot(sector, vec2f(7.0, 4.0))) + 0.7 * sin(dot(sector, vec2f(-9.0, 16.0)) + 1.7)
-        + 0.4 * sin(dot(sector, vec2f(31.0, 22.0)) + 4.1) + 0.25 * sin(dot(sector, vec2f(-43.0, 57.0)));
-    let turn = (shore.y + water.time) / BEAT + bends * 0.16;
-    // Seconds since the front has passed.
-    let since = fract(turn) * BEAT;
-    // Some waves are higher than others.
-    let each = floor(turn);
-    let high = 0.55 + 0.45 * fract(sin((each - 400.0 * floor(each / 400.0)) * 12.9898) * 437.585);
-    let speed = sqrt(9.81 * max(depth, 0.15));
-    let soft = max(0.12, wide / speed);
-    let front = smoothstep(0.0, soft, since) * (1.0 - smoothstep(BEAT - soft, BEAT, since));
-    let strong = breaks * high;
-    // The front falls towards the shore, and the water behind it slowly gets level.
-    let steep = 0.55 * exp(-since * since * 6.0) * front - 0.05 * exp(-since * 0.8);
-    return Surf(
-        -shore.zw / near * steep * strong * min(water.surf, 1.0),
-        strong * front * exp(-since * 0.9) * 1.1,
-        strong * front * exp(-since * 0.35) * 0.75,
-    );
-}
 
 // How rough the wind makes the water at a place, around 1: gusts leave patches of ripples, and
 // between them the water is smoother. `pixel` is how long a pixel is in metres: patches that are
@@ -241,7 +226,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let ahead = normalize(in.place.xz + vec2f(1e-6, 0.0));
     let across = across_of(ahead);
     let facing = dot(normalize(vec3f(-in.slope.x, 1.0, -in.slope.y)), to_eye);
-    let foot = footprint(away, facing);
+    var foot = footprint(away, facing);
 
     // What a pixel cannot show of the waves goes into the roughness, up to that of a real sea.
     let side = across_of(water.wind);
@@ -264,10 +249,31 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     if flows {
         flow = flowing(on_water, in.flow.xy);
     }
+    let patches = foam_at(on_water / 128.0, ahead * foot.x / 128.0, across * foot.y / 128.0);
+    var surf = NO_SURF;
+    var rim = 1.0;
+    var faces = facing;
+    if !IS_BODY {
+        surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw), in.traits_0, in.traits_1, in.traits_2, in.traits_3, in.remains, foot.y * 2.0, patches.x);
+        slope += surf.slope;
+        rim = rim_of(dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye));
+        if any(surf.slope != vec2f(0.0)) {
+            // The front of a wave faces the eye more than the water around it.
+            faces = dot(normalize(vec3f(-slope.x, 1.0, -slope.y)), to_eye);
+            foot = footprint(away, faces);
+        }
+        flow.from_first = surf.from_place;
+    }
+    // Waves that lean squeeze the pattern of the foam, so there its footprint is measured. Smaller
+    // levels of a picture are a little softer than a pixel, which the factor makes up for.
+    let foam_x = 0.8 * dpdx(on_water + flow.from_first);
+    let foam_y = 0.8 * dpdy(on_water + flow.from_first);
+    // The chance of foam changes inside of a pixel too, which is like more differences there.
+    let foam_spread = fwidth(surf.fresh);
     // An eye close to the water does not see the backs of ripples, and those that it sees hide
     // others. A picture of slopes knows nothing of that, so there the short ones are
     // roughness, however many pixels there are.
-    let faced = smoothstep(0.0, max(FACED, 2.5 * sqrt(water.rough.x + water.rough.y)), facing);
+    let faced = smoothstep(0.0, max(FACED, 2.5 * sqrt(water.rough.x + water.rough.y)), faces);
     let wide = max(foot, vec2f(BLURRED * (1.0 - faced)));
     var ripples = slopes_at(ripple_slopes, (on_water + flow.from_first) / 32.0, ahead * wide.x / 32.0, across * wide.y / 32.0);
     if flows {
@@ -278,6 +284,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // Ripples die where there is hardly any water.
     var rippled = mix(0.25, 1.0, saturate(in.shore.x * 1.5));
     rippled *= gusts(on_water, foot.x);
+    rippled *= mix(1.0, saturate(0.05 + surf.film * 5.0), surf.sheet);
     if IS_BODY {
         // Currents stir up the water.
         rippled *= 1.0 + min(0.08 * length(in.flow.xy), 0.4);
@@ -296,16 +303,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     slope += (water.wind * fine.x + side * fine.y) * fine_clear * rippled;
     turned += max(fine.zw - fine.xy * fine.xy * fine_clear * fine_clear, vec2f(0.0)) * rippled * rippled;
     turned = max(turned, vec2f(LEAST_ROUGH));
-    // Waves shorter than the points can show also feel the ground.
-    let patches = foam_at(on_water / 128.0, ahead * foot.x / 128.0, across * foot.y / 128.0);
-    var surf = Surf(vec2f(0.0), 0.0, 0.0);
     if IS_BODY {
         // Rapids.
         surf.fresh = in.flow.z * 0.8;
         surf.left = in.flow.z;
-    } else {
-        surf = surf_at(in.shore, on_water, foot.x);
-        slope += surf.slope;
     }
     var stirred = 0.0;
     var air = 0.0;
@@ -315,6 +316,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         stirred = saturate(wake.z);
         air = saturate(wake.w);
     }
+    air = max(air, surf.air);
     let rough = turned.x * vec3f(water.wind * water.wind, water.wind.x * water.wind.y)
         + turned.y * vec3f(side * side, side.x * side.y);
     let rough_along = dot(ahead * ahead, rough.xy) + 2.0 * ahead.x * ahead.y * rough.z;
@@ -391,6 +393,13 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         lamps += lamp.color * up;
     }
 
+    // The bed knows better than the picture behind how thick water on the beach is. Sand is still
+    // wet where it was.
+    if in.shore.x < 0.5 && !IS_BODY {
+        let sand = mix(behind.light, behind.light * 0.75 + mirror * 0.8, surf.wet);
+        light = mix(sand, light, smoothstep(0.0, 0.015, surf.film));
+    }
+
     // Foam. Waves that are too small to be shown leave a chance that there is some.
     let ragged = (patches.x - 0.5) * sqrt(12.0 * RAGGED);
     let hidden_push = sqrt(max(in.push.zw, vec2f(0.0)) + RAGGED * patches.y + SOFT);
@@ -407,7 +416,12 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         chance.y = max(chance.y, 0.5 * (1.0 - smoothstep(0.05, 0.5, behind.depth)));
     }
     if max(chance.x, chance.y) > 0.0 {
-        var threads = foam_at((on_water + flow.from_first) / 8.0, ahead * foot.x / 8.0, across * foot.y / 8.0);
+        let foam_along = select(ahead * foot.x, foam_x, surf.is_near);
+        let foam_across = select(across * foot.y, foam_y, surf.is_near);
+        // White water of waves that break is coarser. Whole numbers of both fit into a sector.
+        let foam_size = select(8.0, 12.8, surf.is_near);
+        var threads = foam_at((on_water + flow.from_first) / foam_size, foam_along / foam_size, foam_across / foam_size);
+        threads.y = saturate(threads.y + foam_spread * foam_spread);
         if flows {
             let last = foam_at((on_water + flow.from_last) / 8.0, ahead * foot.x / 8.0, across * foot.y / 8.0);
             threads = mix(last, threads, flow.part);
@@ -422,16 +436,21 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         let cloudy = water.crest * 1.8 * (sunlight * max(sun.y, 0.0) + lamps + view.ambient);
         light = mix(light, mirror + glitter * sunlight + into * cloudy, bubbles * 0.75);
         // Thick foam stands up in heaps, which have a side in the light and one in the shade.
-        let heaps = normalize(normal - vec3f(threads.z, 0.0, threads.w) * mix(1.2, 2.5, saturate(chance.x)));
+        // Light goes on inside of foam, so the steep front of a wave is not dark.
+        let round = normalize(vec3f(-slope.x * 0.35, 1.0, -slope.y * 0.35));
+        // Light inside of foam fills the shade that a low sun would leave.
+        let relief = mix(1.2, 1.8, saturate(chance.x)) * mix(0.15, 1.0, saturate(sun.y * 2.0));
+        let heaps = normalize(round - vec3f(threads.z, 0.0, threads.w) * relief);
         // Thin foam lets the water through, and bubbles have shade between them.
         let shade = mix(threads.x, 0.5 * max(chance.x, thin), threads.y);
-        // Light also goes around in foam, so what faces away from the sun is not dark.
-        let lit = saturate(dot(heaps, sun) * 0.75 + 0.25) * step(0.0, sun.y);
-        let foam = water.foam * (1.0 - 0.35 * shade) * (sunlight * lit + lamps + view.ambient);
-        light = mix(light, foam, white);
+        // Light also goes around in foam, so what faces away from the sun is not dark. It is no
+        // more light than comes down, or foam would be orange in the evening.
+        let lit = saturate(dot(heaps, sun) * 0.75 + 0.25 * sun.y) * step(0.0, sun.y);
+        let foam = water.foam * mix(1.0, 0.8, saturate(sun.y * 2.0)) * (1.0 - 0.35 * shade) * (sunlight * lit + lamps + view.ambient);
+        light = mix(light, foam, white * select(1.0, rim, surf.is_near));
     }
     // Water that ends does so softly.
-    if behind.depth < SOFT_EDGE {
+    if (in.shore.x >= 0.5 || IS_BODY) && behind.depth < SOFT_EDGE {
         light = mix(behind.light, light, smoothstep(0.0, SOFT_EDGE, behind.depth));
     }
     return vec4f(light, in.flow.w);

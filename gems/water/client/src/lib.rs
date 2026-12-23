@@ -36,6 +36,8 @@ mod sand;
 mod select;
 mod shafts;
 mod slopes;
+#[cfg(test)]
+mod surf;
 mod under;
 mod wake;
 

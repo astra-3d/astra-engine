@@ -40,11 +40,6 @@ const SHALLOW: Wgsl = Wgsl {
 /// `water.wgsl` has hidden them all.
 const FINE_SEEN: f32 = 134.0;
 
-/// How high waves are that break on the shore.
-pub fn surf(waves: &Waves) -> f32 {
-    (waves.significant_height() * 0.6).clamp(0.12, 2.5)
-}
-
 /// The water that the camera is at, and its place among the uniforms.
 fn near_of(world: &World, view: &View, lakes: &Lakes) -> (Near, usize) {
     let moment = Moment::after(world.resource::<SeaTime>().0);
@@ -110,6 +105,8 @@ struct Uniform {
     surf: f32,
     scatter: [f32; 3],
     sand: f32,
+    surf_number: f32,
+    padding: [f32; 3],
 }
 
 /// The bytes from one [`Uniform`] to the next in a buffer that has many.
@@ -289,8 +286,8 @@ impl Drawing {
         let waves = buffer("waves", size, Usage::STORAGE);
         let size = MOST_SQUARES * size_of::<Square>();
         let squares = buffer("water squares", size, Usage::STORAGE);
-        // As in `layout.wgsl`: three numbers and seven pairs, up to a multiple of 16 bytes.
-        let size = MOST_SQUARES * (QUADS as usize + 1).pow(2) * 48;
+        // As in `layout.wgsl`: four numbers and seven pairs, up to a multiple of 16 bytes.
+        let size = MOST_SQUARES * (QUADS as usize + 1).pow(2) * 96;
         let points = buffer("water points", size, Usage::STORAGE);
         let bottom = Bottom::new(gpu);
         let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
@@ -318,6 +315,7 @@ impl Drawing {
                 SHALLOW,
                 wgsl!("layout.wgsl"),
                 wgsl!("moved.wgsl"),
+                wgsl!("surf.wgsl"),
                 wgsl!("points.wgsl"),
             ],
         );
@@ -466,7 +464,12 @@ impl Drawing {
             })
             .collect();
         let high = waves.significant_height();
-        select(view, waves.level(), high * 1.2, &mut self.found);
+        select(
+            view,
+            waves.level(),
+            (high * 1.2).max(waves.surf().highest() * 0.6),
+            &mut self.found,
+        );
         self.list.clear();
         let nearest = self.found.iter().take(MOST_SQUARES);
         if has_sea(world.resource::<Bed>()) {
@@ -509,7 +512,9 @@ impl Drawing {
             wake_near: self.wakes.middles[0].to_array(),
             wake_far: self.wakes.middles[1].to_array(),
             time: moment.seconds() as f32,
-            surf: surf(waves),
+            surf: waves.surf().height,
+            surf_number: waves.surf().number,
+            padding: [0.0; 3],
             scatter: look.scatter.map(|part| part.max(0.0)),
             sand: look.sand.clamp(0.0, 1.0),
             short_rough: short_rough.to_array(),
@@ -863,6 +868,8 @@ fn pipeline(
             wgsl!("through.wgsl"),
             wgsl!("deep.wgsl"),
             wgsl!("behind.wgsl"),
+            wgsl!("surf.wgsl"),
+            wgsl!("surf_look.wgsl"),
             wgsl!("water.wgsl"),
             wgsl!("below.wgsl"),
             wgsl!("moved.wgsl"),

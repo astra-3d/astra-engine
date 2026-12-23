@@ -52,7 +52,7 @@ fn wet_sand(waves: Res<Waves>, wet: Option<ResMut<WetGround>>) {
     if let Some(mut wet) = wet {
         let now = WetGround {
             level: waves.level(),
-            reach: 0.25 + (waves.significant_height() * 0.2).min(0.8),
+            reach: waves.surf().climbs(),
         };
         if *wet != now {
             *wet = now;
@@ -230,11 +230,13 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         // How deep the sea is, for waves that come to the beach.
         let first = -(land::SECTORS / 2);
         let size = [land::SECTORS as u32 + 1; 2];
-        let bed = Bed::cook(Sector::new(first, first), size, 0.0, |place| {
+        let mut bed = Bed::cook(Sector::new(first, first), size, 0.0, |place| {
             let way = place - Position::default();
             land::height(f64::from(way.x), f64::from(way.z)) as f32
         })?;
-        lake_and_river = Some(land::waters(&bed)?);
+        let (lake, river) = land::waters(&bed)?;
+        land::shelter(&mut bed, &river);
+        lake_and_river = Some((lake, river));
         app.insert_resource(bed);
     }
     app.add_gem(ClientGem::default())
