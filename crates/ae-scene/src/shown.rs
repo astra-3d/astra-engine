@@ -13,7 +13,7 @@ use ae_world::{Sector, Transform, WorldGem};
 
 use crate::builtin::{self, SunPart};
 use crate::family::{self, Child, Follow};
-use crate::{ObjectId, Part, PartKinds, SceneFile};
+use crate::{ObjectId, Part, PartKinds, SceneFile, Value};
 
 /// The object of the scene file that an entity is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,6 +42,11 @@ impl Shown {
     /// The entity of an object, if the object is on.
     pub fn entity(&self, id: ObjectId) -> Option<Entity> {
         self.entries.get(&id).map(|e| e.entity)
+    }
+
+    /// The folder in which the paths of files begin.
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     /// The scene that is shown.
@@ -160,6 +165,88 @@ pub(crate) fn dress(
     if let Ok(mut entity) = world.get_entity_mut(entity) {
         entity.insert(Parts(new));
     }
+}
+
+/// What a part of an entity is set to now. Nothing if it has no such part.
+pub fn part<'w>(world: &'w World, entity: Entity, kind: &str) -> Option<&'w Part> {
+    world
+        .get::<Parts>(entity)?
+        .0
+        .iter()
+        .find(|p| p.kind == kind)
+}
+
+/// Changes a setting of a part while a game runs, as if it had been set in the editor. The
+/// scene itself stays as it is. False if the entity has no such part or setting.
+pub fn set(world: &mut World, entity: Entity, kind: &str, key: &str, value: Value) -> bool {
+    let kinds = world.get_resource::<PartKinds>();
+    let Some(kind) = kinds.and_then(|k| k.get(kind)).cloned() else {
+        return false;
+    };
+    if kind.property(key).is_none() || !value.is_finite() {
+        return false;
+    }
+    let Some(mut parts) = world.get_mut::<Parts>(entity) else {
+        return false;
+    };
+    let Some(part) = parts.0.iter_mut().find(|p| p.kind == kind.key) else {
+        return false;
+    };
+    if part.settings.get(key) == Some(&value) {
+        return true;
+    }
+    part.settings.insert(key.into(), value);
+    let part = part.clone();
+    let folder = world.get_resource::<Shown>().map(|s| s.folder.clone());
+    kind.build(world, entity, &part, &folder.unwrap_or_default());
+    true
+}
+
+/// Gives an entity a part, or changes the one that it has.
+pub fn add_part(world: &mut World, entity: Entity, part: Part) {
+    let kinds = world.get_resource::<PartKinds>().cloned();
+    if world.get_entity(entity).is_err() {
+        return;
+    }
+    let mut parts = world.get::<Parts>(entity).map_or(vec![], |p| p.0.clone());
+    match parts.iter_mut().find(|p| p.kind == part.kind) {
+        Some(old) => *old = part,
+        None => parts.push(part),
+    }
+    let folder = world.get_resource::<Shown>().map(|s| s.folder.clone());
+    let name = world
+        .get::<Name>(entity)
+        .map_or(String::new(), |n| n.as_str().into());
+    let (kinds, folder) = (kinds.unwrap_or_default(), folder.unwrap_or_default());
+    dress(world, &kinds, entity, parts, &name, &folder);
+}
+
+/// Takes a part away from an entity, and gives back what it was set to.
+pub fn take_part(world: &mut World, entity: Entity, kind: &str) -> Option<Part> {
+    let mut parts = world.get_mut::<Parts>(entity)?;
+    let at = parts.0.iter().position(|p| p.kind == kind)?;
+    let part = parts.0.remove(at);
+    let kinds = world.get_resource::<PartKinds>();
+    if let Some(kind) = kinds.and_then(|k| k.get(kind)).cloned() {
+        kind.remove(world, entity);
+    }
+    Some(part)
+}
+
+/// Takes everything of the scene that is shown out of the world, also copies that a game has
+/// made, and shows another one, or the same one from its beginning. Entities that do not come
+/// from a scene stay.
+pub fn open(world: &mut World, file: &SceneFile) {
+    let folder = world.get_resource_or_init::<Shown>().folder.clone();
+    let mut old = world.query_filtered::<Entity, Or<(With<FromScene>, With<family::Copied>)>>();
+    for entity in old.iter(world).collect::<Vec<_>>() {
+        // Children are gone already.
+        if world.get_entity(entity).is_ok() {
+            family::despawn(world, entity);
+        }
+    }
+    world.insert_resource(Shown::default());
+    show(world, file, &folder);
 }
 
 /// Takes all parts of an entity away.
@@ -313,6 +400,32 @@ mod tests {
         assert_eq!(world.resource::<Scene>().draw_count(), 2);
         let entity = world.resource::<Shown>().entity(id).unwrap();
         assert!(world.resource::<Meshes>().shape(entity).is_some());
+    }
+
+    #[test]
+    fn a_game_changes_parts_and_opens_scenes() {
+        let mut app = app();
+        let world = app.world_mut();
+        let mut file = SceneFile::default();
+        let id = file.add("Lamp", None, vec![Part::new(LIGHT)]);
+        show(world, &file, Path::new(""));
+        let lamp = world.resource::<Shown>().entity(id).unwrap();
+        let strength = |world: &World| world.get::<PointLight>(lamp).map(|l| l.strength);
+        assert!(set(world, lamp, LIGHT, "strength", Value::Number(9.0)));
+        assert_eq!(strength(world), Some(9.0));
+        for (kind, key) in [(LIGHT, "nothing"), (SHAPE, "color"), ("other", "")] {
+            assert!(!set(world, lamp, kind, key, Value::Number(1.0)));
+        }
+        let light = take_part(world, lamp, LIGHT).unwrap();
+        assert_eq!(strength(world), None);
+        add_part(world, lamp, light);
+        assert_eq!(strength(world), Some(9.0));
+        let copy = crate::spawn(world, id, None).unwrap();
+        let own = world.spawn(Transform::IDENTITY).id();
+        open(world, &file);
+        assert!(world.get_entity(lamp).is_err() && world.get_entity(copy).is_err());
+        assert!(world.get_entity(own).is_ok());
+        assert_eq!(world.query::<&PointLight>().iter(world).count(), 1);
     }
 
     #[test]

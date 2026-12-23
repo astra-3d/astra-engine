@@ -26,7 +26,7 @@ pub use draw::{
 pub use model::{Model, ModelError};
 pub use pick::{Hit, Picker};
 pub use smooth::Smooth;
-pub use sync::MeshInstance;
+pub use sync::{Hidden, MeshInstance};
 pub(crate) use texture::MAX_TEXTURES;
 pub use texture::{Image, ImageError, ImageKind};
 

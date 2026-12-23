@@ -31,6 +31,16 @@ The entity of an object, if the object is on.
 
 **Returns** `Option<Entity>`
 
+### folder
+
+```rust
+fn folder(&self) -> &Path
+```
+
+The folder in which the paths of files begin.
+
+**Returns** `&Path`
+
 ### file
 
 ```rust

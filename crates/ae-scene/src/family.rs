@@ -2,17 +2,64 @@
 
 use std::sync::Arc;
 
+use ae_ecs::lifecycle::HookContext;
 use ae_ecs::prelude::*;
 use ae_ecs::system::SystemParam;
+use ae_ecs::world::DeferredWorld;
 use ae_render::Smooth;
 use ae_world::glam::Affine3A;
 use ae_world::{Position, Sector, Transform};
 
 use crate::{ObjectId, PartKinds, SceneFile, Shown};
 
+/// What is directly inside of an entity, kept in step with every [`Child`].
+#[derive(Component, Debug, Default)]
+pub struct Inside(Vec<Entity>);
+
+impl Inside {
+    /// The children, in the order in which they came.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = Entity> + '_ {
+        self.0.iter().copied()
+    }
+}
+
+fn enter(mut world: DeferredWorld<'_>, context: HookContext) {
+    let entity = context.entity;
+    let Some(parent) = world.get::<Child>(entity).map(|c| c.parent) else {
+        return;
+    };
+    if let Some(mut inside) = world.get_mut::<Inside>(parent) {
+        inside.0.push(entity);
+        return;
+    }
+    world.commands().queue(move |world: &mut World| {
+        // It can have gone elsewhere before this.
+        let is_in = world.get::<Child>(entity).map(|c| c.parent) == Some(parent);
+        if let Some(mut inside) = world.get_mut::<Inside>(parent) {
+            if is_in && !inside.0.contains(&entity) {
+                inside.0.push(entity);
+            }
+        } else if is_in && let Ok(mut parent) = world.get_entity_mut(parent) {
+            parent.insert(Inside(vec![entity]));
+        }
+    });
+}
+
+fn leave(mut world: DeferredWorld<'_>, context: HookContext) {
+    let entity = context.entity;
+    let parent = world.get::<Child>(entity).map(|c| c.parent);
+    if let Some(mut inside) = parent.and_then(|p| world.get_mut::<Inside>(p))
+        // From the end, as those that came last usually go first.
+        && let Some(at) = inside.0.iter().rposition(|e| *e == entity)
+    {
+        inside.0.remove(at);
+    }
+}
+
 /// Moves along with another entity. [`Follow`] keeps it in its place, and what moves the
 /// entity itself moves it within its parent.
 #[derive(Component, Clone, Copy, Debug)]
+#[component(on_insert = enter, on_discard = leave)]
 pub struct Child {
     parent: Entity,
     depth: u16,
@@ -80,11 +127,13 @@ type Moved = Or<(Changed<Transform>, Changed<Sector>)>;
 pub struct Loose;
 
 /// Whether [`follow`] has something to do. It is not free.
-pub(crate) fn is_needed(moved: Query<(), Moved>, children: Query<(), With<Child>>) -> bool {
+#[doc(hidden)]
+pub fn is_needed(moved: Query<(), Moved>, children: Query<(), With<Child>>) -> bool {
     !children.is_empty() && !moved.is_empty()
 }
 
-pub(crate) fn follow(
+#[doc(hidden)]
+pub fn follow(
     mut children: Query<(Entity, &mut Child)>,
     mut places: Query<Places>,
     smooth: Query<Has<Smooth>>,
@@ -146,26 +195,57 @@ pub(crate) fn follow(
 }
 
 /// An entity with everything inside of it, parents first.
-fn with_children(world: &mut World, entity: Entity) -> Vec<Entity> {
-    let mut query = world.query::<(Entity, &Child)>();
-    let mut all: Vec<(u16, Entity, Entity)> = (query.iter(world))
-        .map(|(e, child)| (child.depth, e, child.parent))
-        .collect();
-    all.sort_unstable();
+pub fn with_inside(world: &World, entity: Entity) -> Vec<Entity> {
     let mut found = vec![entity];
-    for (_, e, parent) in all {
-        if found.contains(&parent) {
-            found.push(e);
+    let mut next = 0;
+    while let Some(entity) = found.get(next) {
+        if let Some(inside) = world.get::<Inside>(*entity) {
+            found.extend(inside.iter());
         }
+        next += 1;
     }
     found
+}
+
+/// Puts an entity into another one, or into none. It stays where it is in the world, and from
+/// then on moves along. False if that is not possible, as nothing can be inside of itself.
+pub fn put_in(world: &mut World, entity: Entity, parent: Option<Entity>) -> bool {
+    let at = |world: &World, e| Some((*world.get::<Sector>(e)?, *world.get::<Transform>(e)?));
+    if world.get_entity(entity).is_err() {
+        return false;
+    }
+    let all = with_inside(world, entity);
+    if let Some(parent) = parent {
+        let places = (at(world, parent), at(world, entity));
+        let (Some(above), Some(own)) = places else {
+            return false;
+        };
+        let local = matrix(above, above.0).inverse() * matrix(own, above.0);
+        if all.contains(&parent) || !local.is_finite() {
+            return false;
+        }
+        let depth = world.get::<Child>(parent).map_or(0, |c| c.depth) + 1;
+        let child = Child::of(parent, usize::from(depth), local);
+        world.entity_mut(entity).insert(child);
+    } else {
+        world.entity_mut(entity).remove::<Child>();
+    }
+    for inside in &all[1..] {
+        let parent = world.get::<Child>(*inside).map(|c| c.parent);
+        let above = parent.and_then(|p| world.get::<Child>(p));
+        let above = above.map_or(0, |c| c.depth);
+        if let Some(mut child) = world.get_mut::<Child>(*inside) {
+            child.depth = above + 1;
+        }
+    }
+    true
 }
 
 /// Takes an entity of a scene and everything inside of it out of the world, and undoes what
 /// their parts have done. Other entities are only despawned.
 pub fn despawn(world: &mut World, entity: Entity) {
     let kinds = world.get_resource::<PartKinds>().cloned();
-    for entity in with_children(world, entity).into_iter().rev() {
+    for entity in with_inside(world, entity).into_iter().rev() {
         crate::shown::strip(world, kinds.as_ref(), entity);
         // What its parts did at the end may have taken it away already.
         if world.get_entity(entity).is_ok() {
@@ -230,7 +310,7 @@ pub fn spawn(
 
 /// On everything that was [spawned](spawn) together: which object each entity is.
 #[derive(Component)]
-struct Copied(Arc<[(ObjectId, Entity)]>);
+pub(crate) struct Copied(Arc<[(ObjectId, Entity)]>);
 
 fn find(copied: Option<&Copied>, shown: Option<&Shown>, id: ObjectId) -> Option<Entity> {
     let of_copy = copied.and_then(|c| c.0.iter().find(|(o, _)| *o == id));
@@ -344,6 +424,30 @@ mod tests {
     }
 
     #[test]
+    fn something_goes_into_another_and_out_again() {
+        let (mut app, ids) = start();
+        let [house, lamp, bulb] = ids.map(|id| app.world().resource::<Shown>().entity(id).unwrap());
+        let world = app.world_mut();
+        let box_ = world.spawn(Transform::at(Vec3::new(0.0, 0.0, 5.0))).id();
+        assert!(!put_in(world, house, Some(bulb)), "not into itself");
+        assert!(put_in(world, lamp, Some(box_)));
+        assert_eq!(with_inside(world, house), [house]);
+        assert_eq!(with_inside(world, box_), [box_, lamp, bulb]);
+        app.run_ticks(1).unwrap();
+        assert_eq!(at(&app, bulb), Vec3::new(12.0, 1.0, 0.0));
+        app.world_mut()
+            .get_mut::<Transform>(box_)
+            .unwrap()
+            .translation
+            .y = 4.0;
+        app.run_ticks(1).unwrap();
+        assert_eq!(at(&app, bulb), Vec3::new(12.0, 5.0, 0.0));
+        assert!(put_in(app.world_mut(), lamp, None));
+        despawn(app.world_mut(), box_);
+        assert!(app.world().get_entity(bulb).is_ok());
+    }
+
+    #[test]
     fn a_pattern_is_put_into_the_world_many_times() {
         let (mut app, [house, lamp, _]) = start();
         let mut file = app.world().resource::<Shown>().file.clone();
@@ -357,7 +461,7 @@ mod tests {
         spawn(world, lamp, None).unwrap();
         assert_eq!(count(world), 2);
         assert_eq!(world.get::<Sector>(new), Some(&Sector::new(3, 0)));
-        let bulb = with_children(world, new)[1];
+        let bulb = with_inside(world, new)[1];
         assert_eq!(world.get::<Name>(bulb).unwrap().as_str(), "Bulb");
         let lit = world.get::<Transform>(bulb).unwrap().translation;
         assert!(lit.distance(Vec3::new(5.0, 1.0, 0.0)) < 1e-4);

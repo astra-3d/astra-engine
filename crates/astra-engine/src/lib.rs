@@ -42,8 +42,8 @@ pub use ae_world::glam as math;
 /// What games and gems usually need.
 pub mod prelude {
     pub use ae_app::{
-        App, AppExit, ExitRequest, FixedLast, FixedUpdate, FrameTime, Gem, GemInfo, GemTimes,
-        Render, Requirements, Startup, TickStats, TickTime, Update, gem_info,
+        App, AppExit, ExitRequest, FixedLast, FixedUpdate, FrameTime, GameSpeed, Gem, GemInfo,
+        GemTimes, Render, Requirements, Startup, TickStats, TickTime, Update, gem_info,
     };
     pub use ae_core::log;
     pub use ae_core::time::TickRate;

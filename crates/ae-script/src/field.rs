@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use ae_scene::{Holds, ObjectId, Property, Settings};
+use ae_scene::{Holds, ObjectId, Property, Settings, Value};
 use ae_world::glam::Vec3;
 
 /// What [`script!`](crate::script) knows about a script. It writes this by itself.
@@ -24,13 +24,18 @@ pub trait Fields: Default + Send + Sync + 'static {
 }
 
 /// A type that a field in the editor can have: [`f32`], [`i32`], [`u32`], [`bool`],
-/// [`String`], [`Vec3`], [`Hue`] and [`Target`].
+/// [`String`], [`Vec3`], [`Hue`], [`Target`], [`ScenePath`], and those that
+/// [`choices!`](crate::choices) declares.
 pub trait Field: Sized {
     /// What a range has at its ends. Nothing for types without a range.
     type End;
 
     #[doc(hidden)]
     fn holds(self, range: Option<RangeInclusive<Self::End>>, unit: &'static str) -> Holds;
+
+    /// Whether a setting of an engine part can be read as this type.
+    #[doc(hidden)]
+    fn fits(holds: &Holds) -> bool;
 
     #[doc(hidden)]
     fn read(from: &Settings<'_>, key: &str) -> Self;
@@ -54,6 +59,10 @@ impl Field for f32 {
         }
     }
 
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::Number { .. })
+    }
+
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.number(key)
     }
@@ -75,6 +84,10 @@ impl Field for i32 {
         whole(self, range.unwrap_or(-FAR..=FAR).into_inner())
     }
 
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::Whole { .. })
+    }
+
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.whole(key)
     }
@@ -89,6 +102,10 @@ impl Field for u32 {
         whole(small(self), (small(a), small(b)))
     }
 
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::Whole { .. })
+    }
+
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.whole(key).max(0) as u32
     }
@@ -99,6 +116,10 @@ impl Field for bool {
 
     fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
         Holds::Switch(self)
+    }
+
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::Switch(_))
     }
 
     fn read(from: &Settings<'_>, key: &str) -> Self {
@@ -114,6 +135,10 @@ impl Field for String {
         Holds::Text(self.leak())
     }
 
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::Text(_) | Holds::Choice(_) | Holds::File(_))
+    }
+
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.text(key).into()
     }
@@ -124,6 +149,10 @@ impl Field for Vec3 {
 
     fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
         Holds::Vector(self.to_array())
+    }
+
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::Vector(_))
     }
 
     fn read(from: &Settings<'_>, key: &str) -> Self {
@@ -159,8 +188,44 @@ impl Field for Hue {
         Holds::Color(self.0)
     }
 
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::Color(_))
+    }
+
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.color(key))
+    }
+}
+
+impl From<Hue> for Value {
+    fn from(hue: Hue) -> Self {
+        Self::Vector(hue.0)
+    }
+}
+
+/// A scene of the project, which is chosen in the editor, for
+/// [`Me::open_scene`](crate::Me::open_scene). It is empty until then.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScenePath(pub String);
+
+impl ScenePath {
+    /// None, until one is chosen.
+    pub const NONE: Self = Self(String::new());
+}
+
+impl Field for ScenePath {
+    type End = ();
+
+    fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
+        Holds::File(&["ascene"])
+    }
+
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::File(_))
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        Self(from.text(key).into())
     }
 }
 
@@ -179,6 +244,10 @@ impl Field for Target {
 
     fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
         Holds::Object
+    }
+
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::Object)
     }
 
     fn read(from: &Settings<'_>, key: &str) -> Self {

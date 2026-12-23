@@ -19,3 +19,7 @@ ae-platform.workspace = true
 ae-render.workspace = true
 ae-scene.workspace = true
 ae-world.workspace = true
+
+[[bench]]
+name = "many"
+harness = false

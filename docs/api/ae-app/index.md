@@ -55,6 +55,7 @@ assert_eq!(app.world().resource::<Score>().0, 3);
 | [`FixedLast`](fixedlast.md) | Runs at the end of every tick, for systems that record what the tick did. |
 | [`FixedUpdate`](fixedupdate.md) | Runs every tick, at the application's [`TickRate`](../ae-core/tickrate.md). |
 | [`FrameTime`](frametime.md) | The frame that is running. |
+| [`GameSpeed`](gamespeed.md) | How fast the time of the game goes: 1 is as usual, 0.5 is slow motion, and at 0 there are no ticks at all. |
 | [`GemErrors`](gemerrors.md) | What is wrong with a project's list of gems. |
 | [`GemInfo`](geminfo.md) | The name and version of a gem. |
 | [`GemTimes`](gemtimes.md) | The time spent in the systems of each gem since the application started. |

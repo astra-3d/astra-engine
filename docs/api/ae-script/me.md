@@ -22,12 +22,22 @@ Places are in metres from the middle of the world. Very far away, use
 
 | Name | What it does |
 |---|---|
+| [`set_seed`](#set_seed) | Lets chance go the same way every time, such as for the same level again. |
+| [`random`](#random) | Any number from 0 up to, but not, 1. |
+| [`random_in`](#random_in) | Any number in a range, as in `me.random_in(0.5..=2.0)`. |
+| [`random_whole`](#random_whole) | Any whole number in a range, with both ends: `me.random_whole(1..=6)` is a dice. |
+| [`chance`](#chance) | Whether something happens that does so in this part of all cases, from 0 to 1. |
+| [`pick`](#pick) | Any of several things. |
+| [`random_way`](#random_way) | Any direction, with a length of 1. |
 | [`entity`](#entity) | The object. |
 | [`other`](#other) | Another object, to do the same things with it. |
 | [`is_there`](#is_there) | Whether the object is still there. |
 | [`name`](#name) | Its name in the scene. |
 | [`delta`](#delta) | Seconds since the last frame, or the length of a tick in [`fixed_update`](script.md#fixed_update). |
 | [`time`](#time) | Seconds that the game has run. |
+| [`real_delta`](#real_delta) | Seconds since the last frame as a clock shows them, also while the game is paused. |
+| [`game_speed`](#game_speed) | How fast the time of the game goes. |
+| [`set_game_speed`](#set_game_speed) | Lets the whole game go slower or faster, up to 10. |
 | [`place`](#place) | Where it is, exact at any distance. |
 | [`set_place`](#set_place) | Puts it somewhere. |
 | [`position`](#position) | Where it is, in metres from the middle of the world. |
@@ -39,6 +49,9 @@ Places are in metres from the middle of the world. Very far away, use
 | [`turn`](#turn) | Turns it further, by degrees around the x, y and z axes of the world. |
 | [`turn_own`](#turn_own) | Turns it further, by degrees around its own x, y and z axes. |
 | [`look_at`](#look_at) | Turns its front to a place, with its head up. |
+| [`move_towards`](#move_towards) | Moves it towards a place by at most `step` metres. |
+| [`turn_towards`](#turn_towards) | Turns its front towards a place by at most so many degrees, with its head up. |
+| [`distance_to`](#distance_to) | How far another object is away. |
 | [`forward`](#forward) | The direction of its front. |
 | [`right`](#right) | The direction to its right. |
 | [`scale`](#scale) | How large it is along its own axes. |
@@ -46,10 +59,36 @@ Places are in metres from the middle of the world. Very far away, use
 | [`input`](#input) | Keys, the mouse and gamepads. |
 | [`key`](#key) | Whether a key is held. |
 | [`key_pressed`](#key_pressed) | Whether a key was pressed in this frame. |
+| [`key_released`](#key_released) | Whether a key was let go in this frame. |
+| [`axis`](#axis) | -1 while the first key is held, 1 while the second is, and 0 for none or both. |
+| [`steer`](#steer) | Where the player wants to go: W, A, S and D, the arrow keys, or the left stick of a gamepad. x is to the right and -z ahead, and it is never longer than 1. |
+| [`from_camera`](#from_camera) | A way as the player sees it, as one on level ground: with [`steer`](me.md#steer), up on the screen is away from the camera. |
+| [`camera`](#camera) | The object with the camera through which the player sees. |
+| [`pointer_ray`](#pointer_ray) | From the camera through the pointer: where it begins, and its direction. |
+| [`button_pressed`](#button_pressed) | Whether a mouse button was pressed in this frame. |
+| [`button_released`](#button_released) | Whether a mouse button was let go in this frame. |
 | [`button`](#button) | Whether a mouse button is held. |
 | [`find`](#find) | The first object with a name. |
+| [`find_all`](#find_all) | All objects with a name. |
+| [`all`](#all) | All objects with a kind of script, as in `me.all::<Monster>()`. |
+| [`nearest`](#nearest) | The nearest other object with a kind of script, up to a distance. |
+| [`parent`](#parent) | What it is directly inside of. |
+| [`children`](#children) | What is directly inside of it. |
+| [`child`](#child) | Something with a name inside of it, however deep. |
+| [`set_parent`](#set_parent) | Puts it into another object, or takes it out with `None`. |
+| [`hide`](#hide) | Does not draw it and what is inside of it for now. |
+| [`show`](#show) | Draws it again, with everything inside of it. |
+| [`is_hidden`](#is_hidden) | Whether it is hidden. |
+| [`set`](#set) | Changes anything that the inspector shows, while the game runs. |
+| [`setting`](#setting) | What a setting is now, as in `me.setting::<f32>("light", "strength")`. |
+| [`turn_off`](#turn_off) | Takes a part away until it is [turned on](me.md#turn_on) again, once the script has done what it does now. |
+| [`turn_on`](#turn_on) | Gives back a part that was turned off, as it was set. |
+| [`open_scene`](#open_scene) | Shows another scene of the project, such as `"scenes/cave.ascene"`, once all scripts have run. |
+| [`restart_scene`](#restart_scene) | Begins the scene from its start. |
+| [`quit`](#quit) | Ends the game. |
 | [`target`](#target) | The object that was chosen in the editor for a field. |
 | [`spawn`](#spawn) | Puts another one of an object of the scene into the world, with everything inside of it, at a place. |
+| [`spawn_target`](#spawn_target) | The same with an object that was chosen in the editor for a field. |
 | [`destroy`](#destroy) | Takes the object out of the world, with everything inside of it, once the script has done what it does now. |
 | [`get`](#get) | A component of the object. |
 | [`get_mut`](#get_mut) | A component of the object, to change it. |
@@ -57,6 +96,102 @@ Places are in metres from the middle of the world. Very far away, use
 | [`script`](#script) | Another script on the object. |
 | [`resource`](#resource) | Something that there is only one of in the world, such as a list of scores. |
 | [`world`](#world) | The whole world, for everything that is not here. |
+| [`listen`](#listen) | Hears everything of a type that is said to the object, from now on. |
+| [`send`](#send) | Says something to all scripts of an object that [listen](me.md#listen) to it. |
+| [`send_all`](#send_all) | Says something to everybody who listens to it, such as that the game is won. |
+| [`after`](#after) | Does something once, after some seconds, in a tick. |
+| [`every`](#every) | Does something again and again, the first time after `seconds`. |
+| [`over`](#over) | Does something in every frame for some seconds, such as fading or opening. |
+| [`cancel`](#cancel) | Lets something not happen, or stops it. |
+| [`is_waiting`](#is_waiting) | Whether something will still happen. |
+
+### set_seed
+
+```rust
+fn set_seed(&mut self, seed: u64)
+```
+
+Lets chance go the same way every time, such as for the same level again.
+
+**Parameters**
+
+- `seed`: `u64`
+
+### random
+
+```rust
+fn random(&mut self) -> f32
+```
+
+Any number from 0 up to, but not, 1.
+
+**Returns** `f32`
+
+### random_in
+
+```rust
+fn random_in(&mut self, range: RangeInclusive<f32>) -> f32
+```
+
+Any number in a range, as in `me.random_in(0.5..=2.0)`.
+
+**Parameters**
+
+- `range`: `RangeInclusive<f32>`
+
+**Returns** `f32`
+
+### random_whole
+
+```rust
+fn random_whole(&mut self, range: RangeInclusive<i32>) -> i32
+```
+
+Any whole number in a range, with both ends: `me.random_whole(1..=6)` is a dice.
+
+**Parameters**
+
+- `range`: `RangeInclusive<i32>`
+
+**Returns** `i32`
+
+### chance
+
+```rust
+fn chance(&mut self, part: f32) -> bool
+```
+
+Whether something happens that does so in this part of all cases, from 0 to 1.
+
+**Parameters**
+
+- `part`: `f32`
+
+**Returns** `bool`
+
+### pick
+
+```rust
+fn pick<'a, T>(&mut self, all: &'a [T]) -> Option<&'a T>
+```
+
+Any of several things. Nothing if there are none.
+
+**Parameters**
+
+- `all`: `&'a [T]`
+
+**Returns** `Option<&'a T>`
+
+### random_way
+
+```rust
+fn random_way(&mut self) -> Vec3
+```
+
+Any direction, with a length of 1.
+
+**Returns** `Vec3`
 
 ### entity
 
@@ -122,6 +257,41 @@ fn time(&self) -> f64
 Seconds that the game has run.
 
 **Returns** `f64`
+
+### real_delta
+
+```rust
+fn real_delta(&self) -> f32
+```
+
+Seconds since the last frame as a clock shows them, also while the game is paused. For
+menus.
+
+**Returns** `f32`
+
+### game_speed
+
+```rust
+fn game_speed(&self) -> f32
+```
+
+How fast the time of the game goes. 1 is as usual.
+
+**Returns** `f32`
+
+### set_game_speed
+
+```rust
+fn set_game_speed(&mut self, speed: f32)
+```
+
+Lets the whole game go slower or faster, up to 10. With 0 it is paused: there are no
+ticks, and only [`update`](script.md#update) and [`late_update`](script.md#late_update) go
+on.
+
+**Parameters**
+
+- `speed`: `f32`
 
 ### place
 
@@ -249,6 +419,48 @@ Turns its front to a place, with its head up.
 
 - `target`: `Vec3`
 
+### move_towards
+
+```rust
+fn move_towards(&mut self, place: Vec3, step: f32) -> bool
+```
+
+Moves it towards a place by at most `step` metres. Says whether it is there.
+
+**Parameters**
+
+- `place`: `Vec3`
+- `step`: `f32`
+
+**Returns** `bool`
+
+### turn_towards
+
+```rust
+fn turn_towards(&mut self, place: Vec3, degrees: f32)
+```
+
+Turns its front towards a place by at most so many degrees, with its head up.
+
+**Parameters**
+
+- `place`: `Vec3`
+- `degrees`: `f32`
+
+### distance_to
+
+```rust
+fn distance_to(&self, other: Entity) -> f32
+```
+
+How far another object is away.
+
+**Parameters**
+
+- `other`: `Entity`
+
+**Returns** `f32`
+
 ### forward
 
 ```rust
@@ -330,6 +542,110 @@ Whether a key was pressed in this frame.
 
 **Returns** `bool`
 
+### key_released
+
+```rust
+fn key_released(&self, key: KeyCode) -> bool
+```
+
+Whether a key was let go in this frame.
+
+**Parameters**
+
+- `key`: `KeyCode`
+
+**Returns** `bool`
+
+### axis
+
+```rust
+fn axis(&self, less: KeyCode, more: KeyCode) -> f32
+```
+
+-1 while the first key is held, 1 while the second is, and 0 for none or both.
+
+**Parameters**
+
+- `less`: `KeyCode`
+- `more`: `KeyCode`
+
+**Returns** `f32`
+
+### steer
+
+```rust
+fn steer(&self) -> Vec3
+```
+
+Where the player wants to go: W, A, S and D, the arrow keys, or the left stick of a
+gamepad. x is to the right and -z ahead, and it is never longer than 1.
+
+**Returns** `Vec3`
+
+### from_camera
+
+```rust
+fn from_camera(&mut self, way: Vec3) -> Vec3
+```
+
+A way as the player sees it, as one on level ground: with [`steer`](me.md#steer), up on
+the screen is away from the camera.
+
+**Parameters**
+
+- `way`: `Vec3`
+
+**Returns** `Vec3`
+
+### camera
+
+```rust
+fn camera(&mut self) -> Option<Entity>
+```
+
+The object with the camera through which the player sees.
+
+**Returns** `Option<Entity>`
+
+### pointer_ray
+
+```rust
+fn pointer_ray(&mut self) -> Option<(Position, Vec3)>
+```
+
+From the camera through the pointer: where it begins, and its direction. Nothing if the
+pointer is not over the picture.
+
+**Returns** [`Option<(Position, Vec3)>`](../ae-world/position.md)
+
+### button_pressed
+
+```rust
+fn button_pressed(&self, button: MouseButton) -> bool
+```
+
+Whether a mouse button was pressed in this frame.
+
+**Parameters**
+
+- `button`: `MouseButton`
+
+**Returns** `bool`
+
+### button_released
+
+```rust
+fn button_released(&self, button: MouseButton) -> bool
+```
+
+Whether a mouse button was let go in this frame.
+
+**Parameters**
+
+- `button`: `MouseButton`
+
+**Returns** `bool`
+
 ### button
 
 ```rust
@@ -359,6 +675,212 @@ The first object with a name. It looks at all of them, so do it in
 
 **Returns** `Option<Entity>`
 
+### find_all
+
+```rust
+fn find_all(&mut self, name: &str) -> Vec<Entity>
+```
+
+All objects with a name.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `Vec<Entity>`
+
+### all
+
+```rust
+fn all<S: Script>(&mut self) -> Vec<Entity>
+```
+
+All objects with a kind of script, as in `me.all::<Monster>()`.
+
+**Returns** `Vec<Entity>`
+
+### nearest
+
+```rust
+fn nearest<S: Script>(&mut self, reach: f32) -> Option<Entity>
+```
+
+The nearest other object with a kind of script, up to a distance. It looks at all of
+them, so with thousands, do it from [`every`](me.md#every) and not in each tick.
+
+**Parameters**
+
+- `reach`: `f32`
+
+**Returns** `Option<Entity>`
+
+### parent
+
+```rust
+fn parent(&self) -> Option<Entity>
+```
+
+What it is directly inside of.
+
+**Returns** `Option<Entity>`
+
+### children
+
+```rust
+fn children(&self) -> Vec<Entity>
+```
+
+What is directly inside of it.
+
+**Returns** `Vec<Entity>`
+
+### child
+
+```rust
+fn child(&self, name: &str) -> Option<Entity>
+```
+
+Something with a name inside of it, however deep.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `Option<Entity>`
+
+### set_parent
+
+```rust
+fn set_parent(&mut self, parent: Option<Entity>) -> bool
+```
+
+Puts it into another object, or takes it out with `None`. It stays where it is, and from
+then on moves along, like something that is picked up. False if it would be inside of
+itself. What is moved by physics does not follow.
+
+**Parameters**
+
+- `parent`: `Option<Entity>`
+
+**Returns** `bool`
+
+### hide
+
+```rust
+fn hide(&mut self)
+```
+
+Does not draw it and what is inside of it for now. Everything else goes on: it can still
+be touched, and its scripts run.
+
+### show
+
+```rust
+fn show(&mut self)
+```
+
+Draws it again, with everything inside of it.
+
+### is_hidden
+
+```rust
+fn is_hidden(&self) -> bool
+```
+
+Whether it is hidden.
+
+**Returns** `bool`
+
+### set
+
+```rust
+fn set(&mut self, part: &str, key: &str, value: impl Into<Value>) -> bool
+```
+
+Changes anything that the inspector shows, while the game runs. Parts and settings have
+the keys that are listed in the manual: `me.set("light", "strength", 5.0)`, or
+`me.set("shape", "color", Hue::hex(0xFF0000))`. The scene stays as it is.
+
+False if it has no such part or setting. The own fields of a script are changed directly.
+
+**Parameters**
+
+- `part`: `&str`
+- `key`: `&str`
+- `value`: [`impl Into<Value>`](../ae-scene/value.md)
+
+**Returns** `bool`
+
+### setting
+
+```rust
+fn setting<F: Field>(&self, part: &str, key: &str) -> Option<F>
+```
+
+What a setting is now, as in `me.setting::<f32>("light", "strength")`.
+
+**Parameters**
+
+- `part`: `&str`
+- `key`: `&str`
+
+**Returns** `Option<F>`
+
+### turn_off
+
+```rust
+fn turn_off(&mut self, part: &str)
+```
+
+Takes a part away until it is [turned on](me.md#turn_on) again, once the script has done
+what it does now. A script has the name of its type: `me.turn_off("Chaser")`.
+
+**Parameters**
+
+- `part`: `&str`
+
+### turn_on
+
+```rust
+fn turn_on(&mut self, part: &str)
+```
+
+Gives back a part that was turned off, as it was set. A script begins anew.
+
+**Parameters**
+
+- `part`: `&str`
+
+### open_scene
+
+```rust
+fn open_scene(&mut self, path: &str)
+```
+
+Shows another scene of the project, such as `"scenes/cave.ascene"`, once all scripts have
+run. Everything of this one goes, and the game has its usual speed. Resources stay, so
+keep there what the next scene needs.
+
+**Parameters**
+
+- `path`: `&str`
+
+### restart_scene
+
+```rust
+fn restart_scene(&mut self)
+```
+
+Begins the scene from its start.
+
+### quit
+
+```rust
+fn quit(&mut self)
+```
+
+Ends the game. In the editor, it stops.
+
 ### target
 
 ```rust
@@ -386,6 +908,21 @@ it, at a place. The object can be turned off in the scene, so that it is only a 
 **Parameters**
 
 - `name`: `&str`
+- `position`: `Vec3`
+
+**Returns** `Option<Entity>`
+
+### spawn_target
+
+```rust
+fn spawn_target(&mut self, target: Target, position: Vec3) -> Option<Entity>
+```
+
+The same with an object that was chosen in the editor for a field.
+
+**Parameters**
+
+- `target`: [`Target`](target.md)
 - `position`: `Vec3`
 
 **Returns** `Option<Entity>`
@@ -460,3 +997,195 @@ fn world(&mut self) -> &mut World
 The whole world, for everything that is not here.
 
 **Returns** `&mut World`
+
+### listen
+
+```rust
+fn listen<S: Script, M: Send + Sync + 'static>(
+    &mut self,
+    hear: impl Fn(&mut S, &mut Me<'_>, &M) + Send + Sync + 'static,
+)
+```
+
+Hears everything of a type that is said to the object, from now on. Do it in
+[`start`](script.md#start). Any type of your own can be a message.
+
+```rust
+use ae_script::{Me, Script, script};
+
+/// Something hurts.
+pub struct Damage(pub f32);
+
+script! {
+    /// Can be hurt.
+    pub struct Health {
+        /// How much it stands.
+        #[range(1.0..=1000.0)]
+        life: f32 = 100.0,
+    }
+}
+
+impl Health {
+    fn hurt(&mut self, me: &mut Me, damage: &Damage) {
+        self.life -= damage.0;
+        if self.life <= 0.0 {
+            me.destroy();
+        }
+    }
+}
+
+impl Script for Health {
+    fn start(&mut self, me: &mut Me) {
+        me.listen(Self::hurt);
+    }
+}
+```
+
+Another script says `me.send(enemy, Damage(10.0))`, and need not know who listens.
+
+**Parameters**
+
+- `hear`: [`impl Fn(&mut S, &mut Me<'_>, &M) + Send + Sync + 'static`](me.md)
+
+### send
+
+```rust
+fn send<M: Send + Sync + 'static>(&mut self, to: Entity, message: M)
+```
+
+Says something to all scripts of an object that [listen](me.md#listen) to it. They hear
+it in the same step, once all scripts have run.
+
+**Parameters**
+
+- `to`: `Entity`
+- `message`: `M`
+
+### send_all
+
+```rust
+fn send_all<M: Send + Sync + 'static>(&mut self, message: M)
+```
+
+Says something to everybody who listens to it, such as that the game is won.
+
+**Parameters**
+
+- `message`: `M`
+
+### after
+
+```rust
+fn after<S: Script>(
+    &mut self,
+    seconds: f32,
+    act: impl FnOnce(&mut S, &mut Me<'_>) + Send + Sync + 'static,
+) -> Timer
+```
+
+Does something once, after some seconds, in a tick. It does not happen if the object or
+the script is gone by then.
+
+```rust
+use ae_script::{Me, Script, script};
+
+script! {
+    /// Falls apart.
+    pub struct Bomb {
+        /// Until it does.
+        #[unit("s")]
+        delay: f32 = 3.0,
+    }
+}
+
+impl Bomb {
+    fn explode(&mut self, me: &mut Me) {
+        me.destroy();
+    }
+}
+
+impl Script for Bomb {
+    fn start(&mut self, me: &mut Me) {
+        me.after(self.delay, Self::explode);
+        me.after(1.0, |bomb: &mut Self, _| bomb.delay = 0.0);
+    }
+}
+```
+
+**Parameters**
+
+- `seconds`: `f32`
+- `act`: [`impl FnOnce(&mut S, &mut Me<'_>) + Send + Sync + 'static`](me.md)
+
+**Returns** [`Timer`](timer.md)
+
+### every
+
+```rust
+fn every<S: Script>(
+    &mut self,
+    seconds: f32,
+    act: impl FnMut(&mut S, &mut Me<'_>) + Send + Sync + 'static,
+) -> Timer
+```
+
+Does something again and again, the first time after `seconds`. At most once in a tick.
+
+**Parameters**
+
+- `seconds`: `f32`
+- `act`: [`impl FnMut(&mut S, &mut Me<'_>) + Send + Sync + 'static`](me.md)
+
+**Returns** [`Timer`](timer.md)
+
+### over
+
+```rust
+fn over<S: Script>(
+    &mut self,
+    seconds: f32,
+    act: impl FnMut(&mut S, &mut Me<'_>, f32) + Send + Sync + 'static,
+) -> Timer
+```
+
+Does something in every frame for some seconds, such as fading or opening. It is told how
+much of the time has passed, from 0 to 1, and the last time it is exactly 1.
+
+```rust
+me.over(0.5, |door: &mut Self, me, part| {
+    me.set_position(door.closed.lerp(door.open, ease(part)));
+});
+```
+
+**Parameters**
+
+- `seconds`: `f32`
+- `act`: [`impl FnMut(&mut S, &mut Me<'_>, f32) + Send + Sync + 'static`](me.md)
+
+**Returns** [`Timer`](timer.md)
+
+### cancel
+
+```rust
+fn cancel(&mut self, timer: Timer)
+```
+
+Lets something not happen, or stops it.
+
+**Parameters**
+
+- `timer`: [`Timer`](timer.md)
+
+### is_waiting
+
+```rust
+fn is_waiting(&self, timer: Timer) -> bool
+```
+
+Whether something will still happen.
+
+**Parameters**
+
+- `timer`: [`Timer`](timer.md)
+
+**Returns** `bool`

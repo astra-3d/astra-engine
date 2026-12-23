@@ -648,6 +648,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Required | Documentation in Markdown, with a page for every type. A site made with Nuxt comes later | The user asked for it. It is made from the comments in the code by `ae docs`, so nobody writes names and parameters twice. `serde_json` in `ae-cli` reads what rustdoc writes |
 | 2026-12-24 | Proposed | Settings in scenes can point to other objects by their number, as `Value::Object` | A joint needs it, and scripts have it as `Target`. Copies point to each other, and what is removed is forgotten |
 | 2026-12-24 | Proposed | Land is solid only around bodies, as an optional feature of the terrain gem | Servers have it without drawing. Finding the land below 10,000 bodies takes 0.35 ms |
+| 2026-12-24 | Proposed | Scripts have timers and messages in place of coroutines and direct calls | No async runtime and no unsafe code, and thousands that wait cost nothing |
 
 ## Open items
 

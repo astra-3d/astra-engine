@@ -45,6 +45,8 @@ pub struct FrameTime {
     /// Time since the previous frame. A window evens it out, and over many frames it is real
     /// time.
     pub delta: Duration,
+    /// The same without [`GameSpeed`], for menus that move while the game is paused.
+    pub real: Duration,
     /// How far real time is between the last tick and the next, from 0 up to 1.
     pub fraction: f32,
 }
@@ -65,6 +67,30 @@ pub struct TickTime {
 /// the simulation does not change.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct TickPace(pub f32);
+
+/// How fast the time of the game goes: 1 is as usual, 0.5 is slow motion, and at 0 there are no
+/// ticks at all. It stays between 0 and 10. The length of a tick does not change, only how many
+/// there are.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct GameSpeed(pub f32);
+
+impl Default for GameSpeed {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+impl GameSpeed {
+    /// How much time passes in the game in a real time.
+    pub fn scale(self, real: Duration) -> Duration {
+        // The usual case stays exact.
+        if self.0 == 1.0 {
+            return real;
+        }
+        let speed = if self.0.is_nan() { 1.0 } else { self.0 };
+        real.mul_f32(speed.clamp(0.0, 10.0))
+    }
+}
 
 impl Default for TickPace {
     fn default() -> Self {
@@ -128,6 +154,7 @@ impl App {
         world.init_resource::<ExitRequest>();
         world.init_resource::<TickStats>();
         world.init_resource::<TickPace>();
+        world.init_resource::<GameSpeed>();
         world.init_resource::<TickAge>();
         world.init_resource::<FrameTime>();
         let rate = TickRate::default();
@@ -352,9 +379,11 @@ impl App {
         if let Some(exit) = self.advance(elapsed) {
             return Some(exit);
         }
+        let speed = *self.world.resource::<GameSpeed>();
         let mut time = self.world.resource_mut::<FrameTime>();
         time.frame += 1;
-        time.delta = elapsed;
+        time.delta = speed.scale(elapsed);
+        time.real = elapsed;
         time.fraction = self.clock.fraction();
         self.apply_patches();
         self.world.run_schedule(Update);
@@ -370,6 +399,7 @@ impl App {
     /// If the application has not started, which `run_ticks(0)` does.
     pub fn advance(&mut self, elapsed: Duration) -> Option<AppExit> {
         assert!(self.started, "the application has not started");
+        let elapsed = self.world.resource::<GameSpeed>().scale(elapsed);
         let pace = self.world.resource::<TickPace>().0;
         // The usual case stays exact.
         let elapsed = if pace == 1.0 {

@@ -1,0 +1,115 @@
+//! How long a tick and a frame take with thousands of scripts.
+//!
+//! ```sh
+//! cargo bench -p ae-script --bench many
+//! ```
+
+use std::path::Path;
+use std::time::Instant;
+
+use ae_app::{App, Update};
+use ae_render::SceneGem;
+use ae_scene::{Part, Place, SceneFile, SceneFileGem, show};
+use ae_script::{AddScript, Me, Script, script};
+use ae_world::glam::Vec3;
+
+struct Nudge(f32);
+
+script! {
+    /// Has nothing to do.
+    struct Idle {}
+}
+impl Script for Idle {}
+
+script! {
+    /// Walks in circles.
+    struct Moves {
+        speed: f32 = 90.0,
+    }
+}
+impl Script for Moves {
+    fn fixed_update(&mut self, me: &mut Me) {
+        me.turn(Vec3::Y * self.speed * me.delta());
+        me.walk_ahead(Vec3::NEG_Z * me.delta());
+    }
+}
+
+script! {
+    /// Waits for a time that is far away.
+    struct Waits {}
+}
+impl Script for Waits {
+    fn start(&mut self, me: &mut Me) {
+        me.after(1e6, |_: &mut Self, me| me.destroy());
+    }
+}
+
+script! {
+    /// Does a little ten times in a second.
+    struct Rings {
+        sum: f32,
+    }
+}
+impl Script for Rings {
+    fn start(&mut self, me: &mut Me) {
+        let first = me.random();
+        me.after(first * 0.1, |_: &mut Self, me| {
+            me.every(0.1, |own: &mut Self, _| own.sum += 1.0);
+        });
+    }
+}
+
+script! {
+    /// Hears something in each tick.
+    struct Hears {
+        sum: f32,
+    }
+}
+impl Script for Hears {
+    fn start(&mut self, me: &mut Me) {
+        me.listen(|own: &mut Self, _, nudge: &Nudge| own.sum += nudge.0);
+    }
+    fn fixed_update(&mut self, me: &mut Me) {
+        let own = me.entity();
+        me.send(own, Nudge(1.0));
+    }
+}
+
+fn main() {
+    for kind in ["Idle", "Waits", "Rings", "Moves", "Hears"] {
+        for count in [1_000_u16, 5_000, 10_000] {
+            let mut app = App::new();
+            app.add_gem(SceneFileGem::default()).add_gem(SceneGem);
+            app.add_script::<Idle>()
+                .add_script::<Moves>()
+                .add_script::<Waits>()
+                .add_script::<Rings>()
+                .add_script::<Hears>();
+            app.run_ticks(0).unwrap();
+            let mut file = SceneFile::default();
+            for i in 0..count {
+                let id = file.add("One", None, vec![Part::new(kind)]);
+                let place = Place::at([f32::from(i % 100) * 2.0, 0.0, f32::from(i / 100) * 2.0]);
+                file.get_mut(id).unwrap().place = place;
+            }
+            show(app.world_mut(), &file, Path::new(""));
+            app.run_ticks(20).unwrap();
+            let median = |app: &mut App, step: fn(&mut App)| {
+                let mut times: Vec<f64> = (0..200)
+                    .map(|_| {
+                        let start = Instant::now();
+                        step(app);
+                        start.elapsed().as_secs_f64() * 1e3
+                    })
+                    .collect();
+                times.sort_by(f64::total_cmp);
+                times[100]
+            };
+            let tick = median(&mut app, |app| {
+                app.run_ticks(1).unwrap();
+            });
+            let frame = median(&mut app, |app| app.world_mut().run_schedule(Update));
+            println!("{count:>6} {kind:<5} tick {tick:.3} ms, frame {frame:.3} ms");
+        }
+    }
+}

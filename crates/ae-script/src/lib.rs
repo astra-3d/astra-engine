@@ -51,19 +51,25 @@
 //! # Limits
 //!
 //! [`Script::on_destroy`] is not called when the whole program ends. Scripts run in clients
-//! only, as scenes do.
+//! only, as scenes do. A kind of script without an `update` is not asked in every frame, so one
+//! that gets its first by hot patching has to be started again.
 
+mod choice;
+mod dice;
 mod field;
 mod me;
+mod message;
 mod run;
 #[cfg(test)]
 mod tests;
+mod timer;
 mod touch;
 
 use ae_ecs::prelude::Entity;
-pub use field::{Field, Fields, Hue, Target};
+pub use field::{Field, Fields, Hue, ScenePath, Target};
 pub use me::Me;
-pub use run::{AddScript, Reactions, Scripts, end};
+pub use run::{AddScript, Late, Reactions, Scripts, end};
+pub use timer::{Timer, ease};
 pub use touch::{Collision, Meeting, Meetings};
 
 /// What an object does. All times are optional.
@@ -76,11 +82,21 @@ pub trait Script: Fields {
     fn start(&mut self, me: &mut Me<'_>) {}
 
     /// Every frame. For what is seen, and for keys that were just pressed.
-    fn update(&mut self, me: &mut Me<'_>) {}
+    fn update(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// Every frame, after everything has moved and children have followed their parents. For
+    /// cameras and whatever else looks at others.
+    fn late_update(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
 
     /// Every tick, which always takes the same time. For rules and movement that must not
     /// depend on how fast the computer is.
-    fn fixed_update(&mut self, me: &mut Me<'_>) {}
+    fn fixed_update(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
 
     /// When the object, or a part of its body, begins to touch something solid. Once for each
     /// two colliders. This and the three below need a gem that notices it, such as physics.
@@ -136,6 +152,7 @@ macro_rules! script {
             const ABOUT: &'static [&'static str] = &[$($about),*];
             const SOURCE: &'static str = ::core::file!();
 
+            #[allow(unused_variables)]
             fn list(list: &mut $crate::__List) {
                 $( $crate::__field!(
                     @list list, $field, $type, [$($doc),*], [$($range)?], [$($unit)?]
@@ -143,6 +160,7 @@ macro_rules! script {
                 ); )*
             }
 
+            #[allow(unused_variables)]
             fn read(&mut self, from: &$crate::__Settings<'_>) {
                 $( $crate::__field!(@read self, from, $field, $type $(, $value)?); )*
             }
@@ -180,6 +198,8 @@ macro_rules! __field {
 }
 
 #[doc(hidden)]
-pub use ae_scene::Settings as __Settings;
+pub use ae_scene::{Holds as __Holds, Settings as __Settings};
+#[doc(hidden)]
+pub use choice::{chosen as __chosen, holds as __holds, is_choice as __is_choice};
 #[doc(hidden)]
 pub use field::List as __List;

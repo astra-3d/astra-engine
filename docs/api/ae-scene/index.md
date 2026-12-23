@@ -46,6 +46,7 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 | [`Child`](child.md) | Moves along with another entity. |
 | [`Follow`](follow.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which children move to where their parents have gone. |
 | [`FromScene`](fromscene.md) | The object of the scene file that an entity is. |
+| [`Inside`](inside.md) | What is directly inside of an entity, kept in step with every [`Child`](child.md). |
 | [`Loose`](loose.md) | On a child that goes its own way and does not follow its parent, such as a crate that falls out of a cart. |
 | [`Meshes`](meshes.md) | The meshes that the shapes of a scene use. |
 | [`Object`](object.md) | A thing in a scene. |
@@ -76,6 +77,20 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 | [`AddPart`](addpart.md) | Adds kinds of parts to an application. |
 
 ## Functions
+
+### add_part
+
+```rust
+fn add_part(world: &mut World, entity: Entity, part: Part)
+```
+
+Gives an entity a part, or changes the one that it has.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `entity`: `Entity`
+- `part`: [`Part`](part.md)
 
 ### despawn
 
@@ -122,6 +137,73 @@ A colour as people and files write it, to the linear light that the renderer tak
 
 **Returns** `[f32; 3]`
 
+### open
+
+```rust
+fn open(world: &mut World, file: &SceneFile)
+```
+
+Takes everything of the scene that is shown out of the world, also copies that a game has
+made, and shows another one, or the same one from its beginning. Entities that do not come
+from a scene stay.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `file`: [`&SceneFile`](scenefile.md)
+
+### part
+
+```rust
+fn part<'w>(world: &'w World, entity: Entity, kind: &str) -> Option<&'w Part>
+```
+
+What a part of an entity is set to now. Nothing if it has no such part.
+
+**Parameters**
+
+- `world`: `&'w World`
+- `entity`: `Entity`
+- `kind`: `&str`
+
+**Returns** [`Option<&'w Part>`](part.md)
+
+### put_in
+
+```rust
+fn put_in(world: &mut World, entity: Entity, parent: Option<Entity>) -> bool
+```
+
+Puts an entity into another one, or into none. It stays where it is in the world, and from
+then on moves along. False if that is not possible, as nothing can be inside of itself.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `entity`: `Entity`
+- `parent`: `Option<Entity>`
+
+**Returns** `bool`
+
+### set
+
+```rust
+fn set(world: &mut World, entity: Entity, kind: &str, key: &str, value: Value) -> bool
+```
+
+Changes a setting of a part while a game runs, as if it had been set in the editor. The
+scene itself stays as it is. False if the entity has no such part or setting.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `entity`: `Entity`
+- `kind`: `&str`
+- `key`: `&str`
+- `value`: [`Value`](value.md)
+
+**Returns** `bool`
+
 ### show
 
 ```rust
@@ -160,6 +242,37 @@ Gives nothing if the scene that is [shown](index.md#show) has no such object.
 - `at`: [`Option<(Sector, Transform)>`](../ae-world/sector.md)
 
 **Returns** `Option<Entity>`
+
+### take_part
+
+```rust
+fn take_part(world: &mut World, entity: Entity, kind: &str) -> Option<Part>
+```
+
+Takes a part away from an entity, and gives back what it was set to.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `entity`: `Entity`
+- `kind`: `&str`
+
+**Returns** [`Option<Part>`](part.md)
+
+### with_inside
+
+```rust
+fn with_inside(world: &World, entity: Entity) -> Vec<Entity>
+```
+
+An entity with everything inside of it, parents first.
+
+**Parameters**
+
+- `world`: `&World`
+- `entity`: `Entity`
+
+**Returns** `Vec<Entity>`
 
 ## Constants
 

@@ -148,7 +148,11 @@ pub fn game(document: Document) -> Element {
         }
         let heard = document.stage(|s| {
             let mut heard = false;
-            s.input(|input| heard = feed(input, event, r, scale, before));
+            s.input(|input| {
+                let size = [r.width(), r.height()].map(|side| (side * scale).round() as u32);
+                input.set_view_size(size);
+                heard = feed(input, event, r, scale, before);
+            });
             heard
         });
         if heard {

@@ -12,7 +12,7 @@ use ae_scene::{Holds, Part, PartKinds, Place, SceneFile, SceneFileGem, Shown, Va
 use ae_world::Transform;
 use ae_world::glam::Vec3;
 
-use crate::{AddScript, Hue, Me, Script, script};
+use crate::{AddScript, Hue, Me, Script, Target, Timer, choices, script};
 
 /// What scripts have said, with a name for each test, as tests run at the same time.
 static SAID: Mutex<Vec<(String, &str)>> = Mutex::new(Vec::new());
@@ -216,4 +216,285 @@ fn places_and_turns_are_as_one_expects() {
     me.set_position(Vec3::splat(f32::NAN));
     me.look_at(me.position());
     assert!(me.position().is_finite() && me.rotation().is_finite());
+}
+
+/// Something hurts.
+struct Damage(i32);
+/// Everybody goes home.
+struct Over;
+
+choices! {
+    enum Mood {
+        Asleep,
+        /// Walks about.
+        OnPatrol,
+        Angry,
+    }
+}
+
+script! {
+    struct Guard {
+        mood: Mood = Mood::OnPatrol,
+        friend: Target = Target::NONE,
+        life: i32,
+        rings: Vec<u64>,
+        parts: Vec<f32>,
+        clock: Timer,
+        late: Option<Vec3>,
+    }
+}
+impl Guard {
+    fn hurt(&mut self, me: &mut Me, damage: &Damage) {
+        self.life -= damage.0;
+        // An answer goes the other way, and does not end.
+        if let Some(friend) = me.target(self.friend) {
+            me.send(friend, Damage(1));
+        }
+    }
+    fn ring(&mut self, me: &mut Me) {
+        self.rings.push(tick(me));
+        if self.rings.len() == 4 {
+            me.cancel(self.clock);
+        }
+    }
+}
+fn tick(me: &Me) -> u64 {
+    me.resource::<ae_app::TickTime>().unwrap().tick
+}
+impl Script for Guard {
+    fn start(&mut self, me: &mut Me) {
+        me.listen(Self::hurt);
+        me.listen(|guard: &mut Self, _, _: &Over| guard.mood = Mood::Asleep);
+    }
+    fn late_update(&mut self, me: &mut Me) {
+        self.late = me.parent().map(|p| me.other(p).position());
+    }
+}
+
+/// Two guards, the second inside of the first, that are each other's friends.
+fn guards(app: &mut App) -> [Entity; 2] {
+    let mut file = SceneFile::default();
+    let a = file.add("A", None, vec![]);
+    let b = file.add("B", Some(a), vec![]);
+    for (own, other) in [(a, b), (b, a)] {
+        let part = Part::new("Guard").with("friend", Value::Object { object: other });
+        file.get_mut(own).unwrap().parts = vec![part];
+    }
+    seen(app, &file);
+    app.run_ticks(1).unwrap();
+    [a, b].map(|id| app.world().resource::<Shown>().entity(id).unwrap())
+}
+fn guard<R>(app: &mut App, entity: Entity, look: impl FnOnce(&mut Guard) -> R) -> R {
+    look(
+        Me::new(app.world_mut(), entity, false)
+            .script::<Guard>()
+            .unwrap(),
+    )
+}
+fn me(app: &mut App, entity: Entity) -> Me<'_> {
+    Me::new(app.world_mut(), entity, false)
+}
+
+#[test]
+fn timers_ring_on_time_and_only_for_those_who_set_them() {
+    let mut app = app();
+    app.add_script::<Guard>();
+    let [a, b] = guards(&mut app);
+    let second = (1.0
+        / app
+            .world()
+            .resource::<ae_app::TickTime>()
+            .delta
+            .as_secs_f64())
+    .round();
+    let start = tick(&me(&mut app, a));
+    let clock = me(&mut app, a).every(0.5, Guard::ring);
+    guard(&mut app, a, |g| g.clock = clock);
+    me(&mut app, a).after(1.0, |g: &mut Guard, me| g.life = tick(me) as i32);
+    let never = me(&mut app, a).after(1.0, |_: &mut Guard, _| panic!("it was cancelled"));
+    me(&mut app, a).cancel(never);
+    me(&mut app, b).after(1.0, |_: &mut Guard, _| panic!("it is gone"));
+    // Without such a script there is nothing to wait for.
+    let none = me(&mut app, a).after(1.0, |_: &mut Speaks, _| {});
+    assert_eq!(none, Timer::default());
+    assert!(me(&mut app, a).is_waiting(clock) && !me(&mut app, a).is_waiting(never));
+    me(&mut app, b).turn_off("Guard");
+    me(&mut app, b).turn_on("Guard");
+    app.run_ticks(5 * second as u64).unwrap();
+    let after = |seconds: f64| start + (seconds * second).round() as u64;
+    let expected = [0.5, 1.0, 1.5, 2.0].map(after);
+    let (rings, life) = guard(&mut app, a, |g| (g.rings.clone(), g.life));
+    assert_eq!(rings, expected);
+    assert_eq!(life as u64, after(1.0));
+    assert!(!me(&mut app, a).is_waiting(clock));
+}
+
+#[test]
+fn a_course_ends_at_exactly_one() {
+    let mut app = app();
+    app.add_script::<Guard>();
+    let [a, _] = guards(&mut app);
+    me(&mut app, a).over(0.5, |g: &mut Guard, _, part| g.parts.push(part));
+    for _ in 0..60 {
+        app.run_ticks(1).unwrap();
+        frame(&mut app);
+    }
+    let parts = guard(&mut app, a, |g| g.parts.clone());
+    assert!(parts.is_sorted() && parts.len() > 2, "{parts:?}");
+    assert_eq!(parts.iter().filter(|p| **p == 1.0).count(), 1);
+}
+
+#[test]
+fn messages_reach_those_who_listen() {
+    let mut app = app();
+    app.add_script::<Guard>();
+    let [a, b] = guards(&mut app);
+    me(&mut app, a).send(b, Damage(10));
+    me(&mut app, a).send(b, "nobody listens to texts");
+    app.run_ticks(1).unwrap();
+    assert_eq!(guard(&mut app, b, |g| g.life), -10);
+    app.run_ticks(3).unwrap();
+    assert!(guard(&mut app, a, |g| g.life) < 0, "it was answered");
+    assert_eq!(guard(&mut app, a, |g| g.mood), Mood::OnPatrol);
+    me(&mut app, a).send_all(Over);
+    app.run_ticks(1).unwrap();
+    for entity in [a, b] {
+        assert_eq!(guard(&mut app, entity, |g| g.mood), Mood::Asleep);
+    }
+    // A script that is off hears nothing, and begins anew when it is on again.
+    me(&mut app, b).turn_off("Guard");
+    me(&mut app, b).send(b, Damage(1));
+    app.run_ticks(1).unwrap();
+    assert!(me(&mut app, b).script::<Guard>().is_none());
+    me(&mut app, b).turn_on("Guard");
+    app.run_ticks(2).unwrap();
+    assert_eq!(guard(&mut app, b, |g| g.mood), Mood::OnPatrol);
+}
+
+#[test]
+fn a_script_finds_its_family_and_others() {
+    let mut app = app();
+    app.add_script::<Guard>();
+    let [a, b] = guards(&mut app);
+    me(&mut app, a).set_position(Vec3::new(0.0, 0.0, 3.0));
+    frame(&mut app);
+    assert_eq!(
+        guard(&mut app, b, |g| g.late),
+        Some(Vec3::new(0.0, 0.0, 3.0))
+    );
+    let mut me = me(&mut app, a);
+    assert_eq!((me.children(), me.child("B")), (vec![b], Some(b)));
+    assert_eq!(me.nearest::<Guard>(10.0), Some(b));
+    assert_eq!(me.all::<Guard>().len(), 2);
+    assert!(!me.set_parent(Some(b)));
+    assert!(me.other(b).set_parent(None) && me.children().is_empty());
+    assert!(!me.move_towards(Vec3::ZERO, 1.0));
+    assert!((me.distance_to(b) - 1.0).abs() < 1e-5);
+    assert!(me.move_towards(Vec3::ZERO, 5.0));
+    me.turn_towards(Vec3::X * 9.0, 30.0);
+    let turned = me.forward().angle_between(Vec3::NEG_Z).to_degrees();
+    assert!((turned - 30.0).abs() < 0.1, "{turned}");
+}
+
+#[test]
+fn a_script_changes_parts_and_hides_things() {
+    let mut app = app();
+    let mut file = SceneFile::default();
+    let lamp = file.add("Lamp", None, vec![Part::new("light")]);
+    let shade = file.add("Shade", Some(lamp), vec![Part::new("shape")]);
+    seen(&mut app, &file);
+    let [lamp, shade] = [lamp, shade].map(|id| app.world().resource::<Shown>().entity(id).unwrap());
+    let mut me = me(&mut app, lamp);
+    assert!(me.set("light", "strength", 7.5) && !me.set("light", "taste", 1.0));
+    assert_eq!(me.setting::<f32>("light", "strength"), Some(7.5));
+    assert_eq!(me.setting::<bool>("light", "strength"), None);
+    assert!(me.other(shade).set("shape", "color", Hue::hex(0xFF0000)));
+    me.hide();
+    assert!(me.is_hidden() && me.other(shade).is_hidden());
+    me.show();
+    assert!(!me.other(shade).is_hidden());
+}
+
+script! {
+    struct Traveller {}
+}
+impl Script for Traveller {
+    fn update(&mut self, me: &mut Me) {
+        if me.key_pressed(KeyCode::KeyR) {
+            me.restart_scene();
+        }
+        if me.key_pressed(KeyCode::KeyN) {
+            me.open_scene("next.ascene");
+        }
+        me.set_game_speed(0.0);
+    }
+}
+
+#[test]
+fn scenes_begin_again_and_lead_to_others() {
+    let folder = std::env::temp_dir().join(format!("ae-script-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut next = SceneFile::default();
+    next.add("Cave", None, vec![]);
+    next.write(folder.join("next.ascene")).unwrap();
+    let mut app = app();
+    app.add_script::<Traveller>();
+    let mut file = SceneFile::default();
+    let id = file.add("Hero", None, vec![Part::new("Traveller")]);
+    show(app.world_mut(), &file, &folder);
+    app.run_ticks(1).unwrap();
+    let hero = app.world().resource::<Shown>().entity(id).unwrap();
+    let press = |app: &mut App, key| {
+        app.world_mut().resource_mut::<Input>().set_key(key, true);
+        frame(app);
+    };
+    press(&mut app, KeyCode::KeyR);
+    let again = app.world().resource::<Shown>().entity(id).unwrap();
+    assert!(app.world().get_entity(hero).is_err() && again != hero);
+    assert_eq!(me(&mut app, again).game_speed(), 1.0);
+    frame(&mut app);
+    // Without ticks a new script has to start all the same.
+    assert_eq!(me(&mut app, again).game_speed(), 0.0);
+    press(&mut app, KeyCode::KeyN);
+    assert!(me(&mut app, again).find("Cave").is_some());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn chance_is_fair_and_can_be_repeated() {
+    let mut app = app();
+    let entity = app.world_mut().spawn(Transform::IDENTITY).id();
+    let mut me = me(&mut app, entity);
+    let rolls = |me: &mut Me| -> Vec<i32> {
+        me.set_seed(7);
+        (0..6000).map(|_| me.random_whole(1..=6)).collect()
+    };
+    let (first, second) = (rolls(&mut me), rolls(&mut me));
+    assert_eq!(first, second);
+    for side in 1..=6 {
+        let count = first.iter().filter(|r| **r == side).count();
+        assert!((850..1150).contains(&count), "{side}: {count}");
+    }
+    assert!((0..1000).all(|_| (2.0..=3.0).contains(&me.random_in(2.0..=3.0))));
+    assert!((me.random_way().length() - 1.0).abs() < 1e-5);
+    assert_eq!(me.pick::<i32>(&[]), None);
+    let extremes = me.random_whole(i32::MIN..=i32::MAX);
+    assert!(me.random_whole(extremes..=extremes) == extremes);
+}
+
+#[test]
+fn choices_become_a_list_with_the_default_first() {
+    let mut app = app();
+    app.add_script::<Guard>();
+    let kinds = app.world().resource::<PartKinds>();
+    let guard_kind = kinds.get("Guard").unwrap();
+    let mood = guard_kind.property("mood").unwrap().holds;
+    assert_eq!(mood, Holds::Choice(&["On Patrol", "Asleep", "Angry"]));
+    let mut file = SceneFile::default();
+    let part = Part::new("Guard").with("mood", "Angry".into());
+    let id = file.add("A", None, vec![part]);
+    seen(&mut app, &file);
+    let entity = app.world().resource::<Shown>().entity(id).unwrap();
+    assert_eq!(guard(&mut app, entity, |g| g.mood), Mood::Angry);
+    assert_eq!(Mood::ALL.len(), 3);
 }

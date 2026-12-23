@@ -1,0 +1,1337 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          11.5,
+          20.5
+        ],
+        "rotation": [
+          -36,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        },
+        {
+          "kind": "FollowCamera",
+          "settings": {
+            "whom": {
+              "object": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -52,
+          -35,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.0,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.4,
+              0.48,
+              0.58
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          60,
+          1,
+          60
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.42,
+              0.5,
+              0.34
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Player",
+      "place": {
+        "position": [
+          0,
+          0.8,
+          8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.7,
+          0.8,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.95,
+              0.75,
+              0.25
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Explorer"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Yard",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "name": "South wall left",
+      "parent": 5,
+      "place": {
+        "position": [
+          -6.5,
+          0.8,
+          11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          9,
+          1.6,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "South wall right",
+      "parent": 5,
+      "place": {
+        "position": [
+          6.5,
+          0.8,
+          11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          9,
+          1.6,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "South wall middle",
+      "parent": 5,
+      "place": {
+        "position": [
+          0,
+          0.8,
+          11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          1.6,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "West wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -11,
+          0.8,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          1.6,
+          22.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "East wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          11,
+          0.8,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          1.6,
+          22.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "North wall left",
+      "parent": 5,
+      "place": {
+        "position": [
+          -6.25,
+          0.8,
+          -11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          9.5,
+          1.6,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "North wall right",
+      "parent": 5,
+      "place": {
+        "position": [
+          6.25,
+          0.8,
+          -11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          9.5,
+          1.6,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Screen left",
+      "parent": 5,
+      "place": {
+        "position": [
+          -5,
+          0.8,
+          3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          5,
+          1.6,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Screen right",
+      "parent": 5,
+      "place": {
+        "position": [
+          5.5,
+          0.8,
+          1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          1.6,
+          6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Screen back",
+      "parent": 5,
+      "place": {
+        "position": [
+          -3,
+          0.8,
+          -4.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          1.6,
+          5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.66,
+              0.58
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Gate",
+      "place": {
+        "position": [
+          0,
+          0,
+          -11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "CoinGate",
+          "settings": {
+            "door": {
+              "object": 19
+            },
+            "lamp": {
+              "object": 20
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Left post",
+      "parent": 16,
+      "place": {
+        "position": [
+          -1.45,
+          1.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          2.6,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.36,
+              0.4,
+              0.44
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Right post",
+      "parent": 16,
+      "place": {
+        "position": [
+          1.45,
+          1.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          2.6,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.36,
+              0.4,
+              0.44
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Door",
+      "parent": 16,
+      "place": {
+        "position": [
+          0,
+          1.2,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2.4,
+          2.4,
+          0.3
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.55,
+              0.36,
+              0.22
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Lamp",
+      "parent": 16,
+      "place": {
+        "position": [
+          0,
+          3.0,
+          0.9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "light",
+          "settings": {
+            "color": [
+              1,
+              0.25,
+              0.15
+            ],
+            "strength": 4.0,
+            "range": 9.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Coins",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "name": "Coin 1",
+      "parent": 21,
+      "place": {
+        "position": [
+          -8,
+          0.9,
+          6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Ball",
+            "radius": 0.6,
+            "trigger": true
+          }
+        },
+        {
+          "kind": "Coin"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Face",
+      "parent": 22,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.1,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              1.0,
+              0.8,
+              0.16
+            ],
+            "roughness": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Coin 2",
+      "parent": 21,
+      "place": {
+        "position": [
+          8,
+          0.9,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Ball",
+            "radius": 0.6,
+            "trigger": true
+          }
+        },
+        {
+          "kind": "Coin"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Face",
+      "parent": 24,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.1,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              1.0,
+              0.8,
+              0.16
+            ],
+            "roughness": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Coin 3",
+      "parent": 21,
+      "place": {
+        "position": [
+          -7,
+          0.9,
+          -7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Ball",
+            "radius": 0.6,
+            "trigger": true
+          }
+        },
+        {
+          "kind": "Coin"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Face",
+      "parent": 26,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.1,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              1.0,
+              0.8,
+              0.16
+            ],
+            "roughness": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Coin 4",
+      "parent": 21,
+      "place": {
+        "position": [
+          1,
+          0.9,
+          -1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Ball",
+            "radius": 0.6,
+            "trigger": true
+          }
+        },
+        {
+          "kind": "Coin"
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "Face",
+      "parent": 28,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.1,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              1.0,
+              0.8,
+              0.16
+            ],
+            "roughness": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Coin 5",
+      "parent": 21,
+      "place": {
+        "position": [
+          8,
+          0.9,
+          8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Ball",
+            "radius": 0.6,
+            "trigger": true
+          }
+        },
+        {
+          "kind": "Coin"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Face",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.1,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              1.0,
+              0.8,
+              0.16
+            ],
+            "roughness": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Guards",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "name": "Guard 1",
+      "parent": 32,
+      "place": {
+        "position": [
+          -7,
+          0.8,
+          -2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.75,
+          0.8,
+          0.75
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.25,
+              0.42,
+              0.72
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Guard",
+          "settings": {
+            "duty": "Walk About"
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Guard 2",
+      "parent": 32,
+      "place": {
+        "position": [
+          7,
+          0.8,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.75,
+          0.8,
+          0.75
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.25,
+              0.42,
+              0.72
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Guard",
+          "settings": {
+            "duty": "Walk About"
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Guard 3",
+      "parent": 32,
+      "place": {
+        "position": [
+          2,
+          0.8,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.75,
+          0.8,
+          0.75
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.25,
+              0.42,
+              0.72
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Guard",
+          "settings": {
+            "duty": "Stand Still"
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Treasure",
+      "place": {
+        "position": [
+          0,
+          0.5,
+          -15
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.2,
+          1,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              1.0,
+              0.8,
+              0.16
+            ],
+            "roughness": 0.4
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    }
+  ]
+}

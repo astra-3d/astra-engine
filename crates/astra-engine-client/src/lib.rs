@@ -31,6 +31,8 @@ pub mod prelude {
         Camera, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, Picker, PointLight,
         RenderGraph, RenderStartup, Scene, Smooth, SpotLight, Sun,
     };
-    pub use ae_script::{AddScript, Collision, Hue, Me, Script, Target, script};
+    pub use ae_script::{
+        AddScript, Collision, Hue, Me, ScenePath, Script, Target, Timer, choices, ease, script,
+    };
     pub use astra_engine::prelude::*;
 }

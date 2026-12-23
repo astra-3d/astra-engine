@@ -5,16 +5,19 @@ use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Mutex, PoisonError};
 
-use ae_app::{App, FixedUpdate, Update};
+use ae_app::{App, FixedUpdate, GameSpeed, Update};
 use ae_core::log;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_platform::Input;
 use ae_render::Smooth;
-use ae_scene::{AddPart, Follow, PartKind};
+use ae_scene::{AddPart, Follow, Part, PartKind, SceneFile, Shown};
 use ae_world::{Sector, Transform};
 
+use crate::dice::Dice;
 use crate::field::{List, sentence, words};
+use crate::message::{self, Ears, Post, deliver};
+use crate::timer::{self, Timers};
 use crate::{Me, Meeting, Meetings, Script};
 
 /// A script on an entity.
@@ -22,6 +25,8 @@ use crate::{Me, Meeting, Meetings, Script};
 pub(crate) struct Live<S: Script> {
     /// None while it runs, so that it can have the world for itself.
     pub script: Option<S>,
+    /// Tells it from others that were on the same entity before.
+    pub born: u64,
     is_started: bool,
 }
 
@@ -45,26 +50,132 @@ type End = fn(&mut World);
 #[derive(Resource, Default)]
 struct Ends(Vec<(TypeId, End)>);
 
-/// Objects that a script has destroyed. They go when it has done what it does now.
-#[derive(Resource, Default)]
-pub(crate) struct Doomed(pub Vec<Entity>);
+/// What a script has asked for that would pull the ground from under it.
+pub(crate) enum Wish {
+    Destroy(Entity),
+    TurnOff(Entity, String),
+    TurnOn(Entity, String),
+}
 
-/// Lets one script of an entity do something.
-fn call<S: Script>(
+/// These come true when the script has done what it does now.
+#[derive(Resource, Default)]
+pub(crate) struct Wishes(pub Vec<Wish>);
+
+/// The scene that comes after all scripts have run.
+#[derive(Resource, Default)]
+pub(crate) struct NextScene(pub Option<Next>);
+
+pub(crate) enum Next {
+    Again,
+    Other(String),
+}
+
+/// Parts that scripts have turned off, to turn them on again.
+#[derive(Component, Default)]
+struct Resting(Vec<Part>);
+
+/// Whether there is a script with a `late_update`.
+#[derive(Resource, Default)]
+struct IsLate(bool);
+
+/// In which the messages of scripts arrive.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+struct Mail;
+
+/// In which timers run.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+struct Rings;
+
+/// The part of [`Update`] for scripts that need to see where everything is in this frame, such
+/// as cameras. Children have followed their parents by then.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Late;
+
+/// Which script of a kind an entity has now.
+pub(crate) fn birth<S: Script>(world: &World, entity: Entity) -> Option<(Entity, u64)> {
+    world.get::<Live<S>>(entity).map(|l| (entity, l.born))
+}
+
+fn settle(world: &mut World) {
+    let Some(mut wishes) = world.get_resource_mut::<Wishes>() else {
+        return;
+    };
+    if wishes.0.is_empty() {
+        return;
+    }
+    for wish in std::mem::take(&mut wishes.0) {
+        match wish {
+            Wish::Destroy(entity) => ae_scene::despawn(world, entity),
+            Wish::TurnOff(entity, kind) => {
+                if let Some(part) = ae_scene::take_part(world, entity, &kind)
+                    && let Ok(mut entity) = world.get_entity_mut(entity)
+                {
+                    let mut resting = entity.take::<Resting>().unwrap_or_default();
+                    resting.0.push(part);
+                    entity.insert(resting);
+                }
+            }
+            Wish::TurnOn(entity, kind) => {
+                let resting = world.get_mut::<Resting>(entity);
+                let part = resting.and_then(|mut r| {
+                    let at = r.0.iter().position(|p| p.kind == kind)?;
+                    Some(r.0.remove(at))
+                });
+                if let Some(part) = part {
+                    ae_scene::add_part(world, entity, part);
+                }
+            }
+        }
+    }
+}
+
+fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
+    settle(world);
+    deliver(world, ears);
+    let Some(next) = world.resource_mut::<NextScene>().0.take() else {
+        return;
+    };
+    let file = {
+        let shown = world.get_resource_or_init::<Shown>();
+        match &next {
+            Next::Again => Ok(shown.file().clone()),
+            Next::Other(path) => SceneFile::read(shown.folder().join(path)),
+        }
+    };
+    match file {
+        Ok(file) => {
+            message::forget(world);
+            // What was paused with the old scene would not begin at all.
+            world.insert_resource(GameSpeed::default());
+            ae_scene::open(world, &file);
+        }
+        Err(error) => {
+            let path = if let Next::Other(path) = &next {
+                path
+            } else {
+                ""
+            };
+            log::error!(scene = path, "{error}");
+        }
+    }
+}
+
+/// Lets one script of an entity do something. Says whether it does nothing at that time, because
+/// its kind has no such function.
+pub(crate) fn call<S: Script>(
     world: &mut World,
     entity: Entity,
     is_tick: bool,
     what: &str,
     call: impl FnOnce(&mut S, &mut Me<'_>),
-) {
-    let Some(mut live) = world.get_mut::<Live<S>>(entity) else {
-        return;
-    };
-    let Some(mut script) = live.script.take() else {
-        return;
+) -> bool {
+    let live = world.get_mut::<Live<S>>(entity);
+    let Some(mut script) = live.and_then(|mut l| l.script.take()) else {
+        return false;
     };
     let mut me = Me::new(world, entity, is_tick);
     let done = catch_unwind(AssertUnwindSafe(|| call(&mut script, &mut me)));
+    let is_unused = me.is_unused();
     if let Err(panic) = done {
         // The message of a panic does not say on which object it was.
         let object = world.get::<Name>(entity).map_or("?", Name::as_str);
@@ -74,12 +185,8 @@ fn call<S: Script>(
     if let Some(mut live) = world.get_mut::<Live<S>>(entity) {
         live.script = Some(script);
     }
-    let gone = world
-        .get_resource_mut::<Doomed>()
-        .map(|mut d| std::mem::take(&mut d.0));
-    for entity in gone.unwrap_or_default() {
-        ae_scene::despawn(world, entity);
-    }
+    settle(world);
+    is_unused
 }
 
 type Found<'s, S> = &'s mut QueryState<(Entity, &'static Live<S>)>;
@@ -95,15 +202,50 @@ fn start<S: Script>(world: &mut World, found: Found<'_, S>, mut new: Local<Vec<E
     }
 }
 
-fn update<S: Script>(world: &mut World, found: Found<'_, S>, mut all: Local<Vec<Entity>>) {
+fn update<S: Script>(
+    world: &mut World,
+    found: Found<'_, S>,
+    mut all: Local<Vec<Entity>>,
+    mut is_unused: Local<bool>,
+) {
+    if *is_unused {
+        return;
+    }
     let ready = found.iter(world).filter(|(_, live)| live.is_started);
     all.extend(ready.map(|(entity, _)| entity));
     for entity in all.drain(..) {
-        call::<S>(world, entity, false, "update", S::update);
+        *is_unused |= call::<S>(world, entity, false, "update", S::update);
     }
 }
 
-fn fixed_update<S: Script>(world: &mut World, found: Found<'_, S>, mut all: Local<Vec<Entity>>) {
+fn late_update<S: Script>(
+    world: &mut World,
+    found: Found<'_, S>,
+    mut all: Local<Vec<Entity>>,
+    mut is_unused: Local<bool>,
+) {
+    if *is_unused {
+        return;
+    }
+    let ready = found.iter(world).filter(|(_, live)| live.is_started);
+    all.extend(ready.map(|(entity, _)| entity));
+    for entity in all.drain(..) {
+        *is_unused |= call::<S>(world, entity, false, "late_update", S::late_update);
+        if !*is_unused {
+            world.resource_mut::<IsLate>().0 = true;
+        }
+    }
+}
+
+fn fixed_update<S: Script>(
+    world: &mut World,
+    found: Found<'_, S>,
+    mut all: Local<Vec<Entity>>,
+    mut is_unused: Local<bool>,
+) {
+    if *is_unused {
+        return;
+    }
     let ready = found.iter(world).filter(|(_, live)| live.is_started);
     all.extend(ready.map(|(entity, _)| entity));
     let place = |world: &World, entity: Entity| {
@@ -112,7 +254,7 @@ fn fixed_update<S: Script>(world: &mut World, found: Found<'_, S>, mut all: Loca
     };
     for entity in all.drain(..) {
         let before = place(world, entity);
-        call::<S>(world, entity, true, "fixed_update", S::fixed_update);
+        *is_unused |= call::<S>(world, entity, true, "fixed_update", S::fixed_update);
         // What moves in ticks is drawn between them, or it would stutter.
         if before != place(world, entity)
             && let Ok(mut entity) = world.get_entity_mut(entity)
@@ -152,6 +294,7 @@ fn finish<S: Script>(world: &mut World, entity: Entity) {
     if started {
         call::<S>(world, entity, false, "on_destroy", S::on_destroy);
     }
+    message::deafen::<S>(world, entity);
     if let Ok(mut entity) = world.get_entity_mut(entity) {
         entity.remove::<Live<S>>();
     }
@@ -195,8 +338,10 @@ fn kind<S: Script>() -> PartKind {
             }
             let mut script = S::default();
             script.read(set);
+            let born = world.resource_mut::<Timers>().new_timer();
             world.entity_mut(entity).insert(Live {
                 script: Some(script),
+                born,
                 is_started: false,
             });
         };
@@ -217,7 +362,12 @@ impl AddScript for App {
         self.init_resource::<Input>()
             .init_resource::<Ends>()
             .init_resource::<Meetings>()
-            .init_resource::<Doomed>();
+            .init_resource::<Wishes>()
+            .init_resource::<NextScene>()
+            .init_resource::<IsLate>()
+            .init_resource::<Timers>()
+            .init_resource::<Post>()
+            .init_resource::<Dice>();
         let id = TypeId::of::<S>();
         let mut ends = self.world_mut().resource_mut::<Ends>();
         if ends.0.iter().any(|(other, _)| *other == id) {
@@ -227,8 +377,21 @@ impl AddScript for App {
         let is_first = ends.0.is_empty();
         ends.0.push((id, finish_all::<S>));
         if is_first {
-            self.configure_sets(FixedUpdate, (Starts, Scripts, Follow, Reactions).chain())
-                .configure_sets(Update, (Starts, Scripts, Follow).chain());
+            let tick = (Rings, Starts, Scripts, Mail, Follow, Reactions);
+            let frame = (Rings, Starts, Scripts, Mail, Follow, Late);
+            let is_late = |late: Res<IsLate>| late.0;
+            // What late scripts have moved takes its children along in the same frame.
+            let follow = ae_scene::__follow
+                .run_if(is_late)
+                .run_if(ae_scene::__is_needed);
+            self.configure_sets(FixedUpdate, tick.chain())
+                .configure_sets(Update, frame.chain())
+                .add_systems(FixedUpdate, timer::ring.in_set(Rings))
+                .add_systems(FixedUpdate, mail.in_set(Mail))
+                .add_systems(FixedUpdate, mail.after(Reactions))
+                .add_systems(Update, timer::pass.in_set(Rings))
+                .add_systems(Update, mail.in_set(Mail))
+                .add_systems(Update, follow.after(Late));
         }
         self.add_part(kind::<S>())
             .add_systems(FixedUpdate, start::<S>.in_set(Starts))
@@ -236,5 +399,6 @@ impl AddScript for App {
             .add_systems(FixedUpdate, react::<S>.in_set(Reactions))
             .add_systems(Update, start::<S>.in_set(Starts))
             .add_systems(Update, update::<S>.in_set(Scripts))
+            .add_systems(Update, late_update::<S>.in_set(Late))
     }
 }

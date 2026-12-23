@@ -24,8 +24,11 @@ The keyboard, mouse and gamepads in this frame.
 |---|---|
 | [`key`](#key) | Whether a key is held. |
 | [`key_just_pressed`](#key_just_pressed) | Whether a key was just pressed. |
+| [`key_just_released`](#key_just_released) | Whether a key was just let go. |
 | [`button`](#button) | Whether a mouse button is held. |
 | [`button_just_pressed`](#button_just_pressed) | Whether a mouse button was just pressed. |
+| [`button_just_released`](#button_just_released) | Whether a mouse button was just let go. |
+| [`view_size`](#view_size) | Width and height of what the player sees, in the same pixels as the [`pointer`](input.md#pointer). |
 | [`pointer`](#pointer) | Where the pointer is, in physical pixels from the top left, if it is in the window. |
 | [`motion`](#motion) | How far the mouse has just moved. |
 | [`scroll`](#scroll) | How far the wheel or touchpad has just scrolled, in lines. |
@@ -33,6 +36,7 @@ The keyboard, mouse and gamepads in this frame.
 | [`gamepads`](#gamepads) | All connected gamepads. |
 | [`set_key`](#set_key) | Presses or releases a key. |
 | [`set_button`](#set_button) | Presses or releases a mouse button, like [`set_key`](input.md#set_key). |
+| [`set_view_size`](#set_view_size) | Says how large the picture is, like [`set_key`](input.md#set_key). |
 | [`set_pointer`](#set_pointer) | Says where the pointer is, like [`set_key`](input.md#set_key). |
 | [`add_motion`](#add_motion) | Moves the mouse, like [`set_key`](input.md#set_key). |
 | [`add_scroll`](#add_scroll) | Turns the wheel, like [`set_key`](input.md#set_key). |
@@ -68,6 +72,20 @@ Whether a key was just pressed. Holding it does not repeat.
 
 **Returns** `bool`
 
+### key_just_released
+
+```rust
+fn key_just_released(&self, key: KeyCode) -> bool
+```
+
+Whether a key was just let go.
+
+**Parameters**
+
+- `key`: `KeyCode`
+
+**Returns** `bool`
+
 ### button
 
 ```rust
@@ -95,6 +113,31 @@ Whether a mouse button was just pressed.
 - `button`: `MouseButton`
 
 **Returns** `bool`
+
+### button_just_released
+
+```rust
+fn button_just_released(&self, button: MouseButton) -> bool
+```
+
+Whether a mouse button was just let go.
+
+**Parameters**
+
+- `button`: `MouseButton`
+
+**Returns** `bool`
+
+### view_size
+
+```rust
+fn view_size(&self) -> [u32; 2]
+```
+
+Width and height of what the player sees, in the same pixels as the
+[`pointer`](input.md#pointer). Both are 0 as long as there is no picture.
+
+**Returns** `[u32; 2]`
 
 ### pointer
 
@@ -176,6 +219,18 @@ Presses or releases a mouse button, like [`set_key`](input.md#set_key).
 
 - `button`: `MouseButton`
 - `pressed`: `bool`
+
+### set_view_size
+
+```rust
+fn set_view_size(&mut self, size: [u32; 2])
+```
+
+Says how large the picture is, like [`set_key`](input.md#set_key).
+
+**Parameters**
+
+- `size`: `[u32; 2]`
 
 ### set_pointer
 

@@ -13,7 +13,8 @@ fn page(kinds: &PartKinds) -> String {
         "---\ntitle: \"Parts\"\ndescription: \"Everything that the inspector can set.\"\n\
                     generated: true\n---\n\n# Parts\n\nWhat objects are made of, with all their \
                     settings. Those of gems are only there if the project has the gem. A part in \
-                    a scene file has the name in brackets.\n\n"
+                    a scene file has the name in brackets. Scripts change settings by their keys: \
+                    `me.set(\"light\", \"strength\", 5.0)`.\n\n"
             .to_owned();
     for kind in kinds.iter() {
         _ = writeln!(page, "- [{}](#{})", kind.name, kind.name.to_lowercase());
@@ -24,7 +25,7 @@ fn page(kinds: &PartKinds) -> String {
             "\n## {}\n\n{} (`{}`)\n",
             kind.name, kind.about, kind.key
         );
-        page += "\n| Setting | What it does | Values | Default |\n|---|---|---|---|\n";
+        page += "\n| Setting | Key | What it does | Values | Default |\n|---|---|---|---|---|\n";
         for property in kind.properties {
             page += &row(kind, property);
         }
@@ -60,8 +61,9 @@ fn row(kind: &PartKind, property: &Property) -> String {
         format!(" Only if {of} is {}.", names.join(" or "))
     });
     format!(
-        "| {} | {}{} | {values} | {default} |\n",
+        "| {} | `{}` | {}{} | {values} | {default} |\n",
         property.label,
+        property.key,
         property.about,
         only.unwrap_or_default()
     )

@@ -57,10 +57,22 @@ impl Gamepad {
     fn apply(&mut self, event: EventType) {
         match event {
             EventType::ButtonPressed(button, _) => {
-                set(&mut self.buttons, &mut self.buttons_pressed, button, true);
+                set(
+                    &mut self.buttons,
+                    &mut self.buttons_pressed,
+                    button,
+                    true,
+                    drop,
+                );
             }
             EventType::ButtonReleased(button, _) => {
-                set(&mut self.buttons, &mut self.buttons_pressed, button, false);
+                set(
+                    &mut self.buttons,
+                    &mut self.buttons_pressed,
+                    button,
+                    false,
+                    drop,
+                );
             }
             EventType::ButtonChanged(button, value, _) => {
                 self.pressure.insert(button, value);

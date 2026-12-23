@@ -5,11 +5,47 @@ use ae_ecs::prelude::*;
 use ae_world::{Sector, Transform};
 
 use super::{InstanceId, MeshId, Scene};
+use crate::{PointLight, SpotLight};
 
 /// Draws a mesh at the entity's [`Transform`].
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(Transform)]
 pub struct MeshInstance(pub MeshId);
+
+/// On an entity that is not drawn for now. Its mesh and its lamps come back when it is removed.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Hidden;
+
+pub(super) fn hide(
+    hidden: On<Insert<Hidden>>,
+    mut instances: ResMut<Instances>,
+    mut lamps: ResMut<crate::lights::Lamps>,
+) {
+    instances.gone.push(hidden.entity);
+    lamps.forget(hidden.entity);
+}
+
+type Seen = (
+    Option<&'static mut MeshInstance>,
+    Option<&'static mut PointLight>,
+    Option<&'static mut SpotLight>,
+);
+
+/// What comes back has to look as if it had changed.
+pub(super) fn unhide(hidden: On<Remove<Hidden>>, mut all: Query<Seen>) {
+    let Ok((mesh, point, spot)) = all.get_mut(hidden.entity) else {
+        return;
+    };
+    if let Some(mut mesh) = mesh {
+        mesh.set_changed();
+    }
+    if let Some(mut point) = point {
+        point.set_changed();
+    }
+    if let Some(mut spot) = spot {
+        spot.set_changed();
+    }
+}
 
 /// Which entity is which instance, and what has disappeared since the last frame.
 #[derive(Resource, Default)]
@@ -49,7 +85,7 @@ type Moved = Or<(Changed<MeshInstance>, Changed<Sector>, Changed<Transform>)>;
 pub(super) fn sync(
     mut scene: ResMut<Scene>,
     mut instances: ResMut<Instances>,
-    changed: Query<Drawn, Moved>,
+    changed: Query<Drawn, (Moved, Without<Hidden>)>,
 ) {
     let Instances { of, entities, gone } = &mut *instances;
     for entity in gone.drain(..) {
@@ -75,5 +111,41 @@ pub(super) fn sync(
                 entities[slot] = entity;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ae_ecs::system::RunSystemOnce;
+
+    use super::*;
+    use crate::{Mesh, lights::Lamps};
+
+    #[test]
+    fn what_is_hidden_is_not_drawn_until_it_comes_back() {
+        let mut world = World::new();
+        world.init_resource::<Scene>();
+        world.init_resource::<Instances>();
+        world.init_resource::<Lamps>();
+        world.add_observer(hide);
+        world.add_observer(unhide);
+        let mut scene = world.resource_mut::<Scene>();
+        let mesh = Mesh::cuboid(ae_world::glam::Vec3::ONE, Default::default());
+        let mesh = scene.add_mesh(&mesh).unwrap();
+        let entity = world.spawn(MeshInstance(mesh)).id();
+        let count = |world: &mut World| {
+            world.run_system_once(sync).unwrap();
+            world.resource::<Scene>().instance_count()
+        };
+        assert_eq!(count(&mut world), 1);
+        world.entity_mut(entity).insert(Hidden);
+        assert_eq!(count(&mut world), 0);
+        // It may move in the meantime.
+        world.get_mut::<Transform>(entity).unwrap().translation.x = 5.0;
+        assert_eq!(count(&mut world), 0);
+        world.entity_mut(entity).remove::<Hidden>();
+        assert_eq!(count(&mut world), 1);
+        world.entity_mut(entity).insert(Hidden).remove::<Hidden>();
+        assert_eq!(count(&mut world), 1);
     }
 }

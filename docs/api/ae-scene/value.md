@@ -49,4 +49,4 @@ Another object of the scene.
 
 ## Traits
 
-`Clone`, `Debug`, `Deserialize`, `PartialEq`, `Serialize`
+`Clone`, `Debug`, `Deserialize`, `From`, `PartialEq`, `Serialize`

@@ -62,7 +62,8 @@ thousands of equal things, a system is faster, as it goes through memory in orde
 ## Limits
 
 [`Script::on_destroy`](script.md#on_destroy) is not called when the whole program ends. Scripts run in clients
-only, as scenes do.
+only, as scenes do. A kind of script without an `update` is not asked in every frame, so one
+that gets its first by hot patching has to be started again.
 
 ## Structs
 
@@ -70,11 +71,14 @@ only, as scenes do.
 |---|---|
 | [`Collision`](collision.md) | What an object has met. |
 | [`Hue`](hue.md) | A colour that is chosen in the editor: red, green and blue from 0 to 1, as people write them. |
+| [`Late`](late.md) | The part of [`Update`](../ae-app/update.md) for scripts that need to see where everything is in this frame, such as cameras. |
 | [`Me`](me.md) | The object that a script is on, and through it the whole world. |
 | [`Meetings`](meetings.md) | Who is told what in this tick. |
 | [`Reactions`](reactions.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). |
+| [`ScenePath`](scenepath.md) | A scene of the project, which is chosen in the editor, for [`Me::open_scene`](me.md#open_scene). |
 | [`Scripts`](scripts.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which scripts run. |
 | [`Target`](target.md) | Another object of the scene, which is chosen in the editor. |
+| [`Timer`](timer.md) | Something that a script does later. |
 
 ## Enums
 
@@ -87,11 +91,41 @@ only, as scenes do.
 | Name | What it is |
 |---|---|
 | [`AddScript`](addscript.md) | Adds scripts to an application. |
-| [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec3`, [`Hue`](hue.md) and [`Target`](target.md). |
+| [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec3`, [`Hue`](hue.md), [`Target`](target.md), [`ScenePath`](scenepath.md), and those that [`choices!`](index.md#choices) declares. |
 | [`Fields`](fields.md) | What [`script!`](index.md#script) knows about a script. |
 | [`Script`](script.md) | What an object does. |
 
 ## Macros
+
+### choices
+
+Declares a type with a few values, one of which is chosen in the editor. It is an ordinary
+`enum`, and without anything else its first value is the default.
+
+```rust
+use ae_script::{Script, choices, script};
+
+choices! {
+    /// What a guard does.
+    pub enum Mood {
+        Asleep,
+        /// Goes from place to place.
+        OnPatrol,
+    }
+}
+
+script! {
+    /// Stands in the way.
+    pub struct Guard {
+        /// What it does first.
+        mood: Mood = Mood::OnPatrol,
+    }
+}
+
+impl Script for Guard {}
+```
+
+Scenes remember the names of the values, so renaming one sets it back to the default.
 
 ### script
 
@@ -105,6 +139,20 @@ this order. Fields without a value belong to the script alone and begin empty. S
 The name of the type is what scenes remember, so renaming it takes it off its objects.
 
 ## Functions
+
+### ease
+
+```rust
+fn ease(part: f32) -> f32
+```
+
+Lets something that goes evenly from 0 to 1 begin and end gently.
+
+**Parameters**
+
+- `part`: `f32`
+
+**Returns** `f32`
 
 ### end
 

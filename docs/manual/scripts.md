@@ -48,6 +48,32 @@ A field without a default is only for the script itself, and the inspector does 
 | `Vec3` | Three numbers |
 | `Hue` | A colour |
 | `Target` | Another object of the scene |
+| `ScenePath` | A scene of the project, for `me.open_scene(&self.next.0)` |
+| Your own, from `choices!` | A list to choose from |
+
+For a list to choose from, declare the values:
+
+```rust
+use astra_engine_client::prelude::*;
+
+choices! {
+    /// What a guard does.
+    pub enum Duty {
+        StandStill,
+        WalkAbout,
+    }
+}
+
+script! {
+    /// Stands in the way.
+    pub struct Guard {
+        /// What it does first.
+        duty: Duty = Duty::WalkAbout,
+    }
+}
+
+impl Script for Guard {}
+```
 
 ## Times
 
@@ -57,12 +83,13 @@ All of them are optional.
 |---|---|
 | `start` | Once, before all others |
 | `update` | In every frame. For what is seen, and for keys that were just pressed |
+| `late_update` | In every frame, after everything has moved. For cameras |
 | `fixed_update` | In every tick, always after the same time. For everything that moves |
 | `on_collision_enter`, `on_collision_exit` | It begins or stops to touch something solid |
 | `on_trigger_enter`, `on_trigger_exit` | Something comes into a trigger or leaves it |
 | `on_destroy` | It goes away |
 
-If you know Unity: these are `Start`, `Update`, `FixedUpdate`, `OnCollisionEnter` and so on.
+If you know Unity: these are `Start`, `Update`, `LateUpdate`, `FixedUpdate`, `OnCollisionEnter` and so on.
 
 ## What a script can do
 
@@ -94,8 +121,114 @@ impl Script for Dropper {
 - `me.find("Name")` looks for an object by its name. Do it in `start` and keep the result.
 - `me.get::<C>()` and `me.get_mut::<C>()` reach the components of the engine.
 
+## Later, again and again, and little by little
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Opens, waits, and closes again.
+    pub struct Lift {
+        /// How high it goes.
+        #[unit("m")]
+        height: f32 = 3.0,
+        bottom: Vec3,
+    }
+}
+
+impl Lift {
+    fn rise(&mut self, me: &mut Me) {
+        // `part` goes from 0 to 1 in two seconds, and `ease` lets it begin and end gently.
+        me.over(2.0, |lift: &mut Self, me, part| {
+            me.set_position(lift.bottom + Vec3::Y * lift.height * ease(part));
+        });
+    }
+}
+
+impl Script for Lift {
+    fn start(&mut self, me: &mut Me) {
+        self.bottom = me.position();
+        me.after(1.0, Self::rise);
+        me.every(0.5, |_: &mut Self, me| {
+            let is_lit = me.chance(0.8);
+            me.set("light", "strength", if is_lit { 3.0 } else { 0.2 });
+        });
+    }
+}
+```
+
+All three give a `Timer`, which `me.cancel(timer)` stops. They end by themselves when the object or its script goes. If you know Unity: they are for what coroutines and `Invoke` do.
+
+## Scripts that talk to each other
+
+Any type of your own can be a message. Who sends it need not know who listens.
+
+```rust
+use ae_gem_physics_client::Physical;
+use astra_engine_client::prelude::*;
+
+/// Something hurts.
+pub struct Damage(pub f32);
+
+script! {
+    /// Can be hurt.
+    pub struct Health {
+        /// How much it stands.
+        #[range(1.0..=1000.0)]
+        life: f32 = 100.0,
+    }
+}
+
+impl Script for Health {
+    fn start(&mut self, me: &mut Me) {
+        me.listen(|health: &mut Self, me, damage: &Damage| {
+            health.life -= damage.0;
+            if health.life <= 0.0 {
+                me.destroy();
+            }
+        });
+    }
+}
+
+script! {
+    /// Shoots at what is under the pointer.
+    pub struct Gun {
+        /// How much a shot hurts.
+        #[range(0.0..=1000.0)]
+        damage: f32 = 25.0,
+    }
+}
+
+impl Script for Gun {
+    fn update(&mut self, me: &mut Me) {
+        if me.button_pressed(MouseButton::Left)
+            && let Some(hit) = me.pointed(200.0)
+        {
+            me.send(hit.entity, Damage(self.damage));
+        }
+    }
+}
+```
+
+`me.send_all(..)` tells everybody, such as that the game is won.
+
+## More that is good to know
+
+| For | Functions |
+|---|---|
+| What the player does | `steer` for WASD, arrow keys and gamepads, `from_camera` to turn that as the camera sees it, `key`, `key_pressed`, `key_released`, `button_pressed` |
+| Finding others | `all::<Coin>()`, `nearest::<Enemy>(20.0)`, `parent`, `children`, `child("Hand")` |
+| Picking things up | `me.other(sword).set_parent(Some(hand))`, and `None` to let go |
+| Looks | `hide`, `show`, and `set` for everything that the inspector shows. The keys are in [Parts](parts.md) |
+| Turning parts off | `turn_off("light")`, `turn_on("light")`, also for scripts by the name of their type |
+| Moving | `move_towards`, `turn_towards`, `look_at`, `distance_to` |
+| Chance | `random_in(1.0..=2.0)`, `random_whole(1..=6)`, `chance(0.3)`, `pick(&list)` |
+| The game | `set_game_speed(0.0)` to pause, `open_scene("scenes/cave.ascene")`, `restart_scene`, `quit` |
+
+`scenes/hunt.ascene` of the example project is a small game that uses most of this: find five coins, and do not get caught.
+
 [Physics](physics.md) has more functions, for speeds, pushes, walking and rays.
 
 ## Many objects
 
-Scripts are made for ease and are still quick: 5,000 monsters with a script each are fine. For much work in each of very many things, write a system instead, which can use all cores. [`App`](../api/ae-app/app.md) says how to add one.
+Scripts are made for ease and are still quick: 10,000 that move something in every tick take about 2 ms, and scripts that wait for a timer or a message cost almost nothing. So let things that need not be done all the time happen with `me.every(0.2, ..)`, such as looking for the player. For much work in each of very many things, write a system instead, which can use all cores. [`App`](../api/ae-app/app.md) says how to add one.

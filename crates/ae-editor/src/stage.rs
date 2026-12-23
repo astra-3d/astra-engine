@@ -228,11 +228,14 @@ impl Stage {
         if self.scene == *scene {
             return;
         }
+        // A game that has gone on to another scene has none of these objects.
+        let is_here = |e: &&mut Engine| {
+            let shown = e.app.world().get_resource::<Shown>();
+            shown.is_some_and(|s| *s.file() == self.scene)
+        };
+        let play = self.play.as_mut().filter(is_here);
         self.scene = scene.clone();
-        for engine in [Some(&mut self.edit), self.play.as_mut()]
-            .into_iter()
-            .flatten()
-        {
+        for engine in [Some(&mut self.edit), play].into_iter().flatten() {
             let folder = &self.folder;
             let world = engine.app.world_mut();
             let shown = guard(|| astra_engine_client::scene::show(world, scene, folder));
@@ -275,9 +278,11 @@ impl Stage {
             }
             let left = app.until_next_tick().as_secs_f32() / tick.as_secs_f32().max(1e-6);
             let world = app.world_mut();
+            let speed = *world.resource::<GameSpeed>();
             let mut time = world.resource_mut::<FrameTime>();
             time.frame += 1;
-            time.delta = elapsed;
+            time.delta = speed.scale(elapsed);
+            time.real = elapsed;
             time.fraction = (1. - left).clamp(0., 1.);
             world.run_schedule(Update);
             world.resource_mut::<Input>().end_frame();

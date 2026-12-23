@@ -24,6 +24,7 @@ kind comes first is not promised.
 |---|---|
 | [`start`](#start) | Once, before the first of the others. |
 | [`update`](#update) | Every frame. |
+| [`late_update`](#late_update) | Every frame, after everything has moved and children have followed their parents. |
 | [`fixed_update`](#fixed_update) | Every tick, which always takes the same time. |
 | [`on_collision_enter`](#on_collision_enter) | When the object, or a part of its body, begins to touch something solid. |
 | [`on_collision_exit`](#on_collision_exit) | When it no longer touches something solid, which may be gone already. |
@@ -50,6 +51,19 @@ fn update(&mut self, me: &mut Me<'_>)
 ```
 
 Every frame. For what is seen, and for keys that were just pressed.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### late_update
+
+```rust
+fn late_update(&mut self, me: &mut Me<'_>)
+```
+
+Every frame, after everything has moved and children have followed their parents. For
+cameras and whatever else looks at others.
 
 **Parameters**
 

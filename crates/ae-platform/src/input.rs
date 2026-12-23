@@ -16,8 +16,11 @@ use crate::Gamepad;
 pub struct Input {
     keys: HashSet<KeyCode>,
     keys_pressed: HashSet<KeyCode>,
+    keys_released: HashSet<KeyCode>,
     buttons: HashSet<MouseButton>,
     buttons_pressed: HashSet<MouseButton>,
+    buttons_released: HashSet<MouseButton>,
+    view: [u32; 2],
     pointer: Option<[f32; 2]>,
     motion: [f32; 2],
     scroll: [f32; 2],
@@ -37,6 +40,11 @@ impl Input {
         self.keys_pressed.contains(&key)
     }
 
+    /// Whether a key was just let go.
+    pub fn key_just_released(&self, key: KeyCode) -> bool {
+        self.keys_released.contains(&key)
+    }
+
     /// Whether a mouse button is held.
     pub fn button(&self, button: MouseButton) -> bool {
         self.buttons.contains(&button)
@@ -45,6 +53,17 @@ impl Input {
     /// Whether a mouse button was just pressed.
     pub fn button_just_pressed(&self, button: MouseButton) -> bool {
         self.buttons_pressed.contains(&button)
+    }
+
+    /// Whether a mouse button was just let go.
+    pub fn button_just_released(&self, button: MouseButton) -> bool {
+        self.buttons_released.contains(&button)
+    }
+
+    /// Width and height of what the player sees, in the same pixels as the
+    /// [`pointer`](Self::pointer). Both are 0 as long as there is no picture.
+    pub fn view_size(&self) -> [u32; 2] {
+        self.view
     }
 
     /// Where the pointer is, in physical pixels from the top left, if it is in the window.
@@ -75,17 +94,23 @@ impl Input {
     /// Presses or releases a key. The window does this by itself; this is for programs that
     /// show a game inside of something else, and for tests.
     pub fn set_key(&mut self, key: KeyCode, pressed: bool) {
-        set(&mut self.keys, &mut self.keys_pressed, key, pressed);
+        let (just, gone) = (&mut self.keys_pressed, &mut self.keys_released);
+        set(&mut self.keys, just, key, pressed, |key| {
+            gone.insert(key);
+        });
     }
 
     /// Presses or releases a mouse button, like [`set_key`](Self::set_key).
     pub fn set_button(&mut self, button: MouseButton, pressed: bool) {
-        set(
-            &mut self.buttons,
-            &mut self.buttons_pressed,
-            button,
-            pressed,
-        );
+        let (just, gone) = (&mut self.buttons_pressed, &mut self.buttons_released);
+        set(&mut self.buttons, just, button, pressed, |button| {
+            gone.insert(button);
+        });
+    }
+
+    /// Says how large the picture is, like [`set_key`](Self::set_key).
+    pub fn set_view_size(&mut self, size: [u32; 2]) {
+        self.view = size;
     }
 
     /// Says where the pointer is, like [`set_key`](Self::set_key).
@@ -107,8 +132,8 @@ impl Input {
 
     /// Lets go of everything. A window without focus is not told about released keys.
     pub fn release_all(&mut self) {
-        self.keys.clear();
-        self.buttons.clear();
+        self.keys_released.extend(self.keys.drain());
+        self.buttons_released.extend(self.buttons.drain());
         for pad in self.gamepads.iter_mut().flatten() {
             *pad = Gamepad::default();
         }
@@ -117,6 +142,8 @@ impl Input {
     /// Forgets what has "just" happened. Whoever feeds the input calls it after each frame.
     pub fn end_frame(&mut self) {
         self.keys_pressed.clear();
+        self.keys_released.clear();
+        self.buttons_released.clear();
         self.buttons_pressed.clear();
         self.motion = [0.0; 2];
         self.scroll = [0.0; 2];
@@ -131,9 +158,12 @@ pub(crate) fn set<T: Copy + Eq + std::hash::Hash>(
     just: &mut HashSet<T>,
     what: T,
     pressed: bool,
+    release: impl FnOnce(T),
 ) {
     if !pressed {
-        held.remove(&what);
+        if held.remove(&what) {
+            release(what);
+        }
     } else if held.insert(what) {
         just.insert(what);
     }

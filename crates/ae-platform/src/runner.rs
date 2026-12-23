@@ -145,8 +145,10 @@ impl Handler<'_> {
             return self.end(event_loop, AppExit::Success);
         }
         self.frames_left -= 1;
+        let size = self.app.world().resource::<MainWindow>().size;
         let mut input = self.app.world_mut().resource_mut::<Input>();
         self.gamepads.update(&mut input, self.has_focus);
+        input.set_view_size(size);
         let now = Instant::now();
         let elapsed = self.before.replace(now).map_or(Duration::ZERO, |b| now - b);
         let exit = self.app.frame(self.pace.step(elapsed));

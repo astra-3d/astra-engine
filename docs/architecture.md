@@ -637,6 +637,17 @@ They do share it: the window asks Astra for the GPU features of the engine (`Gpu
 
 **Limits.** A gem that needs `MainWindow` does not work inside the editor yet. Games get keys by the letter that was typed and not by the place of the key, so on other keyboard layouts WASD can be elsewhere. Gems cannot add panels yet.
 
+## Scripts
+
+- **Calling.** A script is taken out of its entity while it runs, so it can have the whole world. What would pull the ground from under it, such as destroying its object, happens when it returns; opening a scene happens once all have run.
+- **Times that a script does not have.** The empty functions of the trait say that they are empty, and that kind is not asked again. 10,000 scripts without an `update` cost 0.01 ms in a frame.
+- **Timers** (`timer.rs`) are in one heap by tick, so waiting is free. They belong to one script, not only to its entity: each has a number, and one that was turned off and on is another. 10,000 that ring ten times in a second take 0.9 ms in a tick.
+- **Messages** (`message.rs`) wait until all scripts have run. Answers come the next time, so two that answer each other cannot stop the game. 10,000 in a tick take 1.0 ms.
+- **Parts while playing.** `ae_scene::set` changes a setting as the editor does, through the same function that builds the part. The scene file stays as it is.
+- **Speed.** `GameSpeed` changes how many ticks there are and never how long one is, so rules give the same results in slow motion.
+
+`cargo bench -p ae-script --bench many` measures these.
+
 ## Documentation
 
 `docs/index.md` is the beginning. There are three kinds of pages, all Markdown with a title and a description at the top, so that a site can be made of them later:

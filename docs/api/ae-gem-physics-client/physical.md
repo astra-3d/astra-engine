@@ -33,6 +33,8 @@ Physics for [`Me`](../ae-script/me.md). What needs a body does nothing on an obj
 | [`run_motor`](#run_motor) | Lets the motor of its hinge or slider run at another speed, in degrees in a second or in m/s. |
 | [`touching`](#touching) | Everything solid that it touches. |
 | [`ray`](#ray) | The first thing on a way from its place, without itself, up to a distance. |
+| [`pointed`](#pointed) | The first thing under the pointer of the mouse, without itself, up to a distance from the camera. |
+| [`around`](#around) | Everything solid that is at least partly in a ball around its place, without itself. |
 
 ### velocity
 
@@ -194,3 +196,32 @@ The first thing on a way from its place, without itself, up to a distance.
 - `reach`: `f32`
 
 **Returns** [`Option<Hit>`](../ae-gem-physics/hit.md)
+
+### pointed
+
+```rust
+fn pointed(&mut self, reach: f32) -> Option<Hit>
+```
+
+The first thing under the pointer of the mouse, without itself, up to a distance from the
+camera. For shooting and for clicking on things.
+
+**Parameters**
+
+- `reach`: `f32`
+
+**Returns** [`Option<Hit>`](../ae-gem-physics/hit.md)
+
+### around
+
+```rust
+fn around(&self, radius: f32) -> Vec<Entity>
+```
+
+Everything solid that is at least partly in a ball around its place, without itself.
+
+**Parameters**
+
+- `radius`: `f32`
+
+**Returns** `Vec<Entity>`

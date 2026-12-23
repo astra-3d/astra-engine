@@ -4,6 +4,16 @@ use astra_engine_client::prelude::*;
 
 #[path = "chaser.rs"]
 pub mod chaser;
+#[path = "coin.rs"]
+pub mod coin;
+#[path = "coin_gate.rs"]
+pub mod coin_gate;
+#[path = "explorer.rs"]
+pub mod explorer;
+#[path = "follow_camera.rs"]
+pub mod follow_camera;
+#[path = "guard.rs"]
+pub mod guard;
 #[path = "horde.rs"]
 pub mod horde;
 #[path = "spin.rs"]
@@ -16,6 +26,11 @@ pub mod walker;
 /// Adds all of them to the game.
 pub fn add(app: &mut App) {
     app.add_script::<chaser::Chaser>();
+    app.add_script::<coin::Coin>();
+    app.add_script::<coin_gate::CoinGate>();
+    app.add_script::<explorer::Explorer>();
+    app.add_script::<follow_camera::FollowCamera>();
+    app.add_script::<guard::Guard>();
     app.add_script::<horde::Horde>();
     app.add_script::<spin::Spin>();
     app.add_script::<trampoline::Trampoline>();

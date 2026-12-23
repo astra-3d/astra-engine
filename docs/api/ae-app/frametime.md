@@ -30,6 +30,12 @@ The number of the frame, starting with 1.
 Time since the previous frame. A window evens it out, and over many frames it is real
 time.
 
+### real
+
+`Duration`
+
+The same without [`GameSpeed`](gamespeed.md), for menus that move while the game is paused.
+
 ### fraction
 
 `f32`

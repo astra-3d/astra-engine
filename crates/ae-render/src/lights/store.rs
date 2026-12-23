@@ -7,6 +7,7 @@ use ae_world::glam::Vec3;
 use ae_world::{Sector, Transform};
 
 use super::{PointLight, SpotLight};
+use crate::Hidden;
 use crate::Smooth;
 
 const MOST_STRENGTH: f32 = 1e7;
@@ -202,6 +203,14 @@ impl Lamps {
     }
 }
 
+impl Lamps {
+    /// Turns the lamps of an entity off before the next frame.
+    pub(crate) fn forget(&mut self, entity: Entity) {
+        self.gone
+            .extend([(entity, Kind::Point), (entity, Kind::Spot)]);
+    }
+}
+
 // Bevy's own record of removed components only reaches back two ticks.
 pub fn forget_point(removed: On<Remove<PointLight>>, mut lamps: ResMut<Lamps>) {
     lamps.gone.push((removed.entity, Kind::Point));
@@ -212,13 +221,16 @@ pub fn forget_spot(removed: On<Remove<SpotLight>>, mut lamps: ResMut<Lamps>) {
 }
 
 type Placed = (&'static Sector, &'static Transform, Option<&'static Smooth>);
-type Changes<L> = Or<(
-    Changed<L>,
-    Changed<Sector>,
-    Changed<Transform>,
-    // In every frame while it moves, as what shows meshes writes to it.
-    Changed<Smooth>,
-)>;
+type Changes<L> = (
+    Or<(
+        Changed<L>,
+        Changed<Sector>,
+        Changed<Transform>,
+        // In every frame while it moves, as what shows meshes writes to it.
+        Changed<Smooth>,
+    )>,
+    Without<Hidden>,
+);
 
 /// Runs each frame.
 pub fn sync(

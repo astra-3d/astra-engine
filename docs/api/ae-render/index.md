@@ -28,6 +28,7 @@ that add passes to the graph.
 | [`Camera`](camera.md) | Takes the picture, from the place of its [`Transform`](../ae-world/transform.md) along its negative z axis. |
 | [`Frame`](frame.md) | A picture to draw into, to be handed back with [`Frame::present`](frame.md#present). |
 | [`Gpu`](gpu.md) | The GPU instance, adapter, device and queue. |
+| [`Hidden`](hidden.md) | On an entity that is not drawn for now. |
 | [`Hit`](hit.md) | An entity that a ray meets. |
 | [`Image`](image.md) | A picture for a surface, row by row from the top. |
 | [`InstanceId`](instanceid.md) | An instance of a [`Scene`](scene.md). |

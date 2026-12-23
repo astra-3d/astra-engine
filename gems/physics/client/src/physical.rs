@@ -39,6 +39,11 @@ pub trait Physical {
     fn touching(&self) -> Vec<Entity>;
     /// The first thing on a way from its place, without itself, up to a distance.
     fn ray(&self, way: Vec3, reach: f32) -> Option<Hit>;
+    /// The first thing under the pointer of the mouse, without itself, up to a distance from the
+    /// camera. For shooting and for clicking on things.
+    fn pointed(&mut self, reach: f32) -> Option<Hit>;
+    /// Everything solid that is at least partly in a ball around its place, without itself.
+    fn around(&self, radius: f32) -> Vec<Entity>;
 }
 
 impl Physical for Me<'_> {
@@ -133,5 +138,17 @@ impl Physical for Me<'_> {
         let look = Look::except(self.entity());
         self.resource::<Physics>()?
             .ray(self.place(), way, reach, &look)
+    }
+
+    fn pointed(&mut self, reach: f32) -> Option<Hit> {
+        let (from, way) = self.pointer_ray()?;
+        let look = Look::except(self.entity());
+        self.resource::<Physics>()?.ray(from, way, reach, &look)
+    }
+
+    fn around(&self, radius: f32) -> Vec<Entity> {
+        let look = Look::except(self.entity());
+        let physics = self.resource::<Physics>();
+        physics.map_or(vec![], |p| p.around(self.place(), radius, &look))
     }
 }
