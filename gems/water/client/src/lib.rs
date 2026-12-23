@@ -89,9 +89,9 @@ pub struct WaterLook {
 impl Default for WaterLook {
     fn default() -> Self {
         Self {
-            deep: [0.003, 0.022, 0.038],
+            deep: [0.004, 0.036, 0.058],
             crest: [0.010, 0.090, 0.080],
-            foam: [0.62, 0.65, 0.66],
+            foam: [0.70, 0.73, 0.74],
             foam_amount: 1.0,
             see_through: true,
             absorb: [0.34, 0.064, 0.046],

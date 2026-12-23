@@ -101,6 +101,12 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> 
     return out;
 }
 
+// All ripples are shown where an eye looks down at the water at least this steeply: the sine of
+// the angle. In a storm, it has to be steeper.
+const FACED = 0.65;
+// How many metres wide the average of ripples is where they are seen from the side.
+const BLURRED = 0.1;
+
 struct Surf {
     slope: vec2f,
     // The chance of foam that is new, and that is left.
@@ -141,6 +147,17 @@ fn surf_at(shore: vec4f, place: vec2f, wide: f32) -> Surf {
     );
 }
 
+// How rough the wind makes the water at a place, around 1: gusts leave patches of ripples, and
+// between them the water is smoother. `pixel` is how long a pixel is in metres: patches that are
+// not much larger are left out.
+fn gusts(place: vec2f, pixel: f32) -> f32 {
+    let at = place * (TURN / 1024.0);
+    let bend = vec2f(sin(dot(at, vec2f(5.0, -8.0)) + 1.3), sin(dot(at, vec2f(9.0, 4.0)) + 4.0));
+    let wide = sin(dot(at, vec2f(11.0, 6.0)) + 1.9 * bend.x) * sin(dot(at, vec2f(-7.0, 13.0)) + 1.7 * bend.y);
+    let small = sin(dot(at, vec2f(37.0, -22.0)) + 2.3 * bend.y + 1.5 * wide) * sin(dot(at, vec2f(26.0, 41.0)) + 2.1 * bend.x);
+    return 1.0 + 0.38 * wide * (1.0 - smoothstep(20.0, 50.0, pixel)) + 0.24 * small * (1.0 - smoothstep(6.0, 14.0, pixel));
+}
+
 // How much of a picture that repeats every `size` metres is shown at this distance. Before one
 // can see that it repeats, it all goes into the roughness.
 fn repeats(size: f32, away: f32) -> f32 {
@@ -177,12 +194,12 @@ fn slopes_at(picture: texture_2d<f32>, at: vec2f, along: vec2f, across: vec2f) -
     return found;
 }
 
-// A picture of foam: the mean brightness in a pixel, and how much of all differences in
-// brightness are inside the pixel, from 0 to 1.
-fn foam_at(at: vec2f, along: vec2f, across: vec2f) -> vec2f {
-    let found = textureSampleGrad(foam_threads, wave_sampler, at, along, across).rg;
+// A picture of foam: the mean brightness in a pixel, how much of all differences in brightness are
+// inside the pixel, from 0 to 1, and how foam gets higher along x and z.
+fn foam_at(at: vec2f, along: vec2f, across: vec2f) -> vec4f {
+    let found = textureSampleGrad(foam_threads, wave_sampler, at, along, across);
     // Brightnesses are spread evenly from 0 to 1, which has a variance of 1/12.
-    return vec2f(found.x, saturate(12.0 * (found.y - found.x * found.x)));
+    return vec4f(found.x, saturate(12.0 * (found.y - found.x * found.x)), found.zw);
 }
 
 // How much of a pixel is white if `part` of the water around it is: the part of its
@@ -247,14 +264,20 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     if flows {
         flow = flowing(on_water, in.flow.xy);
     }
-    var ripples = slopes_at(ripple_slopes, (on_water + flow.from_first) / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
+    // An eye close to the water does not see the backs of ripples, and those that it sees hide
+    // others. A picture of slopes knows nothing of that, so there the short ones are
+    // roughness, however many pixels there are.
+    let faced = smoothstep(0.0, max(FACED, 2.5 * sqrt(water.rough.x + water.rough.y)), facing);
+    let wide = max(foot, vec2f(BLURRED * (1.0 - faced)));
+    var ripples = slopes_at(ripple_slopes, (on_water + flow.from_first) / 32.0, ahead * wide.x / 32.0, across * wide.y / 32.0);
     if flows {
-        let last = slopes_at(ripple_slopes, (on_water + flow.from_last) / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
+        let last = slopes_at(ripple_slopes, (on_water + flow.from_last) / 32.0, ahead * wide.x / 32.0, across * wide.y / 32.0);
         ripples = both(ripples, last, flow.part);
     }
     let clear = repeats(32.0, away);
     // Ripples die where there is hardly any water.
     var rippled = mix(0.25, 1.0, saturate(in.shore.x * 1.5));
+    rippled *= gusts(on_water, foot.x);
     if IS_BODY {
         // Currents stir up the water.
         rippled *= 1.0 + min(0.08 * length(in.flow.xy), 0.4);
@@ -264,9 +287,9 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let fine_clear = repeats(4.0, away);
     var fine = vec4f(0.0, 0.0, textureLoad(fine_slopes, vec2i(0), 8).zw);
     if fine_clear > 0.0 {
-        fine = slopes_at(fine_slopes, (on_water + flow.from_first) / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
+        fine = slopes_at(fine_slopes, (on_water + flow.from_first) / 4.0, ahead * wide.x / 4.0, across * wide.y / 4.0);
         if flows {
-            let last = slopes_at(fine_slopes, (on_water + flow.from_last) / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
+            let last = slopes_at(fine_slopes, (on_water + flow.from_last) / 4.0, ahead * wide.x / 4.0, across * wide.y / 4.0);
             fine = both(fine, last, flow.part);
         }
     }
@@ -330,11 +353,19 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, sun, in.place);
     let sunlight = view.sun_color * reached;
 
-    let glitter = glitter_of(sun, 0.0, to_eye, normal, slope, rough, ahead);
+    // Clouds spread most of the light that they let through, so in their shade the sun has no
+    // sharp image on the waves long before it is dark there.
+    let glitter = glitter_of(sun, 0.0, to_eye, normal, slope, rough, ahead) * smoothstep(0.35, 0.9, reached);
 
     // What comes out of the water: its own light, and what lies in it.
     let into = 1.0 - sent_back;
-    var body = water.deep * (sunlight * max(sun.y, 0.0) + view.ambient);
+    // The sun goes into the side of a wave that faces it, and comes out where the eye looks into
+    // the water more steeply. High water has more light in it than the troughs.
+    let entered = max(dot(normal, sun), 0.0);
+    let into_wave = max(dot(normal, to_eye), 0.0);
+    let raised = clamp(in.shown.z * water.high, -1.0, 1.0);
+    let lively = 0.55 + 0.9 * into_wave * into_wave + 0.3 * raised;
+    var body = water.deep * lively * (1.6 * sunlight * entered + view.ambient);
     var behind = Behind(vec3f(0.0), vec3f(0.0), 1e6);
     if water.see > 0.0 {
         behind = behind_water(in.position.xy, in.place, 1.0 / in.position.w, slope, reached);
@@ -376,20 +407,27 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         chance.y = max(chance.y, 0.5 * (1.0 - smoothstep(0.05, 0.5, behind.depth)));
     }
     if max(chance.x, chance.y) > 0.0 {
-        var threads = foam_at((on_water + flow.from_first) / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
+        var threads = foam_at((on_water + flow.from_first) / 8.0, ahead * foot.x / 8.0, across * foot.y / 8.0);
         if flows {
-            let last = foam_at((on_water + flow.from_last) / 16.0, ahead * foot.x / 16.0, across * foot.y / 16.0);
+            let last = foam_at((on_water + flow.from_last) / 8.0, ahead * foot.x / 8.0, across * foot.y / 8.0);
             threads = mix(last, threads, flow.part);
         }
         // What is fresh is thick, and what is left behind has holes.
-        let fresh = covered(chance.x, threads);
+        let fresh = covered(chance.x, threads.xy);
         let thin = min(chance.y * 0.9, 0.5);
-        let left = covered(thin, threads);
-        let white = saturate(max(fresh * 0.95, left * 0.65));
+        let left = covered(thin, threads.xy);
+        let white = saturate(max(fresh * 0.97, left * 0.7));
+        // Around foam and under it, the water is full of bubbles, which send light back.
+        let bubbles = saturate(max(chance.x * 1.2, chance.y * 0.6)) * (1.0 - white);
+        let cloudy = water.crest * 1.8 * (sunlight * max(sun.y, 0.0) + lamps + view.ambient);
+        light = mix(light, mirror + glitter * sunlight + into * cloudy, bubbles * 0.75);
+        // Thick foam stands up in heaps, which have a side in the light and one in the shade.
+        let heaps = normalize(normal - vec3f(threads.z, 0.0, threads.w) * mix(1.2, 2.5, saturate(chance.x)));
         // Thin foam lets the water through, and bubbles have shade between them.
         let shade = mix(threads.x, 0.5 * max(chance.x, thin), threads.y);
-        let lit = saturate(dot(normal, sun) * 0.8 + 0.2 * step(0.0, sun.y));
-        let foam = water.foam * (1.0 - 0.45 * shade) * (sunlight * lit + lamps + view.ambient);
+        // Light also goes around in foam, so what faces away from the sun is not dark.
+        let lit = saturate(dot(heaps, sun) * 0.75 + 0.25) * step(0.0, sun.y);
+        let foam = water.foam * (1.0 - 0.35 * shade) * (sunlight * lit + lamps + view.ambient);
         light = mix(light, foam, white);
     }
     // Water that ends does so softly.

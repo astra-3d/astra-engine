@@ -604,6 +604,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-23 | Proposed | The depth that waves feel is stored apart from the real one, and changes by at most 0.35 m per metre | Waves do not fold. It costs waves next to cliffs |
 | 2026-12-23 | Proposed | The bed of the sea has points 8 m apart | 133 kB per sector in memory. With 4 m it would be four times as much |
 | 2026-12-23 | Proposed | Where a river meets other water, that water rules | There is no step between them, and no second formula |
+| 2026-12-23 | Proposed | Short ripples get the energy that Cox and Munk measured, and sharp crests | The user saw oil and not water: half of the real steepness was only blur |
 | 2026-12-23 | Proposed | Floating uses an implicit step | Explicit forces threw light things into the air at 20 ticks per second |
 | 2026-12-23 | Proposed | Lakes and rivers are triangles that stay in their places, drawn by the shader of the sea | They follow their banks exactly and do not jump. One shader keeps them alike. Only rivers blend with what is behind, as blending costs up to 1 ms on an M4 |
 | 2026-12-22 | Proposed | The CPU chooses which pieces of terrain are drawn, unlike for meshes | There are only a few hundred, and the same walk decides what to load |

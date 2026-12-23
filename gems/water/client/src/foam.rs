@@ -116,10 +116,12 @@ fn threads() -> Vec<u8> {
             // Larger bubbles bend the smaller ones.
             let bend = Vec2::new(edge(at, 5, 1), edge(at, 5, 2)) * 0.05;
             let bent = (at + bend).rem_euclid(Vec2::ONE);
-            let value = edge(bent, 11, 3) * 0.6
-                + edge(bent, 29, 4) * 0.6
-                + edge(bent, 71, 5) * 0.5
-                + edge(at, 4, 6) * 0.25;
+            let value = edge(bent, 6, 3) * 0.55
+                + edge(bent, 15, 4) * 0.6
+                + edge(bent, 37, 5) * 0.5
+                + edge(bent, 83, 8) * 0.35
+                + edge(at, 151, 9) * 0.2
+                + edge(at, 3, 6) * 0.2;
             (value, i)
         })
         .collect();
@@ -132,7 +134,8 @@ fn threads() -> Vec<u8> {
 }
 
 /// Sends the picture of [`threads`] to the GPU, with smaller levels. The second colour is the
-/// square of the first, so that a pixel knows how different the threads in it are.
+/// square of the first, so that a pixel knows how different the threads in it are. The others are
+/// how foam gets higher along both sides, in brightness per texel: the threads stand up.
 pub fn picture(gpu: &Gpu) -> wgpu::TextureView {
     let extent = |side| wgpu::Extent3d {
         width: side,
@@ -146,19 +149,28 @@ pub fn picture(gpu: &Gpu) -> wgpu::TextureView {
         mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rg16Float,
+        format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    let first = threads().into_iter().map(|value| {
-        let value = (f32::from(value) + 0.5) / 256.0;
-        Vec2::new(value, value * value)
+    let threads = threads();
+    let value = |x: u32, z: u32| {
+        let at = (z % SIZE) * SIZE + x % SIZE;
+        (f32::from(threads[at as usize]) + 0.5) / 256.0
+    };
+    let first = (0..SIZE * SIZE).map(|i| {
+        let (x, z) = (i % SIZE + SIZE, i / SIZE + SIZE);
+        let here = value(x, z);
+        // Dark is where threads are, so they are high there.
+        let along = value(x - 1, z) - value(x + 1, z);
+        let across = value(x, z - 1) - value(x, z + 1);
+        [here, here * here, along * 0.5, across * 0.5]
     });
-    let mut texels: Vec<Vec2> = first.collect();
+    let mut texels: Vec<[f32; 4]> = first.collect();
     for level in 0..levels {
         let side = SIZE >> level;
-        let halves = texels.iter().flat_map(|texel| texel.to_array());
+        let halves = texels.iter().flatten().copied();
         let bytes: Vec<u8> = halves
             .flat_map(|part| half::f16::from_f32(part).to_le_bytes())
             .collect();
@@ -170,7 +182,7 @@ pub fn picture(gpu: &Gpu) -> wgpu::TextureView {
             &bytes,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(side * 4),
+                bytes_per_row: Some(side * 8),
                 rows_per_image: None,
             },
             extent(side),
@@ -180,7 +192,7 @@ pub fn picture(gpu: &Gpu) -> wgpu::TextureView {
             .map(|i| {
                 let corner = (i / half) * 2 * side + (i % half) * 2;
                 let four = [0, 1, side, side + 1].map(|j| texels[corner + j]);
-                four.into_iter().sum::<Vec2>() / 4.0
+                std::array::from_fn(|part| four.iter().map(|texel| texel[part]).sum::<f32>() / 4.0)
             })
             .collect();
     }
