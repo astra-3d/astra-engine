@@ -196,7 +196,7 @@ fn every_pixel_shows_the_average_of_what_is_in_it() {
         let [all, worst] = differences(&as_floats(&picture), &exact(&mut app));
         println!("{i}: {all:.2} in all, {worst:.2} in the worst tile");
         // What is left is at the edges of crests, which need anti-aliasing.
-        assert!(all < 10.0 && worst < 30.0, "{i}: {all} {worst}");
+        assert!(all < 8.5 && worst < 26.0, "{i}: {all} {worst}");
     }
 }
 
@@ -236,8 +236,8 @@ fn a_moving_sea_does_not_flicker() {
             most[0], most[1]
         );
         // Edges of crests and foam still jump from pixel to pixel, which needs anti-aliasing.
-        // Glitter and small waves change a lot from frame to frame. What is wrong stays below that.
-        assert!(most[0] < 11.0_f32.max(most[1] * 0.9), "{i}: {most:?}");
+        // Glitter changes a lot from frame to frame. What is wrong stays well below that.
+        assert!(most[0] < 12.0_f32.max(most[1] * 0.3), "{i}: {most:?}");
     }
 }
 

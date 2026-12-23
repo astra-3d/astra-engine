@@ -228,7 +228,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         // Light that comes from below was mirrored by other water before.
         way = normalize(vec3f(way.x, abs(way.y) + 1e-3, way.z));
         let part = mirrored(cosine) * area;
-        mirror += part * sky_light_below(way, view.ambient);
+        mirror += part * sky_light_from(in.place, way, view.ambient, 2.0 * sqrt(turned.x + turned.y));
         sent_back += part;
         seen += area;
     }
