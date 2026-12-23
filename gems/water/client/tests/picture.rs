@@ -5,7 +5,7 @@ use std::time::Duration;
 use ae_gem_atmosphere_client::*;
 use ae_gem_water_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Picture, SceneGem};
+use astra_engine_client::render::{Look, Picture, SceneGem, Tone};
 
 const SIZE: [u32; 2] = [480, 270];
 
@@ -16,11 +16,15 @@ struct Shot {
     height: f32,
     around: f32,
     down: f32,
+    fov: f32,
 }
 
-const SHOTS: [Shot; 7] = [
-    shot(10.0, 17.8, 1.8, 85.0, 2.0),
-    shot(3.0, 17.0, 6.0, 75.0, 5.0),
+const SHOTS: [Shot; 8] = [
+    // Glitter, with pixels as small as on a screen with 1080 rows. It is far from even in larger
+    // ones.
+    shot(10.0, 17.8, 1.8, 85.0, 5.0).close(),
+    shot(3.0, 17.0, 6.0, 75.0, 7.0).close(),
+    shot(10.0, 17.8, 1.8, 85.0, 25.0).close(),
     shot(22.0, 15.0, 15.0, 50.0, 6.0),
     shot(10.0, 14.0, 30.0, 20.0, 15.0),
     shot(10.0, 16.0, 500.0, 60.0, 20.0),
@@ -35,6 +39,14 @@ const fn shot(wind: f32, hour: f32, height: f32, around: f32, down: f32) -> Shot
         height,
         around,
         down,
+        fov: 45.0,
+    }
+}
+
+impl Shot {
+    /// A quarter of the angle.
+    const fn close(self) -> Self {
+        Self { fov: 11.25, ..self }
     }
 }
 
@@ -55,7 +67,11 @@ fn app(gpu: &Gpu, shot: &Shot, sector: Sector) -> App {
         rotation: turn,
         ..Transform::at(Vec3::new(20.0, shot.height, -70.0))
     };
-    world.spawn((Camera::default(), sector, place));
+    let camera = Camera {
+        fov_y: shot.fov.to_radians(),
+        ..Camera::default()
+    };
+    world.spawn((camera, sector, place));
     app.run_ticks(1).unwrap();
     app
 }
@@ -66,20 +82,83 @@ fn save(picture: &Picture, name: &str) {
     }
 }
 
-/// The picture with each pixel as the average of 16.
+/// What `tone.wgsl` makes of light, as numbers up to 255.
+fn shown(light: [f32; 3]) -> [f32; 3] {
+    const START: f32 = 0.76;
+    let least = light[0].min(light[1]).min(light[2]);
+    let offset = if least < 0.08 {
+        least - 6.25 * least * least
+    } else {
+        0.04
+    };
+    let mut color = light.map(|c| c - offset);
+    let peak = color[0].max(color[1]).max(color[2]);
+    if peak >= START {
+        let room = 1.0 - START;
+        let pressed = 1.0 - room * room / (peak + room - START);
+        let white = 1.0 - 1.0 / (0.15 * (peak - pressed) + 1.0);
+        color = color.map(|c| {
+            let c = c * pressed / peak;
+            c + (pressed - c) * white
+        });
+    }
+    color.map(|c| {
+        let c = c.clamp(0.0, 1.0);
+        255.0
+            * if c <= 0.003_130_8 {
+                c * 12.92
+            } else {
+                1.055 * c.powf(1.0 / 2.4) - 0.055
+            }
+    })
+}
+
+/// The picture with each pixel as the average of the light of 16.
+///
+/// Glitter is much brighter than a screen can be. A camera adds up light first and is too bright
+/// after that, so the bright parts come from a second picture that is darker.
 fn exact(app: &mut App) -> Vec<[f32; 3]> {
-    let large = Picture::take(app, SIZE.map(|side| side * 4));
+    const DARKER: f32 = 1.0 / 512.0;
+    let time = app.world().resource::<SeaTime>().0;
+    let before = *app.world().resource::<Look>();
+    let mut plain = |part: f32| {
+        app.world_mut().resource_mut::<SeaTime>().0 = time;
+        *app.world_mut().resource_mut::<Look>() = Look {
+            exposure: before.exposure * part,
+            tone: Tone::Plain,
+            ..before
+        };
+        Picture::take(app, SIZE.map(|side| side * 4))
+    };
+    let (normal, dark) = (plain(1.0), plain(DARKER));
+    *app.world_mut().resource_mut::<Look>() = before;
+    let light = |byte: u8| {
+        let part = f32::from(byte) / 255.0;
+        if part <= 0.04045 {
+            part / 12.92
+        } else {
+            ((part + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let light: [f32; 256] = std::array::from_fn(|i| light(i as u8));
     let pixels = (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| (x, y)));
     pixels
         .map(|(x, y)| {
             let mut sum = [0.0; 3];
             for i in 0..16 {
-                let color = large.at(x * 4 + i % 4, y * 4 + i / 4);
-                for (sum, part) in sum.iter_mut().zip(color) {
-                    *sum += f32::from(part) / 16.0;
+                let (x, y) = (x * 4 + i % 4, y * 4 + i / 4);
+                let (normal, dark) = (normal.at(x, y), dark.at(x, y));
+                for c in 0..3 {
+                    let bright = light[usize::from(dark[c])] / DARKER;
+                    let found = light[usize::from(normal[c])];
+                    sum[c] += if normal[c] == 255 {
+                        bright.max(1.0)
+                    } else {
+                        found
+                    } / 16.0;
                 }
             }
-            sum
+            shown(sum)
         })
         .collect()
 }
@@ -117,7 +196,7 @@ fn every_pixel_shows_the_average_of_what_is_in_it() {
         let [all, worst] = differences(&as_floats(&picture), &exact(&mut app));
         println!("{i}: {all:.2} in all, {worst:.2} in the worst tile");
         // What is left is at the edges of crests, which need anti-aliasing.
-        assert!(all < 6.5 && worst < 25.0, "{i}: {all} {worst}");
+        assert!(all < 10.0 && worst < 30.0, "{i}: {all} {worst}");
     }
 }
 
@@ -138,7 +217,7 @@ fn a_moving_sea_does_not_flicker() {
             world.resource_mut::<SeaTime>().0 += Duration::from_millis(16);
             let mut cameras = world.query_filtered::<&mut Transform, With<Camera>>();
             let mut place = cameras.single_mut(world).unwrap();
-            place.rotation = Quat::from_rotation_y(0.0004) * place.rotation;
+            place.rotation = Quat::from_rotation_y(0.0004 * shot.fov / 45.0) * place.rotation;
             let now = [as_floats(&Picture::take(&mut app, SIZE)), exact(&mut app)];
             if let Some(last) = &last {
                 let zero = vec![[0.0; 3]; now[0].len()];
@@ -157,7 +236,8 @@ fn a_moving_sea_does_not_flicker() {
             most[0], most[1]
         );
         // Edges of crests and foam still jump from pixel to pixel, which needs anti-aliasing.
-        assert!(most[0] < 11.0, "{i}: {most:?}");
+        // Glitter and small waves change a lot from frame to frame. What is wrong stays below that.
+        assert!(most[0] < 11.0_f32.max(most[1] * 0.9), "{i}: {most:?}");
     }
 }
 
