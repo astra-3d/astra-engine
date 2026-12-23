@@ -8,6 +8,7 @@ use astra_engine::world::SECTOR_SIZE;
 
 use crate::Sea;
 use crate::sea::GRAVITY;
+use crate::shallow::{STEEPEST, Shallow, TROUGH, held};
 
 /// How many different waves there are to choose from.
 pub const SLOTS: usize = 256;
@@ -98,6 +99,10 @@ pub struct Waves {
     /// How far water moves to the side, as a part of its way up.
     aside: f32,
     groups: Vec<Group>,
+    /// 2π divided by the length of the longest and the shortest wave.
+    numbers: [f32; 2],
+    /// The heights of all waves together.
+    highest: f32,
 }
 
 /// Waves side by side, as the sum needs them.
@@ -108,20 +113,51 @@ struct Group {
     start: [u32; LANES],
     height: [f32; LANES],
     number: [[f32; LANES]; 2],
+    size: [f32; LANES],
+    /// How fast they go up and down, in radians per second.
+    speed: [f32; LANES],
     /// The direction, multiplied by the way to the side.
     aside: [[f32; LANES]; 2],
 }
 
-/// What the waves add up to at a point of the water at rest.
-#[derive(Clone, Copy, Default)]
-struct Sum {
-    height: f32,
-    /// How far the water has moved.
-    moved: [f32; 2],
-    /// How the height changes along x and z.
+impl Group {
+    /// The sine and the cosine of how far a wave has come.
+    #[inline(always)]
+    fn sin_cos(&self, i: usize, [x, z]: [u32; 2], moment: Moment) -> (f32, f32) {
+        let turn = self.times[0][i]
+            .wrapping_mul(x)
+            .wrapping_add(self.times[1][i].wrapping_mul(z))
+            .wrapping_sub(self.beats[i].wrapping_mul(moment.0))
+            .wrapping_add(self.start[i]);
+        sin_cos(turn)
+    }
+}
+
+/// How much more is left of a wave for each metre that the water gets deeper, as a part of what
+/// is left of it: `held_more` divided by `held`.
+#[inline(always)]
+fn held_ratio(number: f32, calm: f32) -> f32 {
+    let feel = (number * calm * 0.666_666_7).clamp(1e-6, 1.0);
+    4.0 * (1.0 - feel) * number / (feel * (3.0 - 2.0 * feel))
+}
+
+/// How far each wave lifts the water at a place: up, and to the side before
+/// [`Waves::aside`] is put in.
+#[derive(Default)]
+struct Lifts {
+    up: [[f32; LANES]; ACTIVE / LANES],
+    side: [[f32; LANES]; ACTIVE / LANES],
+}
+
+/// How water at rest has moved to the side.
+#[derive(Clone, Copy)]
+struct Moved {
+    by: [f32; 2],
+    /// How the height changes along x and z because the depth does.
     slope: [f32; 2],
-    /// How the way to the side changes: of x along x, of z along z, and across.
-    stretch: [f32; 3],
+    /// How the place of the water changes with its place at rest: of x along x, of z along z,
+    /// of x along z, and of z along x.
+    change: [f32; 4],
 }
 
 impl Waves {
@@ -173,6 +209,7 @@ impl Waves {
             })
             .sum();
         let aside = sea.sharpness.clamp(0.0, 1.0) * (0.8 / steep.max(0.8));
+        let mut numbers = [f32::INFINITY, 0.0];
         let groups = list
             .chunks(LANES)
             .map(|waves| {
@@ -180,6 +217,9 @@ impl Waves {
                 for (i, wave) in waves.iter().enumerate() {
                     let number = wave.number();
                     let size = number[0].hypot(number[1]);
+                    numbers = [numbers[0].min(size), numbers[1].max(size)];
+                    group.size[i] = size;
+                    group.speed[i] = (f64::from(wave.beats) * TAU / 3276.8) as f32;
                     group.beats[i] = wave.beats;
                     group.start[i] = wave.start;
                     group.height[i] = wave.height;
@@ -193,10 +233,12 @@ impl Waves {
             })
             .collect();
         Self {
+            highest: list.iter().map(|wave| wave.height).sum(),
             list,
             level: sea.level,
             aside,
             groups,
+            numbers,
         }
     }
 
@@ -224,64 +266,249 @@ impl Waves {
 
     /// The water above or below a place. The height of `position` does not matter.
     pub fn surface(&self, position: Position, moment: Moment) -> Surface {
+        self.find_deep(position, moment).0
+    }
+
+    /// The surface of deep water, and where its water is at rest.
+    #[inline]
+    fn find_deep(&self, position: Position, moment: Moment) -> (Surface, [f32; 2]) {
         // Water moves to the side as well. Newton's method finds what has moved to here.
         let mut back = [0.0_f32; 2];
-        let mut sum = self.sum(position, back, moment);
+        let (mut lifts, mut moved) = self.lifts(position, back, moment, |_| 1.0);
         for _ in 0..8 {
-            let miss = [back[0] + sum.moved[0], back[1] + sum.moved[1]];
+            let [x, z, xx, zz, xz] = moved;
+            let miss = [back[0] + x, back[1] + z];
             if miss[0].abs().max(miss[1].abs()) < 0.0005 {
                 break;
             }
-            let [xx, zz, xz] = [1.0 + sum.stretch[0], 1.0 + sum.stretch[1], sum.stretch[2]];
+            let [xx, zz] = [1.0 + xx, 1.0 + zz];
             let area = xx * zz - xz * xz;
             back[0] -= (zz * miss[0] - xz * miss[1]) / area;
             back[1] -= (xx * miss[1] - xz * miss[0]) / area;
-            sum = self.sum(position, back, moment);
+            (lifts, moved) = self.lifts(position, back, moment, |_| 1.0);
         }
-        let [xx, zz, xz] = [1.0 + sum.stretch[0], 1.0 + sum.stretch[1], sum.stretch[2]];
-        let along_x = Vec3::new(xx, sum.slope[0], xz);
-        let along_z = Vec3::new(xz, sum.slope[1], zz);
-        Surface {
-            height: self.level + sum.height,
+        let [_, _, xx, zz, xz] = moved;
+        let [height, slope_x, slope_z] = self.raised(&lifts);
+        let along_x = Vec3::new(1.0 + xx, slope_x, xz);
+        let along_z = Vec3::new(xz, slope_z, 1.0 + zz);
+        let surface = Surface {
+            height: self.level + height,
             normal: along_z.cross(along_x).normalize(),
-        }
+        };
+        (surface, back)
     }
 
-    // One index into many lists side by side is what the compiler turns into vectors.
+    /// How high the water can be over its level at most, in metres.
+    pub fn highest(&self) -> f32 {
+        self.highest
+    }
+
+    /// Whether all waves are gone in water with this [`Shallow::reach`].
+    pub fn are_too_long(&self, reach: f32) -> bool {
+        self.numbers[1] * reach <= 1.0
+    }
+
+    /// Whether no wave feels this place or one close by.
+    fn is_deep(&self, under: Shallow) -> bool {
+        // As far as water moves to the side, the bottom can come up.
+        let margin = 2.0 * STEEPEST * self.aside * self.highest;
+        self.numbers[0] * (under.calm - margin) >= 1.501 && self.numbers[0] * under.reach >= 2.0
+    }
+
+    /// The water above or below a place that is not deep everywhere. The level is that of the
+    /// sea; for another water, add the difference.
+    ///
+    /// `under` says what waves feel at the place that is this many metres from `position`
+    /// along x and z. Over deep water this is [`surface`](Self::surface), to the last bit.
+    pub fn surface_over(
+        &self,
+        position: Position,
+        moment: Moment,
+        under: impl Fn([f32; 2]) -> Shallow,
+    ) -> Surface {
+        self.find(position, moment, under).0
+    }
+
+    /// The same, and how fast the water itself moves there with the waves, in metres per
+    /// second.
+    pub fn moving_surface(
+        &self,
+        position: Position,
+        moment: Moment,
+        under: impl Fn([f32; 2]) -> Shallow,
+    ) -> (Surface, Vec3) {
+        let (surface, back, under) = self.find(position, moment, under);
+        (surface, self.motion(position, back, moment, under))
+    }
+
+    /// The surface, where its water is at rest, and what waves feel there.
+    fn find(
+        &self,
+        position: Position,
+        moment: Moment,
+        under: impl Fn([f32; 2]) -> Shallow,
+    ) -> (Surface, [f32; 2], Shallow) {
+        let mut back = [0.0_f32; 2];
+        let mut here = under(back);
+        if self.is_deep(here) {
+            let (surface, back) = self.find_deep(position, moment);
+            return (surface, back, Shallow::DEEP);
+        }
+        if here.calm <= 0.0 || self.groups.is_empty() || self.are_too_long(here.reach) {
+            let height = self.level;
+            let normal = Vec3::Y;
+            return (Surface { height, normal }, back, here);
+        }
+        let (mut lifts, mut moved) = self.lifts_over(position, back, moment, here);
+        // Where the search ended, how far the place still is.
+        let mut rest = [0.0; 2];
+        for _ in 0..8 {
+            let miss = [back[0] + moved.by[0], back[1] + moved.by[1]];
+            let far = miss[0].abs().max(miss[1].abs());
+            if far < 0.0005 {
+                break;
+            }
+            let [xx, zz, xz, zx] = moved.change;
+            let area = xx * zz - xz * zx;
+            let step = [
+                (xz * miss[1] - zz * miss[0]) / area,
+                (zx * miss[0] - xx * miss[1]) / area,
+            ];
+            back = [back[0] + step[0], back[1] + step[1]];
+            if far < 0.03 {
+                // Over a way this short the water is a plane, and needs no other sum.
+                rest = step;
+                break;
+            }
+            here = under(back);
+            (lifts, moved) = self.lifts_over(position, back, moment, here);
+        }
+        let [height, slope_x, slope_z] = self.raised(&lifts);
+        let [slope_x, slope_z] = [slope_x + moved.slope[0], slope_z + moved.slope[1]];
+        let height = height + slope_x * rest[0] + slope_z * rest[1];
+        let [xx, zz, xz, zx] = moved.change;
+        let along_x = Vec3::new(xx, slope_x, zx);
+        let along_z = Vec3::new(xz, slope_z, zz);
+        let surface = Surface {
+            height: self.level + height.max(-TROUGH * here.calm.max(0.0)),
+            normal: along_z.cross(along_x).normalize(),
+        };
+        (surface, back, here)
+    }
+
+    /// As [`Self::lifts`], with waves that feel the bottom.
+    // Twice in one function, its sums do not fit into the registers.
+    #[inline(never)]
+    fn lifts_over(
+        &self,
+        position: Position,
+        off: [f32; 2],
+        moment: Moment,
+        under: Shallow,
+    ) -> (Lifts, Moved) {
+        let kept = |number| held(number, under.calm, under.reach);
+        let (lifts, [x, z, xx, zz, xz]) = self.lifts(position, off, moment, kept);
+        // The same waves again, by how much more of them there is where the water is deeper.
+        let [deeper, more_x, more_z] = self.total(|k, group, i| {
+            let more = held_ratio(group.size[i], under.calm);
+            let side = -lifts.side[k][i] * more;
+            [
+                lifts.up[k][i] * more,
+                group.aside[0][i] * side,
+                group.aside[1][i] * side,
+            ]
+        });
+        let [along_x, along_z] = under.slope;
+        let moved = Moved {
+            by: [x, z],
+            slope: [deeper * along_x, deeper * along_z],
+            change: [
+                1.0 + xx + more_x * along_x,
+                1.0 + zz + more_z * along_z,
+                xz + more_x * along_z,
+                xz + more_z * along_x,
+            ],
+        };
+        (lifts, moved)
+    }
+
+    /// How far each wave lifts the water that is at rest `off` metres from a place. And how far
+    /// all of them move it along x and z, and how that changes: of x along x, of z along z, and
+    /// across.
     #[expect(clippy::needless_range_loop)]
-    fn sum(&self, position: Position, off: [f32; 2], moment: Moment) -> Sum {
-        let x = place(position.sector.x, position.local.x, off[0]);
-        let z = place(position.sector.z, position.local.z, off[1]);
-        let mut sums = [[0.0_f32; LANES]; 8];
-        for group in &self.groups {
+    #[inline(always)]
+    fn lifts(
+        &self,
+        position: Position,
+        off: [f32; 2],
+        moment: Moment,
+        kept: impl Fn(f32) -> f32,
+    ) -> (Lifts, [f32; 5]) {
+        let at = places(position, off);
+        let mut lifts = Lifts::default();
+        let mut sums = [[0.0_f32; LANES]; 5];
+        let both = lifts.up.iter_mut().zip(&mut lifts.side);
+        for ((ups, sides), group) in both.zip(&self.groups) {
             for i in 0..LANES {
-                let turn = group.times[0][i]
-                    .wrapping_mul(x)
-                    .wrapping_add(group.times[1][i].wrapping_mul(z))
-                    .wrapping_sub(group.beats[i].wrapping_mul(moment.0))
-                    .wrapping_add(group.start[i]);
-                let (sin, cos) = sin_cos(turn);
-                let (up, side) = (group.height[i] * cos, group.height[i] * sin);
+                let (sin, cos) = group.sin_cos(i, at, moment);
+                let height = group.height[i] * kept(group.size[i]);
+                let (up, side) = (height * cos, height * sin);
                 let [number_x, number_z] = [group.number[0][i], group.number[1][i]];
                 let [aside_x, aside_z] = [group.aside[0][i], group.aside[1][i]];
-                sums[0][i] += up;
-                sums[1][i] -= aside_x * side;
-                sums[2][i] -= aside_z * side;
-                sums[3][i] -= number_x * side;
-                sums[4][i] -= number_z * side;
-                sums[5][i] -= aside_x * number_x * up;
-                sums[6][i] -= aside_z * number_z * up;
-                sums[7][i] -= aside_x * number_z * up;
+                ups[i] = up;
+                sides[i] = side;
+                sums[0][i] -= aside_x * side;
+                sums[1][i] -= aside_z * side;
+                sums[2][i] -= aside_x * number_x * up;
+                sums[3][i] -= aside_z * number_z * up;
+                sums[4][i] -= aside_x * number_z * up;
             }
         }
-        let [height, x, z, slope_x, slope_z, xx, zz, xz] =
-            sums.map(|lanes| lanes.iter().sum::<f32>());
-        Sum {
-            height,
-            moved: [x, z],
-            slope: [slope_x, slope_z],
-            stretch: [xx, zz, xz],
+        (lifts, sums.map(|lanes| lanes.iter().sum()))
+    }
+
+    /// How high the water is, and how that changes along x and z.
+    #[inline(always)]
+    fn raised(&self, lifts: &Lifts) -> [f32; 3] {
+        self.total(|k, group, i| {
+            let side = -lifts.side[k][i];
+            [
+                lifts.up[k][i],
+                group.number[0][i] * side,
+                group.number[1][i] * side,
+            ]
+        })
+    }
+
+    /// Adds up what `wave` gives for each wave, by the number of its group and its place there.
+    #[inline(always)]
+    fn total<const N: usize>(&self, wave: impl Fn(usize, &Group, usize) -> [f32; N]) -> [f32; N] {
+        let mut sums = [[0.0_f32; LANES]; N];
+        for (k, group) in self.groups.iter().enumerate().take(ACTIVE / LANES) {
+            for i in 0..LANES {
+                let parts = wave(k, group, i);
+                for n in 0..N {
+                    sums[n][i] += parts[n];
+                }
+            }
         }
+        sums.map(|lanes| lanes.iter().sum())
+    }
+
+    /// How fast the water moves that is at rest `off` metres from a place.
+    fn motion(&self, position: Position, off: [f32; 2], moment: Moment, under: Shallow) -> Vec3 {
+        if under.calm <= 0.0 || self.are_too_long(under.reach) {
+            return Vec3::ZERO;
+        }
+        let at = places(position, off);
+        let motion = self.total(|_, group, i| {
+            let (sin, cos) = group.sin_cos(i, at, moment);
+            let part = held(group.size[i], under.calm, under.reach);
+            let fast = group.height[i] * group.speed[i] * part;
+            let [aside_x, aside_z] = [group.aside[0][i], group.aside[1][i]];
+            [aside_x * fast * cos, fast * sin, aside_z * fast * cos]
+        });
+        Vec3::from(motion)
     }
 }
 
@@ -293,10 +520,19 @@ fn place(sector: i32, local: f32, off: f32) -> u32 {
         .wrapping_add(steps(off))
 }
 
+/// The place that is `off` metres along x and z from another.
+fn places(position: Position, off: [f32; 2]) -> [u32; 2] {
+    [
+        place(position.sector.x, position.local.x, off[0]),
+        place(position.sector.z, position.local.z, off[1]),
+    ]
+}
+
 /// Sine and cosine of a part of a full turn, where 2³² is the whole.
 ///
 /// Only sums and products, so that shaders and every kind of processor can do the same.
-#[inline]
+// Without `always` it can stay a call, and the sums over waves take three times as long.
+#[inline(always)]
 fn sin_cos(turn: u32) -> (f32, f32) {
     let quarter = turn.wrapping_add(1 << 29) >> 30;
     let rest = turn.wrapping_sub(quarter << 30) as i32;
@@ -305,17 +541,12 @@ fn sin_cos(turn: u32) -> (f32, f32) {
     let sin = x * (1.0 + y * (-0.166_666_55 + y * (0.008_332_161 - y * 0.000_195_152_96)));
     let cos =
         1.0 + y * (-0.5 + y * (0.041_666_646 + y * (-0.001_388_731_6 + y * 0.000_024_433_157)));
-    let (a, b) = if quarter & 1 == 0 {
-        (sin, cos)
-    } else {
-        (cos, sin)
-    };
-    let sin = if quarter & 2 == 0 { a } else { -a };
-    let cos = if quarter.wrapping_add(1) & 2 == 0 {
-        b
-    } else {
-        -b
-    };
+    // Every second quarter they change places, and half of the time each is negative. Done with
+    // bits and not with branches, so that several are worked out at once.
+    let (sin, cos) = (sin.to_bits(), cos.to_bits());
+    let swap = (sin ^ cos) & (quarter & 1).wrapping_neg();
+    let sin = f32::from_bits(sin ^ swap ^ ((quarter & 2) << 30));
+    let cos = f32::from_bits(cos ^ swap ^ ((quarter.wrapping_add(1) & 2) << 30));
     (sin, cos)
 }
 
@@ -360,6 +591,27 @@ fn scatter(i: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the waves add up to at a point of the water at rest.
+    struct Sum {
+        height: f32,
+        moved: [f32; 2],
+        slope: [f32; 2],
+        change: [f32; 4],
+    }
+
+    impl Waves {
+        fn sum_over(&self, place: Position, off: [f32; 2], now: Moment, under: Shallow) -> Sum {
+            let (lifts, moved) = self.lifts_over(place, off, now, under);
+            let [height, slope_x, slope_z] = self.raised(&lifts);
+            Sum {
+                height,
+                moved: moved.by,
+                slope: [slope_x + moved.slope[0], slope_z + moved.slope[1]],
+                change: moved.change,
+            }
+        }
+    }
 
     fn blowing(speed: f32) -> Sea {
         Sea {
@@ -468,7 +720,7 @@ mod tests {
             let waves = Waves::of(&blowing(speed));
             for i in 0..500 {
                 let (x, z) = (i as f32 * 1.7 - 400.0, i as f32 * -0.9 + 200.0);
-                let sum = waves.sum(at(x, z), [0.0; 2], moment(77.0));
+                let sum = waves.sum_over(at(x, z), [0.0; 2], moment(77.0), Shallow::DEEP);
                 let there = at(x + sum.moved[0], z + sum.moved[1]);
                 let found = waves.surface(there, moment(77.0)).height;
                 assert!((found - sum.height).abs() < 0.001, "{found} {}", sum.height);
@@ -544,5 +796,147 @@ mod tests {
         let speed = 65_536.0 / 656.0 / (3276.8 / 410.0);
         let water = one.surface(at(speed, 0.0), moment(1.0));
         assert!((water.height - 1.0).abs() < 0.001, "{}", water.height);
+    }
+
+    /// A bottom that rises towards x as steeply as it may, and across.
+    fn beach([x, _]: [f32; 2]) -> Shallow {
+        let calm = (20.0 - x * STEEPEST).max(0.0);
+        Shallow {
+            calm,
+            slope: [if calm > 0.0 { -STEEPEST } else { 0.0 }, 0.0],
+            ..Shallow::DEEP
+        }
+    }
+
+    #[test]
+    fn deep_water_is_the_same_to_the_last_bit() {
+        for speed in [3.0, 10.0, 22.0] {
+            let waves = Waves::of(&blowing(speed));
+            for i in 0..300 {
+                let place = at(i as f32 * 3.1 - 400.0, i as f32 * 1.3);
+                let deep = waves.surface(place, moment(8.0));
+                assert_eq!(
+                    waves.surface_over(place, moment(8.0), |_| Shallow::DEEP),
+                    deep
+                );
+                // Also without the shortcut for deep water.
+                let (lifts, [x, z, ..]) = waves.lifts(place, [0.5, 0.2], moment(8.0), |_| 1.0);
+                let [height, slope_x, slope_z] = waves.raised(&lifts);
+                let over = waves.sum_over(place, [0.5, 0.2], moment(8.0), Shallow::DEEP);
+                assert_eq!((height, [x, z]), (over.height, over.moved));
+                assert_eq!([slope_x, slope_z], over.slope);
+            }
+        }
+    }
+
+    /// Water at rest that is further along must stay further along when waves move it.
+    #[test]
+    fn waves_never_fold_on_their_way_to_the_shore() {
+        for speed in [5.0, 10.0, 22.0, 40.0, 60.0] {
+            let waves = Waves::of(&blowing(speed));
+            // The sum of all that waves can do, whatever their phases are.
+            for calm in (0..4_000).map(|i| i as f32 * 0.05) {
+                for reach in [Shallow::DEEP.reach, 20.0] {
+                    let most: f32 = waves
+                        .list()
+                        .iter()
+                        .map(|wave| {
+                            let [x, z] = wave.number();
+                            let number = x.hypot(z);
+                            // Between its points, a bed can be this much steeper along both axes.
+                            let slope = STEEPEST * std::f32::consts::SQRT_2;
+                            let part = number * held(number, calm, reach)
+                                + slope * crate::held_more(number, calm, reach);
+                            waves.aside() * wave.height * part
+                        })
+                        .sum();
+                    assert!(most < 0.99, "{most} at {speed} m/s and {calm} m");
+                }
+            }
+            for i in 0..2_000 {
+                let off = [i as f32 * 0.03, i as f32 * 0.7];
+                let sum = waves.sum_over(at(0.0, 0.0), off, moment(3.0), beach(off));
+                let [xx, zz, xz, zx] = sum.change;
+                assert!(xx > 0.0 && zz > 0.0 && xx * zz - xz * zx > 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn waves_end_calmly_at_the_shore() {
+        for speed in [5.0, 10.0, 22.0, 40.0] {
+            let waves = Waves::of(&blowing(speed));
+            let mut spread = Vec::new();
+            for x in [0.0, 20.0, 40.0, 50.0, 55.0, 57.0, 57.1, 58.0, 70.0] {
+                let mut most = 0.0_f32;
+                for i in 0..400 {
+                    let place = at(x, i as f32 * 9.0);
+                    let under = |off: [f32; 2]| beach([x + off[0], off[1]]);
+                    let (water, back, here) = waves.find(place, moment(6.0), under);
+                    // Never below the bottom, at the place where this water is at rest.
+                    assert!(water.height >= -here.calm, "{} {here:?}", water.height);
+                    assert!(here.calm > 0.0 || back == [0.0; 2]);
+                    most = most.max(water.height.abs());
+                }
+                spread.push(most);
+            }
+            assert!(spread[..6].is_sorted_by(|a, b| a > b), "{spread:?}");
+            assert_eq!(spread[7..], [0.0, 0.0]);
+        }
+    }
+
+    /// As for deep water: the point that is found really moves to the place.
+    #[test]
+    fn heights_in_shallow_water_are_those_of_the_moved_water() {
+        for speed in [5.0, 10.0, 22.0, 40.0] {
+            let waves = Waves::of(&blowing(speed));
+            for i in 0..800 {
+                let off = [i as f32 * 0.07, i as f32 * -0.9];
+                let sum = waves.sum_over(at(0.0, 0.0), off, moment(77.0), beach(off));
+                let there = [off[0] + sum.moved[0], off[1] + sum.moved[1]];
+                let under = |b: [f32; 2]| beach([there[0] + b[0], there[1] + b[1]]);
+                let found = waves.surface_over(at(there[0], there[1]), moment(77.0), under);
+                assert!(
+                    (found.height - sum.height).abs() < 0.002,
+                    "{off:?} {found:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_normal_fits_the_heights_in_shallow_water() {
+        let waves = Waves::of(&blowing(15.0));
+        for i in 0..200 {
+            let (x, z) = (i as f32 * 0.27, i as f32 * 1.1);
+            let water = |x: f32, z: f32| {
+                let under = |off: [f32; 2]| beach([x + off[0], z + off[1]]);
+                waves.surface_over(at(x, z), moment(5.0), under)
+            };
+            let slope = |a: Surface, b: Surface| (a.height - b.height) / 0.2;
+            let along_x = slope(water(x + 0.1, z), water(x - 0.1, z));
+            let along_z = slope(water(x, z + 0.1), water(x, z - 0.1));
+            let measured = Vec3::new(-along_x, 1.0, -along_z).normalize();
+            let normal = water(x, z).normal;
+            assert!(
+                (measured - normal).length() < 0.03,
+                "{x}: {measured} {normal}"
+            );
+        }
+    }
+
+    #[test]
+    fn water_moves_as_fast_as_its_places_change() {
+        let waves = Waves::of(&blowing(12.0));
+        for i in 0..50 {
+            let off = [i as f32 * 1.1, i as f32 * 5.0];
+            let speed = waves.motion(at(0.0, 0.0), off, moment(4.0), beach(off));
+            let place = |seconds| {
+                let sum = waves.sum_over(at(0.0, 0.0), off, moment(seconds), beach(off));
+                Vec3::new(sum.moved[0], sum.height, sum.moved[1])
+            };
+            let measured = (place(4.01) - place(3.99)) / 0.02;
+            assert!((measured - speed).length() < 0.02, "{measured} {speed}");
+        }
     }
 }
