@@ -86,7 +86,10 @@ impl View {
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
     let shade = SunShade::new(&gpu);
     let buffers = SceneBuffers::new(&gpu, &shade);
-    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    // Copied by what one can look through, such as water.
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+        | wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::COPY_SRC;
     let color = graph.texture(
         COLOR_TEXTURE,
         TextureDescription {

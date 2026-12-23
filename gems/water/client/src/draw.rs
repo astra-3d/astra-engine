@@ -7,17 +7,25 @@ use ae_gem_water::{ACTIVE, Moment, Sea, Wave, Waves};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, OPAQUE_PASS, PassContext, SCENE_WGSL, SunShade,
-    View, wgpu, wgsl,
+    TONE_PASS, TextureDescription, View, wgpu, wgsl,
 };
 
+use crate::caustics::Caustics;
 use crate::foam::{self, Foam};
 use crate::select::{QUADS, Reach, Square, select};
 use crate::slopes::{Ripples, ShortSlopes, is_short, part_of_turn};
+use crate::under::{Near, Under, depth_picture};
 use crate::{SeaTime, WaterLook};
 
 /// The name of the pass that draws water. It comes after the land and before the sky, so that
 /// haze and clouds cover it.
 pub const WATER_PASS: &str = "water";
+
+/// The name of the pass that draws the picture of an eye under water. It comes after clouds.
+pub const UNDER_PASS: &str = "under water";
+
+/// Copies what lies behind the water.
+const BEHIND_PASS: &str = "behind water";
 
 /// Computes what the light of the waves needs.
 const WAVES_PASS: &str = "waves";
@@ -42,7 +50,17 @@ struct Uniform {
     foam_scale: [f32; 2],
     foam_limit: [f32; 2],
     foam: [f32; 3],
-    padding: f32,
+    see: f32,
+    absorb: [f32; 3],
+    caustics: f32,
+    corner_way: [f32; 3],
+    near: f32,
+    across_way: [f32; 3],
+    shafts: f32,
+    down_way: [f32; 3],
+    pixels_x: f32,
+    glow: [f32; 3],
+    pixels_y: f32,
 }
 
 #[repr(C)]
@@ -58,6 +76,10 @@ struct WaveOnGpu {
 
 struct Drawing {
     pipeline: wgpu::RenderPipeline,
+    from_below: wgpu::RenderPipeline,
+    behind: wgpu::BindGroupLayout,
+    caustics: Caustics,
+    under: Under,
     group: wgpu::BindGroup,
     view: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -92,8 +114,43 @@ pub fn start(
                 drawing.compute(world, cx);
             }),
     );
+    let copied = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+    let mut copy = |name, format| {
+        let usage = copied;
+        graph.texture(name, TextureDescription { format, usage })
+    };
+    let behind_color = copy("color behind water", COLOR_FORMAT);
+    let behind_depth = copy("depth behind water", wgpu::TextureFormat::Depth32Float);
+    graph.add(
+        Pass::new(BEHIND_PASS)
+            .reads(color)
+            .reads(depth)
+            .writes(behind_color)
+            .writes(behind_depth)
+            .after(OPAQUE_PASS)
+            .after("terrain")
+            .before(WATER_PASS)
+            .run(move |world, cx| {
+                if !world.resource::<WaterLook>().see_through {
+                    return;
+                }
+                for (from, to) in [(color, behind_color), (depth, behind_depth)] {
+                    let [from, to] = [from, to].map(|id| cx.view(id).texture().clone());
+                    let [from, to] = [&from, &to].map(wgpu::Texture::as_image_copy);
+                    let size = wgpu::Extent3d {
+                        width: cx.size[0],
+                        height: cx.size[1],
+                        depth_or_array_layers: 1,
+                    };
+                    cx.encoder.copy_texture_to_texture(from, to, size);
+                }
+            }),
+    );
+    let last = drawing.clone();
     graph.add(
         Pass::new(WATER_PASS)
+            .reads(behind_color)
+            .reads(behind_depth)
             .writes(color)
             .writes(depth)
             .after(OPAQUE_PASS)
@@ -101,9 +158,23 @@ pub fn start(
             .after(ae_gem_atmosphere_client::AIR_PASS)
             .before(SKY_PASS)
             .run(move |world, cx| {
-                let targets = [color, depth].map(|id| cx.view(id).clone());
+                let targets = [color, depth, behind_color, behind_depth];
+                let targets = targets.map(|id| cx.view(id).clone());
                 let mut drawing = drawing.lock().expect("no panic while held");
                 drawing.run(world, cx, &targets);
+            }),
+    );
+    graph.add(
+        Pass::new(UNDER_PASS)
+            .reads(depth)
+            .writes(color)
+            .after(SKY_PASS)
+            .after("clouds")
+            .before(TONE_PASS)
+            .run(move |world, cx| {
+                let targets = [color, depth].map(|id| cx.view(id).clone());
+                let drawing = last.lock().expect("no panic while held");
+                drawing.run_under(world, cx, &targets);
             }),
     );
 }
@@ -158,6 +229,7 @@ impl Drawing {
             anisotropy_clamp: 8,
             ..Default::default()
         });
+        let caustics = Caustics::new(gpu, &ripples.view, &sampler);
         let entries: Vec<_> = (0..)
             .zip([&view, &uniform, &waves, &squares])
             .map(|(binding, buffer)| wgpu::BindGroupEntry {
@@ -182,6 +254,10 @@ impl Drawing {
                     binding: 9,
                     resource: wgpu::BindingResource::TextureView(&threads),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: wgpu::BindingResource::TextureView(&caustics.view),
+                },
             ])
             .collect();
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -189,10 +265,16 @@ impl Drawing {
             layout: &layout,
             entries: &entries,
         });
+        let behind = behind_layout(gpu);
+        let groups = [Some(&air.layout), Some(&layout), Some(&behind)];
         let numbers: Vec<u32> = (0..MOST_SQUARES as u32).collect();
         let indices = indices();
         Self {
-            pipeline: pipeline(gpu, &[Some(&air.layout), Some(&layout)]),
+            pipeline: pipeline(gpu, &groups, ("fragment", wgpu::Face::Back)),
+            from_below: pipeline(gpu, &groups, ("from_below", wgpu::Face::Front)),
+            under: Under::new(gpu, [&air.layout, &layout]),
+            caustics,
+            behind,
             group,
             view,
             uniform,
@@ -256,12 +338,23 @@ impl Drawing {
             .sum();
         let long = waves.list().iter().filter(|wave| !is_short(number(wave)));
         let above = f64::from(waves.level() - position.local.y).abs();
+        let rays = view.rays();
         let foam = Foam::new(waves.list(), waves.aside(), speed, look.foam_amount);
         let uniform = Uniform {
             foam_scale: foam.scale,
             foam_limit: foam.limit,
             foam: look.foam,
-            padding: 0.0,
+            see: f32::from(u8::from(look.see_through)),
+            absorb: look.absorb.map(|part| part.clamp(1e-3, 100.0)),
+            caustics: look.caustics,
+            corner_way: rays.corner.to_array(),
+            near: rays.near,
+            across_way: rays.across.to_array(),
+            shafts: look.shafts,
+            down_way: rays.down.to_array(),
+            pixels_x: size[0] as f32,
+            glow: look.glow,
+            pixels_y: size[1] as f32,
             short_rough: short_rough.to_array(),
             corner: [position.local.x, position.local.z],
             long_count: long.count() as u32,
@@ -299,18 +392,33 @@ impl Drawing {
         self.short.run(cx.gpu, &mut pass, sea);
         let sea = (world.resource::<Sea>(), wind, moment);
         self.ripples.run(cx.gpu, &mut pass, sea);
+        drop(pass);
+        self.caustics.run(cx.gpu, cx.encoder, wind);
     }
 
     fn run(
         &mut self,
         world: &World,
         cx: &mut PassContext<'_>,
-        [color, depth]: &[wgpu::TextureView; 2],
+        [color, depth, behind_color, behind_depth]: &[wgpu::TextureView; 4],
     ) {
         let Some(view) = View::of_frame(world, cx.size) else {
             return;
         };
         self.prepare(world, cx.gpu, &view, cx.size);
+        let moment = Moment::after(world.resource::<SeaTime>().0);
+        let near = Near::of(&view, world.resource::<Waves>(), moment);
+        // The textures are others after the window has changed its size.
+        let behind = [behind_color, behind_depth];
+        let entries = [0, 1].map(|i| wgpu::BindGroupEntry {
+            binding: i as u32,
+            resource: wgpu::BindingResource::TextureView(behind[i]),
+        });
+        let behind = cx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("behind water"),
+            layout: &self.behind,
+            entries: &entries,
+        });
         let timing = cx.timing();
         let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(WATER_PASS),
@@ -334,12 +442,52 @@ impl Drawing {
             timestamp_writes: timing,
             ..Default::default()
         });
-        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(2, &behind, &[]);
         pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
         pass.set_bind_group(1, &self.group, &[]);
         pass.set_vertex_buffer(0, self.numbers.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        pass.draw_indexed(0..self.index_count, 0, 0..self.list.len() as u32);
+        let count = self.list.len() as u32;
+        pass.set_pipeline(&self.pipeline);
+        pass.draw_indexed(0..self.index_count, 0, 0..count);
+        if near.below {
+            pass.set_pipeline(&self.from_below);
+            pass.draw_indexed(0..self.index_count, 0, 0..count);
+        }
+    }
+
+    fn run_under(
+        &self,
+        world: &World,
+        cx: &mut PassContext<'_>,
+        [color, depth]: &[wgpu::TextureView; 2],
+    ) {
+        let Some(view) = View::of_frame(world, cx.size) else {
+            return;
+        };
+        let moment = Moment::after(world.resource::<SeaTime>().0);
+        let near = Near::of(&view, world.resource::<Waves>(), moment);
+        if !near.wet {
+            return;
+        }
+        let timing = cx.timing();
+        let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(UNDER_PASS),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            timestamp_writes: timing,
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
+        pass.set_bind_group(1, &self.group, &[]);
+        self.under.draw(cx.gpu, &mut pass, depth, &near.line);
     }
 }
 
@@ -367,7 +515,7 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
         .chain(SunShade::layout(4, ShaderStages::FRAGMENT))
         // Pictures and a sampler of the same types.
         .chain(SunShade::layout(6, ShaderStages::VERTEX_FRAGMENT))
-        .chain([8, 9].map(|first| SunShade::layout(first, ShaderStages::VERTEX_FRAGMENT)[0]))
+        .chain([8, 9, 10].map(|first| SunShade::layout(first, ShaderStages::VERTEX_FRAGMENT)[0]))
         .collect();
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -376,11 +524,43 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
         })
 }
 
-fn pipeline(gpu: &Gpu, groups: &[Option<&wgpu::BindGroupLayout>]) -> wgpu::RenderPipeline {
+fn behind_layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    };
+    let color = wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    gpu.device
+        .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("behind water"),
+            entries: &[entry(0, color), entry(1, depth_picture())],
+        })
+}
+
+fn pipeline(
+    gpu: &Gpu,
+    groups: &[Option<&wgpu::BindGroupLayout>],
+    (entry, hidden): (&str, wgpu::Face),
+) -> wgpu::RenderPipeline {
     let [shade, air, read] = AIR_WGSL;
     let module = gpu.shader(
         "water",
-        &[shade, air, read, SCENE_WGSL, wgsl!("water.wgsl")],
+        &[
+            shade,
+            air,
+            read,
+            SCENE_WGSL,
+            wgsl!("common.wgsl"),
+            wgsl!("through.wgsl"),
+            wgsl!("behind.wgsl"),
+            wgsl!("water.wgsl"),
+        ],
     );
     let layout = gpu
         .device
@@ -404,7 +584,7 @@ fn pipeline(gpu: &Gpu, groups: &[Option<&wgpu::BindGroupLayout>]) -> wgpu::Rende
                 })],
             },
             primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
+                cull_mode: Some(hidden),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -417,7 +597,7 @@ fn pipeline(gpu: &Gpu, groups: &[Option<&wgpu::BindGroupLayout>]) -> wgpu::Rende
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fragment"),
+                entry_point: Some(entry),
                 compilation_options: Default::default(),
                 targets: &[Some(COLOR_FORMAT.into())],
             }),

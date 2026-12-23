@@ -1,79 +1,5 @@
 // Draws the sea: a grid that the waves move, and the light of the sun and the sky on it.
-// Needs `scene.wgsl` and the parts of the air.
-
-struct Water {
-    // The variance of the slopes of a real sea along the wind and across it.
-    rough: vec2f,
-    // The part of it that is in the picture of short waves.
-    short_rough: vec2f,
-    // The direction of the wind.
-    wind: vec2f,
-    // The camera in its sector.
-    corner: vec2f,
-    deep: vec3f,
-    // The height of the water at rest, relative to the camera.
-    level: f32,
-    crest: vec3f,
-    // How many waves there are, and how many of them are not in the picture of short ones.
-    count: u32,
-    long_count: u32,
-    // One divided by the height that high waves reach.
-    high: f32,
-    // How wide a pixel is one metre away.
-    pixel: f32,
-    // See `Reach` in `select.rs`.
-    root: f32,
-    // See `foam.rs`.
-    foam_scale: vec2f,
-    foam_limit: vec2f,
-    foam: vec3f,
-}
-
-// Longest first.
-struct Wave {
-    // How many times it fits into a metre.
-    times: vec2f,
-    // How far it has come at the camera, in turns.
-    turn: f32,
-    height: f32,
-    // How far it moves the water to the side.
-    aside: vec2f,
-    size: f32,
-    // How far it turns while foam lasts, in radians.
-    late: f32,
-}
-
-struct Square {
-    corner: vec2f,
-    spacing: f32,
-    range: f32,
-}
-
-@group(1) @binding(0) var<uniform> view: View;
-@group(1) @binding(1) var<uniform> water: Water;
-@group(1) @binding(2) var<storage, read> waves: array<Wave>;
-@group(1) @binding(3) var<storage, read> squares: array<Square>;
-@group(1) @binding(4) var shade_map: texture_2d<f32>;
-@group(1) @binding(5) var shade_sampler: sampler;
-@group(1) @binding(6) var short_slopes: texture_2d<f32>;
-@group(1) @binding(7) var wave_sampler: sampler;
-@group(1) @binding(8) var ripple_slopes: texture_2d<f32>;
-@group(1) @binding(9) var foam_threads: texture_2d<f32>;
-
-const SIDE = 17u;
-const TURN = 6.28318531;
-// Closer than this, the world is drawn flat, as the land is. Beyond, the sea goes down to
-// where the sky ends.
-const FLAT = 20000.0;
-const EARTH = 6360000.0;
-// Smaller slopes than these are always there. They keep the image of the sun from being a point.
-const LEAST_ROUGH = 0.0015;
-const LEAST_FACING = 0.03;
-// As in `foam.rs`.
-const RAGGED = 0.15;
-const SOFT = vec2f(0.1, 0.5);
-// Where the chance of foam is less, there is none.
-const LEAST_FOAM = 0.004;
+// Needs `scene.wgsl`, the parts of the air, `common.wgsl` and `through.wgsl`.
 
 struct VertexOut {
     @builtin(position) position: vec4f,
@@ -170,10 +96,6 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> 
     return out;
 }
 
-fn across_of(way: vec2f) -> vec2f {
-    return vec2f(-way.y, way.x);
-}
-
 // How long and wide a pixel is on the water, in metres. `facing` is the cosine to its normal.
 fn footprint(away: f32, facing: f32) -> vec2f {
     let wide = away * water.pixel;
@@ -184,22 +106,6 @@ fn footprint(away: f32, facing: f32) -> vec2f {
 // them this close.
 fn near_part(away: f32) -> f32 {
     return 1.0 - smoothstep(48.0, 96.0, away);
-}
-
-// What part of light a surface of water sends back, for the cosine to its normal.
-fn mirrored(cosine: f32) -> f32 {
-    let rest = 1.0 - saturate(cosine);
-    let square = rest * rest;
-    return 0.02 + 0.98 * square * square * rest;
-}
-
-// How much facets hide each other, for the slope of a ray and the variance along it.
-fn hidden(cosine: f32, variance: f32) -> f32 {
-    let steep = cosine / sqrt(max(2.0 * variance * (1.0 - cosine * cosine), 1e-8));
-    if steep > 1.6 {
-        return 0.0;
-    }
-    return (1.0 - 1.259 * steep + 0.396 * steep * steep) / (3.535 * steep + 2.181 * steep * steep);
 }
 
 // How much of a picture that repeats every `size` metres is shown at this distance. Before one
@@ -309,9 +215,15 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         glitter = PI * mirrored(dot(half_way, to_eye)) * many / (4.0 * square * square * eye_up * free);
     }
 
-    // What comes out of the water, and through crests that the sun is behind.
+    // What comes out of the water: its own light, and what lies in it.
     let into = 1.0 - sent_back;
     var body = water.deep * (sunlight * max(sun.y, 0.0) + view.ambient);
+    var behind = Behind(vec3f(0.0), vec3f(0.0), 1e6);
+    if water.see > 0.0 {
+        behind = behind_water(in.position.xy, in.place, 1.0 / in.position.w, slope, reached);
+        body = mix(body, behind.light, behind.through);
+    }
+    // Crests that the sun is behind.
     let through = pow(max(dot(sun, -to_eye), 0.0), 4.0) * pow(0.5 - 0.5 * dot(sun, normal), 3.0);
     let crest = saturate(in.shown.z * water.high) * through * 6.0;
     body += water.crest * sunlight * crest;
@@ -338,6 +250,76 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         let lit = saturate(dot(normal, sun) * 0.8 + 0.2 * step(0.0, sun.y));
         let foam = water.foam * (1.0 - 0.45 * shade) * (sunlight * lit + view.ambient);
         light = mix(light, foam, white);
+    }
+    // Water that ends does so softly.
+    if behind.depth < SOFT_EDGE {
+        light = mix(behind.light, light, smoothstep(0.0, SOFT_EDGE, behind.depth));
+    }
+    return vec4f(light, 1.0);
+}
+
+// The water from below: a round window to the sky, and around it a mirror of the depths.
+@fragment
+fn from_below(in: VertexOut) -> @location(0) vec4f {
+    let away = length(in.place);
+    let to_eye = -in.place / away;
+    let sun = view.sun_direction;
+    let ahead = normalize(in.place.xz + vec2f(1e-6, 0.0));
+    let across = across_of(ahead);
+    let foot = footprint(away, abs(to_eye.y));
+    let side = across_of(water.wind);
+    let far = 1.0 - near_part(away);
+    var slope = in.slope;
+    var turned = water.rough - in.shown.xy - water.short_rough;
+    let on_water = in.rest + water.corner;
+    if far > 0.0 {
+        let short = textureSampleGrad(short_slopes, wave_sampler, on_water / 1024.0 + 0.5, ahead * foot.x / 1024.0, across * foot.y / 1024.0);
+        slope += (water.wind * short.x + side * short.y) * far;
+        turned += max(short.zw - short.xy * short.xy, vec2f(0.0)) * far * far;
+    }
+    let ripples = textureSampleGrad(ripple_slopes, wave_sampler, on_water / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
+    slope += water.wind * ripples.x + side * ripples.y;
+    turned = max(turned + max(ripples.zw - ripples.xy * ripples.xy, vec2f(0.0)), vec2f(LEAST_ROUGH));
+    let rough = 0.5 * (turned.x + turned.y);
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, sun, in.place);
+    // The window to the sky ends where light is bent so much that none gets out. Slopes that
+    // the pixel cannot show make its edge soft.
+    let normal = normalize(vec3f(slope.x, -1.0, slope.y));
+    let cosine = max(dot(normal, to_eye), 0.0);
+    let soft = max(sqrt(rough) * sqrt(1.0 - cosine * cosine), 0.01);
+    let open = smoothstep(-1.5, 1.5, (cosine - LAST_ANGLE) / soft);
+    let level_part = -to_eye - normal * dot(-to_eye, normal);
+    let steep = sqrt(max(1.0 - WATER_BENDS * WATER_BENDS * dot(level_part, level_part), 0.0004));
+    var out = normalize(WATER_BENDS * level_part - normal * steep);
+    out = normalize(vec3f(out.x, abs(out.y) + 1e-3, out.z));
+    let window = open * (1.0 - mirrored(steep));
+    // What it mirrors is the water farther down, in the light that is there.
+    var back = reflect(-to_eye, normal);
+    back = vec3f(back.x, -abs(back.y), back.z);
+    let mirror = glow_along(back, 0.0, 2000.0, reached);
+    var light = mix(mirror, sky_light_below(out, view.ambient), window);
+    // Things over the water.
+    if water.see > 0.0 {
+        let shift = slope * 0.1;
+        let clip = view.view_projection * vec4f(in.place + vec3f(shift.x, 0.0, shift.y) * min(away, 10.0), 1.0);
+        let at = clamp(clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5, vec2f(0.0), vec2f(0.9999));
+        let texel = vec2u(at * vec2f(water.pixels_x, water.pixels_y));
+        if textureLoad(behind_depth, texel, 0) > 0.0 {
+            light = mix(mirror, textureLoad(behind_color, texel, 0).rgb, window);
+        }
+    }
+    // The sun, spread by all slopes of the pixel.
+    if sun.y > 0.0 {
+        let half_way = normalize(-(WATER_BENDS * to_eye + sun));
+        if half_way.y < -0.05 {
+            let wanted = half_way.xz / -half_way.y - slope;
+            let many = exp(-0.5 * dot(wanted, wanted) / rough) / (TURN * rough);
+            let up = -half_way.y;
+            let bent = abs(WATER_BENDS * dot(to_eye, half_way) + dot(sun, half_way));
+            let spread = abs(dot(sun, half_way) * dot(to_eye, half_way)) / max(abs(to_eye.y) * bent * bent, 1e-3);
+            let glow = PI * (1.0 - mirrored(abs(dot(sun, half_way)))) * many * spread / (up * up * up * up);
+            light += view.sun_color * reached * min(glow, 60.0);
+        }
     }
     return vec4f(light, 1.0);
 }

@@ -7,7 +7,7 @@ use astra_engine_client::world::SECTOR_SIZE;
 
 /// As in `short.wgsl`.
 const SIZE: u32 = 512;
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -42,7 +42,7 @@ pub struct ShortSlopes {
 }
 
 /// Fills the smaller levels of a texture.
-struct Smaller {
+pub struct Smaller {
     pipeline: wgpu::ComputePipeline,
     steps: Vec<(wgpu::BindGroup, u32)>,
 }
@@ -126,7 +126,7 @@ fn group(
 }
 
 /// A square picture with all its smaller levels.
-fn picture(gpu: &Gpu, label: &str, size: u32) -> wgpu::Texture {
+pub fn picture(gpu: &Gpu, label: &str, size: u32, more: wgpu::TextureUsages) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -140,13 +140,14 @@ fn picture(gpu: &Gpu, label: &str, size: u32) -> wgpu::Texture {
         format: FORMAT,
         usage: wgpu::TextureUsages::STORAGE_BINDING
             | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
+            | wgpu::TextureUsages::COPY_SRC
+            | more,
         view_formats: &[],
         texture_binding_view_dimension: None,
     })
 }
 
-fn level(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
+pub fn level(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
     texture.create_view(&wgpu::TextureViewDescriptor {
         base_mip_level: level,
         mip_level_count: Some(1),
@@ -155,7 +156,7 @@ fn level(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
 }
 
 impl Smaller {
-    fn new(gpu: &Gpu, texture: &wgpu::Texture) -> Self {
+    pub fn new(gpu: &Gpu, texture: &wgpu::Texture) -> Self {
         let module = gpu.shader("smaller", &[wgsl!("smaller.wgsl")]);
         let pipeline = compute(gpu, &module, None, "halve");
         let steps = (1..texture.mip_level_count())
@@ -176,7 +177,7 @@ impl Smaller {
         Self { pipeline, steps }
     }
 
-    fn run(&self, pass: &mut wgpu::ComputePass<'_>) {
+    pub fn run(&self, pass: &mut wgpu::ComputePass<'_>) {
         pass.set_pipeline(&self.pipeline);
         for (group, count) in &self.steps {
             pass.set_bind_group(0, group, &[]);
@@ -188,7 +189,12 @@ impl Smaller {
 impl ShortSlopes {
     pub fn new(gpu: &Gpu) -> Self {
         let device = &gpu.device;
-        let texture = picture(gpu, "slopes of short waves", SIZE);
+        let texture = picture(
+            gpu,
+            "slopes of short waves",
+            SIZE,
+            wgpu::TextureUsages::empty(),
+        );
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -330,7 +336,12 @@ fn chances(count: usize) -> Vec<f32> {
 impl Ripples {
     pub fn new(gpu: &Gpu) -> Self {
         use wgpu::BufferUsages as Usage;
-        let texture = picture(gpu, "slopes of ripples", RIPPLE_SIZE);
+        let texture = picture(
+            gpu,
+            "slopes of ripples",
+            RIPPLE_SIZE,
+            wgpu::TextureUsages::empty(),
+        );
         let buffer = |label, size: usize, usage| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),

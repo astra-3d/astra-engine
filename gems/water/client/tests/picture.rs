@@ -209,6 +209,8 @@ fn there_are_no_holes_at_any_height() {
 fn the_water_is_where_its_height_says() {
     let Some(gpu) = Gpu::for_test() else { return };
     let mut app = app(&gpu, &shot(15.0, 14.0, 5.0, 0.0, 90.0), Sector::ORIGIN);
+    // Clear water would show what is a little below its surface.
+    app.world_mut().resource_mut::<WaterLook>().see_through = false;
     app.run_ticks(1).unwrap();
     let mut scene = app.world_mut().resource_mut::<Scene>();
     let glowing = scene.add_material(Material {

@@ -26,17 +26,19 @@
 //! Nothing here replicates or persists. For the same waves everywhere, a client sets
 //! [`SeaTime`] to the time of the server, and [`Sea`] to its sea.
 
+mod caustics;
 mod draw;
 mod foam;
 mod select;
 mod slopes;
+mod under;
 
 pub use ae_gem_water::*;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::RenderSet;
 
 use ae_gem_atmosphere_client::{AirStartup, AtmosphereGem};
-pub use draw::WATER_PASS;
+pub use draw::{UNDER_PASS, WATER_PASS};
 
 /// Draws the [`Sea`] of the [`WaterGem`].
 #[derive(Clone, Copy, Debug, Default)]
@@ -58,6 +60,18 @@ pub struct WaterLook {
     pub foam: [f32; 3],
     /// How much foam there is, as a multiple of what is on real seas with this wind.
     pub foam_amount: f32,
+    /// Whether one can see into the water. Without it water costs less, and hides everything
+    /// that is in it from an eye above.
+    pub see_through: bool,
+    /// The part of red, green and blue light that a metre of water takes. Clear water takes
+    /// red first, and murky water takes all.
+    pub absorb: [f32; 3],
+    /// The light that fills the water around an eye that is in it, for a white sky.
+    pub glow: [f32; 3],
+    /// How strong the pattern of light on the ground is. 1 is what the waves make of it.
+    pub caustics: f32,
+    /// How strong shafts of light in the water are.
+    pub shafts: f32,
 }
 
 impl Default for WaterLook {
@@ -67,6 +81,11 @@ impl Default for WaterLook {
             crest: [0.010, 0.090, 0.080],
             foam: [0.62, 0.65, 0.66],
             foam_amount: 1.0,
+            see_through: true,
+            absorb: [0.34, 0.064, 0.046],
+            glow: [0.014, 0.120, 0.185],
+            caustics: 1.0,
+            shafts: 1.0,
         }
     }
 }
