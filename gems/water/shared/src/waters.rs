@@ -258,11 +258,16 @@ impl Waters<'_> {
             const MEANWHILE: u32 = 1 << 17;
             let seconds = Moment(MEANWHILE).seconds() as f32;
             let before = at(0.0, Moment(moment.0.wrapping_sub(MEANWHILE)));
-            let now = at(0.0, moment);
+            let place = position + Vec3::new(back.x, 0.0, back.y);
+            let (now, wash, film) = surf.with_wash(&bed.coast(place, level), place, moment, sea);
             // All of the water under a wave in shallow water goes along with it.
             let depth = coast.depth.max(0.0) + 0.5;
             let along = (9.81 * depth).sqrt() * (now.height - sea) / (depth + now.height.max(0.0));
-            motion = Vec3::new(ahead.x, 0.0, ahead.y) * along.clamp(-1.5, 2.5);
+            let wave = ahead * along.clamp(-1.5, 2.5);
+            let t = (1.0 - coast.depth / 0.5).clamp(0.0, 1.0);
+            let beach = t * t * (3.0 - 2.0 * t);
+            let horizontal = wave * (1.0 - film * beach) + wash * beach;
+            motion = Vec3::new(horizontal.x, 0.0, horizontal.y);
             motion.y = ((now.height - before.height) / seconds).clamp(-2.0, 2.0);
         }
         let surface = Surface {
@@ -273,7 +278,7 @@ impl Waters<'_> {
     }
 
     /// The water that has run up a beach.
-    fn on_beach(&self, position: Position, moment: Moment) -> Option<Water> {
+    fn on_beach(&self, position: Position, moment: Moment) -> Option<(Water, Vec3)> {
         let level = self.waves.level();
         // Most of the land is much higher, and needs no more questions.
         if self.bed.depth(position, level) < -2.5 {
@@ -284,22 +289,26 @@ impl Waters<'_> {
         if !surf.is_at(&coast) {
             return None;
         }
-        let lifted = surf.lift(&coast, position, moment, 0.0);
-        surf.is_wet(&coast, &lifted).then(|| Water {
-            kind: Kind::Sea,
-            height: level + lifted.height,
-            normal: Vec3::new(coast.slope.x, 1.0, coast.slope.y).normalize(),
-            flow: Vec3::ZERO,
-            depth: 0.0,
-            level,
-            white: 0.0,
+        let (lifted, dir, _) = surf.with_wash(&coast, position, moment, 0.0);
+        surf.is_wet(&coast, &lifted).then(|| {
+            (
+                Water {
+                    kind: Kind::Sea,
+                    height: level + lifted.height,
+                    normal: Vec3::new(coast.slope.x, 1.0, coast.slope.y).normalize(),
+                    flow: Vec3::ZERO,
+                    depth: 0.0,
+                    level,
+                    white: 0.0,
+                },
+                Vec3::new(dir.x, -dir.dot(coast.slope), dir.y),
+            )
         })
     }
 
     fn look(&self, position: Position, moment: Moment, moves: bool) -> Option<(Water, Vec3)> {
         let Some((calm, ruler)) = self.find(position) else {
-            let water = self.on_beach(position, moment)?;
-            return Some((water, Vec3::ZERO));
+            return self.on_beach(position, moment);
         };
         let waves = self.waves;
         let none = Shallow {

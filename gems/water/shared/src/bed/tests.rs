@@ -24,6 +24,52 @@ fn at(x: f32, z: f32) -> Position {
 }
 
 #[test]
+fn triangles_follow_the_ground_without_changing_the_waves_path() {
+    let mut bed = cook(Sector::new(-1, -1), [3, 3], beach);
+    let before = bed.clone();
+    let mut heights = vec![0.0; BED_SIDE * BED_SIDE];
+    heights[1] = 1.0;
+    heights[BED_SIDE] = 2.0;
+    heights[BED_SIDE + 1] = 0.5;
+    bed.fit_shore(Sector::ORIGIN, 10, heights.into_iter())
+        .unwrap();
+    assert!(
+        !bed.page(Sector::ORIGIN)
+            .unwrap()
+            .is_same(before.page(Sector::ORIGIN).unwrap())
+    );
+    for (x, z, h) in [(1.5, 0.5, 0.625), (0.5, 1.5, 1.125), (1.0, 1.0, 0.25)] {
+        let p = at(x, z);
+        let coast = bed.coast(p, 1.5);
+        assert_eq!(bed.height(p), h);
+        assert!((coast.depth - (1.5 - h)).abs() < 1e-6);
+        assert_eq!(coast.slope, before.coast(p, 1.5).slope);
+        assert_eq!(coast.time, before.coast(p, 1.5).time);
+    }
+    assert_eq!(
+        bed.coast(at(-0.5, 0.5), 0.0),
+        before.coast(at(-0.5, 0.5), 0.0)
+    );
+    bed.shelter(at(0.0, 0.0), 80.0);
+    assert_eq!(bed.height(at(1.0, 1.0)), 0.25);
+    assert_eq!(Bed::from_bytes(&bed.to_bytes()).unwrap(), bed);
+}
+
+#[test]
+fn shore_triangles_match_across_sectors_and_reject_bad_tiles() {
+    let mut bed = cook(Sector::new(-1, -1), [3, 3], |_| 0.0);
+    let tile = |h| std::iter::repeat_n(h, BED_SIDE * BED_SIDE);
+    assert!(bed.fit_shore(Sector::ORIGIN, 16, tile(0.0)).is_err());
+    assert!(bed.fit_shore(Sector::ORIGIN, 2, tile(f32::NAN)).is_err());
+    assert!(bed.fit_shore(Sector::ORIGIN, 2, [0.0].into_iter()).is_err());
+    bed.fit_shore(Sector::ORIGIN, 11, tile(0.25)).unwrap();
+    bed.fit_shore(Sector::new(1, 0), 8, tile(0.25)).unwrap();
+    for x in [511.9, 512.0, 512.1] {
+        assert!((bed.coast(at(x, 0.0), 0.5).depth - 0.25).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn a_beach_has_the_right_depth_and_shore() {
     let bed = cook(Sector::new(-3, -1), [6, 3], beach);
     for x in [-2_000.0, -900.0, -511.0, -100.0, -37.0, -3.0, 40.0] {

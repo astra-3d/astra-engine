@@ -160,6 +160,42 @@ pub fn cook_island(folder: &std::path::Path) -> Result<Land> {
     cook(&Island, area, scale, folder)
 }
 
+/// Read the very same quantized vertices that the nearest terrain mesh draws.
+/// Retain only the tiles that can meet the surf.
+pub fn fit_beach(island: &Land, bed: &mut Bed) -> Result<()> {
+    let scale = island.scale();
+    let near = |range: [u16; 2]| {
+        let [low, high] = range.map(|h| scale.metres(h));
+        low <= 4.0 && high >= -4.0
+    };
+    let half = SECTORS / 2;
+    for z in -half..half {
+        for x in -half..half {
+            let sector = Sector::new(x, z);
+            if bed.page(sector).is_none() {
+                continue;
+            }
+            let base = PageId::of_sector(sector);
+            for tile in 0..16 {
+                let id = PageId {
+                    level: 0,
+                    x: base.x * 4 + tile % 4,
+                    z: base.z * 4 + tile / 4,
+                };
+                let page = island.read(id)?;
+                if near(page.range) {
+                    bed.fit_shore(
+                        sector,
+                        tile as usize,
+                        page.heights.into_iter().map(|n| scale.metres(n)),
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Keeps the surf out of the mouth of the river.
 pub fn shelter(bed: &mut Bed, river: &River) {
     let mut line = river.line().map(|at| Position::new(river.sector(), at));

@@ -2,6 +2,7 @@
 
 @group(2) @binding(0) var behind_color: texture_2d<f32>;
 @group(2) @binding(1) var behind_depth: texture_depth_2d;
+@group(2) @binding(2) var behind_sampler: sampler;
 
 struct Behind {
     light: vec3f,
@@ -31,35 +32,46 @@ fn behind_water(pixel: vec2f, place: vec3f, ahead: f32, slope: vec2f, reached: f
     var color = textureLoad(behind_color, vec2u(pixel), 0).rgb;
     // Waves shift what one sees. Level water would do so too, but nobody misses that, and it
     // would need what is outside of the picture.
-    let bent = found + vec3f(slope.x, 0.0, slope.y) * -0.25 * min(deep, 6.0);
+    let shift = slope * -0.25 * min(deep, 6.0);
+    // Less than half a pixel is not seen. That is most of the thin water on a beach.
+    let unseen = 0.5 * water.pixel * ahead;
+    let bent = found + vec3f(shift.x, 0.0, shift.y);
     let clip = view.view_projection * vec4f(bent, 1.0);
     let at = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
-    if deep > 0.02 && clip.w > 0.0 && all(at > vec2f(0.0)) && all(at < vec2f(1.0)) {
+    if dot(shift, shift) > unseen * unseen && clip.w > 0.0 && all(at > vec2f(0.0)) && all(at < vec2f(1.0)) {
         let size = vec2f(water.pixels_x, water.pixels_y);
         // Between pixels, so that the picture glides and does not jump.
-        let there = at * size - 0.5;
-        let corner = floor(there);
+        let there = clamp(at * size - 0.5, vec2f(0.0), size - 1.0);
+        let corner = min(floor(there), size - 2.0);
         let part = there - corner;
-        var sum = vec3f(0.0);
-        var heights = 0.0;
-        var weights = 0.0;
-        for (var i = 0; i < 4; i++) {
-            let step = vec2f(f32(i & 1), f32(i >> 1));
-            let texel = clamp(corner + step, vec2f(0.0), size - 1.0);
-            let other = textureLoad(behind_depth, vec2u(texel), 0);
-            let place_there = place_behind(texel + 0.5, max(other, 1e-9));
-            // Things in front of the water, or above it, are not in it.
-            if other > 0.0 && place_there.y < place.y {
-                let weight = mix(1.0 - part.x, part.x, step.x) * mix(1.0 - part.y, part.y, step.y);
-                sum += textureLoad(behind_color, vec2u(texel), 0).rgb * weight;
-                heights += place_there.y * weight;
-                weights += weight;
+        // Around the point in the middle of the four: the lower left one first, then around.
+        let depths = textureGather(behind_depth, behind_sampler, (corner + 1.0) / size);
+        let steps_x = vec4f(0.0, 1.0, 1.0, 0.0);
+        let steps_y = vec4f(1.0, 1.0, 0.0, 0.0);
+        let far = water.near / max(depths, vec4f(1e-9));
+        let ways = water.corner_way.y + water.across_way.y * ((corner.x + 0.5 + steps_x) / size.x)
+            + water.down_way.y * ((corner.y + 0.5 + steps_y) / size.y);
+        let heights = ways * far;
+        // Things in front of the water, or above it, are not in it.
+        let is_in = (depths > vec4f(0.0)) & (heights < vec4f(place.y));
+        let shares = mix(vec4f(1.0 - part.x), vec4f(part.x), steps_x) * mix(vec4f(1.0 - part.y), vec4f(part.y), steps_y);
+        let weights = select(vec4f(0.0), shares, is_in);
+        let weight = dot(weights, vec4f(1.0));
+        let trust = smoothstep(0.2, 0.8, weight);
+        if trust > 0.0 {
+            var sum: vec3f;
+            if all(is_in) {
+                sum = textureSampleLevel(behind_color, wave_sampler, (there + 0.5) / size, 0.0).rgb;
+            } else {
+                let first = vec2u(corner);
+                sum = textureLoad(behind_color, first + vec2u(0u, 1u), 0).rgb * weights.x
+                    + textureLoad(behind_color, first + vec2u(1u, 1u), 0).rgb * weights.y
+                    + textureLoad(behind_color, first + vec2u(1u, 0u), 0).rgb * weights.z
+                    + textureLoad(behind_color, first, 0).rgb * weights.w;
+                sum /= weight;
             }
-        }
-        let trust = smoothstep(0.2, 0.8, weights);
-        if weights > 0.0 {
-            color = mix(color, sum / weights, trust);
-            found = mix(found, vec3f(bent.x, heights / weights, bent.z), trust);
+            color = mix(color, sum, trust);
+            found = mix(found, vec3f(bent.x, dot(heights, weights) / weight, bent.z), trust);
         }
     }
     let under = max(place.y - found.y, 0.0);

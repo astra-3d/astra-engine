@@ -9,6 +9,7 @@
 //! both bytes of the way. The depth for waves is the difference to that over gentle ground. Of
 //! each number only the difference to a guess from its neighbours
 //! is written, with 7 bits in a byte, and after a 0 how many more follow it.
+//! Bit 1 of the tag adds a 16-bit mask and one plane of u16 heights per set bit.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -24,8 +25,8 @@ const MAGIC: [u8; 8] = *b"AEBED\x02\0\0";
 const HEAD: usize = 8 + 4 + 8 + 4;
 const ENTRY: usize = 16;
 const POINTS: usize = BED_SIDE * BED_SIDE;
-/// No page can be larger: three bytes for each number.
-const MOST_BYTES: u32 = (1 + POINTS * 5 * 3) as u32;
+/// Three bytes per coarse number plus all possible contact tiles.
+const MOST_BYTES: u32 = (1 + POINTS * 5 * 3 + 2 + 16 * POINTS * 2) as u32;
 /// How many pages with their own points [`Bed::open`] takes, which is 1 GB. A small damaged
 /// file must not fill the memory.
 const MOST_FULL: usize = 8_192;
@@ -180,8 +181,12 @@ impl Bed {
         for (sector, entry) in &file.pages {
             // The size of the file was checked, so all of this is inside.
             let page = entry.read(&mut &bytes[entry.start as usize..])?;
-            full += usize::from(!page.is_flat());
-            if full > MOST_FULL {
+            full += 4 * usize::from(!page.is_flat())
+                + page
+                    .1
+                    .as_ref()
+                    .map_or(0, |tiles| tiles.iter().flatten().count());
+            if full > 4 * MOST_FULL {
                 return Err(bad("is too large to be loaded whole"));
             }
             bed.insert(*sector, page);
@@ -262,6 +267,22 @@ fn guess(i: usize, at: impl Fn(usize) -> u16) -> u16 {
 }
 
 fn encode(page: &Page, bytes: &mut Vec<u8>) {
+    let start = bytes.len();
+    encode_base(page, bytes);
+    if let Some(tiles) = &page.1 {
+        bytes[start] |= 2;
+        let mask = tiles
+            .iter()
+            .enumerate()
+            .fold(0u16, |m, (i, t)| m | (u16::from(t.is_some()) << i));
+        bytes.extend(mask.to_le_bytes());
+        for tile in tiles.iter().flatten() {
+            bytes.extend(tile.iter().flat_map(|n| n.to_le_bytes()));
+        }
+    }
+}
+
+fn encode_base(page: &Page, bytes: &mut Vec<u8>) {
     let points = page.points();
     if let [point] = points {
         bytes.push(0);
@@ -303,7 +324,8 @@ fn write(mut number: u16, bytes: &mut Vec<u8>) {
 
 fn decode(bytes: &[u8]) -> Result<Page> {
     let mut bytes = Bytes(bytes);
-    let page = match bytes.u8()? {
+    let tag = bytes.u8()?;
+    let mut page = match tag & !2 {
         0 => Page::flat(bytes.point()?),
         1 => {
             let mut points = vec![[0_u16; 4]; POINTS];
@@ -341,6 +363,28 @@ fn decode(bytes: &[u8]) -> Result<Page> {
         }
         _ => return Err(bad("has a page of an unknown kind")),
     };
+    if tag & 2 != 0 {
+        let mask = u16::from_le_bytes(bytes.take()?);
+        if mask == 0 || bytes.0.len() != mask.count_ones() as usize * POINTS * 2 {
+            return Err(bad("has a damaged shore"));
+        }
+        let mut tiles = super::Tiles::default();
+        for (i, tile) in tiles.iter_mut().enumerate() {
+            if mask & (1 << i) == 0 {
+                continue;
+            }
+            let mut values = Vec::with_capacity(POINTS);
+            for _ in 0..POINTS {
+                let h = u16::from_le_bytes(bytes.take()?);
+                if h > MOST_HEIGHT {
+                    return Err(bad("has an invalid shore height"));
+                }
+                values.push(h);
+            }
+            *tile = Some(values.into());
+        }
+        page.1 = Some(tiles.into());
+    }
     if !bytes.0.is_empty() {
         return Err(bad("has a page that is too long"));
     }
@@ -430,6 +474,20 @@ mod tests {
                 .collect();
             let _ = decode(&[&[1], &bytes[..]].concat());
         }
+    }
+
+    #[test]
+    fn a_shore_needs_all_the_heights_it_announces() {
+        let mut bytes = Vec::new();
+        encode(&Page::flat([0, MOST_CALM, 0, 0]), &mut bytes);
+        bytes[0] |= 2;
+        bytes.extend(1_u16.to_le_bytes());
+        assert!(decode(&bytes).is_err());
+        bytes.resize(bytes.len() + 2 * POINTS, 0);
+        assert!(decode(&bytes).is_ok());
+        let last = bytes.len() - 1;
+        bytes[last] = 0xff;
+        assert!(decode(&bytes).is_err());
     }
 
     #[test]

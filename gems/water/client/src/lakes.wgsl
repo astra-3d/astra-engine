@@ -51,5 +51,6 @@ fn body_vertex(in: BodyPoint) -> VertexOut {
     out.traits_2 = vec4f(0.0);
     out.traits_3 = vec4f(0.0);
     out.remains = vec3f(1.0, 1.0, 0.0);
+    out.day = daylight(out.place);
     return out;
 }

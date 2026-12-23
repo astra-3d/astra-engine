@@ -31,15 +31,18 @@ mod caustics;
 mod draw;
 mod dry;
 mod foam;
+mod glass;
 mod lakes;
 mod sand;
 mod select;
 mod shafts;
 mod slopes;
+mod spray;
 #[cfg(test)]
 mod surf;
 mod under;
 mod wake;
+mod wash;
 
 pub use ae_gem_water::*;
 use astra_engine_client::prelude::*;
@@ -61,6 +64,7 @@ pub struct SeaTime(pub std::time::Duration);
 /// [`Lake`] or the [`River`].
 ///
 /// `see_through`, `foam_amount` and what is behind it are always those of the resource.
+/// `spray` applies only to the sea.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OwnLook(pub WaterLook);
 
@@ -76,6 +80,11 @@ pub struct WaterLook {
     pub foam: [f32; 3],
     /// How much foam there is, as a multiple of what is on real seas with this wind.
     pub foam_amount: f32,
+    /// Strength of surface froth and drops at beach impacts. From 0 (off) to 2, normally 1.
+    pub spray: f32,
+    /// Whether the water close to the camera really flows: it breaks, runs up the beach, drains and
+    /// slows down the next wave. Without it, the shore shows only the formula that servers know.
+    pub flows: bool,
     /// Whether one can see into the water. Without it water costs less, and hides everything
     /// that is in it from an eye above.
     pub see_through: bool,
@@ -109,6 +118,8 @@ impl Default for WaterLook {
             crest: [0.010, 0.090, 0.080],
             foam: [0.78, 0.80, 0.81],
             foam_amount: 1.0,
+            spray: 1.0,
+            flows: true,
             see_through: true,
             absorb: [0.34, 0.064, 0.046],
             glow: [0.031, 0.112, 0.166],

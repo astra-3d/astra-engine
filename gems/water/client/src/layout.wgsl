@@ -57,6 +57,11 @@ struct Water {
     sand: f32,
     // 2 pi divided by the length of the waves of the open sea with the most energy.
     surf_number: f32,
+    spray: f32,
+    // The lowest place of the water that flows, relative to the camera, and how much of it is
+    // shown. See `wash_seen.wgsl`.
+    wash_low: vec2f,
+    wash: f32,
     padding_1: f32,
     padding_2: f32,
     padding_3: f32,
@@ -83,10 +88,11 @@ struct Point {
     // The slopes, two numbers of 16 bits each here and below.
     slope: u32,
     shown: u32,
+    // Height (half), four times the beach grade and contact weight (unorm8).
     height: u32,
     push: u32,
     push_hidden: u32,
-    // The depth, and how much of the light on fronts is in `slope`.
+    // The depth and the height of the open sea before adding surf.
     shore: u32,
     // The way there, shorter far away from land.
     towards: u32,
@@ -97,6 +103,10 @@ struct Point {
     // See `remains_of` there. The first two are one number.
     remains: u32,
     carried: f32,
+    // Horizontal discharge (two halves) and sheet thickness. Fits in the
+    // last eight bytes of the 96-byte point.
+    discharge: u32,
+    thickness: f32,
 }
 
 struct Square {
@@ -104,6 +114,9 @@ struct Square {
     spacing: f32,
     range: f32,
 }
+
+// For how many seconds of its way the top of flowing water is ahead. It makes waves lean forwards.
+const LEANS = 0.16;
 
 const SIDE = 17u;
 const TURN = 6.28318531;

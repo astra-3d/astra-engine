@@ -757,6 +757,61 @@ fn surf_is_where_its_height_says() {
     assert!(steep >= 3 && highest > 0.8, "{steep} {highest}");
 }
 
+/// The four tiles meeting at the origin. The camera crosses both seams.
+fn fit_sand(app: &mut App) {
+    let mut bed = app.world_mut().resource_mut::<Bed>();
+    for tile in [5, 6, 9, 10] {
+        let x = (tile % 4) as f32 * 256.0 - 512.0;
+        let z = (tile / 4) as f32 * 256.0 - 512.0;
+        let heights = (0..BED_SIDE * BED_SIDE).map(|i| {
+            sand(
+                x + (i % BED_SIDE) as f32 * 2.0,
+                z + (i / BED_SIDE) as f32 * 2.0,
+            )
+        });
+        bed.fit_shore(Sector::ORIGIN, tile, heights).unwrap();
+    }
+}
+
+/// Replacing the fine height tile must update the GPU cache even when the
+/// underlying propagation page and the camera stay exactly where they were.
+#[test]
+fn shore_contact_tracks_page_replacement_and_replay() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = beach(&gpu, &shot(7.0, 14.0, 3.0, 0.0, 90.0));
+    fit_sand(&mut app);
+    move_camera(&mut app, Vec3::new(4.0, 3.0, -2.0));
+    app.world_mut().resource_mut::<WaterLook>().spray = 0.0;
+    app.run_ticks(1).unwrap();
+    let bed = app.world().resource::<Bed>().clone();
+    let picture = |app: &mut App, fps| {
+        let step = Duration::from_secs_f64(1.0 / fps);
+        app.frame(step);
+        // Picture::take runs Render, which advances SeaTime by the frame delta.
+        let target = Duration::from_millis(100_400);
+        app.world_mut().resource_mut::<SeaTime>().0 = target - step;
+        let pixels = Picture::take(app, [192, 112]).pixels;
+        assert_eq!(app.world().resource::<SeaTime>().0, target);
+        pixels
+    };
+    let original = picture(&mut app, 30.0);
+    assert!(original == picture(&mut app, 60.0));
+    // On this patch the ground now stands well above the entire wash.
+    app.world_mut()
+        .resource_mut::<Bed>()
+        .fit_shore(
+            Sector::ORIGIN,
+            6,
+            std::iter::repeat_n(2.0, BED_SIDE * BED_SIDE),
+        )
+        .unwrap();
+    let dry = picture(&mut app, 60.0);
+    let changed = original.iter().zip(dry).filter(|(a, b)| **a != *b).count();
+    assert!(changed > original.len() / 2, "{changed} pixels changed");
+    app.insert_resource(bed);
+    assert!(original == picture(&mut app, 120.0));
+}
+
 /// Where there is water on the beach, no ground sticks out of it, from wherever one looks.
 ///
 /// The ground is red. Every pixel that shows it is a place on the beach, and there the water must
@@ -770,11 +825,15 @@ fn no_ground_shows_through_the_surf() {
         shot(12.0, 14.0, 1.8, 107.0, 3.0),
         shot(7.0, 14.0, 6.0, 200.0, 12.0),
         shot(22.0, 14.0, 40.0, 180.0, 35.0),
+        shot(12.0, 14.0, 1.8, 150.0, 8.0),
     ]
     .iter()
     .enumerate()
     {
         let mut app = beach(&gpu, shot);
+        if view == 4 {
+            fit_sand(&mut app);
+        }
         add_sand(&mut app, [1.0, 0.0, 0.0, 1.0], 0.0);
         for i in 0..16 {
             let moment = Duration::from_millis(100_000 + i * 2_630);
@@ -858,6 +917,21 @@ fn no_ground_shows_through_the_surf() {
 #[test]
 fn surf_does_not_flicker() {
     let Some(gpu) = Gpu::for_test() else { return };
+    let worst = flicker_of_surf(&gpu, 0);
+    assert!(worst < 1.0, "{worst}");
+}
+
+/// The same for water that flows, after it has run for a while.
+#[test]
+fn flowing_surf_does_not_flicker() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let worst = flicker_of_surf(&gpu, 6);
+    assert!(worst < 1.0, "{worst}");
+}
+
+/// How much more surf changes than it should, as a part of what is allowed. It runs for some
+/// `seconds` before.
+fn flicker_of_surf(gpu: &Gpu, seconds: u32) -> f32 {
     let mut worst_of_all = 0.0_f32;
     let shots = [
         (shot(7.0, 14.0, 2.0, 210.0, 6.0).close(), [0.0, -9.0]),
@@ -866,15 +940,19 @@ fn surf_does_not_flicker() {
         (shot(12.0, 17.0, 150.0, 200.0, 35.0), [0.0, -60.0]),
     ];
     for (i, (shot, place)) in shots.iter().enumerate() {
-        let mut app = beach(&gpu, shot);
+        let mut app = beach(gpu, shot);
         move_camera(&mut app, Vec3::new(place[0], shot.height, place[1]));
+        for _ in 0..seconds * 30 {
+            app.world_mut().resource_mut::<SeaTime>().0 += Duration::from_millis(33);
+            Picture::take(&mut app, [64, 36]);
+        }
         let mut last: Option<[Vec<[f32; 3]>; 2]> = None;
         let mut most = [0.0_f32; 2];
         for _ in 0..6 {
             app.frame(Duration::ZERO);
             app.world_mut().resource_mut::<SeaTime>().0 += Duration::from_millis(16);
             let picture = Picture::take(&mut app, SIZE);
-            save(&picture, &format!("surf-{i}"));
+            save(&picture, &format!("surf-{seconds}-{i}"));
             let now = [as_floats(&picture), exact(&mut app)];
             if let Some(last) = &last {
                 let zero = vec![[0.0; 3]; now[0].len()];
@@ -894,5 +972,76 @@ fn surf_does_not_flicker() {
         );
         worst_of_all = worst_of_all.max(most[0] / 12.0_f32.max(most[1] * 0.3));
     }
-    assert!(worst_of_all < 1.0, "{worst_of_all}");
+    worst_of_all
+}
+
+/// At a low angle contact foam and droplets should be visible on impact and gone on the ebb,
+/// even if the previous picture was taken in the middle of a splash.
+#[test]
+fn spray_only_as_the_wave_hits_the_beach() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = beach(&gpu, &shot(7.0, 14.0, 1.1, 270.0, 8.0));
+    add_sand(&mut app, [0.3, 0.23, 0.15, 1.0], 0.0);
+    app.world_mut().resource_mut::<WaterLook>().see_through = true;
+    move_camera(&mut app, Vec3::new(-6.0, 1.1, -1.5));
+    app.run_ticks(1).unwrap();
+    app.frame(Duration::ZERO);
+    let times = [96_400, 98_000, 102_800, 107_200, 108_800];
+    let [without, with] = [0.0, 1.0].map(|strength| {
+        app.world_mut().resource_mut::<WaterLook>().spray = strength;
+        times.map(|millis| {
+            app.world_mut().resource_mut::<SeaTime>().0 = Duration::from_millis(millis);
+            Picture::take(&mut app, SIZE)
+        })
+    });
+    for ((millis, before), after) in times.into_iter().zip(without).zip(with) {
+        save(&after, &format!("spray-{millis}"));
+        let visible = before
+            .pixels
+            .iter()
+            .zip(&after.pixels)
+            .filter(|(a, b)| b[0] > a[0].saturating_add(15))
+            .count();
+        if matches!(millis, 98_000 | 107_200) {
+            assert!(visible > 2_000, "{millis} ms, {visible} pixels");
+        } else {
+            assert_eq!(visible, 0, "{millis} ms");
+        }
+    }
+}
+
+/// Look straight down at the same strip of sand as the wash comes and goes.
+/// Only foam is red, so reflections and wet sand cannot count as new bubbles.
+#[test]
+fn foam_on_the_beach_breaks_up_between_waves() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = beach(&gpu, &shot(7.0, 14.0, 4.0, 0.0, 90.0));
+    add_sand(&mut app, [0.3, 0.23, 0.15, 1.0], 0.0);
+    let mut look = app.world_mut().resource_mut::<WaterLook>();
+    look.foam = [1.0, 0.0, 0.0];
+    look.spray = 0.0;
+    look.see_through = true;
+    move_camera(&mut app, Vec3::new(0.0, 4.0, -2.5));
+    app.run_ticks(1).unwrap();
+    app.frame(Duration::ZERO);
+    let mut foam_at = |millis| {
+        app.world_mut().resource_mut::<SeaTime>().0 = Duration::from_millis(millis);
+        let picture = Picture::take(&mut app, [192, 112]);
+        save(&picture, &format!("wash-{millis}"));
+        picture
+            .pixels
+            .iter()
+            .map(|p| p[0] > p[1].saturating_add(60))
+            .collect::<Vec<_>>()
+    };
+    let [first, ebb, clear, next] = [100_400, 102_800, 106_400, 108_400].map(&mut foam_at);
+    let count = |mask: &[bool]| mask.iter().filter(|&&p| p).count();
+    let area = first.len();
+    assert!(count(&first) > area / 4 && count(&next) > area / 4);
+    assert!(count(&ebb) < count(&first) / 3);
+    assert!(count(&clear) < area / 40);
+    let changed = first.iter().zip(&next).filter(|(a, b)| a != b).count();
+    assert!(changed > area / 4, "{changed} of {area}");
+    // Seeking back to the same moment must give exactly the same bubbles.
+    assert!(first == foam_at(100_400));
 }

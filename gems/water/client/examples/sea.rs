@@ -8,8 +8,8 @@
 //!
 //! Keys 1 to 5 change wind and weather, which takes ten seconds: calm, a breeze, fresh wind, a
 //! storm and a hurricane. The arrow keys left and right change the time of the day. Drag with
-//! the right mouse button to look around. W, A, S, D, Q and E fly, also under water, and Shift
-//! makes it fast. B goes on board of the red boat and off it. There, W, A, S and D steer it.
+//! the right mouse button to look around. W, A, S and D fly at 4 m/s, Q and E move
+//! vertically, and Shift enables fast travel. B goes on board of the red boat and off it. There, W, A, S and D steer it.
 
 mod land;
 
@@ -169,14 +169,18 @@ fn fly(
     place.rotation = Quat::from_rotation_y(looking.around) * Quat::from_rotation_x(looking.up);
     let along =
         |more, less| f32::from(u8::from(input.key(more))) - f32::from(u8::from(input.key(less)));
-    let way = Vec3::new(
+    let horizontal = Vec2::new(
         along(KeyCode::KeyD, KeyCode::KeyA),
-        along(KeyCode::KeyE, KeyCode::KeyQ),
         along(KeyCode::KeyS, KeyCode::KeyW),
     );
-    let fast = input.key(KeyCode::ShiftLeft);
-    let speed = if fast { 1_000.0 } else { 20.0 };
-    let way = place.rotation * way * speed * time.delta.as_secs_f32();
+    let vertical = along(KeyCode::KeyE, KeyCode::KeyQ);
+    let velocity = if input.key(KeyCode::ShiftLeft) {
+        Vec3::new(horizontal.x, vertical, horizontal.y) * 1_000.0
+    } else {
+        let slow = horizontal.normalize_or_zero() * 4.0;
+        Vec3::new(slow.x, vertical * 20.0, slow.y)
+    };
+    let way = place.rotation * velocity * time.delta.as_secs_f32();
     let mut now = Position::new(*sector, place.translation) + way;
     let ground = relief.and_then(|relief| relief.height(now));
     let lowest = ground.map_or(-200.0, |ground| ground + 0.6);
@@ -213,7 +217,9 @@ fn number(name: &str, otherwise: f32) -> Result<f32, std::num::ParseFloatError> 
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     log::init();
     let (wind, hour) = (number("--wind", 7.0)?, number("--hour", 17.0)?);
-    let (height, around) = (number("--height", 8.0)?, number("--around", 70.0)?);
+    let is_island = std::env::args().any(|a| a == "--island");
+    let (height, around) = if is_island { (1.5, 286.0) } else { (8.0, 70.0) };
+    let (height, around) = (number("--height", height)?, number("--around", around)?);
     let clouds = WEATHERS
         .into_iter()
         .rfind(|(speed, _)| *speed <= wind)
@@ -222,11 +228,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let mut app = App::new();
     // Deleted at the end.
     let folder = tempfile::tempdir()?;
-    let is_island = std::env::args().any(|a| a == "--island");
     let mut lake_and_river = None;
     if is_island {
         let land = land::cook_island(folder.path())?;
-        app.add_gem(TerrainGem::new(land));
         // How deep the sea is, for waves that come to the beach.
         let first = -(land::SECTORS / 2);
         let size = [land::SECTORS as u32 + 1; 2];
@@ -234,6 +238,8 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             let way = place - Position::default();
             land::height(f64::from(way.x), f64::from(way.z)) as f32
         })?;
+        land::fit_beach(&land, &mut bed)?;
+        app.add_gem(TerrainGem::new(land));
         let (lake, river) = land::waters(&bed)?;
         land::shelter(&mut bed, &river);
         lake_and_river = Some((lake, river));
@@ -263,10 +269,14 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
                 sun.direction = sun_direction(hour, 45.0, 10.0);
                 let looking = Looking {
                     around: around.to_radians(),
-                    up: -0.05,
+                    up: if is_island {
+                        -11_f32.to_radians()
+                    } else {
+                        -0.05
+                    },
                 };
-                // On the island, over the beach.
-                let place = Vec3::new(0.0, height, if is_island { 1_470.0 } else { 0.0 });
+                // Start beside the breaking wave, within sight of the spray.
+                let place = Vec3::new(0.0, height, if is_island { 1_408.0 } else { 0.0 });
                 let place = Position::new(Sector::ORIGIN, place);
                 commands.spawn((
                     Camera::default(),

@@ -47,9 +47,12 @@ const TIDE: f32 = 2.0;
 ///    there. At 600 m it is 0, as on land that no wave reaches, and there the third number is 0 too and means nothing.
 pub type BedPoint = [u16; 4];
 
+// Sixteen optional 256 m squares of 2 m triangles. The propagation grid stays at 8 m.
+type Tiles = [Option<Arc<[u16]>>; 16];
+
 /// The bed of one sector.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Page(Arc<[BedPoint]>);
+pub struct Page(Arc<[BedPoint]>, Option<Arc<Tiles>>);
 
 impl Page {
     /// All points, first along x and then along z, beginning at the lowest x and z:
@@ -66,6 +69,11 @@ impl Page {
     /// Whether both are copies of one page, without looking at the points.
     pub fn is_same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+            && match (&self.1, &other.1) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            }
     }
 
     fn new(points: Vec<BedPoint>) -> Self {
@@ -73,12 +81,36 @@ impl Page {
         if points.iter().all(|point| *point == points[0]) {
             Self::flat(points[0])
         } else {
-            Self(points.into())
+            Self(points.into(), None)
         }
     }
 
     fn flat(point: BedPoint) -> Self {
-        Self([point].into())
+        Self([point].into(), None)
+    }
+
+    /// Fine ground heights, encoded like the first number of a [`BedPoint`].
+    /// See [`Bed::fit_shore`] for the layout.
+    pub fn contact(&self, tile: usize) -> Option<&[u16]> {
+        self.1.as_ref()?.get(tile)?.as_deref()
+    }
+
+    // Heights relative to the bed level. Split each square along its low-low to high-high diagonal.
+    fn ground(&self, local: Vec3) -> Option<f32> {
+        self.1.as_ref()?;
+        let at = [local.x, local.z].map(|v| (v + SECTOR_SIZE * 0.5) * (4.0 / BED_SPACING));
+        let [x, z] = at.map(|v| (v as usize).min(4 * BED_QUADS - 1));
+        let [u, v] = [at[0] - x as f32, at[1] - z as f32];
+        let tile = self.contact(x / BED_QUADS + 4 * (z / BED_QUADS))?;
+        let i = x % BED_QUADS + BED_SIDE * (z % BED_QUADS);
+        let [a, b, c, d] = [i, i + 1, i + BED_SIDE, i + BED_SIDE + 1]
+            .map(|n| f32::from(tile[n]) - BED_LOWEST * BED_STEPS);
+        let [dx, dz] = if u > v {
+            [b - a, d - b]
+        } else {
+            [d - c, c - a]
+        };
+        Some((a + dx * u + dz * v) / BED_STEPS)
     }
 
     /// The points around a place in the sector, and how far it is between them.
@@ -118,14 +150,13 @@ pub struct Shore {
 
 /// What a wave that runs to the shore needs to know of a place.
 ///
-/// Unlike all else, this is smooth: a parabola in both directions over the nine closest
-/// points, so that waves and the edge of the water have no corners where squares of the bed
-/// meet. So the depth is not quite the one from [`Bed::depth`].
+/// Waves follow a smooth parabola over the nine closest points. Near the waterline only
+/// depth follows the detailed triangles when available. This keeps travel and slope smooth.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Coast {
     /// The depth of the water at rest. Negative on land.
     pub depth: f32,
-    /// How the depth changes along x and z, in metres per metre.
+    /// How the smoothed depth changes along x and z, in metres per metre.
     pub slope: Vec2,
     /// The seconds to the shore, negative on land.
     pub time: f32,
@@ -137,7 +168,7 @@ pub struct Coast {
 /// The bed of the sea: how high the ground is below it.
 ///
 /// Servers and clients have it from the same file, so that they agree on the depth. Between
-/// its points it is bilinear. Sectors that it does not have are deep sea, or land in a
+/// its points it is bilinear except where fitted to shore triangles. Sectors that it does not have are deep sea, or land in a
 /// [`dry`](Self::dry) world.
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct Bed {
@@ -187,6 +218,46 @@ impl Bed {
         self.pages.insert(sector, page);
     }
 
+    /// Fits the shoreline to 129 × 129 ground heights in metres at 2 m intervals.
+    /// The sector contains 4 × 4 tiles. Both tiles and heights run first along x,
+    /// then z, from the lowest corner. Adjacent tiles share their edge vertices.
+    ///
+    /// # Errors
+    ///
+    /// The sector must be loaded, the tile in 0..16 and all heights finite.
+    pub fn fit_shore(
+        &mut self,
+        sector: Sector,
+        tile: usize,
+        heights: impl ExactSizeIterator<Item = f32>,
+    ) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+        let bad = || {
+            Error::new(
+                ErrorKind::InvalidInput,
+                "invalid shore tile or missing bed page",
+            )
+        };
+        let page = self.pages.get_mut(&sector).ok_or_else(bad)?;
+        if tile >= 16 || heights.len() != BED_SIDE * BED_SIDE {
+            return Err(bad());
+        }
+        let mut values = Vec::with_capacity(heights.len());
+        for height in heights {
+            if !height.is_finite() {
+                return Err(bad());
+            }
+            let n = ((height - self.level + BED_LOWEST) * BED_STEPS).round();
+            values.push(n.clamp(0.0, f32::from(MOST_HEIGHT)) as u16);
+        }
+        if values.len() != BED_SIDE * BED_SIDE {
+            return Err(bad());
+        }
+        let tiles = page.1.get_or_insert_with(|| Arc::new(Default::default()));
+        Arc::make_mut(tiles)[tile] = Some(values.into());
+        Ok(())
+    }
+
     /// Forgets a page. Returns whether it was there.
     pub fn remove(&mut self, sector: Sector) -> bool {
         self.pages.remove(&sector).is_some()
@@ -228,7 +299,7 @@ impl Bed {
                     }
                 }
                 if points != page.points() {
-                    *page = Page::new(points);
+                    page.0 = Page::new(points).0;
                 }
             }
         }
@@ -255,6 +326,12 @@ impl Bed {
     /// The height of the ground in metres, between [`BED_LOWEST`] below the level and
     /// [`BED_HIGHEST`] above it.
     pub fn height(&self, position: Position) -> f32 {
+        if let Some(height) = self
+            .page(position.sector)
+            .and_then(|p| p.ground(position.local))
+        {
+            return self.level + height;
+        }
         let (points, part) = self.around(position);
         self.level - BED_LOWEST + between(points.map(|p| f32::from(p[0])), part) / BED_STEPS
     }
@@ -375,7 +452,7 @@ impl Bed {
             let point = self.point(position.sector, [first[0] + i as i32, first[1] + j as i32]);
             let [low, high] = point[3].to_le_bytes();
             let parts = [
-                f32::from(point[0]),
+                f32::from(point[0]) - BED_LOWEST * BED_STEPS,
                 f32::from(point[2]),
                 f32::from(low as i8) / 127.0,
                 f32::from(high as i8) / 127.0,
@@ -386,8 +463,17 @@ impl Bed {
             }
             slope += Vec2::new(more_x[i] * z[j], x[i] * more_z[j]) * parts[0];
         }
+        let mut depth = (level - self.level) - sums[0] / BED_STEPS;
+        if depth.abs() < 4.0
+            && let Some(height) = self
+                .page(position.sector)
+                .and_then(|p| p.ground(position.local))
+        {
+            let t = ((4.0 - depth.abs()) / 1.5).min(1.0);
+            depth += ((level - self.level) - height - depth) * (t * t * (3.0 - 2.0 * t));
+        }
         Coast {
-            depth: BED_LOWEST - sums[0] / BED_STEPS + (level - self.level),
+            depth,
             slope: slope / -(BED_STEPS * BED_SPACING),
             time: sums[1] / BED_STEPS - BED_BEFORE,
             towards: Vec2::new(sums[2], sums[3]),

@@ -19,6 +19,8 @@ struct Line {
     // How far it is used to that.
     used: f32,
     first: vec3f,
+    // Half of what `glass_heights` shows, in metres.
+    glass: f32,
     second: vec3f,
     triangles: array<vec4f, 36>,
 }
@@ -27,6 +29,12 @@ struct Line {
 @group(2) @binding(1) var<uniform> line: Line;
 @group(2) @binding(2) var shaft_table: texture_3d<f32>;
 @group(2) @binding(3) var shaft_sampler: sampler;
+// How high the water is around the camera, from `glass.wgsl`.
+@group(2) @binding(7) var glass_heights: texture_2d<f32>;
+
+// As in `under.rs` and `glass.rs`.
+const PICTURE = 99u;
+const GLASS_SIDE = 16.0;
 
 // As in `shafts.wgsl`.
 const SHAFT_TILTS = 48.0;
@@ -48,6 +56,14 @@ fn vertex(@builtin(vertex_index) index: u32) -> Out {
 fn how_deep(place: vec3f) -> f32 {
     if line.count == 0u {
         return 1.0;
+    }
+    if line.count == PICTURE {
+        let at = clamp((place.xz / line.glass * 0.5 + 0.5) * GLASS_SIDE - 0.5, vec2f(0.0), vec2f(GLASS_SIDE - 1.0));
+        let first = min(vec2i(at), vec2i(i32(GLASS_SIDE) - 2));
+        let part = at - vec2f(first);
+        let low = mix(textureLoad(glass_heights, first, 0).x, textureLoad(glass_heights, first + vec2i(1, 0), 0).x, part.x);
+        let high = mix(textureLoad(glass_heights, first + vec2i(0, 1), 0).x, textureLoad(glass_heights, first + vec2i(1, 1), 0).x, part.x);
+        return mix(low, high, part.y) - place.y;
     }
     var deep = -1.0;
     var closest = -1e9;

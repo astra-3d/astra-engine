@@ -15,19 +15,22 @@ use crate::bottom::Bottom;
 use crate::caustics::{Caustics, FROM_ABOVE, FROM_INSIDE, Need};
 use crate::dry::Dry;
 use crate::foam::{self, Foam};
+use crate::glass::Glass;
 use crate::lakes::{self, Lakes, MIDDLES, POINTS, around};
 use crate::select::{QUADS, Reach, Square, select};
 use crate::shafts::Shafts;
 use crate::slopes::{self, FINE, RIPPLES, Ripples, ShortSlopes, is_short, part_of_turn};
+use crate::spray::Spray;
 use crate::under::{Near, Under, depth_picture, has_shafts};
 use crate::wake::Wakes;
+use crate::wash::{Seen, Ships, WashWater, ships_around};
 use crate::{OwnLook, SeaTime, WaterLook};
 
 /// The name of the pass that draws water. It comes after the land and before the sky, so that
 /// haze and clouds cover it.
 pub const WATER_PASS: &str = "water";
 
-/// The name of the pass that draws the picture of an eye under water. It comes after clouds.
+/// After clouds, this pass draws spray above water or the view under water.
 pub const UNDER_PASS: &str = "under water";
 
 /// `held` and `held_more`.
@@ -70,13 +73,13 @@ pub const MOST_SQUARES: usize = 2_000;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Uniform {
+pub(crate) struct Uniform {
     rough: [f32; 2],
     short_rough: [f32; 2],
-    wind: [f32; 2],
-    corner: [f32; 2],
+    pub wind: [f32; 2],
+    pub corner: [f32; 2],
     deep: [f32; 3],
-    level: f32,
+    pub level: f32,
     crest: [f32; 3],
     count: u32,
     long_count: u32,
@@ -101,11 +104,14 @@ struct Uniform {
     wakes: u32,
     wake_near: [f32; 2],
     wake_far: [f32; 2],
-    time: f32,
-    surf: f32,
+    pub time: f32,
+    pub surf: f32,
     scatter: [f32; 3],
     sand: f32,
-    surf_number: f32,
+    pub surf_number: f32,
+    pub spray: f32,
+    wash_low: [f32; 2],
+    wash: f32,
     padding: [f32; 3],
 }
 
@@ -124,13 +130,19 @@ struct WaveOnGpu {
 }
 
 struct Drawing {
-    /// In the order of [`Shape`]. Of each, without lamps and with them. Of each, from
-    /// above and from below.
-    pipelines: [[[wgpu::RenderPipeline; 2]; 2]; 3],
+    /// For what is seen from above, in the order of [`Shape`]. Of each, without lamps and with
+    /// them.
+    above: [[wgpu::RenderPipeline; 2]; 5],
+    /// The same from below, for the sea, lakes and rivers.
+    below: [[wgpu::RenderPipeline; 2]; 3],
+    /// Where the squares of each kind end in `list`: [`Shape::Flowing`], [`Shape::Shore`] and
+    /// [`Shape::Open`].
+    ends: [u32; 3],
     lakes: Lakes,
     /// [`Uniform`] for the sea, and then for each lake and river in the picture.
     looks: wgpu::Buffer,
     behind: wgpu::BindGroupLayout,
+    behind_sampler: wgpu::Sampler,
     /// For an eye over the water, and for one in it. Only one of them is drawn in a frame.
     caustics: [Caustics; 2],
     shafts: Shafts,
@@ -139,8 +151,15 @@ struct Drawing {
     has_wakes: bool,
     has_fine: bool,
     dry: Dry,
-    /// With one of `caustics` each.
-    groups: [wgpu::BindGroup; 2],
+    spray: Spray,
+    /// With one of `caustics` each, and in them with each of the two pictures of `wash`.
+    groups: [[wgpu::BindGroup; 2]; 2],
+    wash: WashWater,
+    /// How much of `wash` is shown, and what it is like at the eye.
+    flowing: f32,
+    glass: Glass,
+    /// The level of the last frame.
+    level: f32,
     view: wgpu::Buffer,
     uniform: wgpu::Buffer,
     waves: wgpu::Buffer,
@@ -277,6 +296,7 @@ impl Drawing {
             buffer
         };
         let layout = layout(gpu);
+        let spray = Spray::new(gpu, &air.layout, &layout);
         let nowhere = (Sector::ORIGIN, &Transform::IDENTITY);
         let any = View::new(&Camera::default(), nowhere, &Sun::default(), [1, 1]);
         let view = buffer("water view", any.uniform().len(), Usage::UNIFORM);
@@ -304,26 +324,19 @@ impl Drawing {
             view_dimension: wgpu::TextureViewDimension::D2Array,
             multisampled: false,
         });
-        let points_layout = slopes::layout(gpu, &types);
-        let parts = [&uniform, &waves, &squares, &points, &bottom.table];
-        let mut parts = parts.map(|b| b.as_entire_binding()).to_vec();
-        parts.push(wgpu::BindingResource::TextureView(&bottom.view));
-        let points_group = slopes::group(gpu, &points_layout, &parts);
-        let module = gpu.shader(
-            "points",
-            &[
-                SHALLOW,
-                wgsl!("layout.wgsl"),
-                wgsl!("moved.wgsl"),
-                wgsl!("surf.wgsl"),
-                wgsl!("points.wgsl"),
-            ],
-        );
-        let move_points = slopes::compute(gpu, &module, Some(&points_layout), "move_points");
-        let short = ShortSlopes::new(gpu);
-        let ripples = Ripples::new(gpu, RIPPLES);
-        let fine = Ripples::new(gpu, FINE);
-        let threads = foam::picture(gpu);
+        types.push(slopes::buffer_type(storage(false)));
+        let picture = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        types.extend([
+            picture,
+            picture,
+            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        ]);
+        let wash = WashWater::new(gpu, &uniform, &bottom, &spray.impacts);
+        let glass = Glass::new(gpu, &uniform, &points);
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("waves"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -334,11 +347,37 @@ impl Drawing {
             anisotropy_clamp: 4,
             ..Default::default()
         });
+        let points_layout = slopes::layout(gpu, &types);
+        let parts = [&uniform, &waves, &squares, &points, &bottom.table];
+        let mut parts = parts.map(|b| b.as_entire_binding()).to_vec();
+        parts.push(wgpu::BindingResource::TextureView(&bottom.view));
+        parts.push(spray.impacts.as_entire_binding());
+        parts.push(wgpu::BindingResource::TextureView(&wash.surface));
+        parts.push(wgpu::BindingResource::TextureView(&wash.bends));
+        parts.push(wgpu::BindingResource::Sampler(&sampler));
+        let points_group = slopes::group(gpu, &points_layout, &parts);
+        let module = gpu.shader(
+            "points",
+            &[
+                SHALLOW,
+                wgsl!("layout.wgsl"),
+                wgsl!("moved.wgsl"),
+                wgsl!("surf.wgsl"),
+                wgsl!("bed.wgsl"),
+                wgsl!("wash_seen.wgsl"),
+                wgsl!("points.wgsl"),
+            ],
+        );
+        let move_points = slopes::compute(gpu, &module, Some(&points_layout), "move_points");
+        let short = ShortSlopes::new(gpu);
+        let ripples = Ripples::new(gpu, RIPPLES);
+        let fine = Ripples::new(gpu, FINE);
+        let threads = foam::picture(gpu);
         let wakes = Wakes::new(gpu);
         let caustics = [FROM_ABOVE, FROM_INSIDE]
             .map(|detail| Caustics::new(gpu, &ripples.view, &sampler, detail));
         let shafts = Shafts::new(gpu, &caustics[1].view, &sampler);
-        let entries = |caustics: &Caustics| -> wgpu::BindGroup {
+        let entries = |caustics: &Caustics, now: usize| -> wgpu::BindGroup {
             let entries: Vec<_> = (0..)
                 .zip([
                     view.as_entire_binding(),
@@ -390,6 +429,19 @@ impl Drawing {
                         resource: waves.as_entire_binding(),
                     },
                 ])
+                .chain(
+                    (15..)
+                        .zip([
+                            &wash.surface,
+                            &wash.bends,
+                            &wash.foam[now],
+                            &wash.drift[now],
+                        ])
+                        .map(|(binding, view)| wgpu::BindGroupEntry {
+                            binding,
+                            resource: wgpu::BindingResource::TextureView(view),
+                        }),
+                )
                 .collect();
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("water"),
@@ -397,15 +449,23 @@ impl Drawing {
                 entries: &entries,
             })
         };
-        let bound = caustics.each_ref().map(entries);
+        let bound = caustics
+            .each_ref()
+            .map(|caustics| [0, 1].map(|now| entries(caustics, now)));
         let behind = behind_layout(gpu);
         let groups = [Some(&air.layout), Some(&layout), Some(&behind)];
         let all = [groups[0], groups[1], groups[2], Some(lights.layout())];
-        let pipelines = pipelines(gpu, [&groups, &all]);
+        let (from_above, from_below) = pipelines(gpu, [&groups, &all]);
         let numbers: Vec<u32> = (0..MOST_SQUARES as u32).collect();
         let indices = indices();
         Self {
-            pipelines,
+            above: from_above,
+            below: from_below,
+            ends: [0; 3],
+            behind_sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("behind water"),
+                ..Default::default()
+            }),
             lakes: Lakes::new(gpu),
             looks,
             under: Under::new(gpu, [&air.layout, &layout]),
@@ -415,8 +475,13 @@ impl Drawing {
             has_wakes: false,
             has_fine: false,
             dry: Dry::new(gpu, &groups),
+            spray,
             behind,
             groups: bound,
+            wash,
+            flowing: 0.0,
+            glass,
+            level: 0.0,
             view,
             uniform,
             waves,
@@ -464,17 +529,7 @@ impl Drawing {
             })
             .collect();
         let high = waves.significant_height();
-        select(
-            view,
-            waves.level(),
-            (high * 1.2).max(waves.surf().highest() * 0.6),
-            &mut self.found,
-        );
-        self.list.clear();
-        let nearest = self.found.iter().take(MOST_SQUARES);
-        if has_sea(world.resource::<Bed>()) {
-            self.list.extend(nearest.map(|(_, square)| square));
-        }
+        let bed = world.resource::<Bed>();
         let wind = Vec2::from(world.resource::<Sea>().wind);
         let speed = wind.length().min(40.0);
         let speed = if speed.is_finite() { speed } else { 0.0 };
@@ -492,6 +547,37 @@ impl Drawing {
         let above = f64::from(waves.level() - position.local.y).abs();
         let rays = view.rays();
         let foam = Foam::new(waves.list(), waves.aside(), speed, look.foam_amount);
+        let is_other = self.bottom.prepare(gpu, bed, position, waves.level());
+        // A tide is slow, and the waves that come in bring its water along.
+        let is_other = is_other || (self.level - waves.level()).abs() > 0.05;
+        self.level = waves.level();
+        let time = world.resource::<SeaTime>().0;
+        // Deeper water looks as it does far from the shore. As in `wash_look` and `close_look`,
+        // with half a metre for what lies between the points of the bed.
+        let shallow = (4.5 * (waves.surf().height + 0.1)).max(8.0) + 0.5;
+        let (corner, side) = WashWater::around(position);
+        let seen = if look.flows && self.bottom.is_shallow(corner, side, shallow) {
+            let ships = ships_around(world, position);
+            self.wash
+                .prepare(gpu, position, above as f32, time, is_other, ships)
+        } else {
+            self.wash
+                .prepare(gpu, position, f32::INFINITY, time, true, Ships::default())
+        };
+        self.flowing = seen.part;
+        select(
+            view,
+            waves.level(),
+            (high * 1.2).max(waves.surf().highest() * 0.6),
+            seen.part,
+            &mut self.found,
+        );
+        self.list.clear();
+        let nearest = self.found.iter().take(MOST_SQUARES);
+        if has_sea(bed) {
+            self.list.extend(nearest.map(|(_, square)| square));
+        }
+        self.sort(&seen, shallow);
         let uniform = Uniform {
             foam_scale: foam.scale,
             foam_limit: foam.limit,
@@ -514,13 +600,16 @@ impl Drawing {
             time: moment.seconds() as f32,
             surf: waves.surf().height,
             surf_number: waves.surf().number,
+            spray: self.spray.prepare(gpu, bed, above, look.spray),
+            wash_low: seen.low,
+            wash: seen.part,
             padding: [0.0; 3],
             scatter: look.scatter.map(|part| part.max(0.0)),
             sand: look.sand.clamp(0.0, 1.0),
             short_rough: short_rough.to_array(),
             corner: [position.local.x, position.local.z],
             long_count: long.count() as u32,
-            root: Reach::new(above).root as f32,
+            root: Reach::new(above, seen.part).root as f32,
             // Measured by Cox and Munk from the glitter of the sun.
             rough: [0.001 + 0.00316 * speed, 0.001 + 0.002 + 0.00192 * speed],
             wind: wind.to_array(),
@@ -531,9 +620,6 @@ impl Drawing {
             high: 1.0 / high.max(0.1),
             pixel: view.rays().down.length() / size[1].max(1) as f32,
         };
-        let bed = world.resource::<Bed>();
-        self.bottom
-            .prepare(gpu, bed, position.sector, waves.level());
         let write = |buffer, bytes: &[u8]| gpu.queue.write_buffer(buffer, 0, bytes);
         write(&self.view, view.uniform());
         write(&self.uniform, bytemuck::bytes_of(&uniform));
@@ -566,6 +652,35 @@ impl Drawing {
         write(&self.squares, bytemuck::cast_slice(&self.list));
     }
 
+    /// Puts squares that need the same shader next to each other, and the closest first in each
+    /// part. Those that are all under land go.
+    fn sort(&mut self, seen: &Seen, shallow: f32) {
+        // No wave runs up as high as this, in metres.
+        const DRY: f32 = 3.0;
+        let kind = |square: &Square| {
+            let size = square.spacing * QUADS as f32;
+            if !self.bottom.is_shallow(square.corner, size, shallow) {
+                2
+            } else if seen.is_all(square.corner, size) {
+                0
+            } else {
+                1
+            }
+        };
+        let mut kinds = [const { Vec::new() }; 3];
+        for square in &self.list {
+            let size = square.spacing * QUADS as f32;
+            if !self.bottom.is_land(square.corner, size, DRY) {
+                kinds[kind(square)].push(*square);
+            }
+        }
+        self.list.clear();
+        for (kind, end) in kinds.iter().zip(&mut self.ends) {
+            self.list.extend(kind);
+            *end = self.list.len() as u32;
+        }
+    }
+
     fn compute(&mut self, world: &World, cx: &mut PassContext<'_>, depth: &wgpu::TextureView) {
         let Some(view) = View::of_frame(world, cx.size) else {
             return;
@@ -595,6 +710,7 @@ impl Drawing {
             self.fine.run(cx.gpu, &mut pass, sea);
             self.has_fine = true;
         }
+        self.wash.run(&mut pass, self.spray.enabled);
         pass.set_pipeline(&self.move_points);
         pass.set_bind_group(0, &self.points_group, &[]);
         let points = self.list.len() as u32 * (QUADS + 1).pow(2);
@@ -602,7 +718,14 @@ impl Drawing {
         drop(pass);
         let look = world.resource::<WaterLook>();
         let has_caustics = look.see_through && look.caustics > 0.0;
-        let (near, place) = near_of(world, &view, &self.lakes);
+        // No wave of `wash.wgsl` gets as high as this.
+        let is_flowing = self.flowing > 0.0 && above.abs() < 12.0;
+        self.glass.read(is_flowing);
+        if is_flowing {
+            let squares = (&self.list[..], &self.numbers, &self.indices);
+            self.glass.run(cx.gpu, cx.encoder, &view, squares);
+        }
+        let (near, place) = self.near(world, &view);
         let is_wet = near.wet;
         let need = if is_wet || has_caustics && !self.lakes.shown.is_empty() {
             Need::Yes
@@ -633,12 +756,17 @@ impl Drawing {
         let Some(view) = View::of_frame(world, cx.size) else {
             return;
         };
-        let (near, place) = near_of(world, &view, &self.lakes);
+        let (near, place) = self.near(world, &view);
         // The textures are others after the window has changed its size.
-        let behind = [behind_color, behind_depth];
-        let entries = [0, 1].map(|i| wgpu::BindGroupEntry {
-            binding: i as u32,
-            resource: wgpu::BindingResource::TextureView(behind[i]),
+        let entries = [
+            wgpu::BindingResource::TextureView(behind_color),
+            wgpu::BindingResource::TextureView(behind_depth),
+            wgpu::BindingResource::Sampler(&self.behind_sampler),
+        ];
+        let mut binding = 0..;
+        let entries = entries.map(|resource| wgpu::BindGroupEntry {
+            binding: binding.next().expect("without an end"),
+            resource,
         });
         let behind = cx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("behind water"),
@@ -670,7 +798,7 @@ impl Drawing {
         });
         pass.set_bind_group(2, &behind, &[]);
         pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
-        let group = &self.groups[usize::from(near.wet)];
+        let group = &self.groups[usize::from(near.wet)][self.wash.now];
         pass.set_bind_group(1, group, &[0]);
         self.dry.draw(&mut pass);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
@@ -681,16 +809,21 @@ impl Drawing {
         if has_lamps {
             pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
         }
-        let [sea, lakes, rivers] = self.pipelines.each_ref();
-        let [above, below] = &sea[usize::from(has_lamps)];
-        pass.set_pipeline(above);
-        pass.draw_indexed(0..self.index_count, 0, 0..count);
+        let lamps = usize::from(has_lamps);
+        let mut first = 0;
+        for (pipelines, &end) in self.above.iter().zip(&self.ends) {
+            if end > first {
+                pass.set_pipeline(&pipelines[lamps]);
+                pass.draw_indexed(0..self.index_count, 0, first..end);
+            }
+            first = end;
+        }
         if near.below && place == 0 {
-            pass.set_pipeline(below);
+            pass.set_pipeline(&self.below[0][lamps]);
             pass.draw_indexed(0..self.index_count, 0, 0..count);
         }
-        for (pipelines, is_river) in [(lakes, false), (rivers, true)] {
-            let [above, below] = &pipelines[usize::from(has_lamps)];
+        for (i, is_river) in [(0, false), (1, true)] {
+            let (above, below) = (&self.above[3 + i][lamps], &self.below[1 + i][lamps]);
             let set = |pass: &mut wgpu::RenderPass<'_>, i: usize| {
                 pass.set_bind_group(1, group, &[((i + 1) * LOOK) as u32]);
             };
@@ -712,8 +845,8 @@ impl Drawing {
         let Some(view) = View::of_frame(world, cx.size) else {
             return;
         };
-        let (near, place) = near_of(world, &view, &self.lakes);
-        if !near.wet {
+        let (near, place) = self.near(world, &view);
+        if !near.wet && !self.spray.enabled {
             return;
         }
         let timing = cx.timing();
@@ -732,12 +865,30 @@ impl Drawing {
             ..Default::default()
         });
         pass.set_bind_group(0, &world.resource::<AirOnGpu>().group, &[]);
-        pass.set_bind_group(1, &self.groups[1], &[(place * LOOK) as u32]);
+        if !near.wet {
+            pass.set_bind_group(1, &self.groups[0][self.wash.now], &[0]);
+            self.spray.draw(cx.gpu, &mut pass, depth);
+            return;
+        }
+        pass.set_bind_group(1, &self.groups[1][self.wash.now], &[(place * LOOK) as u32]);
         let look = self.look_of(world, place);
         let line = near.line.lit(&look, world.resource::<Sun>());
-        let pictures = (depth, &self.shafts, &self.bottom);
+        let pictures = (depth, &self.shafts, &self.bottom, &self.glass.view);
         self.under
             .draw(cx.gpu, &mut pass, pictures, &line, look.motes);
+        if self.spray.enabled && line.is_cut() {
+            pass.set_bind_group(1, &self.groups[1][self.wash.now], &[0]);
+            self.spray.draw(cx.gpu, &mut pass, depth);
+        }
+    }
+
+    /// As [`near_of`], but where water flows that is what counts.
+    fn near(&self, world: &World, view: &View) -> (Near, usize) {
+        let (mut near, place) = near_of(world, view, &self.lakes);
+        if place == 0 && self.flowing > 0.0 {
+            self.glass.correct(&mut near, view);
+        }
+        (near, place)
     }
 
     /// The look of the water with this place among the uniforms.
@@ -782,6 +933,9 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
             ty: slopes::buffer_type(storage),
             count: None,
         }])
+        .chain(
+            [15, 16, 17, 18].map(|first| SunShade::layout(first, ShaderStages::VERTEX_FRAGMENT)[0]),
+        )
         .collect();
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -805,14 +959,26 @@ fn behind_layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("behind water"),
-            entries: &[entry(0, color), entry(1, depth_picture())],
+            entries: &[
+                entry(0, color),
+                entry(1, depth_picture()),
+                entry(
+                    2,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                ),
+            ],
         })
 }
 
 /// What a pipeline draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
-    Sea,
+    /// Sea where the water of `wash.wgsl` is all that is shown of the shore.
+    Flowing,
+    /// Sea that can show all there is.
+    Shore,
+    /// Sea that is too deep for anything of the shore.
+    Open,
     Lake,
     /// It blends into the water that it flows into. That costs much more, as the GPU has to
     /// shade what lies behind too.
@@ -820,23 +986,28 @@ enum Shape {
 }
 
 /// Compiles all of them at once. One after the other, a driver that has not seen them before
-/// needs seconds.
+/// needs seconds. First those from above, and then those from below.
 fn pipelines(
     gpu: &Gpu,
     groups: [&[Option<&wgpu::BindGroupLayout>]; 2],
-) -> [[[wgpu::RenderPipeline; 2]; 2]; 3] {
-    let kinds = [
-        ("fragment", wgpu::Face::Back),
-        ("from_below", wgpu::Face::Front),
-    ];
+) -> (
+    [[wgpu::RenderPipeline; 2]; 5],
+    [[wgpu::RenderPipeline; 2]; 3],
+) {
+    use Shape::{Flowing, Lake, Open, River, Shore};
     std::thread::scope(|scope| {
-        [Shape::Sea, Shape::Lake, Shape::River]
-            .map(|shape| {
-                groups.map(|groups| {
-                    kinds.map(|kind| scope.spawn(move || pipeline(gpu, groups, shape, kind)))
-                })
-            })
-            .map(|all| all.map(|all| all.map(|work| work.join().expect("a shader that compiles"))))
+        let start = |shape, is_above| {
+            groups.map(|groups| scope.spawn(move || pipeline(gpu, groups, shape, is_above)))
+        };
+        let above = [Flowing, Shore, Open, Lake, River].map(|shape| start(shape, true));
+        let below = [Shore, Lake, River].map(|shape| start(shape, false));
+        let ready = |work: std::thread::ScopedJoinHandle<'_, wgpu::RenderPipeline>| {
+            work.join().expect("a shader that compiles")
+        };
+        (
+            above.map(|both| both.map(ready)),
+            below.map(|both| both.map(ready)),
+        )
     })
 }
 
@@ -844,9 +1015,20 @@ fn pipeline(
     gpu: &Gpu,
     groups: &[Option<&wgpu::BindGroupLayout>],
     shape: Shape,
-    (entry, hidden): (&str, wgpu::Face),
+    is_above: bool,
 ) -> wgpu::RenderPipeline {
-    let is_body = shape != Shape::Sea;
+    let is_body = matches!(shape, Shape::Lake | Shape::River);
+    let is_less = is_above && matches!(shape, Shape::Flowing | Shape::Open);
+    let (entry, hidden) = match (is_above, is_less) {
+        (true, true) => ("less_fragment", wgpu::Face::Back),
+        (true, false) => ("fragment", wgpu::Face::Back),
+        (false, _) => ("from_below", wgpu::Face::Front),
+    };
+    let vertex = match (is_body, is_less) {
+        (true, _) => "body_vertex",
+        (_, true) => "less_vertex",
+        _ => "vertex",
+    };
     let [shade, air, read] = AIR_WGSL;
     let module = gpu.shader(
         "water",
@@ -870,6 +1052,8 @@ fn pipeline(
             wgsl!("behind.wgsl"),
             wgsl!("surf.wgsl"),
             wgsl!("surf_look.wgsl"),
+            wgsl!("wash_seen.wgsl"),
+            wgsl!("wash_look.wgsl"),
             wgsl!("water.wgsl"),
             wgsl!("below.wgsl"),
             wgsl!("moved.wgsl"),
@@ -897,14 +1081,19 @@ fn pipeline(
         },
         alpha: wgpu::BlendComponent::OVER,
     };
-    let constants = [("IS_BODY", f64::from(u8::from(is_body)))];
+    let constants = [
+        ("IS_BODY", is_body),
+        ("HAS_FORMULA", shape == Shape::Shore),
+        ("HAS_WASH", matches!(shape, Shape::Shore | Shape::Flowing)),
+    ]
+    .map(|(name, is_on)| (name, f64::from(u8::from(is_on))));
     gpu.device
         .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("water"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &module,
-                entry_point: Some(if is_body { "body_vertex" } else { "vertex" }),
+                entry_point: Some(vertex),
                 compilation_options: Default::default(),
                 buffers: if is_body { &points } else { &numbers },
             },

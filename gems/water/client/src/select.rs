@@ -1,7 +1,7 @@
 //! Which squares of water are drawn.
 //!
 //! The water is cut into squares that stay where they are in the world. Those of level `l`
-//! have points `0.5 × 2^l` metres apart and are used up to at least `54 × 2^l` metres away.
+//! have points `0.25 × 2^l` metres apart and are used up to at least `27 × 2^l` metres away.
 //! Closer to that limit, every second point moves onto its neighbour, so that a square fits to
 //! the next level when that takes over.
 //!
@@ -14,15 +14,21 @@ use astra_engine_client::world::SECTOR_SIZE;
 
 /// Quads along a side of a square.
 pub const QUADS: u32 = 16;
-/// The distance between points at level 0, in metres. As in `water.wgsl`.
-const SPACING: f64 = 0.5;
+/// The distance between points at level 0, in metres. The water of `wash.wgsl` has cells of the
+/// same size, and only that water uses this level. All other begins with level 1.
+pub const SPACING: f64 = 0.25;
+/// Level 0 is only for an eye that is less high over the water than this, in metres. From the
+/// first height on it is used less and less far away.
+const LOW: [f64; 2] = [3.0, 8.0];
+/// How far level 0 is used, in metres. Farther away one does not see the difference.
+const CLOSE: f64 = 16.0;
 /// Points are at least this part of their distance apart. With less than 52, levels no longer
 /// fit together at every height. As in `water.wgsl`.
 const COARSE: f64 = 54.0;
 /// The same for looking straight down. As in `water.wgsl`.
 const FINE: f64 = 108.0;
-/// The last one ends 524 km away. The horizon is that far from a height of 20 km.
-const LAST: u8 = 13;
+/// The last one ends 442 km away. The horizon is that far from a height of 15 km.
+const LAST: u8 = 14;
 /// From this part of its range on, a level changes into the next. As in `water.wgsl`.
 #[cfg(test)]
 const MORPH: f64 = 0.85;
@@ -50,19 +56,32 @@ pub struct Square {
 pub struct Reach {
     /// `108 × √h`.
     pub root: f64,
+    /// How far level 0 is used at most.
+    finest: f64,
 }
 
 impl Reach {
-    /// For a camera this far over or under the water.
-    pub fn new(above: f64) -> Self {
+    /// For a camera this far over or under the water. `flowing` is how much of the water of
+    /// `wash.wgsl` is shown, from 0 to 1.
+    pub fn new(above: f64, flowing: f32) -> Self {
+        let low = ((LOW[1] - above) / (LOW[1] - LOW[0])).clamp(0.0, 1.0);
         Self {
             root: FINE * above.max(1.0).sqrt(),
+            // Its points move onto those of level 1 at the end of its range. So it can grow and
+            // shrink, and nothing jumps.
+            finest: CLOSE * low * f64::from(flowing),
         }
     }
 
     fn of(self, level: u8) -> f64 {
-        let apart = f64::from(1_u32 << level);
-        (apart * COARSE).max((apart * self.root).powf(2.0 / 3.0))
+        // Counted in half metres, as `water.wgsl` does.
+        let apart = SPACING * 2.0 * f64::from(1_u32 << level);
+        let reach = (apart * COARSE).max((apart * self.root).powf(2.0 / 3.0));
+        if level == 0 {
+            reach.min(self.finest)
+        } else {
+            reach
+        }
     }
 }
 
@@ -86,14 +105,14 @@ fn drop(away: f64) -> f64 {
     (away - FLAT).max(0.0).powi(2) / (2.0 * EARTH)
 }
 
-/// Finds the squares that are in the picture, the closest first.
-pub fn select(view: &View, level: f32, waves: f32, list: &mut Vec<(f64, Square)>) {
+/// Finds the squares that are in the picture, the closest first. See [`Reach::new`] for `flowing`.
+pub fn select(view: &View, level: f32, waves: f32, flowing: f32, list: &mut Vec<(f64, Square)>) {
     list.clear();
     let position = view.position();
     let along =
         |sector: i32, local: f32| f64::from(sector) * f64::from(SECTOR_SIZE) + f64::from(local);
     let above = f64::from(position.local.y - level).abs();
-    let reach = Reach::new(above);
+    let reach = Reach::new(above, flowing);
     let mut selection = Selection {
         reach,
         view,
@@ -183,7 +202,7 @@ impl Selection<'_> {
 mod tests {
     use super::*;
 
-    fn squares(height: f32, up: f32) -> Vec<(f64, Square)> {
+    fn squares(height: f32, up: f32, flowing: f32) -> Vec<(f64, Square)> {
         let place = Transform {
             rotation: Quat::from_rotation_y(0.7) * Quat::from_rotation_x(up),
             ..Transform::at(Vec3::new(37.0, height, -411.0))
@@ -196,7 +215,7 @@ mod tests {
             [2560, 1440],
         );
         let mut list = Vec::new();
-        select(&view, 0.0, 3.0, &mut list);
+        select(&view, 0.0, 3.0, flowing, &mut list);
         list
     }
 
@@ -204,7 +223,7 @@ mod tests {
     fn there_are_few_enough_squares() {
         for height in [1.8, 30.0, 500.0, 5_000.0, 20_000.0] {
             for up in [-1.5, -0.8, -0.3, 0.0] {
-                let count = squares(height, up).len();
+                let count = squares(height, up, 1.0).len();
                 assert!(
                     (1..crate::draw::MOST_SQUARES).contains(&count),
                     "{height} {up} {count}"
@@ -216,8 +235,16 @@ mod tests {
     /// No place is covered twice, and what one looks at is covered.
     #[test]
     fn squares_leave_no_holes() {
-        for height in [1.8_f64, 30.0, 500.0, 20_000.0] {
-            let list = squares(height as f32, -0.4);
+        for (height, flowing) in [
+            (1.8_f64, 1.0),
+            (1.8, 0.4),
+            (1.8, 0.0),
+            (5.0, 1.0),
+            (30.0, 1.0),
+            (500.0, 0.0),
+            (20_000.0, 0.0),
+        ] {
+            let list = squares(height as f32, -0.4, flowing);
             for i in 0..2_000 {
                 let ahead = height * (1.1 + f64::from(i % 50) * 0.11);
                 let side = ahead * (f64::from(i / 50) - 20.0) / 40.0;
@@ -234,15 +261,29 @@ mod tests {
         }
     }
 
+    /// Only water that flows, seen from close by, needs points this close to each other.
+    #[test]
+    fn the_finest_level_is_for_flowing_water() {
+        let has_finest = |height, flowing| {
+            let list = squares(height, -0.4, flowing);
+            list.iter().any(|(_, square)| square.spacing < 0.4)
+        };
+        assert!(has_finest(1.8, 1.0));
+        assert!(!has_finest(1.8, 0.0));
+        assert!(!has_finest(9.0, 1.0));
+    }
+
     /// Where two levels meet, the finer one has fully changed and the coarser has not begun.
     #[test]
     fn levels_fit_together() {
         for i in 0..4_000 {
             let height = 20_000_f64.powf(f64::from(i) / 3_999.0);
-            let reach = Reach::new(height);
-            for level in 1..=LAST {
-                let far = reach.of(level - 1) + square_size(level) * 1.42;
-                assert!(far < reach.of(level) * MORPH, "{height} {level}");
+            for flowing in [0.0, 0.3, 1.0] {
+                let reach = Reach::new(height, flowing);
+                for level in 1..=LAST {
+                    let far = reach.of(level - 1) + square_size(level) * 1.42;
+                    assert!(far < reach.of(level) * MORPH, "{height} {level} {flowing}");
+                }
             }
         }
     }

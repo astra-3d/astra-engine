@@ -152,5 +152,6 @@ fn from_below(in: VertexOut) -> @location(0) vec4f {
         let lit = sent * (view.sun_color * reached * max(sun.y, 0.0) + view.ambient);
         light = mix(light, lit, max(white, bubbles) * (0.75 + 0.25 * fine_one.x));
     }
-    return vec4f(light, in.flow.w);
+    // Only rivers and lakes use the fourth component for opacity.
+    return vec4f(light, select(1.0, in.flow.w, IS_BODY));
 }

@@ -12,10 +12,13 @@ use crate::slopes::buffer_type;
 
 /// The most triangles that can lie on the glass of the camera. As in `under.wgsl`.
 const MOST: usize = 12;
+/// In place of a number of triangles: there is a picture of heights. As in `under.wgsl`.
+const PICTURE: u32 = 99;
 /// How many small and large things float around the camera. As in `motes.wgsl`.
 const MOTES: [u32; 2] = [8192, 1024];
-/// The distance between points of the grid at the camera. As in `select.rs`.
-const SPACING: f32 = 0.5;
+/// The distance between points of the grid at the camera.
+/// Water that flows has more, and `glass.rs` finds its line.
+const SPACING: f32 = 2.0 * crate::select::SPACING as f32;
 
 /// Where the water cuts the picture, as `under.wgsl` reads it.
 #[repr(C)]
@@ -48,12 +51,25 @@ impl Line {
         }
     }
 
+    /// Takes the water from the picture of `glass.wgsl`. The eye is `deep` under it. `half` is
+    /// half of what the picture shows, or nothing if all of the view is under water.
+    pub fn see(&mut self, deep: f32, half: Option<f32>) {
+        self.depth = deep;
+        self.count = half.map_or(0, |_| PICTURE);
+        self.across[0][3] = half.unwrap_or(1.0);
+    }
+
+    /// Whether the water may end somewhere in the view.
+    pub fn is_cut(&self) -> bool {
+        self.count > 0
+    }
+
     /// Adds what the light of the sun needs.
     pub fn lit(mut self, look: &WaterLook, sun: &Sun) -> Self {
         let direction = sun.direction.normalize_or(Vec3::Y);
         let [way, first, second] = ways(direction);
         self.sun = way.extend(0.0).to_array();
-        self.across = [first, second].map(|way| way.extend(0.0).to_array());
+        self.across = [first.extend(self.across[0][3]), second.extend(0.0)].map(|v| v.to_array());
         self.shafts = if has_shafts(look, direction) {
             look.shafts
         } else {
@@ -105,7 +121,8 @@ fn gain(look: &WaterLook, sun: &Sun, deep: f32) -> (Vec3, f32) {
 pub struct Near {
     /// Whether any of the picture is under water.
     pub wet: bool,
-    /// Whether the camera is so close that it can see the water from below.
+    /// Whether the camera can see the water from below. Over the water, it meets its upper side
+    /// first, wherever it looks.
     pub below: bool,
     pub line: Line,
 }
@@ -176,10 +193,10 @@ impl Near {
         for (i, corner) in found.iter().flat_map(|(_, triangle)| triangle).enumerate() {
             line.triangles[i] = [corner.x, corner.y, corner.z, 0.0];
         }
+        let wet = highest > -reach;
         Self {
-            wet: highest > -reach,
-            // Crests around the camera may be higher than it.
-            below: true,
+            wet,
+            below: wet,
             line,
         }
     }
@@ -316,6 +333,14 @@ impl Under {
                             multisampled: false,
                         },
                     ),
+                    entry(
+                        7,
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                    ),
                 ],
             });
         let [shade, air, read] = ae_gem_atmosphere_client::AIR_WGSL;
@@ -398,7 +423,7 @@ impl Under {
         &self,
         gpu: &Gpu,
         pass: &mut wgpu::RenderPass<'_>,
-        (depth, shafts, bottom): (&wgpu::TextureView, &Shafts, &Bottom),
+        (depth, shafts, bottom, glass): (&wgpu::TextureView, &Shafts, &Bottom, &wgpu::TextureView),
         line: &Line,
         motes: f32,
     ) {
@@ -436,6 +461,10 @@ impl Under {
                 wgpu::BindGroupEntry {
                     binding: 6,
                     resource: wgpu::BindingResource::TextureView(&self.chances),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(glass),
                 },
             ],
         });
