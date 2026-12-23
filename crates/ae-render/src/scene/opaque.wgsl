@@ -1,4 +1,4 @@
-// Draws solid surfaces lit by the sun.
+// Draws solid surfaces lit by the sun and by lamps.
 
 enable wgpu_binding_array;
 
@@ -65,14 +65,11 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     let surface = textureSample(textures[material.roughness_metallic_texture], texture_sampler, in.uv);
     // A perfect mirror would show the sun as a point of infinite brightness.
     let roughness = max(material.roughness * surface.g, 0.05);
-    let sun = reflect_sun(
-        normalize(in.normal),
-        normalize(-in.place),
-        view.sun_direction,
-        color,
-        roughness,
-        material.metallic * surface.b,
-    );
+    let normal = normalize(in.normal);
+    let eye = normalize(-in.place);
+    let metallic = material.metallic * surface.b;
+    let sun = reflect_sun(normal, eye, view.sun_direction, color, roughness, metallic);
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
-    return vec4f(color * view.ambient + sun * view.sun_color * reached, 1.0);
+    let lamps = reflect_lights(in.place, normal, eye, color, roughness, metallic);
+    return vec4f(color * view.ambient + sun * view.sun_color * reached + lamps, 1.0);
 }
