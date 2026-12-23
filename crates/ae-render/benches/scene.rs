@@ -9,6 +9,13 @@
 //! which includes waking up the waiting thread. "whole" is both, and moving the boxes.
 //! Medians, in milliseconds.
 //!
+//! Then, how much longer the GPU works on a frame with each kind of [`Edges`] than with none,
+//! as the lower quartile and the worst. Kinds take turns from frame to frame.
+//!
+//! ```sh
+//! cargo bench -p ae-render -- edges        # only that
+//! ```
+//!
 //! `AE_BENCH_PICTURE=file.png` saves what 100,000 boxes look like. `comparisons/unity` draws
 //! the same scene with Unity.
 
@@ -17,8 +24,8 @@ use std::time::{Duration, Instant};
 use ae_app::{App, Render};
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Gpu, MaterialId, Mesh, MeshInstance, Picker, Picture, RenderGraph, Scene, SceneBuffers,
-    SceneGem, wgpu,
+    Camera, Edges, Gpu, Look, MaterialId, Mesh, MeshInstance, Picker, Picture, RenderGraph, Scene,
+    SceneBuffers, SceneGem, wgpu,
 };
 use ae_world::Transform;
 use ae_world::glam::Vec3;
@@ -52,12 +59,56 @@ fn app(gpu: &Gpu, instances: u32) -> (App, Vec<Entity>) {
     (app, entities)
 }
 
+/// Milliseconds from the first to the last work of the GPU on a frame.
+fn frame_time(app: &mut App, gpu: &Gpu, view: &wgpu::TextureView) -> f64 {
+    let world = app.world_mut();
+    world.run_schedule(Render);
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    world.resource_scope(|world, mut graph: Mut<RenderGraph>| {
+        graph
+            .record(world, gpu, &mut encoder, view, SIZE)
+            .expect("the passes fit together");
+        gpu.queue.submit([encoder.finish()]);
+        let times = graph.times(gpu);
+        times.iter().map(|(_, [_, end])| *end).fold(0.0, f64::max)
+    })
+}
+
+fn edges(gpu: &Gpu, view: &wgpu::TextureView) {
+    println!("  instances   edges     quartile   worst   more than Off");
+    for instances in [100, 1_000, 100_000] {
+        let (mut app, _) = app(gpu, instances);
+        let mut graph = app.world_mut().resource_mut::<RenderGraph>();
+        if !graph.time_passes(gpu) {
+            return println!("  this device cannot measure passes");
+        }
+        let kinds = [Edges::Off, Edges::Fast, Edges::Smooth];
+        let mut times = kinds.map(|_| Vec::new());
+        for round in 0..220 {
+            for (kind, times) in kinds.into_iter().zip(&mut times) {
+                app.world_mut().resource_mut::<Look>().edges = kind;
+                let time = frame_time(&mut app, gpu, view);
+                // The first frames fill the buffers.
+                if round >= 20 {
+                    times.push(time);
+                }
+            }
+        }
+        let times = times.map(|mut times| {
+            times.sort_unstable_by(f64::total_cmp);
+            [times[times.len() / 4], times[times.len() - 1]]
+        });
+        for (kind, [quartile, worst]) in kinds.iter().zip(times) {
+            let more = quartile - times[0][0];
+            let kind = format!("{kind:?}");
+            println!("  {instances:>9}   {kind:<8}   {quartile:>6.2}   {worst:>6.2}   {more:>6.2}");
+        }
+    }
+}
+
 fn main() {
     let gpu = Gpu::headless().expect("a GPU to measure");
     println!("{}", gpu.summary());
-    println!(
-        "  instances   visible   moving   CPU   until done   whole   covered   sent per frame"
-    );
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -74,6 +125,12 @@ fn main() {
         texture_binding_view_dimension: None,
     });
     let view = target.create_view(&Default::default());
+    if std::env::args().any(|argument| argument == "edges") {
+        return edges(&gpu, &view);
+    }
+    println!(
+        "  instances   visible   moving   CPU   until done   whole   covered   sent per frame"
+    );
     for instances in [1_000, 10_000, 100_000, 200_000] {
         let (mut app, entities) = app(&gpu, instances);
         for moving in [0, instances as usize / 40] {
@@ -153,4 +210,5 @@ fn main() {
             }
         }
     }
+    edges(&gpu, &view);
 }
