@@ -365,3 +365,185 @@ impl Surf {
         lifted.height + coast.depth > THINNEST
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::{Bodies, Drift, Hull, Waters, Waves};
+
+    /// A beach that rises towards x, with the water's edge at 0.
+    fn beach(wind: f32) -> (Waves, Bed) {
+        let sea = Sea {
+            wind: [wind, 0.0],
+            ..Sea::default()
+        };
+        let ground = |place: Position| {
+            let x = (place - Position::default()).x;
+            if x > 0.0 {
+                x * 0.06
+            } else {
+                (x * 0.035).max(-40.0)
+            }
+        };
+        let bed = Bed::cook(Sector::new(-2, -1), [4, 3], 0.0, ground).unwrap();
+        (Waves::of(&sea), bed)
+    }
+
+    fn at(x: f32, z: f32) -> Position {
+        Position::new(Sector::ORIGIN, Vec3::new(x, 0.0, z))
+    }
+
+    #[test]
+    fn surf_goes_on_when_time_begins_again() {
+        let (waves, bed) = beach(12.0);
+        let surf = waves.surf();
+        for i in 0..400 {
+            let place = at(12.0 - i as f32, i as f32 * 1.1 - 200.0);
+            let coast = bed.coast(place, 0.0);
+            // 2000 parts are 1.5 ms.
+            let [a, b] = [Moment(0_u32.wrapping_sub(1_000)), Moment(1_000)]
+                .map(|moment| surf.lift(&coast, place, moment, 0.0));
+            assert!((a.height - b.height).abs() < 0.03, "{i}: {a:?} {b:?}");
+            assert!((a.aside - b.aside).abs() < 0.03, "{i}: {a:?} {b:?}");
+        }
+    }
+
+    /// Fronts come into and go out of the few that are looked at, and nobody may see it.
+    #[test]
+    fn surf_never_jumps() {
+        for wind in [3.0, 12.0, 22.0] {
+            let (waves, bed) = beach(wind);
+            let surf = waves.surf();
+            for x in [8.0, 1.0, -3.0, -20.0, -60.0, -150.0] {
+                let place = at(x, 40.0);
+                let coast = bed.coast(place, 0.0);
+                // The largest change from one step to the next, for steps this long.
+                let most = |micros: u64| {
+                    let height = |i: u64| {
+                        let time = Duration::from_micros(50_000_000 + i * micros);
+                        // Below the sand nobody sees it.
+                        let lifted = surf.lift(&coast, place, Moment::after(time), 0.0);
+                        lifted.height.max(-coast.depth)
+                    };
+                    (0..60_000_000 / micros)
+                        .map(|i| (height(i + 1) - height(i)).abs())
+                        .fold(0.0, f32::max)
+                };
+                let (long, short) = (most(4_000), most(1_000));
+                // What is smooth changes by a quarter in a quarter of the time.
+                assert!(short < long * 0.4 + 1e-3, "{wind} {x}: {long} {short}");
+            }
+        }
+    }
+
+    /// Where a crest hangs over, the answer is the highest water there.
+    #[test]
+    fn crests_that_lean_over_are_found() {
+        let (waves, bed) = beach(16.0);
+        let surf = waves.surf();
+        let (mut over, mut leaning) = (0, 0.0_f32);
+        for i in 0..300 {
+            let moment = Moment::after(Duration::from_millis(100_000 + i * 430));
+            let z = i as f32 * 1.7 - 250.0;
+            // Where the water comes to that is at rest every 2 cm, on 70 m.
+            let lifted: Vec<_> = (0..3_500)
+                .map(|k| {
+                    let place = at(-90.0 + k as f32 * 0.02, z);
+                    let coast = bed.coast(place, 0.0);
+                    let lifted = surf.lift(&coast, place, moment, 0.0);
+                    (
+                        place.local.x + lifted.aside * coast.towards.normalize().x,
+                        lifted,
+                    )
+                })
+                .collect();
+            // Water that leans over to a place is at rest up to a few metres further out.
+            let steepest = lifted[500..]
+                .windows(2)
+                .min_by(|a, b| (a[1].0 - a[0].0).total_cmp(&(b[1].0 - b[0].0)));
+            let there = steepest.unwrap()[0];
+            leaning = leaning.max(there.1.aside);
+            let x = there.0;
+            // At the tip of a crest a few millimetres decide which water is on top, so the answer
+            // is one of those within 3 cm.
+            let highest = |x: f32| {
+                let ways = lifted
+                    .windows(2)
+                    .filter(|w| (w[0].0 - x) * (w[1].0 - x) <= 0.0);
+                let count = ways.clone().count();
+                (ways.map(|w| w[0].1.height).fold(f32::MIN, f32::max), count)
+            };
+            let around: Vec<_> = (-6..=6).map(|k| highest(x + k as f32 * 0.005)).collect();
+            over += usize::from(around.iter().any(|a| a.1 > 2));
+            let low = around.iter().map(|a| a.0).fold(f32::MAX, f32::min);
+            let high = around.iter().map(|a| a.0).fold(f32::MIN, f32::max);
+            let found = surf.over(&bed, at(x, z), Vec2::ZERO, (0.0, 0.0), moment);
+            let found = found.lifted.height;
+            let is_right = found > low - 0.05 && found < high + 0.05;
+            assert!(is_right, "{i}: {found}, and not {low} to {high}");
+        }
+        println!("{over} hang over, {leaning} m at most");
+        assert!(over > 20, "{over}");
+    }
+
+    #[test]
+    fn boats_ride_the_surf() {
+        for (wind, x) in [(7.0, -40.0), (12.0, -60.0), (12.0, -110.0), (22.0, -110.0)] {
+            let (waves, bed) = beach(wind);
+            let bodies = Bodies::default();
+            let waters = Waters {
+                waves: &waves,
+                bed: &bed,
+                bodies: &bodies,
+            };
+            let hull = Hull::block(Vec3::new(2.5, 1.4, 7.0), 0.5).unwrap();
+            let mut place = at(x, 0.0);
+            let (mut turn, mut drift) = (Quat::IDENTITY, Drift::default());
+            let [mut push, mut lean, mut above] = [0.0_f32; 3];
+            for tick in 0..2_400_u32 {
+                let moment = Moment::after(Duration::from_millis(50) * tick);
+                let before = drift.velocity;
+                (place, turn) = hull.step(&waters, moment, place, turn, &mut drift, 0.05);
+                // A mooring keeps it from being washed ashore.
+                place = Position::new(place.sector, Vec3::new(x, place.local.y, 0.0));
+                if tick < 100 {
+                    continue;
+                }
+                push = push.max((drift.velocity - before).length() / 0.05);
+                lean = lean.max((turn * Vec3::Y).angle_between(Vec3::Y));
+                let water = waters.at(place, moment).unwrap().height;
+                above = above.max((place.local.y - water).abs());
+            }
+            println!("{wind} m/s at {x}: {push:.1} m/s², leans {lean:.2}, {above:.2} m off");
+            assert!(
+                push < 25.0 && lean < 1.0 && above < 2.5,
+                "{push} {lean} {above}"
+            );
+        }
+    }
+
+    #[test]
+    fn thin_water_runs_up_the_beach_and_leaves_it() {
+        let (waves, bed) = beach(12.0);
+        let bodies = Bodies::default();
+        let waters = Waters {
+            waves: &waves,
+            bed: &bed,
+            bodies: &bodies,
+        };
+        let wet = |x: f32| {
+            let moments = (0..600).map(|i| Moment::after(Duration::from_millis(100) * i));
+            moments
+                .filter(|&moment| waters.at(at(x, 0.0), moment).is_some())
+                .count()
+        };
+        let [low, high, dry] = [wet(2.0), wet(8.0), wet(60.0)];
+        println!("{low} {high} {dry} of 600");
+        assert!(
+            low > high && high > 0 && low < 600 && dry == 0,
+            "{low} {high} {dry}"
+        );
+    }
+}
