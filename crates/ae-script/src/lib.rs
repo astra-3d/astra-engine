@@ -60,6 +60,7 @@ mod field;
 mod me;
 mod message;
 mod run;
+mod store;
 #[cfg(test)]
 mod tests;
 mod timer;
@@ -68,9 +69,10 @@ mod touch;
 use ae_ecs::prelude::Entity;
 pub use field::{Field, Fields, Hue, ScenePath, Target};
 pub use me::Me;
-pub use run::{AddScript, Late, Reactions, Scripts, end};
+pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};
+pub use store::Saves;
 pub use timer::{Timer, ease};
-pub use touch::{Collision, Meeting, Meetings};
+pub use touch::{Collision, Meeting, Meetings, Signal, Signals};
 
 /// What an object does. All times are optional.
 ///
@@ -110,6 +112,13 @@ pub trait Script: Fields {
 
     /// When it is out again. What was in there may be gone already.
     fn on_trigger_exit(&mut self, me: &mut Me<'_>, other: Entity) {}
+
+    /// When a button is clicked, which is this object or anywhere inside of it. So one script on
+    /// a menu can answer all of its buttons: `me.other(button).name()` says which one it was.
+    fn on_click(&mut self, me: &mut Me<'_>, button: Entity) {}
+
+    /// When the player moves a slider, which is this object or anywhere inside of it.
+    fn on_change(&mut self, me: &mut Me<'_>, slider: Entity, value: f32) {}
 
     /// When the object or this script on it goes, and when the game stops in the editor.
     fn on_destroy(&mut self, me: &mut Me<'_>) {}

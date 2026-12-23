@@ -322,10 +322,10 @@ impl<'w> Me<'w> {
     }
 
     /// From the camera through the pointer: where it begins, and its direction. Nothing if the
-    /// pointer is not over the picture.
+    /// pointer is not over the picture, or if a button or a panel is under it.
     pub fn pointer_ray(&mut self) -> Option<(Position, Vec3)> {
         let (pointer, size) = (self.input().pointer()?, self.input().view_size());
-        if size.contains(&0) {
+        if size.contains(&0) || self.input().is_covered() {
             return None;
         }
         let camera = self.camera()?;

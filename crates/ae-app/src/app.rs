@@ -104,6 +104,15 @@ impl Default for TickPace {
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct TickAge(pub Duration);
 
+/// Runs when the game is held from outside and gets no frames for a while, as when somebody
+/// pauses it in the editor. For what goes on by itself otherwise, such as sound.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Suspend;
+
+/// Runs when the game goes on after [`Suspend`].
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Resume;
+
 /// How well the application keeps up.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct TickStats {

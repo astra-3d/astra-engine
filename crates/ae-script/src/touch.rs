@@ -1,6 +1,7 @@
 //! What scripts are told when objects touch.
 
 use ae_ecs::prelude::*;
+use ae_scene::Child;
 use ae_world::Position;
 use ae_world::glam::Vec3;
 
@@ -37,3 +38,23 @@ pub enum Meeting {
 /// [`Reactions`](crate::Reactions), and empties it in the next tick.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Meetings(pub Vec<(Entity, Meeting)>);
+
+/// What the player has done with something of the interface of a game.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Signal {
+    /// A button was clicked.
+    Clicked,
+    /// A slider was moved to this value.
+    Changed(f32),
+}
+
+/// What the player has done in this frame, and with which entity. Whoever draws the interface
+/// replaces it in each frame before [`Answers`](crate::Answers).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Signals(pub Vec<(Entity, Signal)>);
+
+/// An entity and everything that it is inside of.
+pub(crate) fn upwards(world: &World, entity: Entity) -> impl Iterator<Item = Entity> + '_ {
+    let above = |e: &Entity| world.get::<Child>(*e).map(Child::parent);
+    std::iter::successors(Some(entity), above)
+}

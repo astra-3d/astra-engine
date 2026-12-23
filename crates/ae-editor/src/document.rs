@@ -667,10 +667,15 @@ impl Document {
                 Running::No => Running::No,
             }
         });
+        let waits = self.running.get_untracked() == Running::Paused;
+        self.stage(|s| s.hold(waits));
     }
     /// Runs one tick, and pauses.
     pub fn step(self) {
         if self.running.get_untracked() != Running::No {
+            if self.running.get_untracked() == Running::Yes {
+                self.stage(|s| s.hold(true));
+            }
             self.running.set(Running::Paused);
             self.advance(None);
         }

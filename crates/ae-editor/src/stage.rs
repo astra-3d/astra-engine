@@ -5,6 +5,7 @@ use crate::eye::Eye;
 use crate::over::{self, Backdrop, Over, Uploads};
 use crate::{Project, look};
 use astra::render::GpuFrame;
+use astra_engine_client::app::{Resume, Suspend};
 use astra_engine_client::ecs::query::QueryState;
 use astra_engine_client::ecs::system::SystemState;
 use astra_engine_client::math::Affine3A;
@@ -13,6 +14,7 @@ use astra_engine_client::render::{self, Picture, SceneGem, wgpu};
 use astra_engine_client::scene::{
     FromScene, Meshes, ObjectId, PartKinds, SceneFile, SceneFileGem, Shown, linear,
 };
+use astra_engine_client::script::Saves;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -249,6 +251,9 @@ impl Stage {
         let mut engine = Engine::new(&self.make, &self.scene, &self.folder)?;
         // A game has the background that it has in its own window.
         engine.app.insert_resource(Backdrop([0.01, 0.012, 0.016]));
+        // Playing in the editor must not touch what the finished game has saved.
+        let saves = self.folder.join(".astra/save.json");
+        engine.app.insert_resource(Saves::at(saves));
         guard(|| engine.app.run_ticks(0))?.map_err(|e| e.to_string())?;
         self.play = Some(engine);
         Ok(())
@@ -261,6 +266,22 @@ impl Stage {
                 astra_engine_client::script::end(play.app.world_mut());
             })
         {
+            crate::log::say(crate::log::Level::ERROR, "editor", e);
+        }
+    }
+    /// Tells the game that it waits, or that it goes on.
+    pub fn hold(&mut self, waits: bool) {
+        let Some(play) = &mut self.play else { return };
+        let world = play.app.world_mut();
+        // Most games have nothing to do then, and no such schedule.
+        let told = guard(|| {
+            _ = if waits {
+                world.try_run_schedule(Suspend)
+            } else {
+                world.try_run_schedule(Resume)
+            };
+        });
+        if let Err(e) = told {
             crate::log::say(crate::log::Level::ERROR, "editor", e);
         }
     }

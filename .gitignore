@@ -14,3 +14,6 @@
 /comparisons/unity/Temp/
 /comparisons/unity/Logs/
 /comparisons/unity/Build/
+
+# What games have saved while they were played in the editor.
+.astra/

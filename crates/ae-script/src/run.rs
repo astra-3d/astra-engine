@@ -17,8 +17,10 @@ use ae_world::{Sector, Transform};
 use crate::dice::Dice;
 use crate::field::{List, sentence, words};
 use crate::message::{self, Ears, Post, deliver};
+use crate::store::Saves;
 use crate::timer::{self, Timers};
-use crate::{Me, Meeting, Meetings, Script};
+use crate::touch::upwards;
+use crate::{Me, Meeting, Meetings, Script, Signal, Signals};
 
 /// A script on an entity.
 #[derive(Component)]
@@ -78,6 +80,10 @@ struct Resting(Vec<Part>);
 #[derive(Resource, Default)]
 struct IsLate(bool);
 
+/// The part of [`Update`] in which scripts are told about [`Signals`], before their `update`.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Answers;
+
 /// In which the messages of scripts arrive.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 struct Mail;
@@ -132,6 +138,9 @@ fn settle(world: &mut World) {
 fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
     settle(world);
     deliver(world, ears);
+    if world.resource::<Saves>().is_due() {
+        world.resource_mut::<Saves>().write();
+    }
     let Some(next) = world.resource_mut::<NextScene>().0.take() else {
         return;
     };
@@ -289,6 +298,26 @@ fn react<S: Script>(world: &mut World, mut all: Local<Vec<(Entity, Meeting)>>) {
     }
 }
 
+/// Tells the scripts of one kind what the player has done with their object, or with something
+/// inside of it.
+fn answer<S: Script>(world: &mut World, mut all: Local<Vec<(Entity, Entity, Signal)>>) {
+    for &(source, signal) in &world.resource::<Signals>().0 {
+        let is_ready = |e: &Entity| world.get::<Live<S>>(*e).is_some_and(|l| l.is_started);
+        let own = upwards(world, source).filter(is_ready);
+        all.extend(own.map(|entity| (entity, source, signal)));
+    }
+    for (entity, source, signal) in all.drain(..) {
+        _ = match signal {
+            Signal::Clicked => call::<S>(world, entity, false, "on_click", |script, me| {
+                script.on_click(me, source);
+            }),
+            Signal::Changed(value) => call::<S>(world, entity, false, "on_change", |script, me| {
+                script.on_change(me, source, value);
+            }),
+        };
+    }
+}
+
 fn finish<S: Script>(world: &mut World, entity: Entity) {
     let started = world.get::<Live<S>>(entity).is_some_and(|l| l.is_started);
     if started {
@@ -362,6 +391,8 @@ impl AddScript for App {
         self.init_resource::<Input>()
             .init_resource::<Ends>()
             .init_resource::<Meetings>()
+            .init_resource::<Signals>()
+            .init_resource::<Saves>()
             .init_resource::<Wishes>()
             .init_resource::<NextScene>()
             .init_resource::<IsLate>()
@@ -378,7 +409,7 @@ impl AddScript for App {
         ends.0.push((id, finish_all::<S>));
         if is_first {
             let tick = (Rings, Starts, Scripts, Mail, Follow, Reactions);
-            let frame = (Rings, Starts, Scripts, Mail, Follow, Late);
+            let frame = (Rings, Starts, Answers, Scripts, Mail, Follow, Late);
             let is_late = |late: Res<IsLate>| late.0;
             // What late scripts have moved takes its children along in the same frame.
             let follow = ae_scene::__follow
@@ -398,6 +429,7 @@ impl AddScript for App {
             .add_systems(FixedUpdate, fixed_update::<S>.in_set(Scripts))
             .add_systems(FixedUpdate, react::<S>.in_set(Reactions))
             .add_systems(Update, start::<S>.in_set(Starts))
+            .add_systems(Update, answer::<S>.in_set(Answers))
             .add_systems(Update, update::<S>.in_set(Scripts))
             .add_systems(Update, late_update::<S>.in_set(Late))
     }

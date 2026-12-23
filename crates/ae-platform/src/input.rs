@@ -21,6 +21,7 @@ pub struct Input {
     buttons_pressed: HashSet<MouseButton>,
     buttons_released: HashSet<MouseButton>,
     view: [u32; 2],
+    covered: bool,
     pointer: Option<[f32; 2]>,
     motion: [f32; 2],
     scroll: [f32; 2],
@@ -58,6 +59,17 @@ impl Input {
     /// Whether a mouse button was just let go.
     pub fn button_just_released(&self, button: MouseButton) -> bool {
         self.buttons_released.contains(&button)
+    }
+
+    /// Whether the pointer is over a button or a panel of the game, so that a click is not meant
+    /// for what is behind it.
+    pub fn is_covered(&self) -> bool {
+        self.covered
+    }
+
+    /// Says whether something of the interface is under the pointer.
+    pub fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
     }
 
     /// Width and height of what the player sees, in the same pixels as the

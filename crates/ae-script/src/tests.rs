@@ -12,7 +12,7 @@ use ae_scene::{Holds, Part, PartKinds, Place, SceneFile, SceneFileGem, Shown, Va
 use ae_world::Transform;
 use ae_world::glam::Vec3;
 
-use crate::{AddScript, Hue, Me, Script, Target, Timer, choices, script};
+use crate::{AddScript, Hue, Me, Saves, Script, Signal, Signals, Target, Timer, choices, script};
 
 /// What scripts have said, with a name for each test, as tests run at the same time.
 static SAID: Mutex<Vec<(String, &str)>> = Mutex::new(Vec::new());
@@ -103,6 +103,7 @@ impl Script for Walks {
 fn app() -> App {
     let mut app = App::new();
     app.add_gem(SceneFileGem::default()).add_gem(SceneGem);
+    app.insert_resource(Saves::nowhere());
     app.add_script::<Speaks>().add_script::<Walks>();
     app.run_ticks(0).unwrap();
     app
@@ -497,4 +498,77 @@ fn choices_become_a_list_with_the_default_first() {
     let entity = app.world().resource::<Shown>().entity(id).unwrap();
     assert_eq!(guard(&mut app, entity, |g| g.mood), Mood::Angry);
     assert_eq!(Mood::ALL.len(), 3);
+}
+
+script! {
+    struct Menu {
+        heard: Vec<(String, f32)>,
+    }
+}
+impl Script for Menu {
+    fn on_click(&mut self, me: &mut Me, button: Entity) {
+        self.heard.push((me.other(button).name().into(), 0.0));
+    }
+    fn on_change(&mut self, me: &mut Me, slider: Entity, value: f32) {
+        self.heard.push((me.other(slider).name().into(), value));
+    }
+}
+
+#[test]
+fn a_menu_hears_everything_inside_of_it() {
+    let mut app = app();
+    app.add_script::<Menu>();
+    let mut file = SceneFile::default();
+    let menu = file.add("Menu", None, vec![Part::new("Menu")]);
+    let row = file.add("Row", Some(menu), vec![]);
+    let play = file.add("Play", Some(row), vec![]);
+    let other = file.add("Other", None, vec![]);
+    seen(&mut app, &file);
+    let [menu, play, other] =
+        [menu, play, other].map(|id| app.world().resource::<Shown>().entity(id).unwrap());
+    let signals = vec![
+        (play, Signal::Clicked),
+        (other, Signal::Clicked),
+        (play, Signal::Changed(0.5)),
+    ];
+    app.world_mut().resource_mut::<Signals>().0 = signals;
+    frame(&mut app);
+    let mut me = me(&mut app, menu);
+    let heard = &me.script::<Menu>().unwrap().heard;
+    assert_eq!(*heard, [("Play".into(), 0.0), ("Play".into(), 0.5)]);
+}
+
+#[test]
+fn saved_values_are_there_the_next_time() {
+    let folder = std::env::temp_dir().join(format!("ae-saves-{}", std::process::id()));
+    let path = folder.join("game/save.json");
+    let start = || {
+        let mut app = app();
+        app.insert_resource(Saves::at(&path));
+        let entity = app.world_mut().spawn(Transform::IDENTITY).id();
+        (app, entity)
+    };
+    let (mut first, entity) = start();
+    let mut one = me(&mut first, entity);
+    assert_eq!(one.saved::<u32>("best"), None);
+    one.save("best", &12_u32);
+    one.save("names", &["Ada", "Çağrı"]);
+    one.save("gone", &true);
+    one.forget("gone");
+    drop(first);
+    let (mut second, entity) = start();
+    let mut two = me(&mut second, entity);
+    assert_eq!(two.saved::<u32>("best"), Some(12));
+    assert_eq!(two.saved::<String>("best"), None);
+    assert_eq!(two.saved::<Vec<String>>("names").unwrap()[1], "Çağrı");
+    assert_eq!(two.saved::<bool>("gone"), None);
+    drop(second);
+    // A damaged file is put aside, and the game goes on.
+    std::fs::write(&path, "{ half").unwrap();
+    let (mut third, entity) = start();
+    assert_eq!(me(&mut third, entity).saved::<u32>("best"), None);
+    let aside = std::fs::read_to_string(path.with_extension("broken.json"));
+    assert_eq!(aside.unwrap(), "{ half");
+    drop(third);
+    std::fs::remove_dir_all(&folder).unwrap();
 }

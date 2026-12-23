@@ -395,6 +395,8 @@ dependencies = [
  "ae-render",
  "ae-scene",
  "ae-world",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
