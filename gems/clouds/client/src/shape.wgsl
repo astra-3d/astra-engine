@@ -59,6 +59,11 @@ struct Clouds {
     high_rows: f32,
     // Of the kept picture, in pixels.
     kept_size: vec2f,
+    // Of how many rays a pixel is the average, if nothing moves.
+    patience: f32,
+    // Whether the camera goes somewhere or the weather changes, from 0 to 1. Turning does not
+    // count.
+    travels: f32,
 }
 
 const PERIOD = 131072.0;

@@ -6,6 +6,10 @@
 @group(1) @binding(10) var old_ways: texture_2d<f32>;
 @group(1) @binding(11) var color_out: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(12) var ways_out: texture_storage_2d<rgba16float, write>;
+// For each cell: how many frames its pixels have been put together from, how much cloud there
+// is, and by how much new rays have lately differed from it, in light and in what gets through.
+@group(1) @binding(13) var old_state: texture_2d<f32>;
+@group(1) @binding(14) var state_out: texture_storage_2d<rgba16float, write>;
 
 // One run for each ray, which fills the cell around it.
 @compute @workgroup_size(8, 8)
@@ -35,7 +39,23 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
         count += fits[i];
         hidden += fits[i] * (1.0 - colors[i].a);
     }
-    let is_empty = hidden < 1e-4;
+    // Where this cell was on the last picture, how many rays its pixels have had since then,
+    // and whether there was any cloud.
+    let middle = (vec2f(id.xy) + 0.5) * f32(clouds.cell) / vec2f(size);
+    // A ray that finds nothing tells no distance. What may be left there is a cloud that was
+    // there before.
+    var far = ways.y;
+    if fresh.a > 0.98 && clouds.is_kept != 0u {
+        far = min(far, textureLoad(old_ways, ray, 0).y);
+    }
+    let cell_before = place_before(middle, far);
+    var had = vec4f(0.0);
+    if clouds.is_kept != 0u && all(cell_before > vec2f(0.0)) && all(cell_before < vec2f(1.0)) {
+        had = textureLoad(old_state, vec2i(cell_before * vec2f(rays)), 0);
+        had.y = textureSampleLevel(old_state, smooth_sampler, cell_before, 0.0).y;
+    }
+    // One frame without a hit does not mean that a thin cloud is gone, unless one flies past it.
+    let is_empty = hidden < 1e-4 && (had.y < 1e-3 || clouds.travels > 0.5);
     // By how many pixels a near cloud has moved over one behind it. At such an edge no place on
     // the last picture is right for both, so the new rays count for more there.
     var nearest = 0.0;
@@ -49,6 +69,26 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
     let slip = length(clouds.moved) * 0.001 * max(nearest - furthest, 0.0) / clouds.pixel;
 
     let cell = clouds.cell;
+    let turn = f32(cell * cell);
+    // By how many pixels things move here, apart from what the wind does.
+    let moves = max(clouds.travels, saturate(length((cell_before - middle) * vec2f(size)) * 2.0 - 0.2));
+    // What is still becomes the average of many rays, and so it comes to rest.
+    let most = turn * mix(clouds.patience, 2.5, moves);
+    // One ray that differs is noise. When all of them do, and in the same way, what is kept is
+    // out of date.
+    let differs = max(abs(had.z), abs(had.w));
+    let is_old = smoothstep(mix(0.9, 0.35, moves), mix(1.5, 0.8, moves), differs);
+    let known = min(had.x, most) * (1.0 - 0.6 * is_old);
+    // How much all frames of a turn say about a pixel, on average.
+    var usual = 0.0;
+    for (var i = 0u; i < cell * cell; i++) {
+        let d = vec2f(vec2u(i % cell, i / cell)) - vec2f(clouds.offset);
+        usual += exp(-1.5 * dot(d, d));
+    }
+    usual /= turn;
+    var is_whole = true;
+    var gap = vec2f(0.0);
+    var most_hidden = 0.0;
     // What the rays say, first for each row of pixels and column of rays.
     var sums: array<vec4f, 3>;
     var all_squares: array<vec4f, 3>;
@@ -88,7 +128,7 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
         let mean = (sums[0] * x.x + sums[1] * x.y + sums[2] * x.z) / other.x;
         let squares = (all_squares[0] * x.x + all_squares[1] * x.y + all_squares[2] * x.z) / other.x;
         let spread = sqrt(max(squares - mean * mean, vec4f(0.0))) * 2.0 + 0.004 * mean;
-        let away = select(other.z / max(other.y, 1e-9), ways.y, other.z < 1e-5);
+        let away = select(other.z / max(other.y, 1e-9), far, other.z < 1e-5);
 
         let from_ray = vec2f(corner) - vec2f(clouds.offset);
         // Between the new rays, if they belong together.
@@ -105,16 +145,32 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
             is_found = there.w >= min(ways.w, ways.z) * 0.9;
         }
         if is_found {
-            // It goes only a part of the way to what the new rays allow. They may all have missed
-            // a thin cloud, and one frame must not make a hole in it.
-            let kept = sharp(last, vec2f(size));
-            let old = mix(kept, clamp(kept, mean - spread, mean + spread), mix(0.3, 1.0, saturate(slip * 8.0)));
-            // The closer a pixel is to its ray, the more the ray says about it.
-            let part = select(0.02 + 0.0625 * f32(cell) * exp(-dot(from_ray, from_ray)), 0.12, cell == 1u);
-            color = mix(old, color, max(part, 0.25 * saturate(slip * 2.0)));
+            // The wind moves things by a small part of a pixel in each frame. Hundreds of sharp
+            // filters in a row would make a pattern out of noise there.
+            var kept = vec4f(0.0);
+            if moves < 1.0 {
+                kept = textureSampleLevel(old_color, smooth_sampler, last, 0.0);
+            }
+            if moves > 0.0 {
+                kept = mix(kept, sharp(last, vec2f(size)), moves);
+            }
+            // What new rays do not allow is only cut where something moves. All of them may
+            // have missed a thin cloud.
+            let cut = max(max(moves * 0.3, is_old), saturate(slip * 8.0));
+            let off = (mean - kept) / (spread + 0.02 + 0.05 * kept);
+            gap += clamp(vec2f(off.g, off.a), vec2f(-2.0), vec2f(2.0));
+            let old = mix(kept, clamp(kept, mean - spread, mean + spread), cut);
+            let is_own = all(corner == clouds.offset);
+            let says = exp(-1.5 * dot(from_ray, from_ray)) ;
+            let part = says / (known * usual + says);
+            color = mix(old, select(color, fresh, is_own), max(part, 0.25 * saturate(slip * 2.0)));
+        } else {
+            is_whole = false;
         }
+        most_hidden = max(most_hidden, 1.0 - color.a);
         textureStore(color_out, pixel, color);
     }
+    textureStore(state_out, ray, vec4f(select(1.0, known + 1.0, is_whole), most_hidden, mix(had.zw, gap / turn, 0.12)));
 }
 
 // How much three rays in a row say about a place in the cell of the middle one.

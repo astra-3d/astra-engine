@@ -33,10 +33,13 @@ fn aside(along: f32, g: f32) -> f32 {
     return (1.0 - g * g) / (4.0 * PI * a * sqrt(a));
 }
 
-// Between 0 and 1, and other values for neighbours and in each frame.
-fn grain(pixel: vec2f) -> f32 {
+// Between 0 and 1. Neighbours have other values, and so has a pixel each time it gets a ray:
+// all of them together are spread evenly, whichever of them one takes in a row.
+fn grain(ray: vec2u) -> f32 {
+    let pixel = vec2f(ray * clouds.cell + clouds.offset);
     let still = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
-    return fract(still + 0.618034 * f32(clouds.frame % 32u));
+    let turn = clouds.frame / (clouds.cell * clouds.cell);
+    return fract(still + 0.618034 * f32(turn % 1024u));
 }
 
 // How long steps are in clouds. A dense cloud hides everything after about 100 metres, so few
@@ -202,7 +205,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
         sun = air.sun * sun_at(at_height, sun_after(direction, start * 0.001));
         let slope = shade_slope(air.to_sun);
         let to_sun = vec3f(slope.x, 1.0, slope.y) / sqrt(1.0 + dot(slope, slope));
-        let grained = grain(vec2f(id.xy));
+        let grained = grain(id.xy);
         // Where the next step starts. What it finds is at some place within it, or long steps
         // would see all clouds too late.
         var from_here = start;
@@ -319,7 +322,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     // Not if other clouds hide it.
     if seen.through > 0.0 || clouds.altitude > clouds.bottom {
         let high_sun = air.sun * sun_at(high_height, sun_after(direction, 0.0));
-        sheet = high_layer(direction, limit, high_sun, along, grain(vec2f(id.xy)));
+        sheet = high_layer(direction, limit, high_sun, along, grain(id.xy));
     }
     var away = middle / max(weight, 1e-6);
     if weight <= 0.0 {

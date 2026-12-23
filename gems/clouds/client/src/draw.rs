@@ -26,6 +26,8 @@ const SMALL_PICTURE: f32 = 1_100_000.0;
 /// How much longer steps are in high quality. Frames start them at other places, so what one
 /// misses the next ones find.
 const ROUGH: f32 = 2.0;
+/// Of how many rays a pixel is the average, if nothing moves.
+const PATIENCE: f32 = 16.0;
 
 /// Clouds rise through their pattern so fast, in metres per second, which changes their shape.
 const RISE: f64 = 1.5;
@@ -69,6 +71,9 @@ struct Uniform {
     level: u32,
     high_rows: f32,
     kept_size: [f32; 2],
+    patience: f32,
+    travels: f32,
+    padding: [f32; 2],
 }
 
 /// The textures that a size of the screen needs.
@@ -79,8 +84,8 @@ struct Targets {
     /// Light and distances of the new rays.
     new: [wgpu::TextureView; 2],
     /// The same for the kept picture, which is read from one and written to the other. Its
-    /// distances have one pixel for each ray.
-    kept: [[wgpu::TextureView; 2]; 2],
+    /// distances have one pixel for each ray, and so has what is known about them.
+    kept: [[wgpu::TextureView; 3]; 2],
 }
 
 /// The last picture.
@@ -89,6 +94,8 @@ struct Last {
     camera: Position,
     rays: Rays,
     drift: CloudDrift,
+    clouds: Clouds,
+    sun: Vec3,
 }
 
 /// What the light in the clouds was made for.
@@ -543,6 +550,8 @@ impl Drawing {
                     Slot::Flat,
                     Slot::FlatOut,
                     Slot::FlatOut,
+                    Slot::Flat,
+                    Slot::FlatOut,
                 ],
             ),
             show,
@@ -614,6 +623,8 @@ impl Drawing {
             camera,
             rays,
             drift,
+            clouds: *clouds,
+            sun: world.resource::<Sun>().direction.normalize_or(Vec3::Y),
         };
         let last = state.last.replace(now);
         state.frame = state.frame.wrapping_add(1);
@@ -628,7 +639,9 @@ impl Drawing {
         });
         let before = last.unwrap_or(now);
         let clear = world.resource::<ClearLight>();
-        let sun = world.resource::<Sun>().direction.normalize_or(Vec3::Y);
+        let sun = now.sun;
+        // An average of many rays would lag behind a change of the weather or the light.
+        let is_calm = before.clouds == now.clouds && before.sun.distance(sun) < 2e-4;
         let (sky, bright) = (Vec3::from(clear.sky), Vec3::from(clear.sun));
         let hidden = clouds.hidden();
         let lit = 1.0 - 0.8 * hidden;
@@ -662,6 +675,14 @@ impl Drawing {
         };
         state.lit = lit;
         let map_way = map.map_or(Vec3::ZERO, |map| map.middle - camera);
+        let pixel = rays.down.length() / size_of_middle(&rays) / kept[1] as f32;
+        // By how many pixels it moves something that is a kilometre away.
+        let travels = (camera - before.camera).length() / 1_000.0 / pixel;
+        let travels = if is_calm {
+            (travels * 2.0 - 0.1).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         let uniform = Uniform {
             origin: [
                 origin(camera.sector.x, camera.local.x, drift.moved[0]),
@@ -697,7 +718,7 @@ impl Drawing {
             last_across: before.rays.across.to_array(),
             map_z: map_way.z,
             last_down: before.rays.down.to_array(),
-            pixel: rays.down.length() / size_of_middle(&rays) / kept[1] as f32,
+            pixel,
             ground: ground.to_array(),
             cell,
             high_heaps: clouds.high.heaps.clamp(0.0, 1.0),
@@ -710,6 +731,9 @@ impl Drawing {
             level: state.level,
             high_rows: clouds.high.rows.clamp(0.0, 1.0),
             kept_size: kept.map(|side| side as f32),
+            patience: PATIENCE,
+            travels,
+            padding: [0.0; 2],
         };
         let bytes = bytemuck::bytes_of(&uniform);
         cx.gpu.queue.write_buffer(&self.uniform, 0, bytes);
@@ -789,7 +813,9 @@ impl Drawing {
         };
         let [new_color, new_ways] = &targets.new;
         let (old, out) = targets.kept(state.frame);
-        let more = [new_color, new_ways, &old[0], &old[1], &out[0], &out[1]];
+        let more = [
+            new_color, new_ways, &old[0], &old[1], &out[0], &out[1], &old[2], &out[2],
+        ];
         let own = self.group(world, cx.gpu, &self.keep, &more);
         self.dispatch(world, cx, (&self.keep, &own), new_color);
     }
@@ -871,7 +897,13 @@ impl Targets {
             let [width, height] = size.map(|side| side.div_ceil(cell));
             whole(&texture(gpu, label, [width, height, 1], FORMAT, 1))
         };
-        let kept = || [make("kept clouds", 1), make("kept ways", cell)];
+        let kept = || {
+            [
+                make("kept clouds", 1),
+                make("kept ways", cell),
+                make("kept state", cell),
+            ]
+        };
         Self {
             size,
             cell,
@@ -881,7 +913,7 @@ impl Targets {
     }
 
     /// The last picture, and the one that this frame makes.
-    fn kept(&self, frame: u32) -> (&[wgpu::TextureView; 2], &[wgpu::TextureView; 2]) {
+    fn kept(&self, frame: u32) -> (&[wgpu::TextureView; 3], &[wgpu::TextureView; 3]) {
         let [a, b] = &self.kept;
         if frame.is_multiple_of(2) {
             (a, b)

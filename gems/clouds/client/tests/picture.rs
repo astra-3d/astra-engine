@@ -155,6 +155,40 @@ fn a_flight_looks_like_standing_still() {
 }
 
 #[test]
+fn a_still_picture_does_not_boil() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut worst = 0.0_f32;
+    for weather in [Clouds::CUMULUS, Clouds::CUMULONIMBUS] {
+        let from = Vec3::Y * 500.0;
+        let mut app = app(&gpu, from, from + Vec3::new(0.6, 0.25, -1.0), Some(weather));
+        // Only the wind moves.
+        let mut next = || {
+            app.frame(Duration::from_millis(6));
+            Picture::take(&mut app, SIZE)
+        };
+        for _ in 0..180 {
+            next();
+        }
+        let mut all = [next(), next(), next()];
+        let mut sums = vec![0.0_f32; all[0].pixels.len()];
+        for _ in 0..24 {
+            for (i, sum) in sums.iter_mut().enumerate() {
+                // How far a pixel is from the line between the frames before and after.
+                let [a, b, c] = [0, 1, 2].map(|k| f32::from(all[k].pixels[i][1]));
+                *sum += (b - (a + c) * 0.5).abs() / 24.0;
+            }
+            all.rotate_left(1);
+            all[2] = next();
+        }
+        sums.sort_by(f32::total_cmp);
+        let much = sums[sums.len() * 999 / 1000];
+        println!("boils: {much}");
+        worst = worst.max(much);
+    }
+    assert!(worst < 1.2, "{worst}");
+}
+
+#[test]
 fn no_holes_open_and_close_in_thin_clouds() {
     const TILE: u32 = 10;
     let Some(gpu) = Gpu::for_test() else { return };
