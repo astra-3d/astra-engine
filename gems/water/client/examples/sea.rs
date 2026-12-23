@@ -8,10 +8,10 @@
 //!
 //! Keys 1 to 5 change wind and weather, which takes ten seconds: calm, a breeze, fresh wind, a
 //! storm and a hurricane. The arrow keys left and right change the time of the day. Drag with
-//! the right mouse button to look around. W, A, S, D, Q and E fly, and Shift makes it fast.
+//! the right mouse button to look around. W, A, S, D, Q and E fly, also under water, and Shift
+//! makes it fast.
 
-#[path = "../../../atmosphere/client/examples/day/mountains.rs"]
-mod mountains;
+mod land;
 
 use ae_gem_atmosphere_client::*;
 use ae_gem_clouds_client::*;
@@ -94,7 +94,6 @@ fn fly(
     time: Res<FrameTime>,
     input: Res<Input>,
     relief: Option<Res<Relief>>,
-    (waves, passed): (Res<Waves>, Res<SeaTime>),
     mut cameras: Query<(&mut Sector, &mut Transform, &mut Looking)>,
 ) {
     let (mut sector, mut place, mut looking) = cameras.single_mut().expect("one camera");
@@ -115,11 +114,9 @@ fn fly(
     let speed = if fast { 1_000.0 } else { 20.0 };
     let way = place.rotation * way * speed * time.delta.as_secs_f32();
     let mut now = Position::new(*sector, place.translation) + way;
-    // Under water comes later.
-    let water = waves.surface(now, Moment::after(passed.0)).height;
     let ground = relief.and_then(|relief| relief.height(now));
-    let lowest = ground.map_or(water, |ground| ground.max(water));
-    now.local.y = now.local.y.max(lowest + 1.5);
+    let lowest = ground.map_or(-200.0, |ground| ground + 0.6);
+    now.local.y = now.local.y.max(lowest);
     *sector = now.sector;
     place.translation = now.local;
 }
@@ -142,14 +139,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     // Deleted at the end.
     let folder = tempfile::tempdir()?;
     if std::env::args().any(|a| a == "--island") {
-        let area = Area {
-            first: Sector::new(-8, -8),
-            size: [16, 16],
-        };
-        let mut scale = Scale::for_range(-300.0, 1_700.0);
-        // Outside of the land there is deep water, and not a floor as high as the sea.
-        scale.empty = -300.0;
-        let land = cook(&mountains::Mountains, area, scale, folder.path())?;
+        let land = land::cook_island(folder.path())?;
         app.add_gem(TerrainGem::new(land));
     }
     app.add_gem(ClientGem::default())
