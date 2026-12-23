@@ -27,6 +27,9 @@ struct Owner {
     newest: u32,
     lit: u32,
     detail: f32,
+    turn: vec4f,
+    tint: vec3f,
+    width: f32,
 }
 struct Span {
     owner: u32, first: u32, slot: u32, count: u32,
@@ -64,6 +67,12 @@ struct Vertex {
     @location(4) @interpolate(flat) radius: f32,
     @location(5) @interpolate(flat) share: vec2f,
     @location(6) @interpolate(flat) reflectance: vec3f,
+}
+
+fn relative(owner: Owner, v: vec3f) -> vec3f {
+    let q = owner.turn;
+    let rotated = v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+    return rotated + owner.origin;
 }
 
 fn eye(r: vec3f) -> vec3f {
@@ -148,7 +157,7 @@ fn project(corner: u32, instance: u32, far_side: bool) -> Vertex {
     else { item = records[slot]; }
     var start = item.a;
     var finish = item.b;
-    var width = item.value;
+    var width = item.value * owner.width;
     var glow = vec2f(0.);
     if span_info.lines != 0u {
         if width <= 0. { return outside; }
@@ -159,7 +168,7 @@ fn project(corner: u32, instance: u32, far_side: bool) -> Vertex {
         let age = max(0., item.value);
         let left = 1. - age / life;
         glow = vec2f(left, min(left * 8., 1.));
-        width = owner.size * weight(number, owner.variety);
+        width = owner.size * owner.width * weight(number, owner.variety);
         let duration = min(age, owner.trail);
         let part = span_info.part;
         if owner.rows == 0u {
@@ -181,8 +190,8 @@ fn project(corner: u32, instance: u32, far_side: bool) -> Vertex {
         }
     }
     let near = view.near;
-    let first = start + owner.origin;
-    let last = finish + owner.origin;
+    let first = relative(owner, start);
+    let last = relative(owner, finish);
     var share = vec2f(behind_clouds(first), behind_clouds(last));
     if !far_side { share = vec2f(1.) - share; }
     if all(share == vec2f(0.)) { return outside; }
@@ -227,7 +236,7 @@ fn project(corner: u32, instance: u32, far_side: bool) -> Vertex {
                        select(-extent, extent, (corner & 1u) != 0u));
     let pixel = head + along * offset.x + across * offset.y;
     let clip = pixel * vec2f(view.right.w, view.up.w);
-    let base_light = color.rgb * (glow.y * coverage * detail);
+    let base_light = color.rgb * owner.tint * (glow.y * coverage * detail);
     var reflectance = vec3f(0.);
     var energy = vec3f(6.);
     if owner.lit != 0u && span_info.lines == 0u {
@@ -260,11 +269,11 @@ fn dots(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) page: u3
     if strength <= 0. { return outside; }
     let item = records[span.slot + lane];
     let life = bitcast<f32>(item.bits);
-    let place = eye(item.a + owner.origin);
+    let place = eye(relative(owner, item.a));
     if life <= 0. || item.value >= life || place.z <= view.near { return outside; }
     let left = 1. - max(0., item.value) / life;
     let color = colors[span.palette * 64u + u32(saturate(left) * 63. + 0.5)];
-    let width = owner.size * weight(number, owner.variety);
+    let width = owner.size * owner.width * weight(number, owner.variety);
     let r = min(width * color.a * view.forward.w / (2. * place.z), 128.);
     let radius = sqrt(r * r + 10. / 12.);
     let coverage = (r * r) / (radius * radius);
@@ -273,7 +282,7 @@ fn dots(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) page: u3
     let offset = corners[vertex_id % 3u] * max(radius, 1.414214);
     let pixel = view.forward.w * place.xy / place.z + offset;
     let clip = pixel * vec2f(view.right.w, view.up.w);
-    let light = color.rgb * (min(left * 8., 1.) * coverage * strength) * 6.;
+    let light = color.rgb * owner.tint * (min(left * 8., 1.) * coverage * strength) * 6.;
     return Dot(vec4f(clip, 0., 1.), offset, light, radius, view.near / place.z);
 }
 

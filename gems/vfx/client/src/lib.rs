@@ -15,10 +15,17 @@
 mod asset;
 mod budget;
 mod draw;
+mod follow;
+mod ground;
+mod history;
 mod lights;
+pub use ground::VfxGround;
 
 use ae_gem_atmosphere_client::{AirOnGpu, AirStartup};
-pub use ae_gem_vfx::{CAPACITY, EffectId, Handle, Playback, Start, VfxGem};
+pub use ae_gem_vfx::{
+    Attachment, CAPACITY, Controls, EffectId, Handle, Parameters, Playback, Space, Start, Value,
+    VfxGem,
+};
 pub use asset::{VfxAsset, VfxAssets};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{LocalLights, RenderSet, SceneStartup};
@@ -43,6 +50,10 @@ impl Gem for VfxViewGem {
         app.init_resource::<VfxStats>()
             .init_resource::<VfxLights>()
             .init_resource::<VfxBudget>()
+            .add_systems(
+                FixedLast,
+                history::record.after(astra_engine_client::world::Settle),
+            )
             .add_systems(RenderStartup, startup.after(SceneStartup).after(AirStartup))
             .add_systems(
                 Render,
@@ -83,9 +94,14 @@ struct Player {
     bounds: Vec<Option<Extent>>,
     levels: Vec<budget::Level>,
     batch: Batch,
+    history: history::History,
     requests: Vec<Instance>,
     expired: Vec<Handle>,
-    positions: Vec<Position>,
+    placed: Vec<follow::Placement>,
+    inputs: Vec<vfx_spark::Inputs>,
+    bolts: Vec<bool>,
+    collide: Vec<bool>,
+    ground: Option<Position>,
     priorities: Vec<u8>,
     handles: Vec<Option<Handle>>,
     last: Vec<Instance>,
@@ -99,8 +115,8 @@ fn startup(
     air: Option<Res<AirOnGpu>>,
     lights: Res<LocalLights>,
     mut graph: ResMut<RenderGraph>,
-    asset: Option<Res<VfxAsset>>,
-    assets: Option<Res<VfxAssets>>,
+    (asset, assets): (Option<Res<VfxAsset>>, Option<Res<VfxAssets>>),
+    ground: Option<Res<VfxGround>>,
 ) {
     let mut entries: Vec<_> = if let Some(assets) = assets.as_ref() {
         assets.entries.iter().collect()
@@ -113,19 +129,28 @@ fn startup(
     entries.sort_unstable_by_key(|a| a.id.0);
     let plans: Vec<_> = entries.iter().map(|a| a.plan.clone()).collect();
     let core = vfx_gpu::Gpu::new(gpu.device.clone(), gpu.queue.clone());
-    let Some(batch) = Batch::new(&core, &plans, Limits::default()) else {
+    let grid = ground
+        .as_deref()
+        .filter(|_| entries.iter().any(|a| a.collide));
+    let Some(batch) = Batch::with_ground(&core, &plans, Limits::default(), grid.map(|g| &g.field))
+    else {
         log::error!("unsupported live effect plan");
         return;
     };
     commands.insert_resource(Player {
         batch,
+        history: history::History::new(&plans),
         bounds: entries.iter().map(|a| Extent::of(&a.plan)).collect(),
         levels: vec![budget::Level::default(); CAPACITY],
         lit: entries.iter().map(|a| a.lit).collect(),
         assets: entries.iter().map(|a| (a.id, a.plan.steps)).collect(),
         requests: Vec::with_capacity(CAPACITY),
         expired: Vec::with_capacity(CAPACITY),
-        positions: vec![Position::new(Sector::ORIGIN, Vec3::ZERO); CAPACITY],
+        placed: vec![follow::Placement::default(); CAPACITY],
+        inputs: vec![vfx_spark::Inputs::default(); CAPACITY],
+        bolts: entries.iter().map(|a| !a.plan.bolts.is_empty()).collect(),
+        collide: entries.iter().map(|a| a.collide).collect(),
+        ground: grid.map(|g| g.origin),
         priorities: vec![0; CAPACITY],
         handles: vec![None; CAPACITY],
         last: Vec::with_capacity(CAPACITY),
@@ -153,8 +178,8 @@ fn prepare(
     budget: Res<VfxBudget>,
     player: Option<ResMut<Player>>,
     mut playback: ResMut<Playback>,
-    time: Res<TickTime>,
-    frame: Res<FrameTime>,
+    (time, frame): (Res<TickTime>, Res<FrameTime>),
+    parents: follow::Parents,
     mut stats: ResMut<VfxStats>,
 ) {
     let Some(mut player) = player else { return };
@@ -166,8 +191,10 @@ fn prepare(
     }
     let player = &mut *player;
     stats.culled = 0;
+    player.history.replay.clear();
     player.requests.clear();
     player.expired.clear();
+    let mut redraw = false;
     for (handle, start, priority) in playback.requests() {
         let Ok(index) = player.assets.binary_search_by_key(&start.id.0, |a| a.0.0) else {
             player.expired.push(handle);
@@ -184,13 +211,26 @@ fn prepare(
             continue;
         }
         let slot = handle.slot();
-        if let Some(bound) = player.bounds[index] {
+        let request = Instance {
+            slot,
+            serial: handle.serial(),
+            asset: index as u32,
+            target,
+        };
+        let settings = playback.controls(handle).unwrap_or_default();
+        let Some(changed) = player.place(request, start, settings, &parents, frame.fraction) else {
+            player.expired.push(handle);
+            continue;
+        };
+        redraw |= changed;
+        let place = player.placed[slot as usize];
+        if let Some(bound) = place.extent {
             let active = player.handles[slot as usize] == Some(handle);
             if screen.hidden
                 || screen
                     .lens
                     .as_ref()
-                    .is_some_and(|view| !view.keep(start.at, bound, active))
+                    .is_some_and(|view| !view.keep(place.at, bound, active))
             {
                 stats.culled += 1;
                 player.handles[slot as usize] = None;
@@ -198,14 +238,8 @@ fn prepare(
             }
         }
         player.handles[slot as usize] = Some(handle);
-        player.positions[slot as usize] = start.at;
         player.priorities[slot as usize] = priority;
-        player.requests.push(Instance {
-            slot,
-            serial: handle.serial(),
-            asset: index as u32,
-            target,
-        });
+        player.requests.push(request);
     }
     for handle in player.expired.drain(..) {
         playback.cancel(handle);
@@ -218,7 +252,7 @@ fn prepare(
     });
     stats.dispatches = 0;
     stats.dropped = 0;
-    if player.behind || player.last != player.requests {
+    if redraw || player.behind || player.last != player.requests {
         advance(player, &mut playback, &mut stats);
         player.distribute(screen.lens.as_ref(), *budget, &mut stats);
         stats.groups = player
@@ -229,7 +263,8 @@ fn prepare(
 
 fn advance(player: &mut Player, playback: &mut Playback, stats: &mut VfxStats) {
     for _ in 0..8 {
-        let result = player.batch.advance(&player.requests);
+        player.history.apply(&mut player.inputs);
+        let result = player.batch.advance_with(&player.requests, &player.inputs);
         stats.running = result.running;
         stats.dropped += result.dropped;
         // Do not let a rejected request restart on the next catch-up tick.

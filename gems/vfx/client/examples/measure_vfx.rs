@@ -56,11 +56,11 @@ fn scene(gpu: &Gpu, enabled: bool, inside: bool) -> App {
     app
 }
 
-fn populate(app: &mut App, count: usize, inside: bool) {
+fn populate(app: &mut App, count: usize, inside: bool, attached: bool) {
     if count == 0 {
         return;
     }
-    let mut playback = app.world_mut().resource_mut::<Playback>();
+    let mut playback = Playback::default();
     let (columns, rows) = if count == 300 { (20, 15) } else { (40, 25) };
     for i in 0..count {
         let x = ((i % columns) as f32 + 0.5) / columns as f32 - 0.5;
@@ -79,8 +79,24 @@ fn populate(app: &mut App, count: usize, inside: bool) {
             tick: 0,
             at: Position::new(Sector::ORIGIN, pos),
         };
-        playback.spawn(start, 1).unwrap();
+        let handle = playback.spawn(start, 1).unwrap();
+        if attached {
+            let entity = app
+                .world_mut()
+                .spawn((Sector::ORIGIN, Transform::at(pos)))
+                .id();
+            let controls = Controls {
+                attachment: Some(Attachment {
+                    entity,
+                    offset: Vec3::ZERO,
+                    space: Space::Local,
+                }),
+                parameters: Parameters::new(&[("colour", Value::Rgb([1., 0.5, 0.2]))]).unwrap(),
+            };
+            assert!(playback.configure(handle, controls));
+        }
     }
+    app.insert_resource(playback);
 }
 
 // Cycle from step one to ten. The first nine steps create the exact population.
@@ -146,9 +162,10 @@ fn main() {
         ("grid", true, 300, false),
         ("inside", true, 300, true),
         ("many", true, 1000, false),
+        ("attached", true, 1000, false),
     ] {
         let mut app = scene(&gpu, enabled, inside);
-        populate(&mut app, count, inside);
+        populate(&mut app, count, inside, name == "attached");
         let mut cpu = Vec::new();
         let mut draw = Vec::new();
         for i in 0..(3 * SAMPLES + 30) {

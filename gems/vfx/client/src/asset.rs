@@ -22,6 +22,7 @@ fn invalid(reason: impl ToString) -> io::Error {
 pub struct VfxAsset {
     pub(crate) id: EffectId,
     pub(crate) lit: bool,
+    pub(crate) collide: bool,
     pub(crate) plan: std::sync::Arc<Plan>,
 }
 
@@ -32,6 +33,17 @@ impl VfxAsset {
     pub fn lit(mut self) -> Self {
         self.lit = true;
         self
+    }
+
+    /// Use the fixed terrain installed before startup. Only particles have
+    /// trajectories. Lightning still uses the colliders in its file.
+    #[must_use]
+    pub fn on_ground(mut self) -> Option<Self> {
+        if self.plan.particles.is_empty() {
+            return None;
+        }
+        self.collide = true;
+        Some(self)
     }
 
     /// Load from a game-controlled path during loading.
@@ -81,6 +93,7 @@ impl VfxAsset {
         Ok(Self {
             id,
             lit: false,
+            collide: false,
             plan: plan.into(),
         })
     }
