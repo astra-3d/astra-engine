@@ -125,6 +125,51 @@ fn normal_of(slope: vec2f) -> vec3f {
     return normalize(vec3f(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y));
 }
 
+// A number from 0 to 1 for a corner of a grid.
+fn chance(corner: vec2u) -> f32 {
+    var n = corner.x * 0x9E3779B1u ^ corner.y * 0x85EBCA77u;
+    n = (n ^ (n >> 15u)) * 0x2C1B3C6Du;
+    n = (n ^ (n >> 12u)) * 0x297A2D39u;
+    return f32((n ^ (n >> 15u)) >> 8u) / 16777216.0;
+}
+
+// Smooth bumps from -1 to 1: how they go up along x and z, and how high they are. `many` fit into
+// a metre, and has to be a power of two, so that they go on in the next sector.
+fn bumps(place: vec2f, many: f32) -> vec3f {
+    let at = place * many;
+    let corner = floor(at);
+    let part = at - corner;
+    let soft = part * part * (3.0 - 2.0 * part);
+    let steep = 6.0 * part * (1.0 - part);
+    let around = u32(1024.0 * many) - 1u;
+    let low = vec2u(vec2i(corner)) & vec2u(around);
+    let high = (low + 1u) & vec2u(around);
+    let a = chance(low);
+    let b = chance(vec2u(high.x, low.y));
+    let c = chance(vec2u(low.x, high.y));
+    let d = chance(high);
+    let mixed = a - b - c + d;
+    return vec3f(
+        2.0 * steep * (vec2f(b, c) - a + mixed * soft.yx),
+        2.0 * (a + (b - a) * soft.x + (c - a) * soft.y + mixed * soft.x * soft.y) - 1.0,
+    );
+}
+
+// What the ground has between two of its heights: how it goes up, and how much brighter it is.
+// Bumps that are not much larger than a pixel are left out, or they would flicker.
+fn grain(place: vec2f, pixel: f32) -> vec3f {
+    var found = vec3f(0.0);
+    var many = 4.0;
+    for (var i = 1; i < 4; i++) {
+        let shown = 1.0 - smoothstep(0.15, 0.5, pixel * many);
+        if shown <= 0.0 { break; }
+        // Small ones are steeper than large ones, as with grains.
+        found += bumps(place, many) * vec3f(0.018, 0.018, 0.022) * f32(i) * shown;
+        many *= 4.0;
+    }
+    return found;
+}
+
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4f {
     let to_eye = normalize(-in.place);
@@ -150,6 +195,16 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // Rounding leaves the sum a little off.
     color /= max(dot(first + second, vec4f(1.0)), 0.01);
 
+    // A pixel is this long on the ground.
+    let long = vec2f(length(dpdx(in.place)), length(dpdy(in.place)));
+    // From the side it is much longer than wide. Something between both blurs less, and is calm.
+    let pixel = sqrt(long.x * long.y);
+    if pixel < 0.125 {
+        let found = grain(in.place.xz + view.camera.xz, pixel);
+        normal = normalize(normal - vec3f(found.x, 0.0, found.y));
+        color *= 1.0 + found.z;
+    }
+
     var roughness = 0.95;
     if terrain.wet_reach > 0.0 {
         // Water does not reach equally high everywhere. Whole waves of this fit into a sector.
@@ -161,7 +216,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         let wet = (1.0 - smoothstep(0.62, 0.92, over)) * smoothstep(-4.0, -0.5, over);
         // Light is caught in wet ground, and goes on in it.
         color *= mix(vec3f(1.0), vec3f(0.50, 0.47, 0.44), wet);
-        roughness = mix(0.95, 0.4, wet);
+        roughness = mix(0.95, 0.62, wet);
     }
 
     let sun = reflect_sun(normal, to_eye, view.sun_direction, color, roughness, 0.0);
