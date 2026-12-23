@@ -33,6 +33,8 @@
 //! away afterwards, so a game can never damage a scene.
 
 mod bars;
+mod build;
+mod code;
 mod console;
 mod dock;
 mod document;
@@ -47,6 +49,7 @@ mod look;
 mod over;
 mod parts;
 mod project;
+mod relay;
 mod rows;
 mod stage;
 #[cfg(test)]
@@ -70,6 +73,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use astra;
+pub use build::Source;
 pub use look::{fonts, theme};
 
 /// A game that is edited.
@@ -78,6 +82,7 @@ pub struct Project {
     /// Where its scenes and models are.
     folder: PathBuf,
     app: Arc<dyn Fn() -> App + Send + Sync>,
+    source: Option<Source>,
 }
 
 impl Project {
@@ -90,7 +95,34 @@ impl Project {
             // So that it has a name, also for `.`.
             folder: folder.canonicalize().unwrap_or(folder),
             app: Arc::new(app),
+            source: None,
         }
+    }
+
+    /// Lets people write [scripts](astra_engine_client::script) for the game while it is
+    /// edited. They are in the folder `scripts` of the project, whose `mod.rs` the editor
+    /// writes. The program has that file as a module and calls its `add`:
+    ///
+    /// ```ignore
+    /// #[path = "../scripts/mod.rs"]
+    /// mod scripts;
+    ///
+    /// fn game() -> App {
+    ///     let mut app = App::new();
+    ///     scripts::add(&mut app);
+    ///     app
+    /// }
+    ///
+    /// Project::new(".", game).scripts(ae_editor::source!())
+    /// ```
+    ///
+    /// When code changes, the editor builds the program again and lets it take over the
+    /// window. For that, [`run`] starts the program a second time, and `main` should do
+    /// nothing before it that must happen only once.
+    #[must_use]
+    pub fn scripts(mut self, source: Source) -> Self {
+        self.source = Some(source);
+        self
     }
 }
 
@@ -109,13 +141,27 @@ pub fn run(
     scene: Option<&Path>,
     options: AppOptions,
 ) -> Result<RunReport, Box<dyn std::error::Error>> {
-    log::listen();
-    let file = scene.map(Path::to_path_buf);
-    let scene = scene.map(SceneFile::read).transpose()?;
     // Counted frames are for trying it out, which should leave nothing behind.
     let trying = options.exit_after_frames.is_some() || options.exit_after.is_some();
+    let source = project.source.filter(|_| !trying);
+    if source.is_some() && !relay::is_editor() {
+        match relay::lead()? {}
+    }
+    log::listen();
+    let state = source.and_then(|_| relay::State::take());
+    let file = match &state {
+        Some(state) => state.file(),
+        None => scene.map(Path::to_path_buf),
+    };
+    let scene = match &state {
+        Some(state) => Some(state.scene()),
+        None => scene.map(SceneFile::read).transpose()?,
+    };
+    let place = state.as_ref().and_then(relay::State::place);
     let kept = files::folder().filter(|_| !trying).and_then(Keeper::new);
     let (keeper, left) = kept.map_or((None, None), |(k, left)| (Some(Rc::new(k)), left));
+    // The editor before this one has left what it had in its state.
+    let left = left.filter(|_| state.is_none());
     let options = AppOptions {
         window: WindowOptions {
             title: "Astra Engine".into(),
@@ -134,7 +180,7 @@ pub fn run(
         ..options
     };
     let mine = keeper.clone();
-    let report = astra::run_ui(options, fonts, move || {
+    let report = astra::app::run_ui_at(options, place, fonts, move || {
         let document = match (scene, left) {
             (None, Some((file, left))) => {
                 let document = Document::new(&project, left, file);
@@ -152,13 +198,33 @@ pub fn run(
                 document
             }
         };
+        if state.is_some()
+            && let Some(why) = document.stage(|s| s.broken.clone())
+        {
+            relay::give_up(&why);
+        }
         if let Some(keeper) = mine {
             if let Some(kept) = keeper.layout() {
                 document.layout.restore(kept);
             }
             document.keep(keeper);
         }
-        window::root(document)
+        let plays = state.as_ref().is_some_and(|s| s.plays);
+        if let Some(state) = state {
+            state.restore(document);
+        }
+        let relay = source.map(|source| {
+            document.build_with(build::Builder::start(&project.folder, source));
+            window::Relay {
+                orders: relay::listen(),
+                is_over: astra::reactive::signal(false),
+                since: 0,
+            }
+        });
+        if plays {
+            document.start();
+        }
+        window::root(document, relay)
     });
     // Whatever closed the window, the last changes are on the disk before the program ends.
     if let Some(keeper) = keeper {
@@ -217,6 +283,10 @@ fn draw(
         scene.unwrap_or_else(bars::first),
         shown.scene.clone(),
     );
+    if let Some(source) = project.source {
+        document.build_with(build::Builder::idle(&project.folder, source));
+        document.program.set(code::programs().into_iter().next());
+    }
     if let Some(name) = &shown.layout {
         let mut all = dock::Dock::presets().into_iter();
         let found = all.find(|(n, _)| n.eq_ignore_ascii_case(name));
@@ -244,7 +314,7 @@ fn draw(
         high_performance: true,
     })?;
     let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
-    let mut ui = Ui::with_theme(fonts(), theme(), window::root(document));
+    let mut ui = Ui::with_theme(fonts(), theme(), window::root(document, None));
     let scale = if width > 2400 { 2. } else { 1. };
     ui.set_size(Size::new(width as f32 / scale, height as f32 / scale));
     let mut time = Duration::ZERO;

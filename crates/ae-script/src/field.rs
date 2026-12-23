@@ -1,0 +1,252 @@
+//! Fields of scripts as the editor shows them.
+
+use std::ops::RangeInclusive;
+
+use ae_scene::{Holds, Property, Settings};
+use ae_world::glam::Vec3;
+
+/// What [`script!`](crate::script) knows about a script. It writes this by itself.
+pub trait Fields: Default + Send + Sync + 'static {
+    /// The name of the type, which scenes remember.
+    const NAME: &'static str;
+    /// The lines of its comment.
+    const ABOUT: &'static [&'static str];
+    /// The file in which it is written.
+    const SOURCE: &'static str;
+
+    /// Lists the fields that are shown.
+    #[doc(hidden)]
+    fn list(list: &mut List);
+
+    /// Takes over what is set in the editor. Other fields stay as they are.
+    #[doc(hidden)]
+    fn read(&mut self, from: &Settings<'_>);
+}
+
+/// A type that a field in the editor can have: [`f32`], [`i32`], [`u32`], [`bool`],
+/// [`String`], [`Vec3`] and [`Hue`].
+pub trait Field: Sized {
+    /// What a range has at its ends. Nothing for types without a range.
+    type End;
+
+    #[doc(hidden)]
+    fn holds(self, range: Option<RangeInclusive<Self::End>>, unit: &'static str) -> Holds;
+
+    #[doc(hidden)]
+    fn read(from: &Settings<'_>, key: &str) -> Self;
+}
+
+/// Without a range, numbers go as far as they stay exact enough to be set by hand.
+const FAR: i32 = 16_000_000;
+
+impl Field for f32 {
+    type End = f32;
+
+    fn holds(self, range: Option<RangeInclusive<f32>>, unit: &'static str) -> Holds {
+        let far = FAR as f32;
+        let (least, most) = range.unwrap_or(-far..=far).into_inner();
+        // The other way around it would be no range, and clamping would panic.
+        let range = (least.min(most), least.max(most));
+        Holds::Number {
+            default: self.clamp(range.0, range.1),
+            range,
+            unit,
+        }
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        from.number(key)
+    }
+}
+
+fn whole(default: i32, (a, b): (i32, i32)) -> Holds {
+    let range = (a.min(b).max(-FAR), a.max(b).min(FAR));
+    let range = (range.0.min(range.1), range.1);
+    Holds::Whole {
+        default: default.clamp(range.0, range.1),
+        range,
+    }
+}
+
+impl Field for i32 {
+    type End = i32;
+
+    fn holds(self, range: Option<RangeInclusive<i32>>, _: &'static str) -> Holds {
+        whole(self, range.unwrap_or(-FAR..=FAR).into_inner())
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        from.whole(key)
+    }
+}
+
+impl Field for u32 {
+    type End = u32;
+
+    fn holds(self, range: Option<RangeInclusive<u32>>, _: &'static str) -> Holds {
+        let small = |v: u32| i32::try_from(v).unwrap_or(FAR);
+        let (a, b) = range.unwrap_or(0..=FAR as u32).into_inner();
+        whole(small(self), (small(a), small(b)))
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        from.whole(key).max(0) as u32
+    }
+}
+
+impl Field for bool {
+    type End = ();
+
+    fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
+        Holds::Switch(self)
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        from.switch(key)
+    }
+}
+
+impl Field for String {
+    type End = ();
+
+    fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
+        // Once for every kind of script, not for every script.
+        Holds::Text(self.leak())
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        from.text(key).into()
+    }
+}
+
+impl Field for Vec3 {
+    type End = ();
+
+    fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
+        Holds::Vector(self.to_array())
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        from.vector(key).into()
+    }
+}
+
+/// A colour that is chosen in the editor: red, green and blue from 0 to 1, as people write
+/// them. [`linear`](Self::linear) is what lights and materials take.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hue(pub [f32; 3]);
+
+impl Hue {
+    /// A colour as in `Hue::hex(0xFF8800)`.
+    pub const fn hex(rgb: u32) -> Self {
+        Self([
+            ((rgb >> 16) & 0xFF) as f32 / 255.0,
+            ((rgb >> 8) & 0xFF) as f32 / 255.0,
+            (rgb & 0xFF) as f32 / 255.0,
+        ])
+    }
+
+    /// The colour in linear light.
+    pub fn linear(self) -> [f32; 3] {
+        ae_scene::linear(self.0)
+    }
+}
+
+impl Field for Hue {
+    type End = ();
+
+    fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
+        Holds::Color(self.0)
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        Self(from.color(key))
+    }
+}
+
+/// Collects the fields of a script.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct List(pub(crate) Vec<Property>);
+
+impl List {
+    pub fn add<F: Field>(
+        &mut self,
+        key: &'static str,
+        about: &[&str],
+        default: F,
+        range: Option<RangeInclusive<F::End>>,
+        unit: &'static str,
+    ) {
+        let label: &'static str = words(key, false).leak();
+        let about = match sentence(about) {
+            text if text.is_empty() => label,
+            text => text.leak(),
+        };
+        let holds = default.holds(range, unit);
+        self.0.push(Property::new(key, label, about, holds));
+    }
+}
+
+/// The lines of a comment as one text.
+pub(crate) fn sentence(lines: &[&str]) -> String {
+    let lines: Vec<&str> = lines.iter().map(|l| l.trim()).collect();
+    // What follows an empty line is for those who read the code.
+    let first = lines.split(|l| l.is_empty()).next().unwrap_or_default();
+    first.join(" ")
+}
+
+/// `turn_speed` as `Turn speed`, or `TurnSpeed` as `Turn Speed`.
+pub(crate) fn words(name: &str, is_type: bool) -> String {
+    let mut words = String::new();
+    let mut before = '_';
+    for c in name.chars() {
+        let is_new = is_type && c.is_uppercase() && before.is_lowercase();
+        if (c == '_' || is_new) && !words.is_empty() && !words.ends_with(' ') {
+            words.push(' ');
+        }
+        if words.is_empty() {
+            words.extend(c.to_uppercase().filter(|c| *c != '_'));
+        } else if c != '_' {
+            words.push(c);
+        }
+        before = c;
+    }
+    words.trim_end().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_written_for_people() {
+        let names = [("turn_speed", "Turn speed"), ("_x", "X"), ("hp2", "Hp2")];
+        for (name, expected) in names {
+            assert_eq!(words(name, false), expected);
+        }
+        assert_eq!(words("DoorOpener", true), "Door Opener");
+        assert_eq!(words("UIPanel", true), "UIPanel");
+        assert_eq!(
+            sentence(&[" Opens", " a door.", "", " More."]),
+            "Opens a door."
+        );
+    }
+
+    #[test]
+    fn a_range_that_makes_no_sense_does_no_harm() {
+        #[allow(clippy::reversed_empty_ranges)]
+        let holds = 5.0_f32.holds(Some(3.0..=1.0), "");
+        let expected = Holds::Number {
+            default: 3.0,
+            range: (1.0, 3.0),
+            unit: "",
+        };
+        assert_eq!(holds, expected);
+        let all = Holds::Whole {
+            default: FAR,
+            range: (0, FAR),
+        };
+        assert_eq!(u32::MAX.holds(None, ""), all);
+    }
+}

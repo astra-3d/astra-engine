@@ -3,37 +3,50 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use ae_app::{App, Gem, GemInfo, Startup, gem_info};
+use ae_app::{App, FixedUpdate, Gem, GemInfo, Startup, Update, gem_info};
 use ae_core::log;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_render::Sun;
 use ae_world::glam::{Affine3A, Vec3};
-use ae_world::{Position, Sector, Transform};
+use ae_world::{Sector, Transform, WorldGem};
 
 use crate::builtin::{self, SunPart};
+use crate::family::{self, Child, Follow};
 use crate::{ObjectId, Part, PartKinds, SceneFile};
 
 /// The object of the scene file that an entity is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FromScene(pub ObjectId);
 
-/// Which entities [`show`] has made.
+/// Which entities [`show`] has made, and from what.
 #[derive(Resource, Default)]
-pub struct Shown(HashMap<ObjectId, Entry>);
+pub struct Shown {
+    entries: HashMap<ObjectId, Entry>,
+    pub(crate) file: SceneFile,
+    pub(crate) folder: PathBuf,
+}
+
+/// The parts of an object that an entity has now.
+#[derive(Component, Default)]
+struct Parts(Vec<Part>);
 
 struct Entry {
     entity: Entity,
     name: String,
     world: Affine3A,
-    /// Those that are on.
-    parts: Vec<Part>,
+    parent: Option<ObjectId>,
 }
 
 impl Shown {
     /// The entity of an object, if the object is on.
     pub fn entity(&self, id: ObjectId) -> Option<Entity> {
-        self.0.get(&id).map(|e| e.entity)
+        self.entries.get(&id).map(|e| e.entity)
+    }
+
+    /// The scene that is shown.
+    pub fn file(&self) -> &SceneFile {
+        &self.file
     }
 }
 
@@ -48,65 +61,120 @@ pub fn show(world: &mut World, file: &SceneFile, folder: &Path) {
         .filter(|b| b.is_on)
         .map(|b| b.object.id)
         .collect();
-    shown.0.retain(|id, entry| {
-        let stays = there.contains(id) && world.get_entity(entry.entity).is_ok();
+    shown.entries.retain(|id, entry| {
+        let stays = there.contains(id);
         if !stays && world.get_entity(entry.entity).is_ok() {
-            for part in &entry.parts {
-                if let Some(kind) = kinds.get(&part.kind) {
-                    kind.remove(world, entry.entity);
-                }
-            }
+            strip(world, Some(&kinds), entry.entity);
             world.despawn(entry.entity);
         }
         stays
     });
     for branch in tree.iter().filter(|b| b.is_on) {
         let object = branch.object;
-        let entry = shown.0.entry(object.id).or_insert_with(|| Entry {
+        let entry = shown.entries.entry(object.id).or_insert_with(|| Entry {
             entity: world.spawn(FromScene(object.id)).id(),
             name: String::new(),
             // Not a place, so that the first one is new.
             world: Affine3A::ZERO,
-            parts: Vec::new(),
+            parent: None,
         });
         let entity = entry.entity;
+        // What the game has taken away stays away, until it is turned off and on again.
+        if world.get_entity(entity).is_err() {
+            continue;
+        }
         if entry.name != object.name {
             entry.name.clone_from(&object.name);
             world
                 .entity_mut(entity)
                 .insert(Name::new(object.name.clone()));
         }
+        let mut is_moved = false;
         if entry.world != branch.world {
             entry.world = branch.world;
-            world.entity_mut(entity).insert(place(branch.world));
+            let place = family::place(branch.world, Sector::ORIGIN);
+            world.entity_mut(entity).insert(place);
+            is_moved = true;
+        }
+        if is_moved || entry.parent != object.parent {
+            entry.parent = object.parent;
+            let above = object.parent.and_then(|p| shown.entity(p));
+            match above {
+                Some(above) => {
+                    let local = object.place.matrix();
+                    let child = Child::of(above, branch.depth, local);
+                    world.entity_mut(entity).insert(child);
+                }
+                None => {
+                    world.entity_mut(entity).remove::<Child>();
+                }
+            }
         }
         let is_on = |p: &&Part| !p.off;
-        if entry.parts.iter().eq(object.parts.iter().filter(is_on)) {
+        let new = object.parts.iter().filter(is_on);
+        let now = world.get::<Parts>(entity);
+        if now.map_or(&[][..], |p| &p.0).iter().eq(new.clone()) {
             continue;
         }
-        let new: Vec<Part> = object.parts.iter().filter(is_on).cloned().collect();
-        for part in &entry.parts {
-            if !new.iter().any(|p| p.kind == part.kind)
-                && let Some(kind) = kinds.get(&part.kind)
-            {
-                kind.remove(world, entity);
-            }
-        }
-        for part in new.iter().filter(|p| !entry.parts.contains(p)) {
-            match kinds.get(&part.kind) {
-                Some(kind) => kind.build(world, entity, part, folder),
-                None => log::warn!(
-                    object = object.name,
-                    part = part.kind,
-                    "the project has no such part"
-                ),
-            }
-        }
-        entry.parts = new;
+        let new = new.cloned().collect();
+        dress(world, &kinds, entity, new, &object.name, folder);
     }
     let suns = tree.iter().filter_map(|b| shown.entity(b.object.id));
     set_sun(world, suns.collect());
+    shown.file = file.clone();
+    shown.folder = folder.into();
     world.insert_resource(shown);
+}
+
+/// Gives an entity these parts instead of those that it has.
+pub(crate) fn dress(
+    world: &mut World,
+    kinds: &PartKinds,
+    entity: Entity,
+    new: Vec<Part>,
+    name: &str,
+    folder: &Path,
+) {
+    let old = world
+        .entity_mut(entity)
+        .take::<Parts>()
+        .unwrap_or_default()
+        .0;
+    for part in &old {
+        if !new.iter().any(|p| p.kind == part.kind)
+            && let Some(kind) = kinds.get(&part.kind)
+        {
+            kind.remove(world, entity);
+        }
+    }
+    for part in new.iter().filter(|p| !old.contains(p)) {
+        match kinds.get(&part.kind) {
+            Some(kind) => kind.build(world, entity, part, folder),
+            None => log::warn!(
+                object = name,
+                part = part.kind,
+                "the project has no such part"
+            ),
+        }
+    }
+    if let Ok(mut entity) = world.get_entity_mut(entity) {
+        entity.insert(Parts(new));
+    }
+}
+
+/// Takes all parts of an entity away.
+pub(crate) fn strip(world: &mut World, kinds: Option<&PartKinds>, entity: Entity) {
+    let parts = world.get_entity_mut(entity).ok();
+    let parts = parts
+        .and_then(|mut e| e.take::<Parts>())
+        .unwrap_or_default();
+    for part in parts.0 {
+        if let Some(kind) = kinds.and_then(|k| k.get(&part.kind))
+            && world.get_entity(entity).is_ok()
+        {
+            kind.remove(world, entity);
+        }
+    }
 }
 
 /// The first sun of a scene is the sun of the world. Without one there is only a little light.
@@ -132,17 +200,6 @@ fn set_sun(world: &mut World, objects: Vec<Entity>) {
     if *world.resource::<Sun>() != sun {
         world.insert_resource(sun);
     }
-}
-
-fn place(world: Affine3A) -> (Sector, Transform) {
-    let (scale, rotation, translation) = world.to_scale_rotation_translation();
-    let at = Position::new(Sector::ORIGIN, translation);
-    let transform = Transform {
-        translation: at.local,
-        rotation: rotation.normalize(),
-        scale,
-    };
-    (at.sector, transform)
 }
 
 /// Lets an application use scene files, and shows one when it starts.
@@ -185,6 +242,10 @@ impl Gem for SceneFileGem {
                 .add(kind.clone());
         }
         app.init_resource::<Shown>();
+        WorldGem.build(app);
+        let follow = || family::follow.run_if(family::is_needed).in_set(Follow);
+        app.add_systems(FixedUpdate, follow())
+            .add_systems(Update, follow());
         let Some(scene) = &self.scene else { return };
         let (path, folder) = (self.folder.join(scene), self.folder.clone());
         app.add_systems(Startup, move |world: &mut World| {

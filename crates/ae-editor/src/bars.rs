@@ -1,5 +1,6 @@
 //! The menus on top, the bar that starts the game, and the line at the bottom.
 
+use crate::build::State;
 use crate::dock::{Dock, Pane};
 use crate::document::{Document, Tool};
 use crate::files;
@@ -260,7 +261,39 @@ fn edit(d: Document) -> Vec<MenuEntry> {
         item(look::ALL, "Select all", move |_| d.select_all()).shortcut(keys("A")),
         item(look::NONE, "Select nothing", move |_| d.select(vec![])).shortcut("Esc"),
     ];
-    first.into_iter().chain(selected(d)).chain(last).collect()
+    let programs = [
+        MenuEntry::separator(),
+        MenuEntry::submenu("Open scripts with", None, programs(d)).icon(look::CODE),
+    ];
+    let all = first.into_iter().chain(selected(d)).chain(last);
+    all.chain(programs).collect()
+}
+/// The programs that can open code.
+fn programs(d: Document) -> Vec<MenuEntry> {
+    let now = d.program.get();
+    let mut all = crate::code::programs();
+    if let Some(now) = now.as_ref().filter(|now| !all.contains(now)) {
+        all.push(now.clone());
+    }
+    let entry = |program: crate::code::Program| {
+        let is_now = now.as_ref() == Some(&program);
+        let name = program.name.clone();
+        let choose = move |_: &mut EventCx<'_>| d.write_code_with(Some(program.clone()));
+        MenuEntry::item(name, None, choose)
+            .icon(look::CODE)
+            .selected(is_now)
+    };
+    let mut entries: Vec<_> = all.into_iter().map(entry).collect();
+    let system = item(look::FILE, "System default", move |_| {
+        d.write_code_with(None);
+    });
+    entries.push(system.selected(now.is_none()));
+    entries.push(MenuEntry::separator());
+    let other = item(look::OPEN, "Another program…", move |cx| {
+        files::choose_program(cx, d);
+    });
+    entries.push(other);
+    entries
 }
 /// What can be done with the selected objects.
 fn selected(d: Document) -> Vec<MenuEntry> {
@@ -516,6 +549,7 @@ pub fn tools(document: Document) -> Element {
     let running = document.running;
     let play = colored(
         move || match running.get() {
+            Running::No if document.waits.get() => (look::PLAY, Some(look::WAIT)),
             Running::No => (look::PLAY, Some(look::GO)),
             _ => (look::STOP, Some(look::HALT)),
         },
@@ -563,7 +597,19 @@ impl Widget for Tools {
         cx.list().fill_rect(r, look::CARD);
         let middle = r.center();
         let running = self.document.running.get();
-        if running != Running::No {
+        let scripts = self.document.scripts.get();
+        if running == Running::No {
+            let about = match scripts {
+                State::Building => Some(("Compiling scripts…", look::WAIT)),
+                State::Wrong => Some(("Scripts have mistakes", look::HALT)),
+                State::Ready(_) => Some(("New scripts are ready", look::GO)),
+                State::Current => None,
+            };
+            if let Some((text, color)) = about {
+                let room = [middle.x + 62., r.max.x - 50.];
+                crate::rows::line(cx, &mut self.text, text, room, middle.y, color);
+            }
+        } else {
             let (text, color) = if running == Running::Paused {
                 ("Paused", look::WAIT)
             } else {

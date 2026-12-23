@@ -1,4 +1,4 @@
-//! The editor of a small project with two gems and a part of its own.
+//! The editor of a small project with a gem and scripts of its own.
 //!
 //! ```sh
 //! cargo run --release -p ae-editor --example editor
@@ -13,54 +13,14 @@ use std::path::PathBuf;
 use ae_editor::{Project, Shown};
 use ae_gem_strategic_camera_client::StrategicCameraGem;
 use astra_engine_client::prelude::*;
-use astra_engine_client::scene::{AddPart, PartKind, Property};
 
-/// Turns around the upright axis.
-#[derive(Component)]
-struct Spin(f32);
-
-const SPIN: &[Property] = &[Property::number(
-    "speed",
-    "Speed",
-    "How far it turns in a second.",
-    90.0,
-    (-3600.0, 3600.0),
-    "°",
-)];
-
-struct SpinGem;
-
-impl Gem for SpinGem {
-    fn info(&self) -> GemInfo {
-        GemInfo {
-            name: "example-spin",
-            version: "0.1.0",
-        }
-    }
-
-    fn build(&self, app: &mut App) {
-        app.add_part(PartKind::new(
-            "spin",
-            "Spin",
-            "Turns around the upright axis while the game runs.",
-            SPIN,
-            |set| (Spin(set.number("speed").to_radians()), Smooth::default()),
-        ))
-        .add_systems(FixedUpdate, spin)
-        .add_systems(Startup, || log::info!("the game has started"));
-    }
-}
-
-fn spin(time: Res<TickTime>, mut things: Query<(&Spin, &mut Transform)>) {
-    for (Spin(speed), mut transform) in &mut things {
-        let turn = Quat::from_rotation_y(speed * time.delta.as_secs_f32());
-        transform.rotation = (turn * transform.rotation).normalize();
-    }
-}
+#[path = "project/scripts/mod.rs"]
+mod scripts;
 
 fn game() -> App {
     let mut app = App::new();
-    app.add_gem(StrategicCameraGem).add_gem(SpinGem);
+    app.add_gem(StrategicCameraGem);
+    scripts::add(&mut app);
     app
 }
 
@@ -91,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let town = folder.join("scenes/yard.ascene");
     let scene = shown.scene.take().or(town.is_file().then_some(town));
-    let project = Project::new(folder, game);
+    let project = Project::new(folder, game).scripts(ae_editor::source!());
     if let Some(path) = picture {
         shown.scene = scene;
         return ae_editor::screenshot(&project, &shown, &path, size);

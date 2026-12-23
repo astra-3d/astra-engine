@@ -24,10 +24,11 @@
 //!
 //! # Limits
 //!
-//! Children follow their parent when the scene is shown. While a game runs, entities have no
-//! parents, so an object that the game moves goes alone.
+//! While a game runs, children go where their parents go, in the [`Follow`] part of each tick
+//! and frame. A shear, as from turning inside of a stretched parent, is left out.
 
 mod builtin;
+mod family;
 mod file;
 mod kind;
 mod pool;
@@ -35,6 +36,7 @@ mod shapes;
 mod shown;
 
 pub use builtin::{CAMERA, LIGHT, SHAPE, SUN};
+pub use family::{Child, Follow, despawn, spawn};
 pub use file::{Branch, Object, ObjectId, Part, Place, SceneError, SceneFile, Value};
 pub use kind::{AddPart, Holds, PartKind, PartKinds, Property, Settings};
 pub use pool::Meshes;

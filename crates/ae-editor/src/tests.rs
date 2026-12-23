@@ -4,11 +4,13 @@ use crate::document::Document;
 use crate::look::{fonts, theme};
 use crate::stage::Running;
 use crate::{Project, bars, window};
-use astra::reactive::Scope;
+use astra::reactive::{Scope, untrack};
 use astra::ui::{InputEvent, Ui};
 use astra::{Key, Modifiers, NamedKey, Point, PointerButton, Size};
 use astra_engine_client::prelude::*;
 use astra_engine_client::scene::{AddPart, ObjectId, Part, PartKind, Value};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 #[derive(Component)]
@@ -17,6 +19,7 @@ struct Fails;
 fn game() -> App {
     let mut app = App::new();
     app.add_part(PartKind::new("fails", "Fails", "Fails.", &[], |_| Fails));
+    app.add_script::<Counter>();
     app.add_systems(FixedUpdate, |broken: Query<&Fails>| {
         assert!(broken.is_empty(), "this game is broken");
     });
@@ -103,7 +106,7 @@ fn with(test: impl FnOnce(&mut Hand)) {
     let scope = Scope::new();
     scope.run(|| {
         let document = Document::new(&Project::new(folder.path(), game), bars::first(), None);
-        let mut ui = Ui::with_theme(fonts(), theme(), window::root(document));
+        let mut ui = Ui::with_theme(fonts(), theme(), window::root(document, None));
         ui.set_size(Size::new(1500., 900.));
         let time = Duration::ZERO;
         let mut hand = Hand { ui, document, time };
@@ -274,5 +277,140 @@ fn folders_open_and_files_are_listed_both_ways() {
         h.click(h.find("As tiles"));
         h.click(h.find("Size of the tiles"));
         assert!(h.document.layout.files.get_untracked().zoom > 1.2);
+    });
+}
+
+static ENDED: AtomicBool = AtomicBool::new(false);
+script! {
+    /// Counts.
+    pub struct Counter {
+        /// Where it goes.
+        way: Vec3 = Vec3::X,
+        lives: i32 = 3,
+        #[range(0.0..=5.0)]
+        speed: f32 = 1.0,
+        title: String = "One".into(),
+        #[unit("m")]
+        count: f32 = 0.0,
+    }
+}
+impl Script for Counter {
+    fn fixed_update(&mut self, me: &mut Me) {
+        me.walk(self.way);
+    }
+    fn on_destroy(&mut self, _: &mut Me) {
+        ENDED.store(true, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn a_script_is_set_up_and_played() {
+    with(|h| {
+        let d = h.document;
+        d.select(vec![h.id("Box")]);
+        d.change(|s| {
+            let id = s.objects().iter().find(|o| o.name == "Box").unwrap().id;
+            s.get_mut(id).unwrap().parts.push(Part::new("Counter"));
+        });
+        h.frame();
+        h.frame();
+        for name in [
+            "Way X", "Way Y", "Way Z", "Lives", "Speed", "Title", "Count",
+        ] {
+            h.find(name);
+        }
+        h.click(h.find("Lives"));
+        d.set_part("way 1", "Counter", |p| {
+            p.settings
+                .insert("way".into(), Value::Vector([0.0, 2.0, 0.0]));
+        });
+        d.play();
+        assert_eq!(d.running.get_untracked(), Running::Yes);
+        for _ in 0..3 {
+            d.advance(None);
+        }
+        d.stop();
+        assert!(ENDED.load(Ordering::Relaxed));
+    });
+}
+
+#[test]
+fn the_next_editor_looks_like_the_one_before() {
+    with(|h| {
+        let d = h.document;
+        d.select(vec![h.id("Box")]);
+        h.letter("d", true);
+        h.letter("d", true);
+        h.letter("z", true);
+        d.sight.grid.set(false);
+        let state = crate::relay::State::of(d, None, true);
+        let text = serde_json::to_string(&state).unwrap();
+        let state: crate::relay::State = serde_json::from_str(&text).unwrap();
+        assert!(state.plays && state.place().is_none());
+        let folder = tempfile::tempdir().unwrap();
+        let next = Document::new(&Project::new(folder.path(), game), state.scene(), None);
+        state.restore(next);
+        assert_eq!(next.now(), d.now());
+        assert_eq!(next.selected(), d.selected());
+        assert_eq!(next.can(), [true, true]);
+        assert!(!next.sight.grid.get_untracked());
+        assert!(untrack(|| next.is_changed()));
+        next.undo();
+        assert!(!untrack(|| next.is_changed()));
+    });
+}
+
+#[test]
+fn the_program_for_code_is_remembered() {
+    with(|h| {
+        let d = h.document;
+        let folder = tempfile::tempdir().unwrap();
+        let keep = || Rc::new(crate::files::Keeper::new(folder.path().into()).unwrap().0);
+        d.keep(keep());
+        let mine = crate::code::Program::at("/opt/mine".into());
+        d.write_code_with(Some(mine.clone()));
+        d.program.set(None);
+        d.keep(keep());
+        assert_eq!(d.program.get_untracked(), Some(mine));
+        d.write_code_with(None);
+        d.keep(keep());
+        assert_eq!(d.program.get_untracked(), None);
+    });
+}
+
+#[test]
+fn an_editor_goes_on_when_the_next_one_does_not_start() {
+    with(|h| {
+        let d = h.document;
+        let folder = tempfile::tempdir().unwrap();
+        let source = crate::Source {
+            cargo: "cargo",
+            folder: "/nowhere",
+            package: "game",
+            program: "game",
+            file: "src/main.rs",
+            is_release: false,
+        };
+        // Old enough that nothing is built.
+        d.build_with(crate::build::Builder::start(folder.path(), source));
+        let (tell, orders) = std::sync::mpsc::channel();
+        let is_over = astra::reactive::signal(true);
+        let relay = window::Relay {
+            orders,
+            is_over,
+            since: 0,
+        };
+        let mut ui = Ui::with_theme(fonts(), theme(), window::root(d, Some(relay)));
+        ui.set_size(Size::new(1500., 900.));
+        tell.send(crate::relay::Order::GoOn("It fell over.".into()))
+            .unwrap();
+        let start = std::time::Instant::now();
+        while is_over.get_untracked() && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+            ui.frame(start.elapsed());
+        }
+        assert!(!is_over.get_untracked());
+        let lines = crate::log::lines(|l| l.text.contains("It fell over."));
+        assert_eq!(lines.len(), 1);
     });
 }

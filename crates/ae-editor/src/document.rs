@@ -1,5 +1,7 @@
 //! The open scene with its history. Every edit goes through it.
 
+use crate::build::{Builder, State};
+use crate::code::Program;
 use crate::dock::{Dock, Layout, Pane};
 use crate::eye::Eye;
 use crate::files::Keeper;
@@ -90,6 +92,13 @@ pub struct Document {
     pub log_round: Signal<u64>,
     /// Goes up a few times in a second while a game runs, for numbers that change all the time.
     pub pulse: Signal<u32>,
+    builder: Signal<Option<Arc<Builder>>>,
+    /// What opens code.
+    pub program: Signal<Option<Program>>,
+    /// How far the scripts are.
+    pub scripts: Signal<State>,
+    /// Somebody wants to play, but the scripts are not ready.
+    pub waits: Signal<bool>,
 }
 
 impl Document {
@@ -128,6 +137,10 @@ impl Document {
             files_round: signal(0),
             log_round: signal(0),
             pulse: signal(0),
+            builder: signal(None),
+            program: signal(None),
+            scripts: signal(State::Current),
+            waits: signal(false),
             scene: signal(scene),
         };
         // The stage follows, whoever changes the scene.
@@ -153,8 +166,83 @@ impl Document {
         self.kinds.get_untracked()
     }
 
+    /// From now on, scripts are built when they change.
+    pub fn build_with(self, builder: Arc<Builder>) {
+        self.scripts.set(builder.state());
+        self.builder.set(Some(builder));
+    }
+    pub fn builder(self) -> Option<Arc<Builder>> {
+        self.builder.get_untracked()
+    }
+    pub fn open_code(self, file: &Path, line: u32) {
+        let program = self.program.get_untracked();
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        match crate::code::open(program.as_ref(), file, line) {
+            Ok(program) => self.tell(format!("Opened {name} in {program}")),
+            Err(e) => self.tell(e),
+        }
+    }
+    /// From now on this program opens code, or the system's for text.
+    pub fn write_code_with(self, program: Option<Program>) {
+        if let Some(keeper) = self.keeper() {
+            keeper.keep_program(program.as_ref().map(|p| &*p.path));
+        }
+        self.program.set(program);
+    }
+    /// Writes a new script and opens it, and gives it to the selected objects if they want it.
+    pub fn new_script(self, name: &str, for_selected: bool) {
+        let files = self.files.get_untracked();
+        match crate::code::create(&files.folder, name) {
+            Ok(new) => {
+                files.look();
+                self.files_round.set(files.round());
+                if for_selected {
+                    let ids = self.selected();
+                    self.change(|s| {
+                        for id in ids {
+                            if let Some(object) = s.get_mut(id) {
+                                object.parts.push(Part::new(&new.name));
+                            }
+                        }
+                    });
+                }
+                self.open_code(&new.file, 1);
+            }
+            Err(e) => self.tell(e),
+        }
+    }
+
+    /// The scene as it is in its file.
+    pub fn saved(self) -> Rc<SceneFile> {
+        self.saved.get_untracked()
+    }
+    /// The last steps that can be undone, and those that can be done again.
+    pub fn steps(self, most: usize) -> [Vec<SceneFile>; 2] {
+        untrack(|| {
+            self.history.with(|h| {
+                [&h.past, &h.future].map(|steps| {
+                    let last = &steps[steps.len().saturating_sub(most)..];
+                    last.iter().map(|s| (**s).clone()).collect()
+                })
+            })
+        })
+    }
+    /// Takes over what another window has done with this scene.
+    pub fn recall(self, saved: Option<SceneFile>, steps: [Vec<SceneFile>; 2]) {
+        if let Some(saved) = saved {
+            self.saved.set(Rc::new(saved));
+        }
+        let [past, future] = steps.map(|steps| steps.into_iter().map(Rc::new).collect());
+        self.history.set(History { past, future });
+    }
+
     /// From now on, what is not saved is kept for the next time.
     pub fn keep(self, keeper: Rc<Keeper>) {
+        let program = match keeper.program() {
+            Some(chosen) => chosen.map(Program::at),
+            None => crate::code::programs().into_iter().next(),
+        };
+        self.program.set(program);
         self.keeper.set(Some(keeper));
         self.remember();
     }
@@ -506,6 +594,28 @@ impl Document {
         if self.running.get_untracked() != Running::No {
             return self.stop();
         }
+        if self.waits.get_untracked() {
+            self.waits.set(false);
+            return self.tell("The game does not start.");
+        }
+        // Nobody should wonder why a change does nothing.
+        let scripts = self.builder().map_or(State::Current, |b| b.check());
+        self.scripts.set_if_changed(scripts.clone());
+        match scripts {
+            State::Current => {}
+            State::Building | State::Ready(_) => {
+                self.waits.set(true);
+                return self.tell("The game starts as soon as the scripts are ready.");
+            }
+            State::Wrong => {
+                self.layout.show(Pane::Console);
+                return self.tell("The scripts have mistakes. The console says where.");
+            }
+        }
+        self.start();
+    }
+    /// Starts the game with the scripts that this program has.
+    pub fn start(self) {
         let started = self.stage(Stage::play);
         match started {
             Ok(()) => {

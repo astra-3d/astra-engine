@@ -1,0 +1,21 @@
+[package]
+name = "ae-script"
+description = "Scripts of Astra Engine: Rust types that give single objects of a scene their behaviour."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-app.workspace = true
+ae-core.workspace = true
+ae-ecs.workspace = true
+ae-platform.workspace = true
+ae-render.workspace = true
+ae-scene.workspace = true
+ae-world.workspace = true

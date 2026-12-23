@@ -149,6 +149,9 @@ fn has_ending(path: &str, endings: &[&str]) -> bool {
 pub fn is_model(path: &str) -> bool {
     has_ending(path, &["glb", "gltf"])
 }
+fn is_code(path: &str) -> bool {
+    has_ending(path, &["rs", "wgsl", "toml", "json", "ron", "md", "txt"])
+}
 fn is_scene(path: &str) -> bool {
     has_ending(path, &[SceneFile::EXTENSION])
 }
@@ -165,7 +168,9 @@ fn icon(path: &str, is_file: bool) -> (Icon, Color, &'static str) {
         &["png", "jpg", "jpeg", "ktx2", "exr", "hdr", "webp", "tga"],
     ) {
         (look::IMAGE, look::hex(0x8FD06A), "Picture")
-    } else if has_ending(path, &["rs", "wgsl", "toml", "json", "ron"]) {
+    } else if has_ending(path, &["rs"]) {
+        (look::RUST, look::RUST_COLOR, "Script")
+    } else if is_code(path) {
         (look::CODE, look::hex(0x4DB2FF), "Code")
     } else if has_ending(path, &["wav", "ogg", "mp3", "flac"]) {
         (look::SOUND, look::hex(0xF08CC8), "Sound")
@@ -200,6 +205,11 @@ pub fn project(document: Document) -> Element {
     let new = button(look::NEW_FOLDER, "New folder", move |cx| {
         new_folder(cx, place);
     });
+    let script = document.builder().is_some().then(|| {
+        button(look::RUST, "New script", move |cx| {
+            new_script(cx, document, false);
+        })
+    });
     let view = document.layout.files;
     let kind = move |rows: bool, icon, name| {
         let is_on = move || (icon, view.get().rows == rows);
@@ -228,6 +238,7 @@ pub fn project(document: Document) -> Element {
     };
     let browser = Browser {
         place,
+        has_script: script.is_some(),
         path: TextCache::default(),
         areas: [trees, items],
         right: 0.,
@@ -235,7 +246,8 @@ pub fn project(document: Document) -> Element {
     let scroll = || ScrollArea::new().auto_hide();
     let [rows, tiles] = kinds;
     let (tree, grid) = (scroll().with(tree), scroll().with(grid));
-    Element::new(browser).children([field, new, rows, tiles, zoom, tree, grid])
+    let all = [field, new, rows, tiles, zoom, tree, grid];
+    Element::new(browser).children(all.into_iter().chain(script))
 }
 /// What was pressed, where, and whether it has been dragged away since.
 type Held = Option<(Entry, Point, bool)>;
@@ -284,6 +296,8 @@ impl Place {
             files::open_recent(cx, document, self.full(&entry.path));
         } else if is_model(&entry.path) {
             document.add_file(&entry.path, None);
+        } else if is_code(&entry.path) {
+            document.open_code(&self.full(&entry.path), 1);
         } else {
             reveal(document, &self.full(&entry.path));
         }
@@ -296,6 +310,7 @@ impl Place {
             let title = match entry.is_file {
                 true if is_scene(&path) => Some(("Open", look::OPEN)),
                 true if is_model(&path) => Some(("Add to the scene", look::ADD)),
+                true if is_code(&path) => Some(("Open", look::CODE)),
                 true => None,
                 false => Some(("Open", look::OPEN)),
             };
@@ -312,6 +327,10 @@ impl Place {
         }
         let new = MenuEntry::item("New folder…", None, move |cx| new_folder(cx, self));
         entries.push(new.icon(look::NEW_FOLDER));
+        if self.document.builder().is_some() {
+            let new = move |cx: &mut EventCx<'_>| new_script(cx, self.document, false);
+            entries.push(MenuEntry::item("New script…", None, new).icon_in(look::part("Script")));
+        }
         Dropdown::new(entries).open_at(cx, Rect::from_xywh(at.x, at.y, 0., 0.));
     }
     /// Takes a model along with the pointer.
@@ -365,6 +384,12 @@ fn new_folder(cx: &mut EventCx<'_>, place: Place) {
         }
     });
 }
+/// Asks for the name of a new script, writes it, and opens it.
+pub fn new_script(cx: &mut EventCx<'_>, document: Document, for_selected: bool) {
+    Dialog::prompt(cx, "New script", "Mover".into(), move |name| {
+        document.new_script(&name, for_selected);
+    });
+}
 /// Shows a file in the file manager of the system.
 fn reveal(document: Document, path: &Path) {
     use std::process::Command;
@@ -389,6 +414,8 @@ fn reveal(document: Document, path: &Path) {
 
 struct Browser {
     place: Place,
+    /// The last child is a button for scripts.
+    has_script: bool,
     path: TextCache,
     areas: [Seen; 2],
     /// Where the controls begin.
@@ -408,15 +435,18 @@ impl Widget for Browser {
         let (x, top) = (Self::split(r), (r.y() + rows::TOP).min(r.max.y));
         let y = r.y() + 7.;
         let mut places = [Rect::ZERO; 5];
+        let mut script = Rect::ZERO;
         let rows = self.place.document.layout.files.get().rows;
         let mut right = r.max.x - 10.;
         // From the right, as long as there is room. What matters most comes first.
         let wide = (r.width() * 0.26).clamp(90., 240.);
-        for (i, wide) in [(1, 26.), (3, 26.), (2, 26.), (0, wide)] {
+        let script_wide = if self.has_script { 26. } else { 0. };
+        for (i, wide) in [(1, 26.), (7, script_wide), (3, 26.), (2, 26.), (0, wide)] {
             if wide > 0. && right - wide > x + 40. && !r.is_empty() {
                 let high = if i == 0 { 28. } else { 26. };
                 let top = if i == 0 { y - 1. } else { y };
-                places[i] = Rect::from_xywh(right - wide, top, wide, high);
+                let place = if i == 7 { &mut script } else { &mut places[i] };
+                *place = Rect::from_xywh(right - wide, top, wide, high);
                 right -= wide + if i == 2 { 10. } else { 4. };
             }
         }
@@ -429,6 +459,9 @@ impl Widget for Browser {
         }
         for (i, place) in places.into_iter().enumerate() {
             cx.place_child(i, place);
+        }
+        if self.has_script {
+            cx.place_child(7, script);
         }
         let areas = [
             Rect::new(r.x(), (r.y() + 6.).min(r.max.y), x, r.max.y),

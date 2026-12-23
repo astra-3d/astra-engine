@@ -148,6 +148,9 @@ pub const SCENE: Icon = duotone("\u{e8c2}", "\u{e8c3}"); // film-slate
 pub const MODEL: Icon = duotone("\u{e1da}", "\u{e1db}"); // cube
 pub const IMAGE: Icon = duotone("\u{e2ca}", "\u{e2cb}");
 pub const CODE: Icon = duotone("\u{e914}", "\u{e915}"); // file-code
+/// The gear of Rust, from the Material Icon Theme.
+pub const RUST: Icon = outline("\u{f500}");
+pub const RUST_COLOR: Color = hex(0xFF7043);
 pub const SOUND: Icon = duotone("\u{e44a}", "\u{e44b}"); // speaker-high
 pub const EFFECT: Icon = duotone("\u{e6a2}", "\u{e6a3}"); // sparkle
 pub const FILE: Icon = duotone("\u{e230}", "\u{e231}");
@@ -262,6 +265,8 @@ pub fn part(key: &str) -> (Icon, Color) {
         "light" => (duotone("\u{e2dc}", "\u{e2dd}"), hex(0xFFE08A)), // lightbulb
         "sun" => (duotone("\u{e472}", "\u{e473}"), hex(0xFFB43D)),
         "camera" => (duotone("\u{e4da}", "\u{e4db}"), hex(0x4DB2FF)), // video-camera
+        // Types have capital letters, and only scripts are types.
+        _ if key.starts_with(char::is_uppercase) => (RUST, RUST_COLOR),
         _ => (PART, hex(0xB49CF5)),
     }
 }
@@ -274,7 +279,7 @@ mod tests {
     fn the_font_has_every_icon() {
         let mut fonts = fonts();
         let all = [
-            LOGO, OBJECT, FOLDER, SCENE, MODEL, IMAGE, CODE, SOUND, EFFECT, FILE, PART, INFO,
+            LOGO, OBJECT, FOLDER, SCENE, MODEL, IMAGE, CODE, RUST, SOUND, EFFECT, FILE, PART, INFO,
             WARNING, ERROR, PLAY, PAUSE, STOP, STEP, PLUS, TRASH, EYE, EYE_OFF, DOWN, RIGHT, MORE,
             RESET, FIT, FULL, SMALL, MOVE, TURN, SIZE, GRID, SIGNS, WORLD, SNAP, LAYOUT,
             NEW_FOLDER, LIST, SEARCH, CROSS, TILES, NEW, OPEN, RECENT, SAVE, SAVE_AS, QUIT, UNDO,

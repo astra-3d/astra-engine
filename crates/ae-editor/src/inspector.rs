@@ -138,7 +138,12 @@ fn sheet(
             continue;
         }
         let Some(kind) = kind else {
-            rows.push(note("The project has no such part. It is kept as it is."));
+            let is_script = section.kind.starts_with(char::is_uppercase);
+            rows.push(note(if is_script && document.builder().is_some() {
+                "It can be set up here once its script is compiled."
+            } else {
+                "The project has no such part. It is kept as it is."
+            }));
             continue;
         };
         if kind.properties.is_empty() {
@@ -271,11 +276,12 @@ fn band(
         document.set_part("off", &switched, |p| p.off = off);
         document.settle();
     });
+    let source = kind.and_then(|k| k.source);
     let more = {
         let key = key.clone();
         button(look::MORE, "More", move |cx| {
             let (first, second) = (key.clone(), key.clone());
-            let entries = vec![
+            let mut entries = vec![
                 MenuEntry::item("Back to the defaults", None, move |_| {
                     document.settle();
                     document.set_part("all", &first, |p| p.settings.clear());
@@ -295,6 +301,20 @@ fn band(
                 })
                 .icon(look::BIN),
             ];
+            if let Some(source) = source {
+                let open = move |_: &mut EventCx<'_>| {
+                    let folder = document.files.get_untracked().folder.clone();
+                    let place = document.builder().map(|b| b.source().folder);
+                    let place = place.map_or(folder, Into::into);
+                    match crate::code::find(&place, source) {
+                        Some(file) => document.open_code(&file, 1),
+                        None => document.tell("The script is not in the project."),
+                    }
+                };
+                let open =
+                    MenuEntry::item("Open the script", None, open).icon_in(look::part("Script"));
+                entries.splice(0..0, [open, MenuEntry::separator()]);
+            }
             Dropdown::new(entries).open(cx);
         })
     };
@@ -397,7 +417,7 @@ fn add_part(cx: &mut EventCx<'_>, document: Document) {
     let Some(object) = object else { return };
     let kinds = document.kinds();
     let missing = kinds.iter().filter(|k| object.part(k.key).is_none());
-    let entries: Vec<_> = missing
+    let mut entries: Vec<_> = missing
         .map(|kind| {
             let key = kind.key;
             let add = move |_: &mut EventCx<'_>| {
@@ -415,6 +435,14 @@ fn add_part(cx: &mut EventCx<'_>, document: Document) {
                 .icon_in(look::part(key))
         })
         .collect();
+    if document.builder().is_some() {
+        let new = move |cx: &mut EventCx<'_>| {
+            crate::project::new_script(cx, document, true);
+        };
+        let new = MenuEntry::item("New script…", None, new);
+        let new = new.detail("Write what it does in Rust.");
+        entries.push(new.icon_in(look::part("Script")));
+    }
     if entries.is_empty() {
         document.tell("It has every part that the project knows.");
         return;
@@ -554,29 +582,39 @@ fn places(document: Document) -> Vec<Element> {
                 })
             })
             .collect();
-        let names = ["X", "Y", "Z"];
-        let fields = scrubs.iter().zip(names).map(|(scrub, axis)| {
-            let field = NumberField::new(format!("{label} {axis}"), scrub.value, -FAR..=FAR);
-            let field = field.precision(2).unlabelled();
-            Element::new(field)
-        });
-        let fields: Vec<_> = fields.collect();
-        let reset = button(look::RESET, "Back to the default", move |_| {
-            document.settle();
-            document.set_place(label, |p| *set(p) = default);
-            document.settle();
-        });
-        let row = Axes {
-            document,
-            label,
-            scrubs,
-            default,
-            held: None,
-            texts: Default::default(),
-        };
-        Element::new(row).children(fields).child(reset)
+        let reset = move || document.set_place(label, |p| *set(p) = default);
+        axes(document, label, scrubs, default, reset)
     };
     rows.map(row).into()
+}
+fn axes(
+    document: Document,
+    label: &'static str,
+    scrubs: Vec<Scrub>,
+    default: [f32; 3],
+    back: impl Fn() + 'static,
+) -> Element {
+    let names = ["X", "Y", "Z"];
+    let fields = scrubs.iter().zip(names).map(|(scrub, axis)| {
+        let field = NumberField::new(format!("{label} {axis}"), scrub.value, -FAR..=FAR);
+        let field = field.precision(2).unlabelled();
+        Element::new(field)
+    });
+    let fields: Vec<_> = fields.collect();
+    let reset = button(look::RESET, "Back to the default", move |_| {
+        document.settle();
+        back();
+        document.settle();
+    });
+    let row = Axes {
+        document,
+        label,
+        scrubs,
+        default,
+        held: None,
+        texts: Default::default(),
+    };
+    Element::new(row).children(fields).child(reset)
 }
 /// Three numbers in a row, with the letters of their axes.
 struct Axes {
@@ -748,7 +786,30 @@ fn property_row(
                 .cross_align(Align::Center)
                 .with([Toggle::new(on).named(property.label).into()])
         }
-        Holds::Text => {
+        Holds::Whole { range, .. } => {
+            let number = follow(
+                document,
+                move |o| value(document, kind, o, |s| f64::from(s.whole(key))),
+                move |v: f64| {
+                    let whole = (v.round() as i32).clamp(range.0, range.1);
+                    put(Value::Number(whole as f32));
+                },
+            )?;
+            let (low, high) = (f64::from(range.0), f64::from(range.1));
+            scrubs.push(Scrub {
+                value: number,
+                range: [low, high],
+                unit: 0.1,
+            });
+            NumberField::new(property.label, number, low..=high)
+                .precision(0)
+                .unlabelled()
+                .into()
+        }
+        Holds::Vector(default) => {
+            return Some(vector(document, kind, property, default));
+        }
+        Holds::Text(_) => {
             let text = follow(
                 document,
                 move |o| value(document, kind, o, |s| s.text(key).to_owned()),
@@ -859,6 +920,42 @@ fn property_row(
     };
     let row = Element::new(row).child(field).child(reset);
     Some(Tooltip::new(property.about).with(row))
+}
+
+/// A setting of three numbers.
+fn vector(
+    document: Document,
+    kind: &'static str,
+    property: &'static Property,
+    default: [f32; 3],
+) -> Element {
+    let key = property.key;
+    let read = move |o: &Object| value(document, kind, o, |s| s.vector(key));
+    let scrub = |i: usize| {
+        let write = move |v: f64| {
+            document.set_part(&format!("{key} {i}"), kind, |p| {
+                let mut all = match p.settings.get(key) {
+                    Some(Value::Vector(all)) => *all,
+                    _ => default,
+                };
+                all[i] = v as f32;
+                p.settings.insert(key.into(), Value::Vector(all));
+            });
+        };
+        Some(Scrub {
+            value: follow(document, move |o| Some(f64::from(read(o)?[i])), write)?,
+            range: [-FAR, FAR],
+            unit: 0.01,
+        })
+    };
+    let reset = move || {
+        document.set_part(key, kind, |p| {
+            p.settings.remove(key);
+        });
+    };
+    let scrubs = (0..3).filter_map(scrub).collect();
+    let row = axes(document, property.label, scrubs, default, reset);
+    Tooltip::new(property.about).with(row)
 }
 
 /// The name of a setting, its field, and a button that brings the default back.

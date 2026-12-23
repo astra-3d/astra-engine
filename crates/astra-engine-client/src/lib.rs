@@ -17,6 +17,7 @@ mod present;
 pub use ae_platform as platform;
 pub use ae_render as render;
 pub use ae_scene as scene;
+pub use ae_script as script;
 pub use astra_engine::*;
 pub use present::ClientGem;
 
@@ -30,5 +31,6 @@ pub mod prelude {
         Camera, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, Picker, PointLight,
         RenderGraph, RenderStartup, Scene, Smooth, SpotLight, Sun,
     };
+    pub use ae_script::{AddScript, Hue, Me, Script, script};
     pub use astra_engine::prelude::*;
 }

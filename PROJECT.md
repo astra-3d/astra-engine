@@ -73,6 +73,7 @@ A crate may depend only on layers above it in this table. A test reads the Cargo
 | 5 | `ae-render` | GPU device, render graph, GPU scene, materials, lights, cameras, post-processing | no |
 | 6 | `gems/*` | Optional features, see [Gems](#gems) | per crate |
 | 7 | `astra-engine` | Facade: what games and shared gem crates use | yes |
+| 7 | `ae-script` | Scripts: behaviour for single objects | no |
 | 8 | `astra-engine-client` | Facade for programs with a window: adds platform and renderer | no |
 | 9 | `ae-pipeline`, `ae-cli`, `ae-editor` | Asset compiler, command line, editor | tools |
 
@@ -240,11 +241,11 @@ fn regenerate(mut query: Query<&mut Health, With<Resting>>) {
 }
 ```
 
-The known weakness of Rust here is waiting for the compiler. There are three answers, from fastest to slowest:
+The known weakness of Rust here is waiting for the compiler. Behaviour of a single object can also be a script, a struct with `start`, `update` and `fixed_update` that is put on an object in the editor. It is Rust too and is compiled with the game. There are three answers, from fastest to slowest:
 
 1. **Data reload.** Numbers, materials, shaders, scenes and tuning tables are assets. Changing one needs no compiler.
 2. **Function hot patching** in development builds. It uses `subsecond` through Bevy's ECS and is an opt-in feature. A trial in M1 patched systems in the client and in the shared crate on macOS. It cannot change the layout of a struct.
-3. **Restart with state.** When a patch is impossible, the engine saves the session, rebuilds, starts again and restores the scene and camera.
+3. **Restart with state.** When a patch is impossible, the engine saves the session, rebuilds, starts again and restores the scene and camera. The editor does this by itself when a script is saved.
 
 Shipped builds contain no patching code. Sandboxed player mods, if a project wants them, would be a WebAssembly gem and not a second official way to write gameplay.
 
@@ -632,6 +633,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-23 | Proposed | Scenes are JSON files in a crate of their own, `ae-scene`, with `serde` and `serde_json` | Games read them without the editor. Text can be compared and merged |
 | 2026-12-23 | Proposed | Parts describe their own properties, instead of Bevy's reflection | The editor needs names, units and limits, which types do not have. A gem writes one table |
 | 2026-12-23 | Proposed | Play runs a second world, on the GPU device of the window | A game can never damage the scene that is edited. `png` in the editor is for pictures without a window |
+| 2026-12-24 | Required | Scripts like in Unity, before physics | The user asked for it. Physics needs a place where a game reacts to collisions |
+| 2026-12-24 | Proposed | Scripts are Rust in a crate of their own, `ae-script`, and no other language | Building the example again takes about a second. One language, full speed, and no second way to reach the engine |
+| 2026-12-24 | Proposed | New scripts start the program again beside the old one instead of loading a library | No unsafe code, fields can change, and code that crashes at its start takes nothing away |
+| 2026-12-24 | Required | No editor for code inside of the engine. Scripts open in a program that the person chooses | The user decided it: people have their own editor, and agents write much of the code |
 
 ## Open items
 

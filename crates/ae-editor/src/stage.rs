@@ -48,6 +48,8 @@ pub struct Stage {
     uploads: Uploads,
     /// Why there is no picture.
     trouble: Option<String>,
+    /// Why the editor shows the scene without what the project has.
+    pub broken: Option<String>,
 }
 
 struct Engine {
@@ -189,8 +191,10 @@ impl Stage {
     pub fn new(project: &Project) -> Self {
         let scene = SceneFile::default();
         let folder = project.folder.clone();
+        let mut broken = None;
         let edit = Engine::new(&project.app, &scene, &folder).unwrap_or_else(|e| {
-            crate::log::say(crate::log::Level::ERROR, "editor", e);
+            crate::log::say(crate::log::Level::ERROR, "editor", e.clone());
+            broken = Some(e);
             Engine::bare(&scene, &folder)
         });
         Self {
@@ -201,6 +205,7 @@ impl Stage {
             play: None,
             uploads: Uploads::default(),
             trouble: None,
+            broken,
         }
     }
     pub fn kinds(&self) -> PartKinds {
@@ -248,7 +253,10 @@ impl Stage {
     pub fn stop(&mut self) {
         // What the game does when it ends may fail too.
         if let Some(play) = self.play.take()
-            && let Err(e) = guard(move || drop(play))
+            && let Err(e) = guard(move || {
+                let mut play = play;
+                astra_engine_client::script::end(play.app.world_mut());
+            })
         {
             crate::log::say(crate::log::Level::ERROR, "editor", e);
         }

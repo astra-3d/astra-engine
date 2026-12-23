@@ -2,14 +2,14 @@
 
 use crate::document::Document;
 use crate::log::{self, Line};
-use crate::look::{self, Icon, IconText};
+use crate::look::{self, Icon, IconText, Pictured};
 use crate::parts::{button, drawn, search as search_field};
 use crate::rows::{self, HIGH, Seen};
 use astra::layout::{Extent, SizeHint};
 use astra::reactive::{Signal, signal, untrack};
 use astra::ui::{Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Role, Widget};
-use astra::widgets::{Dialog, TextCache};
-use astra::{Color, NamedKey, Point, PointerButton};
+use astra::widgets::{Dialog, Dropdown, MenuEntry, TextCache};
+use astra::{Color, NamedKey, Point, PointerButton, Rect};
 use std::rc::Rc;
 
 const KINDS: [(Icon, Color, &str); 3] = [
@@ -82,6 +82,14 @@ struct List {
     slots: Vec<Slot>,
 }
 impl List {
+    /// Goes to the code that a line is about, or shows all of its text.
+    fn open(&self, cx: &mut EventCx<'_>) {
+        match &self.chosen {
+            Some(Line { at: Some(at), .. }) => self.document.open_code(&at.file, at.line),
+            Some(line) => Dialog::message(cx, &line.from, &line.text),
+            None => {}
+        }
+    }
     /// The newest first, so that nobody has to scroll to see what just happened.
     fn lines(&self) -> Vec<Line> {
         let _ = self.document.log_round.get();
@@ -144,8 +152,8 @@ impl Widget for List {
             } => {
                 let i = rows::row_at(cx.rect(), HIGH, lines.len(), position.y);
                 self.chosen = i.map(|i| lines[i].clone());
-                if let Some(line) = self.chosen.as_ref().filter(|_| *clicks == 2) {
-                    Dialog::message(cx, &line.from, &line.text);
+                if *clicks == 2 {
+                    self.open(cx);
                 }
                 cx.request_focus();
                 cx.request_paint();
@@ -154,10 +162,34 @@ impl Widget for List {
                 self.over = Some(*position);
                 cx.request_paint();
             }
-            Event::Key(k) if k.pressed && k.key.is(NamedKey::Enter) => match &self.chosen {
-                Some(line) => Dialog::message(cx, &line.from, &line.text),
-                None => return Propagation::Continue,
-            },
+            Event::PointerDown {
+                position,
+                button: PointerButton::Secondary,
+                ..
+            } => {
+                let i = rows::row_at(cx.rect(), HIGH, lines.len(), position.y);
+                self.chosen = i.map(|i| lines[i].clone());
+                cx.request_paint();
+                let Some(line) = self.chosen.clone() else {
+                    return Propagation::Stop;
+                };
+                let mut entries = vec![];
+                if let Some(at) = line.at.clone() {
+                    let document = self.document;
+                    let open = move |_: &mut EventCx<'_>| document.open_code(&at.file, at.line);
+                    entries.push(MenuEntry::item("Open the code", None, open).icon(look::CODE));
+                }
+                let (from, text) = (line.from.clone(), line.text.clone());
+                let show = move |cx: &mut EventCx<'_>| Dialog::message(cx, &from, &text);
+                entries.push(MenuEntry::item("Show all of it", None, show).icon(look::OPEN));
+                let copy = move |cx: &mut EventCx<'_>| cx.set_clipboard_text(&line.text);
+                entries.push(MenuEntry::item("Copy", None, copy).icon(look::COPY));
+                let at = Rect::from_xywh(position.x, position.y, 0., 0.);
+                Dropdown::new(entries).open_at(cx, at);
+            }
+            Event::Key(k) if k.pressed && k.key.is(NamedKey::Enter) && self.chosen.is_some() => {
+                self.open(cx);
+            }
             _ => return Propagation::Continue,
         }
         Propagation::Stop

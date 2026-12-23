@@ -23,14 +23,23 @@ pub enum Holds {
         /// Such as `m`, or nothing.
         unit: &'static str,
     },
+    /// A number without digits after the point. Exact up to 16 million.
+    Whole {
+        /// What it is if nothing is set.
+        default: i32,
+        /// The least and the greatest.
+        range: (i32, i32),
+    },
+    /// Three numbers, such as a direction or a size.
+    Vector([f32; 3]),
     /// Red, green and blue from 0 to 1, as people write colours.
     Color([f32; 3]),
     /// One of several names. The first is the default.
     Choice(&'static [&'static str]),
     /// The path of a file in the project, with one of these endings.
     File(&'static [&'static str]),
-    /// Any text.
-    Text,
+    /// Any text, with its default.
+    Text(&'static str),
 }
 
 /// Something that a part can be set to.
@@ -104,6 +113,8 @@ pub struct PartKind {
     pub about: &'static str,
     /// What it can be set to.
     pub properties: &'static [Property],
+    /// The file in which it is written, if it is a script.
+    pub source: Option<&'static str>,
     build: Arc<Build>,
     remove: Arc<Remove>,
 }
@@ -168,9 +179,17 @@ impl PartKind {
             name,
             about,
             properties,
+            source: None,
             build: Arc::new(build),
             remove: Arc::new(remove),
         }
+    }
+
+    /// Says that it is a script, and in which file it is written.
+    #[must_use]
+    pub fn written_in(mut self, file: &'static str) -> Self {
+        self.source = Some(file);
+        self
     }
 
     /// The property with a key.
@@ -229,6 +248,26 @@ impl Settings<'_> {
         }
     }
 
+    /// A number without digits after the point. 0 if there is no such property.
+    pub fn whole(&self, key: &str) -> i32 {
+        match self.find(key) {
+            Some((Holds::Whole { range, .. }, Some(Value::Number(v)))) => {
+                (v.round() as i32).clamp(range.0, range.1)
+            }
+            Some((Holds::Whole { default, .. }, _)) => default,
+            _ => 0,
+        }
+    }
+
+    /// Three numbers. 0 if there is no such property.
+    pub fn vector(&self, key: &str) -> [f32; 3] {
+        match self.find(key) {
+            Some((Holds::Vector(_), Some(Value::Vector(v)))) => *v,
+            Some((Holds::Vector(default), _)) => default,
+            _ => [0.0; 3],
+        }
+    }
+
     /// A colour as people write it; see [`linear`](crate::linear). Black if there is no such
     /// property.
     pub fn color(&self, key: &str) -> [f32; 3] {
@@ -251,11 +290,14 @@ impl Settings<'_> {
         chosen.or(names.first()).copied().unwrap_or_default()
     }
 
-    /// A text or the path of a file. Empty if nothing is set.
+    /// A text or the path of a file. The default, or empty, if nothing is set.
     pub fn text(&self, key: &str) -> &str {
         match self.part.settings.get(key) {
             Some(Value::Text(text)) => text,
-            _ => "",
+            _ => match self.find(key) {
+                Some((Holds::Text(default), _)) => default,
+                _ => "",
+            },
         }
     }
 

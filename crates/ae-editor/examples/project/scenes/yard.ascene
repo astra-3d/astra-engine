@@ -1480,6 +1480,9 @@
             "metal": 0.7,
             "roughness": 0.35
           }
+        },
+        {
+          "kind": "Walker"
         }
       ]
     },
@@ -1518,7 +1521,7 @@
           }
         },
         {
-          "kind": "spin",
+          "kind": "Spin",
           "settings": {
             "speed": 60.0
           }

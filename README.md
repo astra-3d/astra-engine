@@ -19,7 +19,7 @@ To see 100,000 boxes: `cargo run --release -p astra-engine-client --example fiel
 
 On Linux, windows and gamepads need `pkg-config` and the development files of libudev (`libudev-dev` on Debian and Ubuntu).
 
-To open the editor with a small scene: `cargo run --release -p ae-editor --example editor`. On Linux it needs `pkg-config` and the development files of fontconfig.
+To open the editor with a small scene: `cargo run --release -p ae-editor --example editor`. On Linux it needs `pkg-config` and the development files of fontconfig. Its scripts are in `crates/ae-editor/examples/project/scripts`: save one while the editor is open, and it takes over the change.
 
 ## What it is meant to do
 

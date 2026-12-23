@@ -1,0 +1,169 @@
+//! Scripts: behaviour that is put on single objects of a scene, in ordinary Rust.
+//!
+//! # Owns
+//!
+//! The [`Script`] trait with its times, [`Me`], through which a script reaches its object and
+//! the world, and the [`script!`] macro, which shows fields of a script in the editor.
+//!
+//! # Does not own
+//!
+//! Compiling scripts and starting them again, which is the editor's.
+//!
+//! # Writing one
+//!
+//! ```
+//! use ae_app::App;
+//! use ae_script::{AddScript, Me, Script, script};
+//!
+//! script! {
+//!     /// Goes up and down.
+//!     pub struct Floats {
+//!         /// How far it goes.
+//!         #[range(0.0..=10.0)]
+//!         #[unit("m")]
+//!         height: f32 = 0.5,
+//!         // Without a value it is the script's own business, and the editor does not show it.
+//!         start: f32,
+//!     }
+//! }
+//!
+//! impl Script for Floats {
+//!     fn start(&mut self, me: &mut Me) {
+//!         self.start = me.position().y;
+//!     }
+//!
+//!     fn update(&mut self, me: &mut Me) {
+//!         let mut at = me.position();
+//!         at.y = self.start + me.time().sin() as f32 * self.height;
+//!         me.set_position(at);
+//!     }
+//! }
+//!
+//! App::new().add_script::<Floats>();
+//! ```
+//!
+//! # When to write a system instead
+//!
+//! A script is asked one object at a time, and can do anything in the world while it is. That
+//! is easy to write, and costs about as much as a function call and a few look-ups. For
+//! thousands of equal things, a system is faster, as it goes through memory in order.
+//!
+//! # Limits
+//!
+//! [`Script::on_destroy`] is not called when the whole program ends. Scripts run in clients
+//! only, as scenes do.
+
+mod field;
+mod me;
+mod run;
+#[cfg(test)]
+mod tests;
+
+pub use field::{Field, Fields, Hue};
+pub use me::Me;
+pub use run::{AddScript, Scripts, end};
+
+/// What an object does. All times are optional.
+///
+/// Within one tick or frame, all scripts of one kind run, and then those of the next. Which
+/// kind comes first is not promised.
+#[allow(unused_variables)]
+pub trait Script: Fields {
+    /// Once, before the first of the others.
+    fn start(&mut self, me: &mut Me<'_>) {}
+
+    /// Every frame. For what is seen, and for keys that were just pressed.
+    fn update(&mut self, me: &mut Me<'_>) {}
+
+    /// Every tick, which always takes the same time. For rules and movement that must not
+    /// depend on how fast the computer is.
+    fn fixed_update(&mut self, me: &mut Me<'_>) {}
+
+    /// When the object or this script on it goes, and when the game stops in the editor.
+    fn on_destroy(&mut self, me: &mut Me<'_>) {}
+}
+
+/// Declares a script and what can be set in the editor.
+///
+/// Fields with a value are shown there, with their comment as the help. The value is the
+/// default. `#[range(..)]` and `#[unit("..")]` may stand between the comment and the name, in
+/// this order. Fields without a value belong to the script alone and begin empty. See
+/// [`Field`] for the types that can be shown.
+///
+/// The name of the type is what scenes remember, so renaming it takes it off its objects.
+#[macro_export]
+macro_rules! script {
+    (
+        $(#[doc = $about:literal])*
+        $vis:vis struct $name:ident {
+            $(
+                $(#[doc = $doc:literal])*
+                $(#[range($range:expr)])?
+                $(#[unit($unit:literal)])?
+                $field_vis:vis $field:ident : $type:ty $(= $value:expr)?
+            ),* $(,)?
+        }
+    ) => {
+        $(#[doc = $about])*
+        $vis struct $name {
+            $( $(#[doc = $doc])* $field_vis $field: $type, )*
+        }
+
+        impl ::core::default::Default for $name {
+            fn default() -> Self {
+                Self { $( $field: $crate::__field!(@default $type $(, $value)?), )* }
+            }
+        }
+
+        impl $crate::Fields for $name {
+            const NAME: &'static str = ::core::stringify!($name);
+            const ABOUT: &'static [&'static str] = &[$($about),*];
+            const SOURCE: &'static str = ::core::file!();
+
+            fn list(list: &mut $crate::__List) {
+                $( $crate::__field!(
+                    @list list, $field, $type, [$($doc),*], [$($range)?], [$($unit)?]
+                    $(, $value)?
+                ); )*
+            }
+
+            fn read(&mut self, from: &$crate::__Settings<'_>) {
+                $( $crate::__field!(@read self, from, $field, $type $(, $value)?); )*
+            }
+        }
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __field {
+    (@default $type:ty) => { <$type as ::core::default::Default>::default() };
+    (@default $type:ty, $value:expr) => { $value };
+    (@list $list:ident, $field:ident, $type:ty, [$($doc:literal),*], [], [$($unit:literal)?]) => {};
+    (@list $list:ident, $field:ident, $type:ty, [$($doc:literal),*], [$range:expr],
+        [$($unit:literal)?]) => {
+        ::core::compile_error!("only a field with a value can have a range");
+    };
+    (@list $list:ident, $field:ident, $type:ty, [$($doc:literal),*], [$($range:expr)?],
+        [$($unit:literal)?], $value:expr) => {{
+        #[allow(unused_mut, unused_assignments)]
+        let mut range = ::core::option::Option::None;
+        $( range = ::core::option::Option::Some($range); )?
+        $list.add::<$type>(
+            ::core::stringify!($field),
+            &[$($doc),*],
+            $value,
+            range,
+            ::core::concat!($($unit)?),
+        );
+    }};
+    (@read $self:ident, $from:ident, $field:ident, $type:ty) => {};
+    (@read $self:ident, $from:ident, $field:ident, $type:ty, $value:expr) => {
+        $self.$field = <$type as $crate::Field>::read($from, ::core::stringify!($field));
+    };
+}
+
+#[doc(hidden)]
+pub use ae_scene::Settings as __Settings;
+#[doc(hidden)]
+pub use field::List as __List;

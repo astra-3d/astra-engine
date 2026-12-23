@@ -14,6 +14,13 @@ description: Working on the Astra Engine editor and with the Astra GUI framework
 - Every change to a scene goes through `Document`, or undo misses it.
 - A gem describes a part with `App::add_part` and gets its fields in the inspector for free.
 
+## Scripts
+
+- `code.rs` has the files, `build.rs` runs cargo, `relay.rs` changes over to the new program. `docs/architecture.md` says how they work together.
+- `scripts/mod.rs` of a project is written by the editor. Never change it by hand.
+- Whatever a person sets in the window must be in `relay::State` or in the layout, or it is lost when a script is saved.
+- After a change to the change-over, run the example without `--screenshot` and save scripts that work, that have a mistake, and that panic in the value of a field.
+
 ## Astra
 
 - Repository: https://github.com/astra-3d/astra-gui, facade crate `astra`. [Astra Terrain](https://github.com/astra-3d/astra-terrain) is the example of a full application; look there for how something is done.

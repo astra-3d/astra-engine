@@ -1,6 +1,7 @@
 //! Opening and saving, the question before something is lost, and what is kept for the next
 //! time.
 
+use crate::code::Program;
 use crate::dock::Kept;
 use crate::document::Document;
 use crate::look;
@@ -59,6 +60,30 @@ fn load(cx: &mut EventCx<'_>, document: Document, path: &Path) {
             }
         }
         Err(e) => Dialog::error(cx, &e.to_string()),
+    }
+}
+/// Asks for the program that opens code.
+pub fn choose_program(cx: &mut EventCx<'_>, document: Document) {
+    let (folder, endings): (_, &[&str]) = if cfg!(target_os = "macos") {
+        ("/Applications", &["app"])
+    } else if cfg!(target_os = "windows") {
+        ("C:\\Program Files", &["exe"])
+    } else {
+        ("/usr/bin", &[])
+    };
+    let endings: Vec<String> = endings.iter().map(|e| (*e).into()).collect();
+    let request = FileDialogRequest {
+        title: "Choose the program that opens scripts".into(),
+        current: folder.into(),
+        mode: FileDialogMode::Open,
+        filters: if endings.is_empty() {
+            vec![]
+        } else {
+            vec![("Programs".into(), endings)]
+        },
+    };
+    if let Some(path) = cx.pick_path(&request) {
+        document.write_code_with(Some(Program::at(path)));
     }
 }
 /// Puts a scene without a file into the window.
@@ -223,29 +248,50 @@ pub struct Keeper {
     work: RefCell<Option<JoinHandle<()>>>,
     /// Held for as long as the window lives, so that no other one takes the same copy. The
     /// system lets go of it even after a crash.
-    _lock: File,
+    lock: RefCell<Option<File>>,
+    copy: PathBuf,
 }
 impl Keeper {
     /// Finds a free place in a folder, and what was left there the last time.
     pub fn new(folder: PathBuf) -> Option<(Self, Unsaved)> {
         std::fs::create_dir_all(&folder).ok()?;
         let free = (0..WINDOWS).find_map(|i| {
-            let lock = File::create(folder.join(format!("window-{i}.lock"))).ok()?;
-            lock.try_lock().ok()?;
-            Some((lock, folder.join(format!("unsaved-{i}.txt"))))
+            let copy = folder.join(format!("unsaved-{i}.txt"));
+            Some((locked(&copy)?, copy))
         });
         let (lock, copy) = free?;
         let left = recovered(&copy);
-        let (send, receive) = channel();
-        let work = std::thread::Builder::new().name("keeper".into());
-        let work = work.spawn(move || keep(&receive, &copy)).ok()?;
         let keeper = Self {
             folder,
-            send: RefCell::new(Some(send)),
-            work: RefCell::new(Some(work)),
-            _lock: lock,
+            send: RefCell::default(),
+            work: RefCell::default(),
+            lock: RefCell::new(Some(lock)),
+            copy,
         };
+        keeper.begin()?;
         Some((keeper, left))
+    }
+    fn begin(&self) -> Option<()> {
+        let (send, receive) = channel();
+        let copy = self.copy.clone();
+        let work = std::thread::Builder::new().name("keeper".into());
+        let work = work.spawn(move || keep(&receive, &copy)).ok()?;
+        *self.send.borrow_mut() = Some(send);
+        *self.work.borrow_mut() = Some(work);
+        Some(())
+    }
+    /// Lets another window have the place of this one.
+    pub fn give_away(&self) {
+        self.finish();
+        self.lock.borrow_mut().take();
+    }
+    /// Takes the place back. Without it nothing is kept.
+    pub fn take_back(&self) {
+        let lock = locked(&self.copy);
+        if lock.is_some() {
+            *self.lock.borrow_mut() = lock;
+            let _ = self.begin();
+        }
     }
     pub fn keep(&self, what: Unsaved) {
         if let Some(send) = &*self.send.borrow() {
@@ -279,6 +325,18 @@ impl Keeper {
             let _ = write(&self.folder.join("layout.json"), text.as_bytes());
         }
     }
+    /// Remembers which program opens code. Nothing stands for the system's.
+    pub fn keep_program(&self, path: Option<&Path>) {
+        let text = path.and_then(Path::to_str).unwrap_or_default();
+        // Without it the first one that is found opens code the next time.
+        let _ = write(&self.folder.join("code-editor.txt"), text.as_bytes());
+    }
+    /// The program that was chosen, if one ever was.
+    pub fn program(&self) -> Option<Option<PathBuf>> {
+        let text = std::fs::read_to_string(self.folder.join("code-editor.txt")).ok()?;
+        let text = text.trim();
+        Some((!text.is_empty()).then(|| text.into()))
+    }
     pub fn layout(&self) -> Option<Kept> {
         let text = std::fs::read_to_string(self.folder.join("layout.json")).ok()?;
         serde_json::from_str(&text).ok()
@@ -309,6 +367,12 @@ impl Drop for Keeper {
     fn drop(&mut self) {
         self.finish();
     }
+}
+/// Has a copy for itself, if no other window has it.
+fn locked(copy: &Path) -> Option<File> {
+    let lock = File::create(copy.with_extension("lock")).ok()?;
+    lock.try_lock().ok()?;
+    Some(lock)
 }
 /// Writes the newest of what comes once it gets quiet, so that dragging costs nothing.
 fn keep(receive: &Receiver<Unsaved>, copy: &Path) {
@@ -392,6 +456,13 @@ mod tests {
         let (_, dock) = crate::dock::Dock::presets().into_iter().last().unwrap();
         let layout = crate::dock::Layout::new(dock);
         keeper.keep_layout(&layout.kept());
+        // Another window can take the place, and gives it back.
+        keeper.give_away();
+        keeper.keep(Some((None, scene.clone())));
+        let (next, left) = Keeper::new(folder.path().into()).unwrap();
+        assert!(left.is_none() && next.copy == keeper.copy);
+        drop(next);
+        keeper.take_back();
         assert_eq!(keeper.layout(), Some(layout.kept()));
         drop(keeper);
         assert!(Keeper::new(folder.path().into()).unwrap().1.is_none());

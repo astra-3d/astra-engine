@@ -2,23 +2,27 @@
 //! game, and looking for new files and messages.
 
 use crate::bars;
+use crate::build::State;
 use crate::dock::{self, DockView, Pane};
 use crate::document::{Document, Tool};
 use crate::look;
 use crate::parts::changing;
+use crate::relay::{self, Order};
 use crate::stage::Running;
 use crate::{console, files, gems, hierarchy, inspector, log, project, view};
 use astra::layout::{Extent, SizeHint};
-use astra::reactive::untrack;
+use astra::reactive::{Signal, untrack};
 use astra::ui::{ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget};
 use astra::widgets::TextCache;
-use astra::{Key, NamedKey, Rect};
+use astra::{Key, NamedKey, Rect, WindowAction};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 /// How often it looks for what has changed outside.
 const LOOK: Duration = Duration::from_millis(250);
 
-pub fn root(document: Document) -> Element {
+pub fn root(document: Document, relay: Option<Relay>) -> Element {
+    let is_over = relay.as_ref().map(|r| r.is_over);
     let panes = DockView::element(
         document,
         move |pane| match pane {
@@ -57,9 +61,11 @@ pub fn root(document: Document) -> Element {
         time: None,
         beats: 0,
         written: untrack(|| document.layout.kept()),
+        relay,
     };
     let over = Overlay {
         document,
+        is_over,
         text: TextCache::default(),
     };
     Element::new(window).children([
@@ -78,8 +84,98 @@ struct Window {
     beats: u32,
     /// The layout as it is on the disk.
     written: dock::Kept,
+    relay: Option<Relay>,
 }
+/// Changing over to the next editor.
+pub struct Relay {
+    pub orders: Receiver<Order>,
+    /// The next one has been asked for, and this one only waits.
+    pub is_over: Signal<bool>,
+    /// The beat at which it was asked for.
+    pub since: u32,
+}
+/// Beats until the next editor should have a window: half a minute.
+const PATIENCE: u32 = 120;
 impl Window {
+    /// Lets the next editor take over when there are new scripts and nobody is in the middle
+    /// of something.
+    fn relay(&mut self, cx: &mut EventCx<'_>) {
+        let document = self.document;
+        let (Some(relay), Some(builder)) = (&mut self.relay, document.builder()) else {
+            return;
+        };
+        if self.beats == 1 {
+            relay::here();
+        }
+        match relay.orders.try_recv() {
+            Ok(Order::Close) => return cx.window_action(WindowAction::Close),
+            Ok(Order::GoOn(why)) => {
+                relay.is_over.set(false);
+                builder.refuse();
+                if let Some(keeper) = document.keeper() {
+                    keeper.take_back();
+                    document.keep(keeper);
+                }
+                let text = "The game does not start with the new scripts, so the old ones go on.";
+                log::say(log::Level::ERROR, "editor", format!("{text} {why}"));
+                document.layout.show(Pane::Console);
+                document.tell(text);
+            }
+            Err(_) => {}
+        }
+        if relay.is_over.get_untracked() {
+            if self.beats.wrapping_sub(relay.since) == PATIENCE {
+                relay::enough();
+            }
+            return;
+        }
+        let state = builder.state();
+        document.scripts.set_if_changed(state.clone());
+        let waits = document.waits.get_untracked();
+        match state {
+            State::Current if waits => {
+                document.waits.set(false);
+                document.start();
+            }
+            State::Wrong if waits => {
+                document.waits.set(false);
+                document.layout.show(Pane::Console);
+                document.tell("The scripts have mistakes. The console says where.");
+            }
+            State::Ready(program) => {
+                let place = cx.window_place();
+                let is_free = document.running.get_untracked() == Running::No
+                    && !cx.is_covered()
+                    && !cx.is_pointer_captured();
+                // While somebody writes code, no window jumps in front of it.
+                if !is_free || !place.is_some_and(|p| p.focused) {
+                    return;
+                }
+                if let Some(keeper) = document.keeper() {
+                    keeper.keep_layout(&untrack(|| document.layout.kept()));
+                    keeper.give_away();
+                }
+                cx.set_focus(None);
+                match relay::State::of(document, place, waits).hand_over(&program) {
+                    Ok(()) => {
+                        relay.is_over.set(true);
+                        relay.since = self.beats;
+                        document.waits.set(false);
+                        document.tell("Taking over the new scripts…");
+                    }
+                    Err(e) => {
+                        builder.refuse();
+                        if let Some(keeper) = document.keeper() {
+                            keeper.take_back();
+                            document.keep(keeper);
+                        }
+                        document.tell(format!("The new scripts cannot be taken over: {e}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
     fn look(&mut self) {
         let document = self.document;
         let files = document.files.get_untracked().round();
@@ -129,6 +225,7 @@ impl Widget for Window {
         let k = match event {
             Event::Timer(_) => {
                 self.look();
+                self.relay(cx);
                 cx.start_timer(LOOK);
                 return Propagation::Stop;
             }
@@ -140,6 +237,14 @@ impl Widget for Window {
                 } else {
                     self.time = None;
                 }
+                return Propagation::Stop;
+            }
+            Event::Key(_)
+                if self
+                    .relay
+                    .as_ref()
+                    .is_some_and(|r| r.is_over.get_untracked()) =>
+            {
                 return Propagation::Stop;
             }
             Event::Key(k) if k.pressed => k,
@@ -204,6 +309,8 @@ pub fn paste(cx: &mut EventCx<'_>, document: Document) {
 /// What is dragged, over everything else. The pointer goes through it.
 struct Overlay {
     document: Document,
+    /// Nothing can be clicked while the next editor takes over, as it would be lost.
+    is_over: Option<Signal<bool>>,
     text: TextCache,
 }
 impl Widget for Overlay {
@@ -220,6 +327,6 @@ impl Widget for Overlay {
         }
     }
     fn hit_test(&self, _: astra::Point, _: Rect) -> bool {
-        false
+        self.is_over.is_some_and(|o| o.get_untracked())
     }
 }

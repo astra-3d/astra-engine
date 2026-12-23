@@ -2,6 +2,7 @@
 
 use astra_engine_client::core::log;
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use log::Level;
@@ -15,8 +16,16 @@ pub struct Line {
     /// The module that said it.
     pub from: String,
     pub text: String,
+    /// Where the code is that it is about.
+    pub at: Option<At>,
     /// How many times in a row.
     pub times: u32,
+}
+/// A line of code.
+#[derive(Clone, Debug, PartialEq)]
+pub struct At {
+    pub file: PathBuf,
+    pub line: u32,
 }
 struct Log {
     lines: VecDeque<Line>,
@@ -36,6 +45,9 @@ pub fn listen() {
     log::init_with(say);
 }
 pub fn say(level: Level, from: &str, text: String) {
+    say_at(level, from, text, None);
+}
+pub fn say_at(level: Level, from: &str, text: String, at: Option<At>) {
     let mut log = log();
     log.round += 1;
     if let Some(last) = log.lines.back_mut()
@@ -53,8 +65,16 @@ pub fn say(level: Level, from: &str, text: String) {
         level,
         from: from.into(),
         text,
+        at,
         times: 1,
     });
+}
+/// Forgets what one has said, as it is about something that is over.
+pub fn forget(from: &str) {
+    let mut log = log();
+    let before = log.lines.len();
+    log.lines.retain(|l| l.from != from);
+    log.round += u64::from(log.lines.len() != before);
 }
 pub fn round() -> u64 {
     log().round

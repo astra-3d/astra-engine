@@ -58,6 +58,7 @@ ae-ecs = { path = "crates/ae-ecs", version = "0.0.0" }
 ae-platform = { path = "crates/ae-platform", version = "0.0.0" }
 ae-render = { path = "crates/ae-render", version = "0.0.0" }
 ae-scene = { path = "crates/ae-scene", version = "0.0.0" }
+ae-script = { path = "crates/ae-script", version = "0.0.0" }
 ae-world = { path = "crates/ae-world", version = "0.0.0" }
 astra-engine = { path = "crates/astra-engine", version = "0.0.0" }
 astra-engine-client = { path = "crates/astra-engine-client", version = "0.0.0" }
