@@ -47,7 +47,7 @@ pub struct Smaller {
     steps: Vec<(wgpu::BindGroup, u32)>,
 }
 
-fn compute(
+pub fn compute(
     gpu: &Gpu,
     module: &wgpu::ShaderModule,
     layout: Option<&wgpu::BindGroupLayout>,
@@ -72,7 +72,7 @@ fn compute(
         })
 }
 
-fn buffer_type(ty: wgpu::BufferBindingType) -> wgpu::BindingType {
+pub fn buffer_type(ty: wgpu::BufferBindingType) -> wgpu::BindingType {
     wgpu::BindingType::Buffer {
         ty,
         has_dynamic_offset: false,
@@ -89,7 +89,7 @@ fn written() -> wgpu::BindingType {
     }
 }
 
-fn layout(gpu: &Gpu, types: &[wgpu::BindingType]) -> wgpu::BindGroupLayout {
+pub fn layout(gpu: &Gpu, types: &[wgpu::BindingType]) -> wgpu::BindGroupLayout {
     let entries: Vec<_> = (0..)
         .zip(types)
         .map(|(binding, &ty)| wgpu::BindGroupLayoutEntry {
@@ -106,7 +106,7 @@ fn layout(gpu: &Gpu, types: &[wgpu::BindingType]) -> wgpu::BindGroupLayout {
         })
 }
 
-fn group(
+pub fn group(
     gpu: &Gpu,
     layout: &wgpu::BindGroupLayout,
     resources: &[wgpu::BindingResource<'_>],

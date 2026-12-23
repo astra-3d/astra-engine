@@ -181,6 +181,7 @@ impl Under {
                 air,
                 read,
                 SCENE_WGSL,
+                wgsl!("layout.wgsl"),
                 wgsl!("common.wgsl"),
                 wgsl!("through.wgsl"),
                 wgsl!("under.wgsl"),

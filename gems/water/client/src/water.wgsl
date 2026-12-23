@@ -19,93 +19,17 @@ struct VertexOut {
 
 @vertex
 fn vertex(@builtin(vertex_index) index: u32, @location(0) square_index: u32) -> VertexOut {
-    let square = squares[square_index];
-    let point = vec2u(index % SIDE, index / SIDE);
-    var rest = square.corner + vec2f(point) * square.spacing;
-    let far = length(vec3f(rest.x, water.level, rest.y));
-    // Points that the next level does not have move onto those that it has.
-    let morph = saturate((far / square.range - 0.85) / 0.14);
-    rest -= vec2f(point & vec2u(1u)) * square.spacing * morph;
-
-    // A wave needs at least two points. It goes by the distance and not by the level, so that
-    // nothing jumps.
-    let away = length(vec3f(rest.x, water.level, rest.y));
-    let least = max(min(away / 64.0, away * sqrt(away) / water.root), 0.5) * 2.0;
-    let ahead = normalize(rest + vec2f(1e-6, 0.0));
-    let foot = footprint(away, max(abs(water.level) / away, 0.04));
-    let near = near_part(away);
-    let side = vec2f(-water.wind.y, water.wind.x);
-    var moved = vec2f(0.0);
-    var slope = vec2f(0.0);
-    var stretch = vec3f(0.0);
-    var shown = vec2f(0.0);
-    var height = 0.0;
-    var push = vec4f(0.0);
-    for (var i = 0u; i < water.count; i++) {
-        let wave = waves[i];
-        if wave.size <= least {
-            break;
-        }
-        let turn = dot(wave.times, rest) + wave.turn;
-        let angle = (turn - round(turn)) * TURN;
-        let part = smoothstep(least, least * 2.0, wave.size);
-        let up = wave.height * cos(angle) * part;
-        let aside = sin(angle) * part;
-        height += up;
-        moved -= wave.aside * aside;
-        // The light of short waves comes from their picture, except close to the camera.
-        var lit = near;
-        // A pixel sees the average around it, so waves fade out that are smaller.
-        let blur = vec2f(dot(wave.times, ahead) * foot.x, dot(wave.times, across_of(ahead)) * foot.y);
-        let kept = exp(-0.125 * TURN * TURN * dot(blur, blur));
-        let together = dot(wave.aside, wave.times) * TURN * part * kept;
-        let lasting = 1.0 / (1.0 + wave.late * wave.late);
-        push += vec4f(
-            together * cos(angle),
-            together * (cos(angle) - wave.late * sin(angle)) * lasting,
-            together * together * 0.5 * vec2f(1.0, lasting),
-        );
-        if i < water.long_count {
-            lit = kept;
-            let steep = vec2f(dot(wave.times, water.wind), dot(wave.times, side)) * (TURN * wave.height * part * lit);
-            shown += 0.5 * steep * steep;
-        }
-        if lit > 0.0 {
-            let number = wave.times * TURN;
-            slope -= number * (wave.height * aside * lit);
-            let push = wave.aside * (cos(angle) * part * lit);
-            stretch -= vec3f(push * number, push.x * number.y);
-        }
-    }
-    let round_away = max(length(rest) - FLAT, 0.0);
+    let point = points[square_index * SIDE * SIDE + index];
     var out: VertexOut;
-    out.place = vec3f(
-        rest.x + moved.x,
-        water.level + height - round_away * round_away / (2.0 * EARTH),
-        rest.y + moved.y,
-    );
+    out.place = point.place;
     out.position = view.view_projection * vec4f(out.place, 1.0);
-    out.rest = rest;
-    out.push = vec4f(push.xy * water.foam_scale, 1.0 - push.zw * water.foam_scale * water.foam_scale);
-    let along_x = vec3f(1.0 + stretch.x, slope.x, stretch.z);
-    let along_z = vec3f(stretch.z, slope.y, 1.0 + stretch.y);
-    let normal = cross(along_z, along_x);
-    out.slope = -normal.xz / max(normal.y, 0.05);
+    out.rest = at_rest(squares[square_index], index);
+    out.slope = unpack2x16float(point.slope);
     // The last level has one pixel: the average of all ripples.
-    out.shown = vec3f(shown + textureLoad(ripple_slopes, vec2i(0), 8).zw, height);
+    let shown = unpack2x16float(point.shown) + textureLoad(ripple_slopes, vec2i(0), 8).zw;
+    out.shown = vec3f(shown, unpack2x16float(point.height).x);
+    out.push = vec4f(unpack2x16float(point.push), unpack2x16float(point.push_hidden));
     return out;
-}
-
-// How long and wide a pixel is on the water, in metres. `facing` is the cosine to its normal.
-fn footprint(away: f32, facing: f32) -> vec2f {
-    let wide = away * water.pixel;
-    return vec2f(wide / max(facing, 0.02), wide);
-}
-
-// How much of the short waves' light comes from the points of the grid. There are enough of
-// them this close.
-fn near_part(away: f32) -> f32 {
-    return 1.0 - smoothstep(48.0, 96.0, away);
 }
 
 // How much of a picture that repeats every `size` metres is shown at this distance. Before one

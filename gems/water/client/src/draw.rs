@@ -13,7 +13,7 @@ use astra_engine_client::render::{
 use crate::caustics::Caustics;
 use crate::foam::{self, Foam};
 use crate::select::{QUADS, Reach, Square, select};
-use crate::slopes::{Ripples, ShortSlopes, is_short, part_of_turn};
+use crate::slopes::{self, Ripples, ShortSlopes, is_short, part_of_turn};
 use crate::under::{Near, Under, depth_picture};
 use crate::{SeaTime, WaterLook};
 
@@ -61,6 +61,8 @@ struct Uniform {
     pixels_x: f32,
     glow: [f32; 3],
     pixels_y: f32,
+    square_count: u32,
+    padding: [u32; 3],
 }
 
 #[repr(C)]
@@ -84,6 +86,8 @@ struct Drawing {
     view: wgpu::Buffer,
     uniform: wgpu::Buffer,
     waves: wgpu::Buffer,
+    move_points: wgpu::ComputePipeline,
+    points_group: wgpu::BindGroup,
     squares: wgpu::Buffer,
     /// The numbers from 0 on, one for each square.
     numbers: wgpu::Buffer,
@@ -110,7 +114,7 @@ pub fn start(
             .before(WATER_PASS)
             .always()
             .run(move |world, cx| {
-                let drawing = computing.lock().expect("no panic while held");
+                let mut drawing = computing.lock().expect("no panic while held");
                 drawing.compute(world, cx);
             }),
     );
@@ -160,7 +164,7 @@ pub fn start(
             .run(move |world, cx| {
                 let targets = [color, depth, behind_color, behind_depth];
                 let targets = targets.map(|id| cx.view(id).clone());
-                let mut drawing = drawing.lock().expect("no panic while held");
+                let drawing = drawing.lock().expect("no panic while held");
                 drawing.run(world, cx, &targets);
             }),
     );
@@ -216,6 +220,20 @@ impl Drawing {
         let waves = buffer("waves", size, Usage::STORAGE);
         let size = MOST_SQUARES * size_of::<Square>();
         let squares = buffer("water squares", size, Usage::STORAGE);
+        // As in `layout.wgsl`: three numbers and five pairs.
+        let size = MOST_SQUARES * (QUADS as usize + 1).pow(2) * 32;
+        let points = buffer("water points", size, Usage::STORAGE);
+        let parts = [&uniform, &waves, &squares, &points].map(|b| b.as_entire_binding());
+        let types = [
+            wgpu::BufferBindingType::Uniform,
+            wgpu::BufferBindingType::Storage { read_only: true },
+            wgpu::BufferBindingType::Storage { read_only: true },
+            wgpu::BufferBindingType::Storage { read_only: false },
+        ];
+        let points_layout = slopes::layout(gpu, &types.map(slopes::buffer_type));
+        let points_group = slopes::group(gpu, &points_layout, &parts);
+        let module = gpu.shader("points", &[wgsl!("layout.wgsl"), wgsl!("points.wgsl")]);
+        let move_points = slopes::compute(gpu, &module, Some(&points_layout), "move_points");
         let short = ShortSlopes::new(gpu);
         let ripples = Ripples::new(gpu);
         let threads = foam::picture(gpu);
@@ -231,7 +249,7 @@ impl Drawing {
         });
         let caustics = Caustics::new(gpu, &ripples.view, &sampler);
         let entries: Vec<_> = (0..)
-            .zip([&view, &uniform, &waves, &squares])
+            .zip([&view, &uniform, &points, &squares])
             .map(|(binding, buffer)| wgpu::BindGroupEntry {
                 binding,
                 resource: buffer.as_entire_binding(),
@@ -279,6 +297,8 @@ impl Drawing {
             view,
             uniform,
             waves,
+            move_points,
+            points_group,
             short,
             ripples,
             squares,
@@ -355,6 +375,8 @@ impl Drawing {
             pixels_x: size[0] as f32,
             glow: look.glow,
             pixels_y: size[1] as f32,
+            square_count: self.list.len() as u32,
+            padding: [0; 3],
             short_rough: short_rough.to_array(),
             corner: [position.local.x, position.local.z],
             long_count: long.count() as u32,
@@ -376,10 +398,11 @@ impl Drawing {
         write(&self.squares, bytemuck::cast_slice(&self.list));
     }
 
-    fn compute(&self, world: &World, cx: &mut PassContext<'_>) {
-        if View::of_frame(world, cx.size).is_none() {
+    fn compute(&mut self, world: &World, cx: &mut PassContext<'_>) {
+        let Some(view) = View::of_frame(world, cx.size) else {
             return;
-        }
+        };
+        self.prepare(world, cx.gpu, &view, cx.size);
         let wind = Vec2::from(world.resource::<Sea>().wind);
         let wind = wind.try_normalize().unwrap_or(Vec2::X);
         let moment = Moment::after(world.resource::<SeaTime>().0);
@@ -392,12 +415,16 @@ impl Drawing {
         self.short.run(cx.gpu, &mut pass, sea);
         let sea = (world.resource::<Sea>(), wind, moment);
         self.ripples.run(cx.gpu, &mut pass, sea);
+        pass.set_pipeline(&self.move_points);
+        pass.set_bind_group(0, &self.points_group, &[]);
+        let points = self.list.len() as u32 * (QUADS + 1).pow(2);
+        pass.dispatch_workgroups(points.div_ceil(64), 1, 1);
         drop(pass);
         self.caustics.run(cx.gpu, cx.encoder, wind);
     }
 
     fn run(
-        &mut self,
+        &self,
         world: &World,
         cx: &mut PassContext<'_>,
         [color, depth, behind_color, behind_depth]: &[wgpu::TextureView; 4],
@@ -405,7 +432,6 @@ impl Drawing {
         let Some(view) = View::of_frame(world, cx.size) else {
             return;
         };
-        self.prepare(world, cx.gpu, &view, cx.size);
         let moment = Moment::after(world.resource::<SeaTime>().0);
         let near = Near::of(&view, world.resource::<Waves>(), moment);
         // The textures are others after the window has changed its size.
@@ -556,6 +582,7 @@ fn pipeline(
             air,
             read,
             SCENE_WGSL,
+            wgsl!("layout.wgsl"),
             wgsl!("common.wgsl"),
             wgsl!("through.wgsl"),
             wgsl!("behind.wgsl"),
