@@ -26,20 +26,23 @@ fn from_below(in: VertexOut) -> @location(0) vec4f {
         slope += (water.wind * short.x + side * short.y) * left;
         turned += max(short.zw - short.xy * short.xy, vec2f(0.0)) * left * left;
     }
-    let ripples = slopes_at(ripple_slopes, on_water / 32.0, ahead * foot.x / 32.0, across * foot.y / 32.0);
+    // As from above: from the side, short ripples are roughness. They would be single bright dots
+    // far outside the window.
+    let wide = max(foot, vec2f(1.4 * BLURRED * (1.0 - smoothstep(0.0, 1.0, abs(to_eye.y)))));
+    let ripples = slopes_at(ripple_slopes, on_water / 32.0, ahead * wide.x / 32.0, across * wide.y / 32.0);
     slope += water.wind * ripples.x + side * ripples.y;
     turned += max(ripples.zw - ripples.xy * ripples.xy, vec2f(0.0));
     let fine_clear = repeats(4.0, away);
     var fine = vec4f(0.0, 0.0, textureLoad(fine_slopes, vec2i(0), 8).zw);
     if fine_clear > 0.0 {
-        fine = slopes_at(fine_slopes, on_water / 4.0, ahead * foot.x / 4.0, across * foot.y / 4.0);
+        fine = slopes_at(fine_slopes, on_water / 4.0, ahead * wide.x / 4.0, across * wide.y / 4.0);
     }
     slope += (water.wind * fine.x + side * fine.y) * fine_clear;
     turned += max(fine.zw - fine.xy * fine.xy * fine_clear * fine_clear, vec2f(0.0));
     turned = max(turned, vec2f(LEAST_ROUGH * 0.2));
     // Closer than this, the smallest waves of the picture are wider than a pixel. An edge that
     // is sharp looks more like water than one that is blurred by waves that nobody sees.
-    let rough = 0.5 * (turned.x + turned.y) * mix(0.12, 1.0, saturate(foot.x / 0.04));
+    let rough = 0.5 * (turned.x + turned.y) * mix(0.12, 1.0, saturate(wide.x / 0.04));
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, sun, in.place);
 
     // The window to the sky ends where light is bent so much that none gets out. Slopes that
@@ -133,10 +136,10 @@ fn from_below(in: VertexOut) -> @location(0) vec4f {
         let cloud = max(foot, vec2f(0.55));
         let puffs = max(foot, vec2f(0.16));
         let shift = slope * 0.35;
-        let broad = foam_at((on_water + shift) / 16.0, ahead * cloud.x / 16.0, across * cloud.y / 16.0);
+        let broad = foam_at((on_water + shift) / 8.0, ahead * cloud.x / 8.0, across * cloud.y / 8.0);
         let fine_one = foam_at((on_water + shift) / 9.14285714, ahead * puffs.x / 9.14285714, across * puffs.y / 9.14285714);
         let thin = min(chance.y * 0.9, 0.5);
-        let white = saturate(max(covered(chance.x, broad) * 0.85, covered(thin, broad) * 0.5));
+        let white = saturate(max(covered(chance.x, broad.xy) * 0.85, covered(thin, broad.xy) * 0.5));
         let bubbles = 0.3 * smoothstep(0.0, 0.7, max(chance.x, chance.y));
         // Thick foam lets less light through than thin foam.
         let thick = 0.72 - 0.3 * white + 0.5 * (0.5 - fine_one.x);
