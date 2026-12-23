@@ -10,7 +10,10 @@
 //!
 //! # Network
 //!
-//! Local playback only. No buffers, particles or simulation results leave the client.
+//! Replicated effects use the server clock and seed. Simulation stays local.
+
+#[cfg(feature = "network")]
+pub use ae_gem_vfx::network;
 
 mod asset;
 mod budget;
@@ -200,9 +203,22 @@ fn prepare(
             player.expired.push(handle);
             continue;
         };
-        let Some(target) = step_at(start.tick, &time, frame.fraction) else {
+        let sample = playback.server_sample(handle);
+        let clock = TickTime {
+            tick: sample.map_or(time.tick, |s| s.0),
+            delta: time.delta,
+        };
+        let Some(mut target) = step_at(start.tick, &clock, frame.fraction) else {
             continue;
         };
+        // A delayed sample can hold the network tick while the local
+        // fraction wraps to zero. Never rewind an already displayed step.
+        if sample.is_some()
+            && player.handles[handle.slot() as usize] == Some(handle)
+            && let Some(previous) = player.batch.appearance(handle.slot())
+        {
+            target = target.max(previous.step);
+        }
         if player.assets[index].1.is_some_and(|end| target > end) {
             player.expired.push(handle);
             continue;
@@ -218,7 +234,14 @@ fn prepare(
             target,
         };
         let settings = playback.controls(handle).unwrap_or_default();
-        let Some(changed) = player.place(request, start, settings, &parents, frame.fraction) else {
+        let Some(changed) = player.place(
+            request,
+            start,
+            settings,
+            &parents,
+            frame.fraction,
+            sample.map(|s| s.1),
+        ) else {
             player.expired.push(handle);
             continue;
         };

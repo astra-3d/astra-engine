@@ -10,7 +10,11 @@
 //!
 //! # Network
 //!
-//! Nothing replicates or persists yet. The client reads the seed from its asset.
+//! The optional network module replicates a fixed start, seed and parameters.
+//! No particles, previous frames or persistent state travel with it.
+
+#[cfg(feature = "network")]
+pub mod network;
 
 mod controls;
 use astra_engine::prelude::*;
@@ -71,6 +75,8 @@ impl Handle {
 pub struct Playback {
     slots: Vec<Option<(Handle, Start, u8)>>,
     settings: Vec<Controls>,
+    #[cfg(feature = "network")]
+    remote: network::Remote,
     attached: usize,
     free: Vec<u32>,
     active: Vec<u32>,
@@ -83,6 +89,8 @@ impl Default for Playback {
         Self {
             slots: vec![None; CAPACITY],
             attached: 0,
+            #[cfg(feature = "network")]
+            remote: network::Remote::default(),
             settings: vec![Controls::default(); CAPACITY],
             active: Vec::with_capacity(CAPACITY),
             index: vec![0; CAPACITY],
@@ -113,6 +121,10 @@ impl Playback {
             self.active.push(slot);
         }
         self.attached -= usize::from(self.settings[slot as usize].attachment.is_some());
+        #[cfg(feature = "network")]
+        {
+            self.remote.seeds[slot as usize] = None;
+        }
         self.settings[slot as usize] = Controls::default();
         self.slots[slot as usize] = Some((handle, start, priority));
         handle
@@ -173,6 +185,18 @@ impl Playback {
             self.free.push(handle.slot);
         }
         true
+    }
+
+    /// The server tick and random seed for a replicated start. Local effects
+    /// follow the game clock and use their document seed.
+    pub fn server_sample(&self, handle: Handle) -> Option<(u64, u32)> {
+        #[cfg(feature = "network")]
+        if self.slots[handle.slot as usize]?.0 == handle {
+            return Some((self.remote.tick, self.remote.seeds[handle.slot as usize]?));
+        }
+        #[cfg(not(feature = "network"))]
+        let _ = handle;
+        None
     }
 
     /// Whether any emitter needs a parent pose.

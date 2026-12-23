@@ -1,5 +1,119 @@
 # Live effects in Astra Engine
 
+## Phase 6. Shared starts
+
+Enable the `network` feature of `ae-gem-vfx` on the server and of
+`ae-gem-vfx-client` on the client. Both sides add WorldGem,
+ReplicationGem and VfxGem. Call the following before `app.protocol`.
+
+```rust
+use ae_gem_vfx::{EffectId, network};
+
+let dust = EffectId(17);
+let rules = [network::Rule {
+    id: dust,
+    ticks: 200,
+    priority: 42,
+    lightning: false,
+}];
+assert!(network::install(&mut app, &rules));
+```
+
+Load the matching file as dust on clients. Give players a Viewpoint on
+the server as for other replicated entities. When game rules authorize
+an action, start the effect in the server world.
+
+```rust
+let entity = network::start(world, Some(player.id), dust, at, seed, parameters);
+```
+
+Use the authenticated PlayerId. Only server events with no player cause
+may use None. A rejected start returns None. Despawn the returned entity
+to stop early. Do not move it or attach gameplay components. This path
+does not register any command from clients. The sender, priority, expiry,
+file paths, shaders, collision data and individual particles stay off
+the wire. Effects have no authority over damage or other game rules.
+
+### Limits and time
+
+- Each [start](../gems/vfx/shared/src/network/mod.rs) has the standard
+  replicated place plus a fixed set of fields. The payload is at most
+  58 bytes with postcard, before the place, identity and message framing.
+  It contains three u32 values, five floats, an option tag and at most
+  two sector indices and three more floats. The engine rounds the origin
+  to about 8 mm per axis. Server heights are in [-131072, 131072) m.
+- A rule lasts 1–3,600 game ticks. Use identical rules, files, terrain
+  revisions and tick rates. Bump the game protocol version when changing
+  them. The protocol checks registered types and tick period. It does
+  not hash file contents. There are at most 1,024 unique rules. Only a
+  lightning rule allows a target. Clients check numeric limits again
+  before admitting a request.
+- One player can have 16 records, with a burst of 16 starts and a refill
+  of eight per simulated second. Removal does not grant rate credit.
+  There is room for 1,024 sender buckets. A full table refuses new senders
+  until credit recovers. The region admits 1,023 starts plus a local primary
+  slot. At capacity only a higher priority can evict the lowest. Visibility
+  and the byte budget come from replication. Drawing has its own limits.
+- An entity appears reliably on entry to interest and disappears reliably
+  on exit. The client remembers its handle even if drawing evicts it. Reuse
+  of a slot changes its generation. A delayed stop cannot cancel its next
+  occupant. On re-entry the same start tick still applies.
+- Clients use the newest server tick received, advancing between packets at
+  the agreed rate. Time cannot go backwards in a session. A second without
+  a newer tick clears remote playback. A fresh sample allows reconstruction.
+  Delay still affects the estimate. This is a single server clock. Transfers
+  to regions that shift tick numbers need a common epoch.
+- This version sends fixed origins and immutable parameters. Moving world
+  sources require earlier poses and remain local. A late join replays up to
+  eight simulation steps per render. Constant inputs skip extinct births.
+  Animated inputs may need the full history. Hidden recovery avoids drawing
+  a younger effect, but a short effect can expire before recovery finishes.
+  No GPU wait or readback is needed in the game.
+
+### Reproduce
+
+```sh
+cargo test -p ae-gem-vfx --features network
+AE_REQUIRE_GPU=1 cargo test -p ae-gem-vfx-client --features network --test network
+cargo bench -p ae-gem-vfx --features network --bench network
+```
+
+### Network measurements on 23 December 2026
+
+Apple M4, 16 GB, release. Before the run two samples showed 92–94%
+CPU idle, load 3.33–3.44 and 3–4% GPU use. One simulated link,
+one server and one late client, default tick rate, all starts visible.
+Each round has 180 warm-up ticks and 600 timed ticks per case.
+Times include the whole local tick of that side. There is no socket,
+window, scene or GPU work. These times alone cannot establish the
+0.3 ms whole-frame goal. Times in microseconds are median / p99 / worst.
+
+| Starts | Server 1 | Client 1 | Server 2 | Client 2 | Server 3 | Client 3 |
+|---|---|---|---|---|---|---|
+| Off | 3.42 / 6.96 / 22.62 | 1.88 / 2.71 / 15.88 | 2.04 / 2.12 / 3.79 | 1.00 / 1.12 / 8.12 | 1.83 / 1.96 / 2.33 | 0.96 / 1.04 / 5.67 |
+| Empty | 4.50 / 4.75 / 4.96 | 2.25 / 2.46 / 10.96 | 2.08 / 3.83 / 54.88 | 1.08 / 1.58 / 7.62 | 1.92 / 2.04 / 11.08 | 1.04 / 1.12 / 1.17 |
+| 1 | 4.25 / 4.50 / 7.92 | 2.33 / 2.54 / 2.62 | 2.17 / 2.71 / 3.79 | 1.17 / 1.46 / 9.92 | 2.08 / 2.21 / 2.25 | 1.08 / 1.21 / 1.21 |
+| 100 | 6.46 / 7.33 / 11.58 | 3.83 / 4.38 / 4.42 | 4.00 / 5.21 / 10.88 | 2.42 / 3.08 / 3.96 | 4.00 / 4.12 / 5.12 | 2.46 / 2.54 / 3.08 |
+| 1,000 | 23.83 / 26.42 / 30.67 | 16.29 / 18.00 / 18.21 | 20.75 / 23.67 / 25.12 | 13.88 / 16.33 / 17.79 | 20.96 / 26.75 / 57.29 | 14.50 / 18.75 / 28.79 |
+
+Warm-up sent 1,620 bytes with the feature off or empty, 1,666 with
+one start, 5,832 with 100 and 45,485 with 1,000. The last case adds
+43,865 bytes. All cases sent 5,400 bytes in the next 600 ticks.
+These counters exclude transport headers. They do not cover a battle
+with repeated starts and stops or multiple recipients. The effect tables
+reserve space up front. The engine still creates replicated entities
+and transport buffers. Zero allocations across the entire stack remain
+unverified.
+
+The simulated loss test uses 25% loss and 3–7 ticks of delay.
+A separate Metal test uses two clients, a stationary camera and a 384 × 216
+picture with zero frame delta. The second joins after 76 ticks. Require
+no draw ranges during recovery and exact equality for at least six
+nonempty frames at the same server time. Using local time instead broke
+the comparison. Ignoring the slot seed also broke the core particle test.
+Both faults were removed. These are replay checks, separate from the
+moving-camera tests below.
+
 ## Phase 5. Live controls and ground contact
 
 The [client](../gems/vfx/client/src/lib.rs) uses [Astra VFX 399ff24](https://github.com/astra-3d/astra-vfx/tree/399ff2428cab692e0fffbde51f8267162cab700e).

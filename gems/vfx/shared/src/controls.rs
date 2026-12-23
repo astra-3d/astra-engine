@@ -71,6 +71,11 @@ impl Parameters {
         }
         Some(result)
     }
+    #[cfg(feature = "network")]
+    pub(super) fn multipliers(self) -> ([f32; 3], f32) {
+        (self.colour, self.strength)
+    }
+
     /// Linear RGB after applying strength.
     #[must_use]
     pub fn tint(self) -> [f32; 3] {
@@ -120,12 +125,14 @@ pub struct Controls {
 impl Playback {
     /// Change a live effect without restarting its clock. A target may be at
     /// most 4096 metres from the original start. Stale handles have no effect.
+    /// Replicated starts keep the original parameters and fixed origin.
     pub fn configure(&mut self, handle: Handle, settings: Controls) -> bool {
         let slot = handle.slot as usize;
         let Some((current, start, _)) = self.slots[slot] else {
             return false;
         };
         if current != handle
+            || self.server_sample(handle).is_some()
             || settings
                 .parameters
                 .target

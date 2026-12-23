@@ -42,6 +42,7 @@ impl Player {
         settings: Controls,
         parents: &Parents,
         fraction: f32,
+        seed: Option<u32>,
     ) -> Option<bool> {
         let slot = request.slot as usize;
         let index = request.asset as usize;
@@ -50,6 +51,9 @@ impl Player {
         let mut at = start.at;
         let mut turn = Quat::IDENTITY;
         let mut input = Inputs::default();
+        if let Some(seed) = seed {
+            input = input.seed(seed);
+        }
         let mut extent = self.bounds[index];
         if let Some(socket) = settings.attachment {
             let (&sector, &pose, smooth) = parents.get(socket.entity).ok()?;

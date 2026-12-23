@@ -11,8 +11,19 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+network = ["dep:ae-gem-net", "dep:ae-gem-replication", "dep:serde"]
+
 [dependencies]
+ae-gem-net = { workspace = true, optional = true }
+ae-gem-replication = { workspace = true, optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 astra-engine.workspace = true
 
 [dev-dependencies]
 stats_alloc = "0.1.10"
+
+[[bench]]
+name = "network"
+harness = false
+required-features = ["network"]
