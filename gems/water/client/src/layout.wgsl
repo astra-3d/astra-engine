@@ -58,13 +58,12 @@ struct Water {
     // 2 pi divided by the length of the waves of the open sea with the most energy.
     surf_number: f32,
     spray: f32,
-    // The lowest place of the water that flows, relative to the camera, and how much of it is
-    // shown. See `wash_seen.wgsl`.
+    // The lowest places of the two squares of water that flows, relative to the camera, and how
+    // much of each is shown: first the small one. See `wash_seen.wgsl`.
     wash_low: vec2f,
     wash: f32,
-    padding_1: f32,
-    padding_2: f32,
-    padding_3: f32,
+    wash_wide: f32,
+    wash_wide_low: vec2f,
 }
 
 // Longest first.

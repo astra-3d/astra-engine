@@ -26,6 +26,8 @@ use crate::{Bed, Moment, Sea};
 
 /// The seconds between two waves on average. After 400 of them, time begins again.
 const BEAT: f32 = 8.192;
+/// For how many seconds a wave lifts and lowers the water at a place, see [`Front::lift`].
+const KEPT: f32 = 16.6;
 /// How many waves are asked for at a place: the one that comes, and those before.
 const FRONTS: usize = 3;
 /// The distance between the points that are drawn close to a camera, in metres. A front is not
@@ -130,7 +132,8 @@ impl Front {
         let age = since / speed;
         let kept = smoothstep(-5.8, -4.4, age) * (1.0 - smoothstep(9.5, 13.5, age));
         let shape = self.shape(since) * kept;
-        let mean = (self.before + self.behind) * 0.78 / (speed * BEAT) * (1.0 - 0.8 * self.broken);
+        // Without this, waves would add water to the sea.
+        let mean = (self.before + self.behind) * 0.78 / (speed * KEPT) * (1.0 - 0.6 * self.broken);
         [
             self.height * (shape - mean * kept + self.curl * shape * shape * (shape - 0.75)),
             self.lean * shape * shape * (1.0 + self.curl * (shape - 0.65)),
@@ -521,6 +524,25 @@ mod tests {
                 .map(|moment| surf.lift(&coast, place, moment, 0.0));
             assert!((a.height - b.height).abs() < 0.03, "{i}: {a:?} {b:?}");
             assert!((a.aside - b.aside).abs() < 0.03, "{i}: {a:?} {b:?}");
+        }
+    }
+
+    /// Waves neither add water to the sea nor take any away, where they do not break.
+    #[test]
+    fn surf_keeps_the_level_of_the_sea() {
+        for wind in [6.0, 9.0, 16.0] {
+            let (waves, bed) = beach(wind);
+            let surf = waves.surf();
+            for x in [-180.0, -240.0, -320.0] {
+                let place = at(x, 40.0);
+                let coast = bed.coast(place, 0.0);
+                let heights = (0..8_000).map(|i| {
+                    let moment = Moment::after(Duration::from_millis(400 * i));
+                    surf.lift(&coast, place, moment, 0.0).height
+                });
+                let mean = heights.sum::<f32>() / 8_000.0;
+                assert!(mean.abs() < 0.05 * surf.height, "{wind} {x}: {mean}");
+            }
         }
     }
 

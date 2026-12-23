@@ -1,5 +1,5 @@
-// Water that really flows, on a square around the camera. Needs `layout.wgsl`, `shallow.wgsl`,
-// `surf.wgsl` and `bed.wgsl`.
+// Water that really flows, on two squares around the camera. Needs `layout.wgsl`, `shallow.wgsl`,
+// `surf.wgsl`, `bed.wgsl` and `wash_seen.wgsl`.
 //
 // The water is a depth and a velocity for each cell of a grid that stands still in the world. A
 // step is that of Stelling and Duinmeijer, "A staggered conservative scheme for every Froude
@@ -8,7 +8,9 @@
 // break, run up the beach until gravity stops them, drain through the channels in the sand and
 // slow down the next wave.
 //
-// The waves of `surf.wgsl` come in at the border and where it is deep. `wash.rs` runs this.
+// The waves of `surf.wgsl` come in where it is deep, and at the border of the wide square. The small
+// one, which has smaller cells, begins and ends with the water of the wide one. So it can move with
+// the camera, and nobody sees where it ends. `wash.rs` runs this.
 
 struct Wash {
     // The lowest cell, counted from the middle of the sector of the camera.
@@ -23,6 +25,8 @@ struct Wash {
     // What floats: its place along x and z in the sector of the camera, and how far it reaches.
     // The first one that reaches nowhere is the end.
     ships: array<vec4f, SHIPS>,
+    // Counts frames.
+    count: u32,
 }
 
 @group(0) @binding(0) var<uniform> water: Water;
@@ -47,6 +51,10 @@ struct Wash {
 @group(0) @binding(13) var<storage, read_write> splashes: Splashes;
 // Those of them that still have drops in the air, for `spray.wgsl`.
 @group(0) @binding(14) var<storage, read_write> spray: Impacts;
+// The wide square, for the small one: what is seen of it, its foam and its ways.
+@group(0) @binding(15) var outer_surface: texture_2d_array<f32>;
+@group(0) @binding(16) var outer_foam: texture_2d<f32>;
+@group(0) @binding(17) var outer_drift: texture_2d<f32>;
 
 struct Splash {
     // In the sector of the camera, and over the water at rest.
@@ -88,7 +96,9 @@ const SPLASHES_TO = 30.0;
 
 // As in `wash.rs`.
 const CELLS = 512;
-const CELL = 0.25;
+override CELL: f32 = 0.25;
+// Whether this is the small square.
+override HAS_OUTER = true;
 const GRAVITY = 9.81;
 // Water that is thinner does not flow, in metres.
 const DRY = 0.002;
@@ -97,10 +107,15 @@ const FRICTION = 0.011;
 // How fast sand above the sea swallows water, in metres per second.
 const SOAKS = 0.0022;
 // Deeper water is counted as this deep, or steps would have to be shorter.
-const DEEPEST = 4.0;
+override DEEPEST: f32 = 4.0;
 // Cells at the border that are always those of the formula. Steps leave them alone, as next to
 // them the square goes on at its other end.
 const EDGE = 3.0;
+// Groups take turns with the formula, which costs more than all else: each one has it in one of so
+// many frames.
+const TURNS = 4u;
+// In how many cells more the water becomes that of the border.
+const BORDER = 40.0;
 // Higher sand never gets wet, in metres over the water at rest.
 const HIGH = 2.2;
 // Whether this is the last step of a frame, which also lets waves in, and water into the sand.
@@ -147,9 +162,18 @@ fn uneven(place: vec2f, depth: f32) -> f32 {
     let p = place * (TURN / 1024.0);
     let bend = vec2f(sin(dot(p, vec2f(61.0, -43.0))), sin(dot(p, vec2f(37.0, 71.0)) + 1.7));
     let wide = sin(dot(p, vec2f(127.0, 89.0)) + 1.6 * bend.x) * sin(dot(p, vec2f(-97.0, 139.0)) + 1.3 * bend.y);
+    if CELL > 0.5 {
+        return near * 0.021 * wide;
+    }
     let small = sin(dot(p, vec2f(431.0, -283.0)) + 2.1 * bend.y) * sin(dot(p, vec2f(311.0, 467.0)) + 1.9 * bend.x + wide);
     let least = sin(dot(p, vec2f(1021.0, 607.0)) + 2.0 * small) * sin(dot(p, vec2f(-683.0, 1153.0)) + 2.0 * wide);
     return near * (0.021 * wide + 0.011 * small + 0.004 * least);
+}
+
+// How high the ground of a cell is over the water at rest.
+fn ground_of(beach: Beach, place: vec2f) -> f32 {
+    let depth = min(beach.coast.depth, DEEPEST);
+    return -depth + uneven(place, depth);
 }
 
 // The water of the formula at a place: how deep it is and how it flows.
@@ -172,19 +196,36 @@ fn formula(beach: Beach, rest: vec2f, ground: f32) -> vec3f {
     return vec3f(deep, flow * step(DRY, deep));
 }
 
-// Gives cells that have just come into the square the water of the formula.
+// The water of the wide square at a place with ground of this height.
+fn outer_water(place: vec2f, ground: f32) -> vec3f {
+    let seen = wash_smooth(outer_surface, smooth_sampler, place, WASH_WIDE, 0);
+    // Its edge is where the film ends. Deeper water is level, whatever the ground is like.
+    let deep = max(mix(seen.y, seen.x - ground, smoothstep(0.1, 0.4, seen.y)), 0.0);
+    return vec3f(deep, seen.zw * step(DRY, deep));
+}
+
+// Gives water to cells that have just come into the square.
 @compute @workgroup_size(8, 8)
 fn fill(@builtin(global_invocation_id) id: vec3u) {
     let cell = wash.corner + vec2i(id.xy);
     let place = place_of(cell);
     let beach = beach_at(place - water.corner);
-    let depth = min(beach.coast.depth, DEEPEST);
-    let ground = -depth + uneven(place, depth);
-    let found = formula(beach, place - water.corner, ground);
+    let ground = ground_of(beach, place);
+    var found: vec3f;
+    var bubbles: vec4f;
+    var ways = vec4f(0.0);
+    if HAS_OUTER {
+        found = outer_water(place, ground);
+        bubbles = textureSampleLevel(outer_foam, smooth_sampler, place / WASH_WIDE, 0.0);
+        ways = textureSampleLevel(outer_drift, smooth_sampler, place / WASH_WIDE, 0.0);
+    } else {
+        found = formula(beach, place - water.corner, ground);
+        bubbles = vec4f(0.0, 0.0, 0.0, smoothstep(DRY, 0.02, found.x));
+    }
     let texel = cell & vec2i(CELLS - 1);
     textureStore(next_state, texel, vec4f(found, ground + bottom.raise));
-    textureStore(next_foam, texel, vec4f(0.0, 0.0, 0.0, smoothstep(DRY, 0.02, found.x)));
-    textureStore(next_drift, texel, vec4f(0.0));
+    textureStore(next_foam, texel, bubbles);
+    textureStore(next_drift, texel, ways);
 }
 
 // How much water goes through a side, for each metre of it.
@@ -323,15 +364,29 @@ fn flow(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) id: v
     }
     if IS_LAST {
         let ground = here.w - bottom.raise;
-        // Waves break in water that is hardly deeper than they are high.
-        let deep = 1.5 + 1.2 * water.surf;
-        let border = 1.0 - smoothstep(EDGE, EDGE + 28.0, edge);
-        let led = max(max(border * border * 9.0, 5.0 * smoothstep(deep, deep + 1.2, -ground)),
-            led_by_ships(place_of(cell)));
-        if led > 0.01 && ground < HIGH {
-            let rest = place_of(cell) - water.corner;
-            let found = formula(beach_at(rest), rest, ground);
+        // Waves break in water that is hardly deeper than they are high. Before that they are those
+        // of the formula, which the small square gets from the wide one.
+        let deep = min(1.5 + 1.2 * water.surf, DEEPEST - 1.2);
+        let border = 1.0 - smoothstep(EDGE, EDGE + BORDER, edge);
+        let led = max(5.0 * smoothstep(deep, deep + 1.2, -ground), 9.0 * border * border);
+        var by_formula = led_by_ships(place_of(cell));
+        if !HAS_OUTER && (group.x + 2u * group.y + wash.count) % TURNS == 0u {
+            by_formula = max(by_formula, f32(TURNS) * led);
+        }
+        if HAS_OUTER && led > 0.01 && ground < HIGH {
+            let found = outer_water(place_of(cell), ground);
             let part = select(1.0 - exp(-led * wash.frame), 1.0, edge < EDGE);
+            here = vec4f(mix(here.xyz, found, part), here.w);
+        }
+        if by_formula > 0.01 && ground < HIGH {
+            let rest = place_of(cell) - water.corner;
+            let beach = beach_at(rest);
+            if !HAS_OUTER && border > 0.0 {
+                // The exact ground may have become known only after the cell was filled.
+                here.w = ground_of(beach, place_of(cell)) + bottom.raise;
+            }
+            let found = formula(beach, rest, here.w - bottom.raise);
+            let part = select(1.0 - exp(-by_formula * wash.frame), 1.0, !HAS_OUTER && edge < EDGE);
             here = vec4f(mix(here.xyz, found, part), here.w);
         }
         if ground > 0.0 {
@@ -438,6 +493,14 @@ fn show(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) id: v
     let c = vec2i(group.xy * u32(GROUP)) + near;
     let cell = wash.first + ((c - wash.first) & vec2i(CELLS - 1));
     let here = at(near);
+    if here.w - bottom.raise > HIGH + 0.3 && here.x <= DRY {
+        // Most of the land.
+        textureStore(next_foam, c, vec4f(0.0));
+        textureStore(next_drift, c, vec4f(0.0));
+        textureStore(surface, c, vec4f(here.w - bottom.raise, -0.25, 0.0, 0.0));
+        textureStore(bends, c, vec4f(0.0));
+        return;
+    }
     let west = at(near - vec2i(1, 0));
     let south = at(near - vec2i(0, 1));
     let is_wet = here.x > DRY;
@@ -479,7 +542,8 @@ fn show(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) id: v
     // Water that runs into other water turns into foam: at the front of a wave, and where it meets
     // what runs back.
     let together = (west.y - here.y + south.z - here.z) / CELL;
-    var breaks = smoothstep(1.0, 3.2, together) * smoothstep(0.012, 0.06, here.x);
+    // A front is a few cells wide, so in larger ones the same front closes in more slowly.
+    var breaks = smoothstep(1.0, 3.2, together * sqrt(CELL / 0.25)) * smoothstep(0.012, 0.06, here.x);
     // The edge that runs up the sand pushes a line of bubbles along.
     breaks = max(breaks, 0.8 * smoothstep(0.12, 0.6, onto_dry));
     let turns = 1.0 - exp(-wash.frame * 14.0 * breaks);
@@ -497,8 +561,21 @@ fn show(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) id: v
     }
     // Sand gets wet at once and dries slowly.
     found.w = max(old.w * exp(-wash.frame / 14.0), smoothstep(DRY, 0.012, here.x));
+    if HAS_OUTER {
+        // At the border foam is that of the wide square as well.
+        let from_edge = min(cell - wash.first, wash.first + CELLS - 1 - cell);
+        let border = 1.0 - smoothstep(EDGE, EDGE + BORDER, f32(min(from_edge.x, from_edge.y)));
+        if border > 0.0 {
+            let outside = place_of(cell) / WASH_WIDE;
+            let part = 1.0 - exp(-9.0 * border * border * wash.frame);
+            found = mix(found, textureSampleLevel(outer_foam, smooth_sampler, outside, 0.0), part);
+            moved = mix(moved, textureSampleLevel(outer_drift, smooth_sampler, outside, 0.0), part);
+        }
+    }
     textureStore(next_foam, c, found);
-    splash(near, c, cell, here, flow, together);
+    if HAS_OUTER {
+        splash(near, c, cell, here, flow, together);
+    }
     textureStore(next_drift, c, moved);
 
     // The surface goes on a little into the dry sand, so that its edge is not that of cells.

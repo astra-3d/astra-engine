@@ -76,20 +76,20 @@ fn add_wave(before: Seen, here: Pixel, front: Front, part: f32) -> Seen {
     let x = since / select(vec3f(front.behind), vec3f(front.before), is_before);
     let y = 1.0 / (1.0 + x * x);
     let shape = y * mix(y, select(sqrt(y), y, is_before), front.broken);
-    let mean = (front.before + front.behind) * 0.78 / (here.speed * BEAT) * (1.0 - 0.8 * front.broken);
+    let mean = mean_of(front, here.speed);
     let lip = front.curl * part * part * shape * shape;
     out.height += front.height * (part * (shape - mean) + lip * (part * shape - 0.75));
     out.aside += front.lean * part * part * shape * shape * (1.0 + front.curl * (part * shape - 0.65));
     // White water falls down the front from the crest, and more of it the longer it goes on.
     // Even a fully broken wave must stop making foam when its crest has gone.
-    let edge = mix(0.85, 0.14, front.broken);
+    let edge = mix(0.85, 0.14, front.white);
     let old = max(front.age, 0.0);
     let young = 1.0 / (1.0 + old * old * 1.45);
     let breaks = smoothstep(edge, edge + 0.51, shape.x * young);
     // Concentrate new foam on the collapsing face, leaving the back
     // translucent enough for the older threads to show.
     let compression = 0.83 - 0.57 * smoothstep(0.0, 0.95, old);
-    out.fresh = max(out.fresh, part * breaks * front.broken * compression);
+    out.fresh = max(out.fresh, part * breaks * front.white * compression);
     return out;
 }
 

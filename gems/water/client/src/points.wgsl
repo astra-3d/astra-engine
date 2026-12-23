@@ -9,8 +9,8 @@
 @group(0) @binding(4) var<storage, read> bottom: Bottom;
 @group(0) @binding(5) var bed: texture_2d_array<u32>;
 @group(0) @binding(6) var<storage, read_write> spray: Impacts;
-@group(0) @binding(7) var wash_surface: texture_2d<f32>;
-@group(0) @binding(8) var wash_bends: texture_2d<f32>;
+@group(0) @binding(7) var wash_surface: texture_2d_array<f32>;
+@group(0) @binding(8) var wash_bends: texture_2d_array<f32>;
 @group(0) @binding(9) var wash_sampler: sampler;
 
 struct Impact {
@@ -137,7 +137,7 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
             fitted = beach.fitted;
         }
         // Nothing of the formula is seen where all is water that flows, and it costs the most.
-        if is_coast && !(water.wash >= 1.0 && is_all_wash(rest)) {
+        if is_coast && !is_all_wash(rest) {
             let apart = 0.5 * least;
             let last = last_wave(coast);
             let shoal = shoal_at(coast);
@@ -150,7 +150,7 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
             }
             let lifted = lift(coast, &fronts, height, 0.0);
             // Water that flows knows better where it splashes. See `wash.wgsl`.
-            if water.wash <= 0.0 {
+            if water.wash_wide <= 0.0 {
                 impact(index, squares[square_index].spacing, rest, away, coast, last, &fronts);
             }
             remains = remains_of(coast, &fronts);
@@ -177,14 +177,15 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
     }
     if flowing > 0.0 && ground.is_near {
         let place = rest + water.corner;
+        let fine = wash_fine(rest);
         // The front of a wave is narrower than the points are apart, and would look like a saw.
         // So a point gets the average of the water around it. Pixels still see the front.
         let wide = mix(0.4, 0.55, smoothstep(25.0, 45.0, away)) * least * smoothstep(2.0, 10.0, away);
-        let seen = 0.25 * (wash_smooth(wash_surface, wash_sampler, place + wide * vec2f(1.0, 0.4))
-            + wash_smooth(wash_surface, wash_sampler, place + wide * vec2f(-0.4, 1.0))
-            + wash_smooth(wash_surface, wash_sampler, place + wide * vec2f(-1.0, -0.4))
-            + wash_smooth(wash_surface, wash_sampler, place + wide * vec2f(0.4, -1.0)));
-        let bends = wash_smooth(wash_bends, wash_sampler, place);
+        let seen = 0.25 * (wash_at(wash_surface, wash_sampler, place + wide * vec2f(1.0, 0.4), fine)
+            + wash_at(wash_surface, wash_sampler, place + wide * vec2f(-0.4, 1.0), fine)
+            + wash_at(wash_surface, wash_sampler, place + wide * vec2f(-1.0, -0.4), fine)
+            + wash_at(wash_surface, wash_sampler, place + wide * vec2f(0.4, -1.0), fine));
+        let bends = wash_at(wash_bends, wash_sampler, place, fine);
         // Where the sand is wet it is drawn as water without any depth. Farther up, points dive.
         let dry = 0.6 * (1.0 - smoothstep(0.004, 0.02, bends.w)) * smoothstep(-0.3, -0.1, -coast.depth);
         let there = seen.x + sea * smoothstep(0.0, 1.5, coast.depth) - dry;

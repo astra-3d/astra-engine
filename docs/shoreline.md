@@ -114,14 +114,15 @@ Use a finite-volume scheme with a stable wet/dry boundary. [Audusse et al.](http
 
 ## The simulation around the camera
 
-[`wash.wgsl`](../gems/water/client/src/wash.wgsl) keeps a depth and two velocities for each of 512 × 512 cells of 25 cm. A step is the staggered scheme of Stelling and Duinmeijer, [“A staggered conservative scheme for every Froude number in rapidly varied shallow water flows”](https://doi.org/10.1002/fld.537) (2003), at most 1/58 s long. The analytic waves come in at the border, over 28 m, and in water deeper than 1.5 m plus 1.2 times the height of the surf. Foam and bubbles go with the water. Sand swallows a little of it.
+[`wash.wgsl`](../gems/water/client/src/wash.wgsl) keeps a depth and two velocities for each of 512 × 512 cells of 25 cm, and for as many cells of 1 m in a wider square around them. A step is the staggered scheme of Stelling and Duinmeijer, [“A staggered conservative scheme for every Froude number in rapidly varied shallow water flows”](https://doi.org/10.1002/fld.537) (2003), at most 1/58 s long for the small cells. The analytic waves come into the wide square at its border, over 40 m, and in water deeper than 1.5 m plus 1.2 times the height of the surf. The small square gets its water, foam and wet sand from the wide one, so it can move with the camera and nobody sees where it ends. Foam and bubbles go with the water. Sand swallows a little of it.
 
 | Test on the GPU | Result |
 | --- | --- |
 | `still_water_stays_still` | Level within 2 cm in the middle of an uneven beach after 20 s without waves |
-| `waves_run_up_and_drain` | At 16 m/s of wind waves run up to 1.67 m, at 4.0 m/s, and back at 2.3 m/s. 25 s after the last wave less than 2 cm are left on the sand |
-| `boats_fit_into_the_water` | Around boats 1 cm (median) and 4 cm (95 %) from the formula. Elsewhere in the surf 15 cm and 70 cm |
-| `flowing_surf_does_not_flicker` | The worst tile changes by 11.96 of 255 too much, and 12 is the limit |
+| `waves_run_up_and_drain` | At 16 m/s of wind waves run up to 1.63 m, at 3.8 m/s, and back at 2.0 m/s. 35 s after the last wave less than 2 cm are left on the sand |
+| `boats_fit_into_the_water` | Around boats under 1 cm (median) and 5 cm (95 %) from the formula. Elsewhere in the surf 21 cm and 99 cm |
+| `flowing_surf_does_not_flicker` | Over three moments, the worst tile changes by 24 % more than the limit of 12 of 255. With the small square alone it was 62 % |
+| `surf_keeps_the_level_of_the_sea` | Offshore the waves of the formula leave the mean level where it is, within 5 % of their height. Before 2026-12-24 they lowered it by 30 to 60 cm, and the simulation carried that to the beach |
 
 Costs are in [the architecture document](architecture.md), measured with the [`film`](../gems/water/client/examples/film.rs) example, which also draws moments that follow each other on one sheet.
 

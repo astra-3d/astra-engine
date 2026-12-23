@@ -16,7 +16,7 @@
 @group(1) @binding(13) var fine_slopes: texture_2d<f32>;
 @group(1) @binding(14) var<storage, read> waves: array<Wave>;
 // See `wash.wgsl`.
-@group(1) @binding(15) var wash_surface: texture_2d<f32>;
-@group(1) @binding(16) var wash_bends: texture_2d<f32>;
-@group(1) @binding(17) var wash_foam: texture_2d<f32>;
-@group(1) @binding(18) var wash_drift: texture_2d<f32>;
+@group(1) @binding(15) var wash_surface: texture_2d_array<f32>;
+@group(1) @binding(16) var wash_bends: texture_2d_array<f32>;
+@group(1) @binding(17) var wash_foam: texture_2d_array<f32>;
+@group(1) @binding(18) var wash_drift: texture_2d_array<f32>;

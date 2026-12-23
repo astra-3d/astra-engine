@@ -13,8 +13,9 @@ const COUNT: usize = (SIDE * SIDE) as usize;
 /// Tiles along a side of a sector for [`Bottom::is_shallow`], and how wide one is in metres.
 const TILES: usize = 16;
 const TILE: f32 = SECTOR_SIZE / TILES as f32;
-/// What flows around the camera is at most this far away, in metres. See `wash.rs`.
-const CLOSE: f32 = 80.0;
+/// What flows around the camera is at most this far away, in metres. See `wash.rs`. Farther than this
+/// new tiles of ground come in when the camera moves, and there the water follows the formula.
+const CLOSE: f32 = 220.0;
 
 /// The highest and the lowest ground somewhere, as in a [`BedPoint`].
 type Extent = [u16; 2];

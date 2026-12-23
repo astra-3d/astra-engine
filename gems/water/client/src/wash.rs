@@ -5,8 +5,13 @@
 //! source of a simulation of shallow water, which decides what they do on the beach. It is for
 //! the eye alone: questions such as [`Waters::at`](ae_gem_water::Waters::at) get the formula.
 //!
-//! The grid stands still in the world and wraps around, so a camera that moves only fills the
-//! cells that come into it.
+//! There are two squares of cells: a small one with small cells, and around it a wide one with
+//! larger cells, which gives the small one its water. So wherever the camera goes, the water there
+//! has flowed for a while already, and only gets finer. The formula takes over where cells are too
+//! far away for the difference to be seen.
+//!
+//! The grids stand still in the world and wrap around, so a camera that moves only fills the
+//! cells that come into them.
 
 use std::num::NonZeroU64;
 use std::time::Duration;
@@ -22,23 +27,30 @@ use crate::wake::Wake;
 
 /// Cells along a side. As in `wash.wgsl`.
 const CELLS: i32 = 512;
-/// How wide a cell is, in metres. As in `wash.wgsl`.
-const CELL: f32 = 0.25;
-/// How wide all of it is. As in `wash_seen.wgsl`.
-const SIZE: f32 = CELLS as f32 * CELL;
+/// How wide a cell of each square is, in metres.
+const CELL: [f32; 2] = [0.25, 1.0];
+/// How wide the squares are. As in `wash_seen.wgsl`.
+const SIZE: [f32; 2] = [CELLS as f32 * CELL[SMALL], CELLS as f32 * CELL[WIDE]];
+/// Deeper water is counted as this deep, in metres: waves are faster in deep water, and must not
+/// cross a cell in one step.
+const DEEPEST: [f64; 2] = [4.0, 10.0];
+/// The squares in lists, and the layers of pictures.
+const SMALL: usize = 0;
+const WIDE: usize = 1;
 /// Cells in a group that is filled, and by how many the square moves at least.
 const GROUP: i32 = 8;
 /// Cells in a group for all else.
 const WIDE_GROUP: i32 = 16;
-/// The longest step, in seconds. With more, the fastest waves would cross a cell in one step.
-const LONGEST: f32 = 1.0 / 58.0;
+/// Nothing on the water is faster, in metres per second. Steps are so short that this does not
+/// cross a cell in one of them.
+const FASTEST: f32 = 14.5;
 /// After a longer pause, or a jump in time, the water begins again with the formula.
 const PAUSE: Duration = Duration::from_millis(250);
 /// How long a pattern of foam goes with the water before another one takes its place. Time has
 /// 1024 of them. As in `wash_look.wgsl`.
 const TURN: f64 = 3.2;
-/// From higher than this over the water the cells are too small to be seen, in metres.
-const HIGHEST: [f32; 2] = [45.0, 65.0];
+/// From higher than this over the water the cells of each square are too small to be seen, in metres.
+const HIGHEST: [[f32; 2]; 2] = [[45.0, 65.0], [200.0, 300.0]];
 /// After it began again with the formula, it flows for so many seconds before it is shown, and is
 /// all that is shown after so many. Until then waves have become their own and there is foam.
 const BEGINS: [f32; 2] = [1.0, 2.5];
@@ -59,6 +71,8 @@ struct Uniform {
     frame: f32,
     again: [u32; 2],
     ships: Ships,
+    count: u32,
+    padding: [u32; 3],
 }
 
 /// What floats around the camera, as `ships` in `wash.wgsl`.
@@ -76,7 +90,7 @@ pub fn ships_around(world: &World, eye: Position) -> Ships {
         let way = Position::new(sector, transform.translation) - eye;
         let away = Vec2::new(way.x, way.z).length();
         // `<=` leaves out what is not a number.
-        if away <= SIZE && long > 0.0 && long.is_finite() {
+        if away <= SIZE[WIDE] / 2.0 && long > 0.0 && long.is_finite() {
             let at = [eye.local.x + way.x, eye.local.z + way.z];
             found.push((away, entity, [at[0], at[1], long / 2.0, 0.0]));
         }
@@ -109,32 +123,55 @@ pub fn ships_around(world: &World, eye: Position) -> Ships {
 /// What the uniform of the water says about it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Seen {
-    /// The lowest place, relative to the camera.
-    pub low: [f32; 2],
-    /// How much of it is shown, from 0 to 1.
-    pub part: f32,
+    /// The lowest place of each square, relative to the camera.
+    pub low: [[f32; 2]; 2],
+    /// How much of each is shown, from 0 to 1.
+    pub part: [f32; 2],
+}
+
+/// Where the camera is, for [`WashWater::prepare`].
+#[derive(Clone, Copy, Debug)]
+pub struct Around {
+    pub eye: Position,
+    /// How far it is over the water, in metres.
+    pub above: f32,
+    /// Whether there is any shore in each of the squares of [`WashWater::around`].
+    pub has_shore: [bool; 2],
+    /// See [`ships_around`].
+    pub ships: Ships,
 }
 
 /// The cells to fill: the first one, and how many along x and z.
 type Strip = ([i32; 2], [i32; 2]);
 
 pub struct WashWater {
+    /// Each picture has a layer for each square, first the small one.
     pub surface: wgpu::TextureView,
     pub bends: wgpu::TextureView,
     /// Two each, that take turns. [`now`](Self::now) says which one is new.
     pub foam: [wgpu::TextureView; 2],
     pub drift: [wgpu::TextureView; 2],
     pub now: usize,
-    /// The depth of the water, its speeds and the height of the ground. They take turns too.
+    squares: [Square; 2],
+    gather: wgpu::ComputePipeline,
+    gather_group: wgpu::BindGroup,
+    time: Duration,
+    /// For how many seconds it has flowed.
+    age: f32,
+    count: u32,
+}
+
+struct Square {
+    /// How wide its cells are, in metres.
+    cell: f32,
+    /// The depth of the water, its speeds and the height of the ground. They take turns.
     #[cfg(test)]
-    states: [wgpu::TextureView; 2],
+    states: [wgpu::Texture; 2],
     uniform: wgpu::Buffer,
     fill: wgpu::ComputePipeline,
     /// Steps, and the last one of a frame.
     flow: [wgpu::ComputePipeline; 2],
     show: wgpu::ComputePipeline,
-    gather: wgpu::ComputePipeline,
-    gather_group: wgpu::BindGroup,
     /// Whichever of the two states, foams and drifts are new: `[state][now]`.
     fill_groups: [[wgpu::BindGroup; 2]; 2],
     /// From the first state to the second, and back.
@@ -143,11 +180,8 @@ pub struct WashWater {
     show_groups: [[wgpu::BindGroup; 2]; 2],
     /// Which state is new.
     state: usize,
-    /// Where the square is: the sector that cells are counted from, and the first of them.
+    /// Where it is: the sector that cells are counted from, and the first of them.
     place: Option<(Sector, [i32; 2])>,
-    time: Duration,
-    /// For how many seconds it has flowed.
-    age: f32,
     plan: Plan,
 }
 
@@ -156,6 +190,12 @@ pub struct WashWater {
 struct Plan {
     strips: Vec<Strip>,
     steps: u32,
+}
+
+impl Plan {
+    fn is_work(&self) -> bool {
+        self.steps > 0 || !self.strips.is_empty()
+    }
 }
 
 /// The parts of a square that another one does not have, both `CELLS` wide.
@@ -176,15 +216,16 @@ fn strips([x, z]: [i32; 2], [old_x, old_z]: [i32; 2]) -> Vec<Strip> {
     out
 }
 
-/// The first cell of the square around a camera, counted from the middle of its sector.
-fn first_of(eye: Position) -> [i32; 2] {
-    let side = GROUP as f32 * CELL;
-    [eye.local.x, eye.local.z].map(|v| ((v - SIZE / 2.0) / side).round() as i32 * GROUP)
+/// The first cell of a square around a camera, counted from the middle of its sector.
+fn first_of(eye: Position, cell: f32) -> [i32; 2] {
+    let side = GROUP as f32 * cell;
+    let half = CELLS as f32 * cell / 2.0;
+    [eye.local.x, eye.local.z].map(|v| ((v - half) / side).round() as i32 * GROUP)
 }
 
 /// How many steps a frame needs.
-fn steps_of(seconds: f32) -> u32 {
-    (seconds / LONGEST).ceil() as u32
+fn steps_of(seconds: f32, cell: f32) -> u32 {
+    (seconds * FASTEST / cell).ceil() as u32
 }
 
 /// Which of the two patterns begins again between two moments. They take turns.
@@ -199,24 +240,34 @@ impl Seen {
     /// Whether nothing but the simulation is shown in a square, with its lowest corner relative to
     /// the camera. As `is_all_wash` in `wash_seen.wgsl`, with a little room.
     pub fn is_all(&self, corner: [f32; 2], size: f32) -> bool {
-        const ROOM: f32 = 14.5;
-        self.part >= 1.0
-            && corner
-                .iter()
-                .zip(self.low)
-                .all(|(corner, low)| *corner >= low + ROOM && corner + size <= low + SIZE - ROOM)
+        self.has(WIDE, 100.5, corner, size)
+    }
+
+    /// Whether only the small one of its squares is shown there. As `wash_fine`, with a little room.
+    pub fn is_fine(&self, corner: [f32; 2], size: f32) -> bool {
+        self.has(SMALL, 16.5, corner, size)
+    }
+
+    /// Whether all of a square is at least `room` metres inside of one of the simulation.
+    fn has(&self, square: usize, room: f32, corner: [f32; 2], size: f32) -> bool {
+        let lows = self.low[square].iter().zip(corner);
+        let mut sides = lows.map(|(low, corner)| [low + room, corner]);
+        self.part[square] >= 1.0
+            && sides.all(|[from, corner]| {
+                corner >= from && corner + size <= from + SIZE[square] - 2.0 * room
+            })
     }
 }
 
 impl WashWater {
     pub fn new(gpu: &Gpu, water: &wgpu::Buffer, bottom: &Bottom, spray: &wgpu::Buffer) -> Self {
-        let picture = |label, format| {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        let picture = |label, format, layers| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width: CELLS as u32,
                     height: CELLS as u32,
-                    depth_or_array_layers: 1,
+                    depth_or_array_layers: layers,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
@@ -227,22 +278,31 @@ impl WashWater {
                     | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
-            });
-            texture.create_view(&Default::default())
+            })
         };
         const EXACT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
         const HALF: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-        let state = [0, 1].map(|_| picture("flowing water", EXACT));
-        let foam = [0, 1].map(|_| picture("foam on flowing water", HALF));
-        let drift = [0, 1].map(|_| picture("way of flowing water", HALF));
-        let surface = picture("surface of flowing water", HALF);
-        let bends = picture("slopes of flowing water", HALF);
-        let uniform = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("flowing water"),
-            size: APART * 3,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let foam = [0, 1].map(|_| picture("foam on flowing water", HALF, 2));
+        let drift = [0, 1].map(|_| picture("way of flowing water", HALF, 2));
+        let surface = picture("surface of flowing water", HALF, 2);
+        let bends = picture("slopes of flowing water", HALF, 2);
+        let whole = |texture: &wgpu::Texture| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            })
+        };
+        let layer = |texture: &wgpu::Texture, dimension, square: usize| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(dimension),
+                base_array_layer: square as u32,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        };
+        let flat = |texture: &wgpu::Texture, square| {
+            layer(texture, wgpu::TextureViewDimension::D2, square)
+        };
         // As `Splashes` in `wash.wgsl`.
         let splashes = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("splashes"),
@@ -259,15 +319,16 @@ impl WashWater {
             ..Default::default()
         });
 
-        let sampled = |filterable| wgpu::BindingType::Texture {
+        let sampled = |filterable, view_dimension| wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable },
-            view_dimension: wgpu::TextureViewDimension::D2,
+            view_dimension,
             multisampled: false,
         };
+        use wgpu::TextureViewDimension::{D2, D2Array};
         let written = |format| wgpu::BindingType::StorageTexture {
             access: wgpu::StorageTextureAccess::WriteOnly,
             format,
-            view_dimension: wgpu::TextureViewDimension::D2,
+            view_dimension: D2,
         };
         // The numbers of the bindings are those of `wash.wgsl`.
         let layout = |types: &[(u32, wgpu::BindingType)]| {
@@ -310,13 +371,23 @@ impl WashWater {
                     entries: &entries,
                 })
         };
-        let group = |layout: &wgpu::BindGroupLayout, more: &[(u32, wgpu::BindingResource<'_>)]| {
+        let uniforms = [SMALL, WIDE].map(|_| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("flowing water"),
+                size: APART * 3,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        });
+        let group = |layout: &wgpu::BindGroupLayout,
+                     square: usize,
+                     more: &[(u32, wgpu::BindingResource<'_>)]| {
             let mut entries = vec![
                 (0, water.as_entire_binding()),
                 (
                     1,
                     wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &uniform,
+                        buffer: &uniforms[square],
                         offset: 0,
                         size: NonZeroU64::new(size_of::<Uniform>() as u64),
                     }),
@@ -337,60 +408,44 @@ impl WashWater {
         };
         use wgpu::BindingResource::{Sampler, TextureView as View};
         let changed = slopes::buffer_type(wgpu::BufferBindingType::Storage { read_only: false });
-        let step_layout = layout(&[(4, sampled(false)), (5, written(EXACT))]);
-        let fill_layout = layout(&[(5, written(EXACT)), (7, written(HALF)), (9, written(HALF))]);
-        let show_layout = layout(&[
-            (4, sampled(false)),
-            (6, sampled(true)),
+        let smooth = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        let step_layout = layout(&[
+            (4, sampled(false, D2)),
+            (5, written(EXACT)),
+            (12, smooth),
+            (15, sampled(true, D2Array)),
+        ]);
+        let fill_layout = layout(&[
+            (5, written(EXACT)),
             (7, written(HALF)),
-            (8, sampled(true)),
+            (9, written(HALF)),
+            (12, smooth),
+            (15, sampled(true, D2Array)),
+            (16, sampled(true, D2)),
+            (17, sampled(true, D2)),
+        ]);
+        let show_layout = layout(&[
+            (4, sampled(false, D2)),
+            (6, sampled(true, D2)),
+            (7, written(HALF)),
+            (8, sampled(true, D2)),
             (9, written(HALF)),
             (10, written(HALF)),
             (11, written(HALF)),
-            (
-                12,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            ),
+            (12, smooth),
             (13, changed),
+            (16, sampled(true, D2)),
+            (17, sampled(true, D2)),
         ]);
         let gather_layout = layout(&[(13, changed), (14, changed)]);
         let gather_group = group(
             &gather_layout,
+            SMALL,
             &[
                 (13, splashes.as_entire_binding()),
                 (14, spray.as_entire_binding()),
             ],
         );
-        let step_groups = [0, 1].map(|from| {
-            let parts = [(4, View(&state[from])), (5, View(&state[1 - from]))];
-            group(&step_layout, &parts)
-        });
-        let fill_groups = [0, 1].map(|from| {
-            [0, 1].map(|now| {
-                let parts = [
-                    (5, View(&state[from])),
-                    (7, View(&foam[now])),
-                    (9, View(&drift[now])),
-                ];
-                group(&fill_layout, &parts)
-            })
-        });
-        let show_groups = [0, 1].map(|from| {
-            [0, 1].map(|now| {
-                let parts = [
-                    (4, View(&state[from])),
-                    (6, View(&foam[now])),
-                    (7, View(&foam[1 - now])),
-                    (8, View(&drift[now])),
-                    (9, View(&drift[1 - now])),
-                    (10, View(&surface)),
-                    (11, View(&bends)),
-                    (12, Sampler(&sampler)),
-                    (13, splashes.as_entire_binding()),
-                ];
-                group(&show_layout, &parts)
-            })
-        });
         let shallow = Wgsl {
             name: "shallow.wgsl",
             source: SHALLOW_WGSL,
@@ -402,152 +457,256 @@ impl WashWater {
                 wgsl!("layout.wgsl"),
                 wgsl!("surf.wgsl"),
                 wgsl!("bed.wgsl"),
+                wgsl!("wash_seen.wgsl"),
                 wgsl!("wash.wgsl"),
             ],
         );
-        let compute = |layout, entry| slopes::compute(gpu, &module, Some(layout), entry);
-        let flow_layout = gpu
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("flow"),
-                bind_group_layouts: &[Some(&step_layout)],
-                immediate_size: 0,
-            });
-        let flow = [0.0, 1.0].map(|is_last| {
+        let compute = |layout, entry, constants: &[(&str, f64)]| {
+            let layout = gpu
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(entry),
+                    bind_group_layouts: &[Some(layout)],
+                    immediate_size: 0,
+                });
             gpu.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some("flow"),
-                    layout: Some(&flow_layout),
+                    label: Some(entry),
+                    layout: Some(&layout),
                     module: &module,
-                    entry_point: Some("flow"),
+                    entry_point: Some(entry),
                     compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &[("IS_LAST", is_last)],
+                        constants,
                         ..Default::default()
                     },
                     cache: None,
                 })
-        });
+        };
+        let outer_surface = layer(&surface, D2Array, WIDE);
+        let square = |square: usize| {
+            let states = [0, 1].map(|_| picture("flowing water", EXACT, 1));
+            let state = states.each_ref().map(|state| flat(state, 0));
+            let [foams, drifts] =
+                [&foam, &drift].map(|both| both.each_ref().map(|picture| flat(picture, square)));
+            // The wide square binds its own ones here, which it never reads.
+            let [outer_foams, outer_drifts] =
+                [&foam, &drift].map(|both| both.each_ref().map(|picture| flat(picture, WIDE)));
+            let step_groups = [0, 1].map(|from| {
+                let parts = [
+                    (4, View(&state[from])),
+                    (5, View(&state[1 - from])),
+                    (12, Sampler(&sampler)),
+                    (15, View(&outer_surface)),
+                ];
+                group(&step_layout, square, &parts)
+            });
+            // The wide square has run before the small one, so its new pictures are the others.
+            let fill_groups = [0, 1].map(|from| {
+                [0, 1].map(|now| {
+                    let parts = [
+                        (5, View(&state[from])),
+                        (7, View(&foams[now])),
+                        (9, View(&drifts[now])),
+                        (12, Sampler(&sampler)),
+                        (15, View(&outer_surface)),
+                        (16, View(&outer_foams[1 - now])),
+                        (17, View(&outer_drifts[1 - now])),
+                    ];
+                    group(&fill_layout, square, &parts)
+                })
+            });
+            let [own_surface, own_bends] = [&surface, &bends].map(|picture| flat(picture, square));
+            let show_groups = [0, 1].map(|from| {
+                [0, 1].map(|now| {
+                    // What a shader writes cannot be read there as well.
+                    let outer = if square == WIDE { now } else { 1 - now };
+                    let parts = [
+                        (4, View(&state[from])),
+                        (6, View(&foams[now])),
+                        (7, View(&foams[1 - now])),
+                        (8, View(&drifts[now])),
+                        (9, View(&drifts[1 - now])),
+                        (10, View(&own_surface)),
+                        (11, View(&own_bends)),
+                        (12, Sampler(&sampler)),
+                        (13, splashes.as_entire_binding()),
+                        (16, View(&outer_foams[outer])),
+                        (17, View(&outer_drifts[outer])),
+                    ];
+                    group(&show_layout, square, &parts)
+                })
+            });
+            let common = [
+                ("CELL", f64::from(CELL[square])),
+                ("HAS_OUTER", f64::from(u8::from(square == SMALL))),
+                ("CONTACT_FADES", 0.0),
+                ("DEEPEST", DEEPEST[square]),
+            ];
+            let [is_step, is_last] = [0.0, 1.0].map(|is_last| {
+                let [cell, outer, fades, deepest] = common;
+                [cell, outer, fades, deepest, ("IS_LAST", is_last)]
+            });
+            Square {
+                cell: CELL[square],
+                #[cfg(test)]
+                states,
+                uniform: uniforms[square].clone(),
+                fill: compute(&fill_layout, "fill", &common),
+                flow: [is_step, is_last].map(|constants| compute(&step_layout, "flow", &constants)),
+                show: compute(&show_layout, "show", &common),
+                fill_groups,
+                step_groups,
+                show_groups,
+                state: 0,
+                place: None,
+                plan: Plan::default(),
+            }
+        };
         Self {
-            fill: compute(&fill_layout, "fill"),
-            flow,
-            state: 0,
-            show: compute(&show_layout, "show"),
-            gather: compute(&gather_layout, "gather"),
+            squares: [SMALL, WIDE].map(square),
+            gather: compute(&gather_layout, "gather", &[]),
             gather_group,
-            surface,
-            bends,
-            foam,
-            drift,
+            surface: whole(&surface),
+            bends: whole(&bends),
+            foam: foam.each_ref().map(whole),
+            drift: drift.each_ref().map(whole),
             now: 0,
-            #[cfg(test)]
-            states: state,
-            uniform,
-            fill_groups,
-            step_groups,
-            show_groups,
-            place: None,
             time: Duration::ZERO,
             age: 0.0,
-            plan: Plan::default(),
+            count: 0,
         }
     }
 
-    /// The lowest corner of the square around a camera, relative to it, and how wide it is.
-    pub fn around(eye: Position) -> ([f32; 2], f32) {
-        let first = first_of(eye).map(|cell| cell as f32 * CELL);
-        ([first[0] - eye.local.x, first[1] - eye.local.z], SIZE)
+    /// The lowest corner of each square around a camera, relative to it, and how wide it is.
+    pub fn around(eye: Position) -> [([f32; 2], f32); 2] {
+        [SMALL, WIDE].map(|square| {
+            let first = first_of(eye, CELL[square]).map(|cell| cell as f32 * CELL[square]);
+            (
+                [first[0] - eye.local.x, first[1] - eye.local.z],
+                SIZE[square],
+            )
+        })
     }
 
-    /// Finds out what there is to do for a camera that is `above` the water, at a moment of the
-    /// sea. `is_other` says that the ground or the sea is another one than in the last frame. See
-    /// [`ships_around`] for `ships`.
-    pub fn prepare(
-        &mut self,
-        gpu: &Gpu,
-        eye: Position,
-        above: f32,
-        time: Duration,
-        is_other: bool,
-        ships: Ships,
-    ) -> Seen {
-        self.plan = Plan::default();
-        let [near, far] = HIGHEST;
-        let part = ((far - above.abs()) / (far - near)).clamp(0.0, 1.0);
-        if part <= 0.0 || !part.is_finite() {
-            self.place = None;
-            return Seen::default();
+    /// Finds out what there is to do at a moment of the sea. `is_other` says that the ground or
+    /// the sea is another one than in the last frame.
+    pub fn prepare(&mut self, gpu: &Gpu, around: &Around, time: Duration, is_other: bool) -> Seen {
+        let mut part = HIGHEST.map(|[near, far]| {
+            let part = (far - around.above.abs()) / (far - near);
+            if part > 0.0 { part.min(1.0) } else { 0.0 }
+        });
+        for (part, has_shore) in part.iter_mut().zip(around.has_shore) {
+            *part *= f32::from(u8::from(has_shore));
         }
-        let first = first_of(eye);
+        // The small one gets its water from the wide one.
+        if part[WIDE] <= 0.0 {
+            part = [0.0; 2];
+        }
         let since = time.checked_sub(self.time).filter(|since| *since <= PAUSE);
-        let sector = (SECTOR_SIZE / CELL) as i32;
-        // Where the square was, counted from the sector of the camera.
-        let before = self.place.filter(|_| !is_other && since.is_some());
-        let before = before.and_then(|(old, [x, z])| {
+        let mut frame = since.unwrap_or_default().as_secs_f32();
+        let again = begin_again(self.time, time);
+        self.time = time;
+        let mut goes_on = !is_other && since.is_some();
+        for square in [WIDE, SMALL] {
+            let is_shown = part[square] > 0.0;
+            let has_water = self.squares[square].prepare(around.eye, frame, is_shown, goes_on);
+            if square == WIDE && !has_water {
+                goes_on = false;
+                frame = 0.0;
+                self.age = 0.0;
+            }
+        }
+        for square in self.squares.iter().filter(|square| square.place.is_some()) {
+            square.send(
+                gpu,
+                Uniform {
+                    frame,
+                    again,
+                    ships: around.ships,
+                    count: self.count,
+                    ..Default::default()
+                },
+            );
+        }
+        self.age += frame;
+        self.count = self.count.wrapping_add(1);
+        let [begins, ends] = BEGINS;
+        let begun = ((self.age - begins) / (ends - begins)).clamp(0.0, 1.0);
+        Seen {
+            low: Self::around(around.eye).map(|(low, _)| low),
+            part: part.map(|part| part * begun),
+        }
+    }
+
+    /// Lets the water flow. `has_spray` says that what it throws into the air is drawn.
+    pub fn run(&mut self, pass: &mut wgpu::ComputePass<'_>, has_spray: bool) {
+        if self.squares.iter().any(|square| square.plan.is_work()) {
+            for square in [WIDE, SMALL] {
+                self.squares[square].run(pass, self.now);
+            }
+            self.now = 1 - self.now;
+        }
+        if has_spray && self.squares[SMALL].place.is_some() {
+            pass.set_pipeline(&self.gather);
+            pass.set_bind_group(0, &self.gather_group, &[0]);
+            pass.dispatch_workgroups(SPLASHES / 64, 1, 1);
+        }
+    }
+}
+
+impl Square {
+    /// Moves to a camera. Returns whether it still has water from the last frame. Without
+    /// `goes_on` it has not.
+    fn prepare(&mut self, eye: Position, frame: f32, is_shown: bool, goes_on: bool) -> bool {
+        self.plan = Plan::default();
+        let old = self.place.take().filter(|_| goes_on && is_shown);
+        if !is_shown {
+            return false;
+        }
+        let first = first_of(eye, self.cell);
+        self.place = Some((eye.sector, first));
+        // Where it was, counted from the sector of the camera.
+        let sector = (SECTOR_SIZE / self.cell) as i32;
+        let before = old.and_then(|(old, [x, z])| {
             let by = |old: i32, new: i32| old.checked_sub(new)?.checked_mul(sector);
             Some([
                 x.checked_add(by(old.x, eye.sector.x)?)?,
                 z.checked_add(by(old.z, eye.sector.z)?)?,
             ])
         });
-        let mut frame = since.unwrap_or_default().as_secs_f32();
-        self.plan.strips = match before {
-            Some(before) => strips(first, before),
-            None => vec![(first, [CELLS; 2])],
+        let all = vec![(first, [CELLS; 2])];
+        self.plan.strips = before.map_or(all.clone(), |before| strips(first, before));
+        let has_water = self.plan.strips != all;
+        self.plan.steps = if has_water {
+            steps_of(frame, self.cell)
+        } else {
+            0
         };
-        if before.is_none() {
-            frame = 0.0;
-            self.age = 0.0;
-        }
-        self.age += frame;
-        let [begins, ends] = BEGINS;
-        let part = part * ((self.age - begins) / (ends - begins)).clamp(0.0, 1.0);
-        self.plan.steps = steps_of(frame);
-        let mut uniform = Uniform {
-            first,
-            corner: first,
-            step: frame / self.plan.steps.max(1) as f32,
-            frame,
-            again: begin_again(self.time, time),
-            ships,
-        };
+        has_water
+    }
+
+    /// `uniform` has what is the same for both squares.
+    fn send(&self, gpu: &Gpu, mut uniform: Uniform) {
+        let Some((_, first)) = self.place else { return };
+        uniform.first = first;
         // A step of no length would divide by nothing.
-        uniform.step = uniform.step.max(1e-4);
-        self.place = Some((eye.sector, first));
-        self.time = time;
-        for (i, corner) in (0..)
-            .zip(std::iter::once(first).chain(self.plan.strips.iter().map(|(corner, _)| *corner)))
-        {
+        uniform.step = (uniform.frame / self.plan.steps.max(1) as f32).max(1e-4);
+        let corners = self.plan.strips.iter().map(|(corner, _)| *corner);
+        for (i, corner) in (0..).zip(std::iter::once(first).chain(corners)) {
             uniform.corner = corner;
             gpu.queue
                 .write_buffer(&self.uniform, i * APART, bytemuck::bytes_of(&uniform));
         }
-        let low = Self::around(eye).0;
-        Seen { low, part }
     }
 
-    /// Lets the water flow. `has_spray` says that what it throws into the air is drawn.
-    pub fn run(&mut self, pass: &mut wgpu::ComputePass<'_>, has_spray: bool) {
+    /// One frame. `now` says which of the pictures of foam are those of the last one.
+    fn run(&mut self, pass: &mut wgpu::ComputePass<'_>, now: usize) {
         if self.place.is_none() {
             return;
         }
-        if self.plan.steps > 0 || !self.plan.strips.is_empty() {
-            self.flow(pass);
-        }
-        if has_spray {
-            pass.set_pipeline(&self.gather);
-            pass.set_bind_group(0, &self.gather_group, &[0]);
-            pass.dispatch_workgroups(SPLASHES / 64, 1, 1);
-        }
-    }
-
-    fn flow(&mut self, pass: &mut wgpu::ComputePass<'_>) {
         for (i, (_, size)) in (1_u32..).zip(&self.plan.strips) {
             pass.set_pipeline(&self.fill);
-            pass.set_bind_group(
-                0,
-                &self.fill_groups[self.state][self.now],
-                &[i * APART as u32],
-            );
+            pass.set_bind_group(0, &self.fill_groups[self.state][now], &[i * APART as u32]);
             let [x, z] = size.map(|cells| (cells / GROUP) as u32);
             pass.dispatch_workgroups(x, z, 1);
         }
@@ -559,9 +718,8 @@ impl WashWater {
             self.state = 1 - self.state;
         }
         pass.set_pipeline(&self.show);
-        pass.set_bind_group(0, &self.show_groups[self.state][self.now], &[0]);
+        pass.set_bind_group(0, &self.show_groups[self.state][now], &[0]);
         pass.dispatch_workgroups(all, all, 1);
-        self.now = 1 - self.now;
     }
 }
 
@@ -657,9 +815,13 @@ mod tests {
                 uniform.spray = 1.0;
                 let bytes = bytemuck::bytes_of(&uniform);
                 gpu.queue.write_buffer(&self.water, 0, bytes);
-                let above = EYE.local.y;
-                self.wash
-                    .prepare(gpu, EYE, above, self.time, is_other, self.ships);
+                let around = Around {
+                    eye: EYE,
+                    above: EYE.local.y,
+                    has_shore: [true; 2],
+                    ships: self.ships,
+                };
+                self.wash.prepare(gpu, &around, self.time, is_other);
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
                 let mut pass = encoder.begin_compute_pass(&Default::default());
                 self.wash.run(&mut pass, true);
@@ -681,7 +843,8 @@ mod tests {
                 mapped_at_creation: false,
             });
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            let texture = self.wash.states[self.wash.state].texture();
+            let square = &self.wash.squares[SMALL];
+            let texture = &square.states[square.state];
             encoder.copy_texture_to_buffer(
                 texture.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {
@@ -699,7 +862,7 @@ mod tests {
             let wait = wgpu::PollType::wait_indefinitely();
             gpu.device.poll(wait).unwrap();
             let bytes = buffer.get_mapped_range(..).unwrap();
-            let first = first_of(EYE);
+            let first = first_of(EYE, CELL[SMALL]);
             let cells = bytes.as_chunks::<16>().0.iter().enumerate();
             cells
                 .map(|(i, cell)| {
@@ -761,7 +924,7 @@ mod tests {
         assert!((0.3..2.3).contains(&highest), "{highest}");
         assert!(fastest[0] < -1.5 && fastest[1] > 0.5, "{fastest:?}");
         assert!(fastest[0] > -9.0 && fastest[1] < 9.0, "{fastest:?}");
-        beach.run(calm, 25);
+        beach.run(calm, 35);
         let left = beach.cells().into_iter();
         let left = left.filter(|(_, [_, _, _, ground])| *ground > 0.15);
         let deepest = left.map(|(_, [depth, ..])| depth).fold(0.0, f32::max);
@@ -781,12 +944,12 @@ mod tests {
         }
         let surf = waves(12.0).surf();
         beach.run(surf.height, 20);
-        let first = first_of(EYE);
+        let first = first_of(EYE, CELL[SMALL]);
         let mut off = [vec![], vec![]];
         for _ in 0..24 {
             beach.run(surf.height, 1);
             for ([x, z], [depth, _, _, ground]) in beach.cells() {
-                let at = [x + first[0], z + first[1]].map(|cell| (cell as f32 + 0.5) * CELL);
+                let at = [x + first[0], z + first[1]].map(|cell| (cell as f32 + 0.5) * CELL[SMALL]);
                 let away = boats.map(|[x, z]| (at[0] - x).hypot(at[1] - z));
                 let away = away.into_iter().fold(f32::MAX, f32::min);
                 let is_elsewhere =
@@ -807,14 +970,18 @@ mod tests {
         });
         println!("half and most: {boats:?} m at boats, {elsewhere:?} m elsewhere");
         assert!(boats[0] < 0.05 && boats[1] < 0.2, "{boats:?}");
+        // It keeps time with the formula, and the sea does not sink.
+        assert!(elsewhere[0] < 0.25, "{elsewhere:?}");
     }
 
     #[test]
     fn steps_are_never_too_long() {
-        for seconds in [0.0, 1.0 / 240.0, 1.0 / 60.0, 1.0 / 30.0, 0.25] {
-            let steps = steps_of(seconds);
-            assert!(steps == 0 || seconds / steps as f32 <= LONGEST * 1.001);
-            assert_eq!(steps == 0, seconds == 0.0);
+        for cell in CELL {
+            for seconds in [0.0, 1.0 / 240.0, 1.0 / 60.0, 1.0 / 30.0, 0.25] {
+                let steps = steps_of(seconds, cell);
+                assert!(steps == 0 || seconds / steps as f32 * FASTEST <= cell * 1.001);
+                assert_eq!(steps == 0, seconds == 0.0);
+            }
         }
     }
 }

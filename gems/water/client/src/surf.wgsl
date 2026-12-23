@@ -13,6 +13,7 @@ const FRONTS = 4;
 const EARLY = 0.25;
 const LEAD = 0.55;
 const PILED = 0.3;
+const KEPT = 16.6;
 
 // What a wave needs to know of a place. As `Coast` in the shared crate.
 struct Coast {
@@ -33,6 +34,9 @@ struct Front {
     behind: f32,
     // The part of it that has broken, and how far its crest leans forwards, in metres.
     broken: f32,
+    // The part of it that is white. Foam begins before a wave has lost its shape, as it does where
+    // the water of `wash.wgsl` flows, so that both look the same from afar.
+    white: f32,
     lean: f32,
     // How high up the beach it runs, and the seconds that it needs.
     climbs: f32,
@@ -163,6 +167,7 @@ fn front_of(traits: vec4f, number: f32, to_go: f32, speed: f32, depth: f32, grou
     front.age = crest + to_go - 0.5 * front.up * higher;
     let full = traits.z;
     front.broken = smoothstep(0.8, 1.35, full);
+    front.white = smoothstep(0.3, 0.8, full);
     let plunge = smoothstep(1.15, 2.25, water.surf) * smoothstep(1.25, 2.55, -ground);
     let spill = 1.0 - plunge;
     front.height = traits.y * (1.0 - 0.24 * spill * front.broken);
@@ -219,14 +224,19 @@ fn shape_of(front: Front, since: f32) -> f32 {
     return y * mix(y, select(sqrt(y), y, since < 0.0), front.broken);
 }
 
+// How much a wave lowers the water around it, as a part of its height. Without this, waves would add
+// water to the sea.
+fn mean_of(front: Front, speed: f32) -> f32 {
+    return (front.before + front.behind) * 0.78 / (speed * KEPT) * (1.0 - 0.6 * front.broken);
+}
+
 // How high one wave lifts the water, and how far it moves it to the shore.
 fn lift_of(front: Front, speed: f32, since: f32) -> vec2f {
     // Others take over before it is this old.
     let age = since / speed;
     let kept = smoothstep(-5.8, -4.4, age) * (1.0 - smoothstep(9.5, 13.5, age));
     let shape = shape_of(front, since) * kept;
-    // Without this, waves would add water to the sea.
-    let mean = (front.before + front.behind) * 0.78 / (speed * BEAT) * (1.0 - 0.8 * front.broken);
+    let mean = mean_of(front, speed);
     return vec2f(front.height * (shape - mean * kept + front.curl * shape * shape * (shape - 0.75)),
         front.lean * shape * shape * (1.0 + front.curl * (shape - 0.65)));
 }
@@ -318,7 +328,7 @@ fn remains_of(coast: Coast, all: ptr<function, array<Front, FRONTS>>) -> vec3f {
     for (var i = 0; i < FRONTS; i++) {
         let front = all[i];
         let old = max(front.age, 0.0);
-        let passed = front.broken * smoothstep(-0.3, 0.5, front.age) * (1.0 - smoothstep(9.5, 13.5, front.age));
+        let passed = front.white * smoothstep(-0.3, 0.5, front.age) * (1.0 - smoothstep(9.5, 13.5, front.age));
         // On sand the lifetime starts when the wash actually reaches this spot.
         out.x *= 1.0 - 0.62 * passed / (1.0 + old * old * 0.16);
         out.y *= 1.0 - 0.75 * passed / (1.0 + old * old * 0.02);

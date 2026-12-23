@@ -13,6 +13,10 @@ struct Bottom {
     contact_mask: u32,
 }
 
+// Whether far from the eye the ground is only the smooth one. What is kept from frame to frame needs
+// the same ground from everywhere.
+override CONTACT_FADES = true;
+
 struct Ground {
     depth: f32,
     // What waves feel of it, and how that changes along x and z.
@@ -113,17 +117,18 @@ fn beach_at(rest: vec2f) -> Beach {
     var depth = bottom.raise - sums.x / 128.0;
     var fitted = 0.0;
     // Only contact follows the detailed triangles. Propagation uses the smooth slope.
-    if bottom.contact_mask != 0u && abs(depth) < 4.0 && dot(rest, rest) < 57600.0 {
+    if bottom.contact_mask != 0u && abs(depth) < 4.0 && (!CONTACT_FADES || dot(rest, rest) < 57600.0) {
         let tile = vec2i(floor(at / 32.0));
         let cell = tile - vec2i(bottom.first_x, bottom.first_z);
         let bit = u32(cell.y * 3 + cell.x);
-        if (bottom.contact_mask & (1u << bit)) != 0u {
+        let is_known = all(cell >= vec2i(0)) && all(cell < vec2i(3));
+        if is_known && (bottom.contact_mask & (1u << bit)) != 0u {
             let ring = (tile + 3) % 3;
             let inside = (at - vec2f(tile) * 32.0) * 4.0;
             let uv = fract(inside);
             let h = (vec4f(textureLoad(bed, vec2i(inside), 81 + ring.x + 3 * ring.y, 0)) - 32768.0) / 128.0;
             let delta = select(vec2f(h.w - h.z, h.z - h.x), vec2f(h.y - h.x, h.w - h.y), uv.x > uv.y);
-            fitted = (1.0 - smoothstep(2.5, 4.0, abs(depth))) * (1.0 - smoothstep(120.0, 240.0, length(rest)));
+            fitted = (1.0 - smoothstep(2.5, 4.0, abs(depth))) * select(1.0, 1.0 - smoothstep(120.0, 240.0, length(rest)), CONTACT_FADES);
             depth = mix(depth, bottom.raise - h.x - dot(delta, uv), fitted);
         }
     }

@@ -54,6 +54,8 @@ override IS_BODY = false;
 // worked on at once if each of them needs more room.
 override HAS_FORMULA = true;
 override HAS_WASH = true;
+// Whether only the small square of flowing water is seen.
+override IS_FINE = false;
 
 // The seconds after which the pattern on flowing water begins again. Time has 1600 of them.
 // The current is not the same everywhere, so with more of them the pattern would be stretched.
@@ -363,7 +365,10 @@ fn seen_from_above(in: VertexOut) -> vec4f {
     // The part of the water that is simulated here.
     var live = 0.0;
     if HAS_WASH && dot(in.shore.zw, in.shore.zw) > 1e-4 && in.shore.x < 8.0 {
-        live = wash_part(in.rest);
+        live = 1.0;
+        if HAS_FORMULA {
+            live = wash_part(in.rest);
+        }
     }
     var flown: Flown;
     var rim = 1.0;
@@ -374,7 +379,11 @@ fn seen_from_above(in: VertexOut) -> vec4f {
             surf = surf_at(Coast(in.shore.x, in.time, in.shore.zw, in.flow.x), in.traits_0, in.traits_1, in.traits_2, in.traits_3, in.remains, foot.y * 2.0, grid, patches.x, in.shore.y);
         }
         if live > 0.0 {
-            flown = wash_look(on_water);
+            var fine = 1.0;
+            if !IS_FINE {
+                fine = wash_fine(in.rest);
+            }
+            flown = wash_look(on_water, fine);
             surf = mix_surf(surf, flown.surf, live);
         }
         slope += surf.slope;

@@ -11,11 +11,23 @@ struct Flown {
     part: f32,
 }
 
-fn wash_look(place: vec2f) -> Flown {
-    let seen = wash_smooth(wash_surface, wave_sampler, place);
-    let bends = wash_smooth(wash_bends, wave_sampler, place);
-    let foam = textureSampleLevel(wash_foam, wave_sampler, place / WASH_SIZE, 0.0);
-    let drift = textureSampleLevel(wash_drift, wave_sampler, place / WASH_SIZE, 0.0);
+// For a place in the sector of the camera. `fine` is from `wash_fine`.
+fn wash_look(place: vec2f, fine: f32) -> Flown {
+    var seen = vec4f(0.0);
+    var bends = vec4f(0.0);
+    var foam = vec4f(0.0);
+    var drift = vec4f(0.0);
+    let layers = wash_layers(fine);
+    for (var layer = layers.x; layer <= layers.y; layer++) {
+        let part = wash_layer(layer, fine);
+        seen += part.x * wash_smooth(wash_surface, wave_sampler, place, part.y, layer);
+        bends += part.x * wash_smooth(wash_bends, wave_sampler, place, part.y, layer);
+        foam += part.x * textureSampleLevel(wash_foam, wave_sampler, place / part.y, layer, 0.0);
+        // Half of one way and half of another would be a third pattern.
+        if part.x >= 0.5 {
+            drift = textureSampleLevel(wash_drift, wave_sampler, place / part.y, layer, 0.0);
+        }
+    }
     var out: Flown;
     out.surf = NO_SURF;
     out.surf.slope = clamp(bends.xy, vec2f(-2.5), vec2f(2.5));
@@ -37,12 +49,16 @@ fn wash_look(place: vec2f) -> Flown {
     return out;
 }
 
+// From the formula to water that flows. Half of the foam of both would be less than either has, so
+// the one stays until the other is there.
 fn mix_surf(a: Surf, b: Surf, part: f32) -> Surf {
+    let stays = 1.0 - smoothstep(0.4, 1.0, part);
+    let comes = smoothstep(0.0, 0.6, part);
     return Surf(
         mix(a.slope, b.slope, part),
-        mix(a.fresh, b.fresh, part),
-        mix(a.left, b.left, part),
-        mix(a.air, b.air, part),
+        max(a.fresh * stays, b.fresh * comes),
+        max(a.left * stays, b.left * comes),
+        max(a.air * stays, b.air * comes),
         a.from_place * (1.0 - part),
         mix(a.line, b.line, part),
         mix(a.film, b.film, part),
