@@ -14,13 +14,6 @@ fn sun_in_water() -> vec3f {
     return vec3f(level.x, sqrt(max(1.0 - dot(level, level), 0.3)), level.y);
 }
 
-// The part of the light of the sun and the sky that is left under `depth` metres of water.
-// `reached` is the part of the sun that gets through the clouds.
-fn light_under(depth: f32, reached: f32) -> vec3f {
-    let sun = view.sun_color * reached * max(view.sun_direction.y, 0.0);
-    return (sun + view.ambient) * exp(-water.absorb * depth * 1.2);
-}
-
 // How much brighter waves make the sun at a place this deep. 1 on average. `wide` is how many
 // metres of the ground are in a pixel.
 fn caustic(place: vec2f, depth: f32, wide: f32) -> f32 {
