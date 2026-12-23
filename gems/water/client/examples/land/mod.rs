@@ -122,7 +122,8 @@ impl Ground for Island {
         let bank = part(RIVER_WIDE * 2.0, RIVER_WIDE * 1.2, off as f32);
         let sand = part(4.5, 3.0, height).max(bank * 0.8) * (1.0 - rock);
         let patches = noise(x / 90.0, z / 90.0) as f32;
-        let forest = part(0.5, 0.6, patches) * part(8.0, 14.0, height) * (1.0 - rock) * (1.0 - sand);
+        let forest =
+            part(0.5, 0.6, patches) * part(8.0, 14.0, height) * (1.0 - rock) * (1.0 - sand);
         [1.0 - rock - sand, rock, sand, 0.0, forest, 0.0, 0.0, 0.0]
     }
 }
