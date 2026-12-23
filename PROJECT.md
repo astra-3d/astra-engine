@@ -213,7 +213,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `ui` | Game interface drawn with Astra, and labels attached to world positions | M7 |
 | `audio` | Positional sound, music, mixing | M7 |
 | `vfx` | Particles, trails and lightning from Astra VFX. Decals later | M7 |
-| `physics` | Rigid bodies and collision through Rapier. Joints, land and characters come later | started before M5 |
+| `physics` | Rigid bodies and collision through Rapier. Characters that walk. Joints and land come later | started before M5 |
 | `cluster` | One world across several server processes | M9 |
 
 Ray casts, overlap tests and picking are in `ae-world`, so a project that needs only these does not need the physics gem.
@@ -640,6 +640,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Required | Thousands of monsters around a player without lag, as with Unity's DOTS | The user asked for it. Every system is measured with thousands of things that move, not only with ones that rest |
 | 2026-12-24 | Proposed | `rapier3d` 0.36 with `simd8` and `parallel`, only inside of `ae-gem-physics` | 10,000 bodies in a crowd take 4.6 ms instead of 10.9 ms. The server decides, so equal results on all machines are not needed |
 | 2026-12-24 | Proposed | New shapes get a collider by themselves, and a body brings one along | It is so in Unity, and nothing falls through a floor by surprise |
+| 2026-12-24 | Proposed | Characters are our own code, and posts to each other | 5,000 in one crowd take 4.6 ms, about a quarter of what casts against each other took, and nobody ends up on the head of another |
+| 2026-12-24 | Required | Documentation in Markdown, with a page for every type. A site made with Nuxt comes later | The user asked for it. It is made from the comments in the code by `ae docs`, so nobody writes names and parameters twice. `serde_json` in `ae-cli` reads what rustdoc writes |
 
 ## Open items
 

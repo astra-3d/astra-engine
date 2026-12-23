@@ -29,6 +29,8 @@ cargo build --workspace --all-features 2>&1 | grep -c warning   # expect 0
 
 ## Documents
 
+After a change of a public type or its comment, run `cargo run -p ae-cli -- docs` and commit `docs/api` with it. Do it in a clean checkout if others have unfinished work in this one. Update `docs/manual` when people have to do something in another way.
+
 Update `docs/architecture.md` when the structure changes, and `PROJECT.md` when a decision is made, an open item is resolved or a milestone moves.
 
 ## Commits

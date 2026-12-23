@@ -1,0 +1,15 @@
+---
+title: "Astra Engine"
+description: "The documentation of Astra Engine."
+---
+
+# Astra Engine
+
+- [Getting started](manual/getting-started.md): from nothing to a scene that runs.
+- [The editor](manual/editor.md): scenes, objects and parts.
+- [Scripts](manual/scripts.md): what objects do, in Rust.
+- [Physics](manual/physics.md): things that fall and collide, characters, and rays.
+- [Parts](manual/parts.md): everything that the inspector can set.
+- [API](api/index.md): every public type, with its functions and fields.
+
+For people who work on the engine itself, there are [how it is built](architecture.md) and [its plans and decisions](../PROJECT.md).

@@ -522,7 +522,8 @@ Playback owns optional checked parameters and entity sockets. The client records
 - **Far away.** Rapier counts in `f32` from an origin, which is the middle of a sector. It follows the awake bodies in whole sectors, so a result a million kilometres away is the same to the last bit. Things in one `App` should be within some 10 km of each other.
 - **Colliders of children.** `PartOf` says to which body a collider belongs. The client finds the nearest object above with a `Body`. A free body does not follow the object above it (`Loose` in `ae-scene`).
 - **Shapes.** A collider is `Like the shape` by default: exact for the forms of the engine, and the triangles of a model. A free body cannot have triangles, as they have no inside, and gets their hull. Hulls and triangles are prepared once for all that share them.
-- **Order in a tick.** Scripts, what scenes describe, `Simulate`, children follow, `Reactions`.
+- **Characters.** `Character` is our own code on top of the shapes and casts of Rapier. Each tick it goes out of what it is in, slides along what is in its way (up to four things), tries a step up at a low obstacle, and looks for the ground below. What it stands on takes it along at the end, because everything is still where it was. It is a body that moves by rules, so nothing pushes it; it pushes free bodies with a limited force. It looks for its neighbours once in a tick, and other characters are upright posts to it, so meeting one is a bit of arithmetic. That made a crowd four times cheaper than asking the physics world each time. All characters walk at the same time on all cores and see each other where they were after the last tick; two that overlap both go half of the way out.
+- **Order in a tick.** Scripts, what scenes describe, `Simulate`, children follow, `Reactions`. In `Simulate`: changes go in, characters walk, time passes.
 
 Measured on an M4 on 2026-12-24, in ticks of 1/60 s, with bodies that all run to one point and push each other:
 
@@ -532,9 +533,11 @@ Measured on an M4 on 2026-12-24, in ticks of 1/60 s, with bodies that all run to
 | 5,000 | 2.5 ms | 3.2 ms |
 | 10,000 | 4.6 ms | 5.3 ms |
 
-About a tenth of it is ours and the rest Rapier. One core needs 10.9 ms for the last row, so it uses all of them (`parallel`), and eight contacts at a time (`simd8`). Run `cargo bench -p ae-gem-physics`; `cargo bench -p ae-gem-physics-client` is the same with a script on each. 1,000 bodies that sleep cost 0.005 ms, and a ray into them 0.2 µs. The scene `horde` of the editor's example shows 5,000 monsters with scripts.
+With characters instead of bodies, 1,000 take 0.8 ms, 5,000 take 4.6 ms and 10,000 take 8.8 ms.
 
-What is missing: joints, land from `ae-gem-terrain` as a collider, and moving a character over steps and slopes.
+About a tenth of the time of bodies is ours and the rest Rapier. One core needs 10.9 ms for the last row, so it uses all of them (`parallel`), and eight contacts at a time (`simd8`). Run `cargo bench -p ae-gem-physics`; `cargo bench -p ae-gem-physics-client` is the same with a script on each. 1,000 bodies that sleep cost 0.005 ms, and a ray into them 0.2 µs. The scene `horde` of the editor's example shows 5,000 monsters with scripts.
+
+What is missing: joints, and land from `ae-gem-terrain` as a collider.
 
 ## Strategic camera
 
@@ -616,6 +619,14 @@ They do share it: the window asks Astra for the GPU features of the engine (`Gpu
 **The window.** The look is that of Astra VFX: palette, fonts, icons. The arrangement follows Unity: hierarchy, scene and game, inspector, and below them project, console and gems. Panels are tabs that can be dragged anywhere, and `dock.rs` has four arrangements to begin with. `Document` holds everything that panels share, as signals, and every change goes through it, which is where undo is.
 
 **Limits.** A gem that needs `MainWindow` does not work inside the editor yet. Games get keys by the letter that was typed and not by the place of the key, so on other keyboard layouts WASD can be elsewhere. Gems cannot add panels yet.
+
+## Documentation
+
+`docs/index.md` is the beginning. There are three kinds of pages, all Markdown with a title and a description at the top, so that a site can be made of them later:
+
+- `docs/manual` is written by hand. The code in the pages about scripts and physics is compiled and run by the tests of `ae-gem-physics-client`.
+- `docs/manual/parts.md` lists every part and its settings. A test of `ae-editor` fails if it is old, and says how to write it again.
+- `docs/api` has a page for every public type. `ae docs` makes it from the comments in the code: `cargo run -p ae-cli -- docs`. It lets rustdoc write JSON and makes pages of that. The format of the JSON is not stable, so `docs.rs` says for which version it was written and warns about another one. It works in the project of a game too, and never deletes a page that it has not made.
 
 ## Tests of the whole
 

@@ -1,5 +1,6 @@
 //! The `ae` command.
 
+mod docs;
 mod new;
 
 use std::path::PathBuf;
@@ -7,9 +8,13 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage: ae new <name> [--engine <path>]
+       ae docs [--out <folder>]
 
   new    create a project in a folder called <name>
-           --engine <path>   use a local checkout of Astra Engine instead of its repository";
+           --engine <path>   use a local checkout of Astra Engine instead of its repository
+
+  docs   write a Markdown page for every public type of the workspace in this folder
+           --out <folder>    where to, instead of docs/api";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1)) {
@@ -27,6 +32,7 @@ fn main() -> ExitCode {
 fn run(mut args: impl Iterator<Item = String>) -> Result<String, String> {
     match args.next().as_deref() {
         Some("new") => {}
+        Some("docs") => return docs(args),
         Some("help" | "--help" | "-h") => return Ok(USAGE.into()),
         Some(other) => return Err(format!("unknown command `{other}`\n\n{USAGE}")),
         None => return Err(USAGE.into()),
@@ -49,4 +55,16 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, String> {
         "created {}\n\n  cd {name}\n  cargo run -p {name}-client",
         dir.display()
     ))
+}
+
+fn docs(mut args: impl Iterator<Item = String>) -> Result<String, String> {
+    let mut out = PathBuf::from("docs/api");
+    while let Some(arg) = args.next() {
+        if arg != "--out" {
+            return Err(format!("unexpected argument `{arg}`\n\n{USAGE}"));
+        }
+        out = args.next().ok_or("--out needs a folder")?.into();
+    }
+    let here = std::env::current_dir().map_err(|e| format!("current folder: {e}"))?;
+    docs::write(&here, &out)
 }

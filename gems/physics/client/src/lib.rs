@@ -203,3 +203,12 @@ fn tell(physics: Res<Physics>, parts: Query<&PartOf>, mut meetings: ResMut<Meeti
         }
     }
 }
+
+/// The code in the manual has to work.
+#[cfg(doctest)]
+mod manual {
+    #[doc = include_str!("../../../../docs/manual/scripts.md")]
+    struct Scripts;
+    #[doc = include_str!("../../../../docs/manual/physics.md")]
+    struct Physics;
+}

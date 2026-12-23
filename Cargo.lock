@@ -146,6 +146,7 @@ dependencies = [
 name = "ae-cli"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
  "tempfile",
 ]
 

@@ -1,0 +1,50 @@
+---
+title: "The editor"
+description: "Scenes, objects and parts, and how to change them."
+---
+
+# The editor
+
+## What a scene is
+
+A scene is a tree of **objects**. An object has a name and a place, and nothing else by itself. What it is, its **parts** say: a shape is seen, a light shines, a body falls, a script does what you write. [Parts](parts.md) lists them all.
+
+An object can be inside of another one, and then it moves along with it. Its place is seen from there.
+
+Scenes are files that end in `.ascene`. They are text, so two versions can be compared.
+
+## The panels
+
+| Panel | What it is for |
+|---|---|
+| Hierarchy | All objects. Drag one onto another to put it inside |
+| Scene | The scene from any side, to work on it |
+| Game | What the player sees, through the camera of the scene |
+| Inspector | The selected object with its parts |
+| Project | The files of the project |
+| Console | What the game and the scripts say. A double click opens the line of a script |
+| Gems | The gems of the game, and how long each takes |
+
+Drag a panel by its tab to put it somewhere else. **Window**, **Layouts** has some arrangements and keeps your own.
+
+## Keys
+
+On Windows and Linux, `⌘` is `Ctrl`.
+
+| Keys | What they do |
+|---|---|
+| Right mouse button | Look around. With `W` `A` `S` `D` you fly |
+| Middle mouse button | Move the view sideways |
+| Wheel | Nearer and further |
+| `F` | Show what is selected |
+| `W` `E` `R` | Move, turn, change the size |
+| `⌘P` | Play and stop |
+| `⌘D` | Duplicate |
+| `⌘G` | Put into a group |
+| `⌘Z` | Undo |
+
+**Help**, **Shortcuts** shows all of them.
+
+## While the game runs
+
+The game has a world of its own, so nothing that it does changes the scene. What *you* change while it runs goes to both and stays after you stop. That is good for finding the right speed or mass.

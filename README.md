@@ -4,6 +4,8 @@ A 3D game engine in pure Rust for large, persistent, online worlds. It has a sma
 
 **Status: early.** Applications are made of gems, run at a fixed tick without a window, and can open one in which the GPU culls and draws large numbers of meshes, including glTF models. [PROJECT.md](PROJECT.md) has the goals, roadmap, decisions and open items, and [docs/architecture.md](docs/architecture.md) describes what is built.
 
+[docs/index.md](docs/index.md) is the documentation: a manual, and a page for every type.
+
 ## Try it
 
 Needs a stable Rust toolchain. It has been run on macOS only so far.
