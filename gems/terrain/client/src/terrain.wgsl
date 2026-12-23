@@ -33,6 +33,9 @@ struct Patch {
 
 const QUADS = 64;
 const SIDE = QUADS + 3;
+// The part of what a triangle faces the eye that its light must do too.
+const AGREES = 0.7;
+
 
 struct VertexOut {
     @builtin(position) position: vec4f,
@@ -102,18 +105,38 @@ fn vertex(@builtin(vertex_index) index: u32, @location(0) patch_index: u32) -> V
     return out;
 }
 
-@fragment
-fn fragment(in: VertexOut) -> @location(0) vec4f {
-    var here = ground(in.texel, in.slot);
+// `nearer` is a way towards the eye, in heights.
+fn ground_at(in: VertexOut, nearer: vec2f) -> Ground {
+    var here = ground(in.texel + nearer, in.slot);
     // Light and colours go over with the shape, or they would jump when pages change places.
     if in.morph > 0.0 {
-        let next = ground(in.next_texel, in.next_slot);
+        let next = ground(in.next_texel + nearer * 0.5, in.next_slot);
         here.slope = mix(here.slope, next.slope, in.morph);
         here.first = mix(here.first, next.first, in.morph);
         here.second = mix(here.second, next.second, in.morph);
     }
-    let slope = here.slope;
-    let normal = normalize(vec3f(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y));
+    return here;
+}
+
+fn normal_of(slope: vec2f) -> vec3f {
+    return normalize(vec3f(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y));
+}
+
+@fragment
+fn fragment(in: VertexOut) -> @location(0) vec4f {
+    let to_eye = normalize(-in.place);
+    let flat_normal = normalize(cross(dpdx(in.place), dpdy(in.place)));
+    var here = ground_at(in, vec2f(0.0));
+    var normal = normal_of(here.slope);
+    // Where a ridge crosses the grid, triangles on this side have a corner on the other one.
+    // They would get the light of that side, as a line of dark or bright dashes. So where the
+    // land faces the eye much less than its triangle does, it is read a little nearer.
+    let agrees = dot(normal, to_eye) / max(abs(dot(flat_normal, to_eye)), 1e-4);
+    if agrees < AGREES {
+        let far = 1.0 - smoothstep(0.0, AGREES, agrees);
+        here = ground_at(in, normalize(-in.place.xz) * far);
+        normal = normal_of(here.slope);
+    }
 
     let first = here.first;
     let second = here.second;
@@ -124,7 +147,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // Rounding leaves the sum a little off.
     color /= max(dot(first + second, vec4f(1.0)), 0.01);
 
-    let sun = reflect_sun(normal, normalize(-in.place), view.sun_direction, color, 0.95, 0.0);
+    let sun = reflect_sun(normal, to_eye, view.sun_direction, color, 0.95, 0.0);
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
     return vec4f(color * view.ambient + sun * view.sun_color * reached, 1.0);
 }

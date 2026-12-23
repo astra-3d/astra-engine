@@ -31,6 +31,29 @@ impl Source for Snow {
     }
 }
 
+/// A straight ridge that crosses the grid at an angle.
+struct Ridge;
+
+impl Ground for Ridge {
+    fn height(&self, x: f64, z: f64) -> f32 {
+        // Counted from the corner of the land.
+        let (x, z) = (x - 2_560.0, z - 2_560.0);
+        (200.0 - (x * 0.34 + z * 0.94 + 200.0).abs() * 0.4) as f32
+    }
+
+    fn layers(&self, _: f64, _: f64) -> [f32; 8] {
+        [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+impl Source for Ridge {
+    type Ground<'a> = Self;
+
+    fn ground(&self, _: [f64; 2], _: f64) -> Result<Self> {
+        Ok(Self)
+    }
+}
+
 impl Ground for Hills {
     fn height(&self, x: f64, z: f64) -> f32 {
         let wave = |v: f64, length: f64| (v / length).sin();
@@ -179,6 +202,24 @@ fn nothing_jumps_when_pages_change_places() {
     let usual = usual[usual.len() * 99 / 100];
     println!("jumps: {worst}, usual {usual}");
     assert!(worst < 3.0, "{worst}");
+}
+
+#[test]
+fn light_from_behind_a_ridge_stays_there() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let land = cook_from(&Ridge, folder.path(), Sector::ORIGIN);
+    let (from, to) = (Vec3::new(0.0, 100.0, 150.0), Vec3::new(0.0, 200.0, -200.0));
+    let mut app = app(&gpu, land, Sector::ORIGIN, from, to);
+    // Low behind the ridge, so that the whole side that one sees lies in the dark.
+    let mut sun = app.world_mut().resource_mut::<Sun>();
+    sun.direction = Vec3::new(-0.34, 0.2, -0.94).normalize();
+    sun.ambient = [0.0; 3];
+    let picture = settled(&mut app);
+    let land = picture.pixels.iter().filter(|p| p[3] > 0);
+    let bright = land.clone().filter(|p| p[1] > 40).count();
+    println!("ridge: {bright} of {}", land.count());
+    assert!(bright < 5, "{bright}");
 }
 
 #[test]
