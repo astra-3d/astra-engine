@@ -357,7 +357,7 @@ So regions cost a little more, and are worth it when one thread is not enough. A
 - **Pages.** Land is cut into pages of 128 × 128 quads at eight levels. Level 0 has quads of 2 m, a page of level 2 is as large as a sector, and one of level 7 is 32 km wide. A page has 100 KB: heights as `u16`, normals, and the weights of eight ground layers. The land has one scale for its heights, with steps between 1/64 m and 1 m.
 - **Cooking.** `cook` turns any `Source` into files. Coarse pages take every second height, and averages of normals and weights that look into the neighbours, so equal places have equal values in all pages.
 - **Import.** `Export` reads the node Export World of Astra Terrain, set to Godot. Its tiles do not match sectors, so it is resampled. Objects, bridges and houses are not read.
-- **Selection.** The CPU lists quarters of pages by distance. Level `l` is used up to 640 × 2^l m, and near that limit its shape turns into that of the next level. Distances use one height of the camera over the ground for the whole picture, so steep land cannot break the order of levels. Skirts hide what is left while pages load.
+- **Selection.** The CPU lists quarters of pages by distance. Level `l` is used up to 640 × 2^l m, and near that limit its shape turns into that of the next level, and so do its light and colours, which are read from both pages there. Distances use one height of the camera over the ground for the whole picture, so steep land cannot break the order of levels. Skirts hide what is left while pages load.
 - **Streaming.** Two threads read pages, coarse ones first. A frame takes at most eight of them. 1,024 pages, 100 MB, stay on the GPU. A missing or damaged page leaves the coarser one in its place.
 - **Where there is no land** the ground is level.
 - **Questions.** `Relief` gives heights, and where a ray meets the ground, from the finest page that is loaded.
@@ -410,7 +410,7 @@ The volume of light moves along in whole texels, counted in the clouds. This nee
 
 A ray must never run out of steps, or far clouds come and go in flight. With 64 steps they did. With 128, pictures are the same as with 192, and a test looks for lost clouds.
 
-`cargo run --release -p ae-gem-clouds-client --example weather` shows them. On an Apple M4 on 2026-12-23, the passes of clouds took (the best of three medians, as other programs were running; whole frames with and without clouds differ by about as much when it is quiet):
+`cargo run --release -p ae-gem-clouds-client --example weather` shows them over a plain, or with `-- --mountains` over mountains. On an Apple M4 on 2026-12-23, the passes of clouds took (the best of three medians, as other programs were running; whole frames with and without clouds differ by about as much when it is quiet):
 
 | ms | 2560 × 1440 | 1920 × 1080 | 1280 × 720 |
 | --- | --- | --- | --- |
@@ -423,7 +423,7 @@ A ray must never run out of steps, or far clouds come and go in flight. With 64 
 
 The goal is 1.0 to 1.5 ms. Storms miss it by up to 0.4 ms, and broken and closed skies at 1440p by up to 0.2 ms. About 0.8 ms of the time at 1440p goes into keeping the picture and laying it over the screen.
 
-What made it two to three times as fast: steps twice as long (the detail of textures must not follow the length of a step, or clouds get blurry), and a kept picture of limited size. Steps that are also longer far away make edges grainy. The first steps in a heap stay short, and what is kept goes only a part of the way to what new rays say: otherwise rays miss thin clouds in some frames, and holes open and close in them. Averages over a whole picture do not show that, so look at the worst small part of it. In storms, small bright clouds near the horizon still show a faint pattern of dots.
+What made it two to three times as fast: steps twice as long (the detail of textures must not follow the length of a step, or clouds get blurry), and a kept picture of limited size. Steps that are also longer far away make edges grainy. The first steps in a heap stay short, and what is kept goes only a part of the way to what new rays say: otherwise rays miss thin clouds in some frames, and holes open and close in them. Averages over a whole picture do not show that, so look at the worst small part of it. Where a near cloud moves over a far one, no place on the last picture is right for both, so new rays count for more there. In storms, small bright clouds near the horizon still show a faint pattern of dots.
 
 Things that were tried and did not help: volumes with one or two channels instead of four were slower by about 0.9 ms or more, half the size of the noise and fewer steps gained nothing certain. The finest noise is what costs most, so it is read only where it decides something.
 

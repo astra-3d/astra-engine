@@ -36,6 +36,17 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
         hidden += fits[i] * (1.0 - colors[i].a);
     }
     let is_empty = hidden < 1e-4;
+    // By how many pixels a near cloud has moved over one behind it. At such an edge no place on
+    // the last picture is right for both, so the new rays count for more there.
+    var nearest = 0.0;
+    var furthest = 1e9;
+    for (var i = 0; i < 9; i++) {
+        if fits[i] * (1.0 - colors[i].a) > 0.05 {
+            nearest = max(nearest, nears[i]);
+            furthest = min(furthest, nears[i]);
+        }
+    }
+    let slip = length(clouds.moved) * 0.001 * max(nearest - furthest, 0.0) / clouds.pixel;
 
     let cell = clouds.cell;
     // What the rays say, first for each row of pixels and column of rays.
@@ -97,10 +108,10 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
             // It goes only a part of the way to what the new rays allow. They may all have missed
             // a thin cloud, and one frame must not make a hole in it.
             let kept = sharp(last, vec2f(size));
-            let old = mix(kept, clamp(kept, mean - spread, mean + spread), 0.3);
+            let old = mix(kept, clamp(kept, mean - spread, mean + spread), mix(0.3, 1.0, saturate(slip * 8.0)));
             // The closer a pixel is to its ray, the more the ray says about it.
             let part = select(0.02 + 0.0625 * f32(cell) * exp(-dot(from_ray, from_ray)), 0.12, cell == 1u);
-            color = mix(old, color, part);
+            color = mix(old, color, max(part, 0.25 * saturate(slip * 2.0)));
         }
         textureStore(color_out, pixel, color);
     }

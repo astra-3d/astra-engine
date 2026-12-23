@@ -1,9 +1,10 @@
-//! Clouds over mountains, from fair weather to a storm.
+//! Clouds over a plain, from fair weather to a storm.
 //!
 //! ```sh
 //! cargo run --release -p ae-gem-clouds-client --example weather
 //! cargo run --release -p ae-gem-clouds-client --example weather -- --weather cumulonimbus --hour 18.5
 //! cargo run --release -p ae-gem-clouds-client --example weather -- --height 9000 --up -20 --screenshot clouds.png
+//! cargo run --release -p ae-gem-clouds-client --example weather -- --mountains
 //! cargo run --release -p ae-gem-clouds-client --example weather -- --times
 //! ```
 //!
@@ -16,7 +17,7 @@
 #[path = "../../../atmosphere/client/examples/day/mountains.rs"]
 mod mountains;
 
-use std::time::Duration;
+use std::{io, time::Duration};
 
 use ae_gem_atmosphere_client::*;
 use ae_gem_clouds_client::*;
@@ -41,6 +42,27 @@ const WEATHERS: [(&str, Clouds); 13] = [
 ];
 
 const CLEAR: Clouds = Clouds::CLEAR;
+
+/// Level grass as far as one can see.
+struct Plain;
+
+impl Ground for Plain {
+    fn height(&self, _: f64, _: f64) -> f32 {
+        0.0
+    }
+
+    fn layers(&self, _: f64, _: f64) -> [f32; 8] {
+        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+impl Source for Plain {
+    type Ground<'a> = Self;
+
+    fn ground(&self, _: [f64; 2], _: f64) -> io::Result<Self> {
+        Ok(Self)
+    }
+}
 
 /// The weather that was, the one that comes, and how far it is.
 #[derive(Resource)]
@@ -162,12 +184,17 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
 
     // Deleted at the end.
     let folder = tempfile::tempdir()?;
-    let area = Area {
-        first: Sector::new(-24, -24),
-        size: [48, 48],
+    let area = |half: i32| Area {
+        first: Sector::new(-half, -half),
+        size: [half as u32 * 2; 2],
     };
     let scale = Scale::for_range(-300.0, 1_700.0);
-    let land = cook(&mountains::Mountains, area, scale, folder.path())?;
+    let land = if std::env::args().any(|a| a == "--mountains") {
+        cook(&mountains::Mountains, area(24), scale, folder.path())?
+    } else {
+        // Where there is no land, the ground is level anyway.
+        cook(&Plain, area(1), scale, folder.path())?
+    };
 
     let mut app = App::new();
     app.add_gem(TerrainGem::new(land))
