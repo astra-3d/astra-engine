@@ -107,7 +107,7 @@ impl Default for WaterLook {
         Self {
             deep: [0.004, 0.036, 0.058],
             crest: [0.010, 0.090, 0.080],
-            foam: [0.70, 0.73, 0.74],
+            foam: [0.78, 0.80, 0.81],
             foam_amount: 1.0,
             see_through: true,
             absorb: [0.34, 0.064, 0.046],

@@ -9,6 +9,9 @@ const BEAT = 8.192;
 // How far waves that arrive can still be ahead of the last one, and how many are asked for. The
 // oldest one only leaves foam and wet sand behind.
 const FRONTS = 4;
+// As in the shared crate.
+const EARLY = 0.25;
+const PILED = 0.3;
 
 // What a wave needs to know of a place. As `Coast` in the shared crate.
 struct Coast {
@@ -129,26 +132,31 @@ fn traits_of(bends: Bends, shoal: Shoal, apart: f32) -> vec4f {
 
 // The depth with the water that piles up at the shore.
 fn piled_depth(coast: Coast) -> f32 {
-    return max(coast.depth + 0.2 * water.surf, 0.01);
+    return max(coast.depth + PILED * water.surf, 0.01);
 }
 
 // The wave with a number and these traits, now.
-fn front_of(traits: vec4f, number: f32, to_go: f32, speed: f32, depth: f32, apart: f32) -> Front {
+// `ground` is how high the beach is over the water at rest.
+fn front_of(traits: vec4f, number: f32, to_go: f32, speed: f32, depth: f32, ground: f32, apart: f32) -> Front {
     var front: Front;
-    front.landed = (water.time / BEAT - number) * BEAT + traits.x;
-    front.age = front.landed + to_go;
+    front.landed = (water.time / BEAT - number) * BEAT + traits.x + EARLY;
+    front.climbs = traits.w;
+    front.up = 2.5 + 1.7 * sqrt(max(front.climbs, 0.0));
+    // On the beach the wave goes on, and is later the higher a place is.
+    let higher = min(max(ground, 0.0) / max(front.climbs, 0.05), 1.0);
+    front.age = front.landed - EARLY + to_go - 0.5 * front.up * higher;
     front.height = traits.y;
     let full = traits.z;
     front.broken = smoothstep(0.8, 1.35, full);
     let tips = smoothstep(0.5, 1.0, full) * (1.0 - 0.6 * smoothstep(1.1, 1.8, full));
     // A single wave in shallow water is this long.
     let long = min(depth * sqrt(4.0 * depth / (3.0 * max(front.height, 0.01))) * 1.2, speed * 1.5);
-    front.before = max(mix(long * (1.0 - 0.4 * tips), front.height * 0.9 + 0.2, front.broken), 1.3 * apart);
+    // At the edge of the water the grid needs more points for a front, or the edge gets teeth.
+    front.before = max(mix(long * (1.0 - 0.4 * tips), front.height * 0.9 + 0.2, front.broken), mix(3.2, 1.3, smoothstep(0.0, 0.8, -ground)) * apart);
     front.behind = max(mix(long, speed * 1.5, front.broken), 1.3 * apart);
+    // Where there is hardly any water, a crest has nothing to fall into.
     // With more it would fold over far, and the grid would show the fold as teeth.
-    front.lean = min(tips * front.height * 0.9, 0.6 * front.before);
-    front.climbs = traits.w;
-    front.up = 2.5 + 1.7 * sqrt(max(front.climbs, 0.0));
+    front.lean = min(tips * front.height * 0.9, 0.6 * front.before) * smoothstep(0.0, 0.8, -ground);
     return front;
 }
 
@@ -213,9 +221,12 @@ fn sheet_of(front: Front, inside: f32) -> f32 {
     if inside <= 0.0 {
         return inside;
     }
-    let slow = front.landed / 1.8;
-    let thick = front.climbs * 0.32 / (1.0 + slow * slow) + 0.012;
-    return thick * inside / (inside + 0.16 * front.climbs + 0.01);
+    // It comes as thick as the wave was at the water's edge, and gets thinner on the way.
+    let gone = max(front.landed - front.up, 0.0) / 3.0;
+    let kept = (1.0 - 0.75 * smoothstep(0.0, 1.0, front.landed / front.up)) / (1.0 + gone * gone);
+    let thick = front.climbs * 0.42 * kept * smoothstep(0.0, 0.5, front.landed) + 0.012;
+    // Its edge is round and steep, and not a wedge.
+    return thick * inside / (inside + 0.12 * front.climbs + 0.01);
 }
 
 // The water at a place, for the metres that each wave is further than it is. `sea` is how high
@@ -255,7 +266,7 @@ fn remains_of(coast: Coast, all: ptr<function, array<Front, FRONTS>>) -> vec3f {
         let ebb = 1.0 - smoothstep(1.0, 9.0, front.age);
         out.z += front.height * (0.5 + 1.3 * front.broken) * smoothstep(-0.8, 1.6, front.age) * ebb * (1.0 - on_beach);
         if on_beach > 0.0 && front.landed > 0.0 {
-            out.z += max(climbed(front), 0.0) * 9.0 * on_beach * (1.0 - smoothstep(5.0, 9.0, front.landed));
+            out.z += max(climbed(front), 0.0) * 14.0 * on_beach * (1.0 - smoothstep(5.0, 9.0, front.landed));
             let lace = saturate(front.climbs * 5.0) * smoothstep(0.0, 0.3, front.landed) * (1.0 - smoothstep(13.0, 16.0, front.landed));
             out.x *= 1.0 - lace * 0.75 * on_beach / (1.0 + front.landed * front.landed * 0.08);
         }
@@ -281,7 +292,7 @@ fn fronts_at(coast: Coast, place: vec2f, apart: f32) -> array<Front, FRONTS> {
     for (var i = 0; i < FRONTS; i++) {
         let number = last + 1.0 - f32(i);
         let traits = traits_of(bends_of(place, number), shoal, apart);
-        fronts[i] = front_of(traits, number, shoal.to_go, shoal.speed, shoal.depth, apart);
+        fronts[i] = front_of(traits, number, shoal.to_go, shoal.speed, shoal.depth, -coast.depth, apart);
     }
     return fronts;
 }

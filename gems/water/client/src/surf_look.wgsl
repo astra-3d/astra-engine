@@ -40,8 +40,6 @@ struct Seen {
     fresh: f32,
     line: f32,
     wet: f32,
-    // The notches in the edge of the water, in metres of height, and the sum of their weights.
-    notched: vec2f,
 }
 
 struct Pixel {
@@ -101,25 +99,23 @@ fn notches(place: vec2f, number: f32, wide: f32) -> f32 {
 
 // Adds a wave where its water runs up the beach and back.
 fn add_wash(before: Seen, here: Pixel, traits: vec4f, slot: u32, place: vec2f) -> Seen {
-    let front = front_of(traits, number_in(here.coming, slot), here.to_go, here.speed, here.depth, here.apart);
+    // In the notches a wave runs less far up. They grow while it does.
+    let number = number_in(here.coming, slot);
+    var own = traits;
+    if here.ground > -0.1 {
+        own.w *= 1.0 - 0.42 * notches(place, number, here.apart);
+    }
+    // As steep as the grid shows it, so that the edge is where the grid is on the sand.
+    let front = front_of(own, number, here.to_go, here.speed, here.depth, here.ground, max(here.apart, 0.5));
     if front.age < -5.8 && front.landed <= 0.0 {
         return before;
     }
     let kept = smoothstep(-5.8, -4.4, front.age) * (1.0 - smoothstep(9.5, 13.5, front.age));
     var out = add_wave(before, here, front, kept);
-    // The water is lower at the edge in the notches. Between two waves, those of one turn into those
-    // of the next while the water is on its way back.
-    let from_edge = (front.landed - 3.1) / 3.0;
-    let weight = exp(-from_edge * from_edge);
-    var ground = here.ground;
-    if weight > 0.0005 || front.landed > 0.0 {
-        let notch = 0.45 * front.climbs * notches(place, number_in(here.coming, slot), here.apart);
-        out.notched += weight * vec2f(notch, 1.0);
-        ground += notch;
-    }
     if front.landed <= 0.0 {
         return out;
     }
+    let ground = here.ground;
     let inside = climbed(front) - ground;
     out.sheet = max(out.sheet, sheet_of(front, inside));
     let strong = saturate(front.climbs * 5.0);
@@ -130,7 +126,7 @@ fn add_wash(before: Seen, here: Pixel, traits: vec4f, slot: u32, place: vec2f) -
         out.fresh = max(out.fresh, rim * runs * strong * here.on_beach);
         // At its furthest line the sand is hardly wet, as when the water has gone.
         out.wet = max(out.wet, smoothstep(0.0, 0.03 + 0.25 * front.climbs, front.climbs - ground));
-    } else if ground < front.climbs {
+    } else if ground < front.climbs && front.landed > front.up {
         // The water has been here, and has left again.
         let left_at = front.up + front.up * 1.45 * sqrt(max(1.0 - ground / front.climbs, 0.0));
         let dry = max(front.landed - left_at, 0.0);
@@ -139,8 +135,8 @@ fn add_wash(before: Seen, here: Pixel, traits: vec4f, slot: u32, place: vec2f) -
     // A line of bubbles stays where it turned back.
     if front.landed > front.up * 0.8 {
         let off = (ground - front.climbs * 0.97) / (0.006 + 0.014 * front.climbs);
-        let line = exp(-off * off) * strong / (1.0 + max(front.landed - front.up, 0.0) * 0.35);
-        out.line = max(out.line, 0.45 * line);
+        let line = exp(-off * off) * strong / (1.0 + max(front.landed - front.up, 0.0) * 0.6);
+        out.line = max(out.line, 0.35 * line);
     }
     return out;
 }
@@ -163,13 +159,12 @@ fn surf_at(coast: Coast, traits_0: vec4f, traits_1: vec4f, traits_2: vec4f, trai
         max(wide, 0.06),
     );
     var out = NO_SURF;
-    var seen = Seen(vec3f(0.0), vec3f(0.0), -9.0, 0.0, 0.0, 0.0, vec2f(0.0, 1e-6));
+    var seen = Seen(vec3f(0.0), vec3f(0.0), -9.0, 0.0, 0.0, 0.0);
     if coast.depth < 0.5 {
         seen = add_wash(seen, pixel, traits_0, 0u, place);
         seen = add_wash(seen, pixel, traits_1, 1u, place);
         seen = add_wash(seen, pixel, traits_2, 2u, place);
         seen = add_wash(seen, pixel, traits_3, 3u, place);
-        seen.height -= 0.9 * seen.notched.x / seen.notched.y * pixel.on_beach;
         // As in `lift`.
         let sheet = seen.sheet + pixel.ground;
         let part = saturate(0.5 + 0.5 * (vec3f(sheet) - seen.height) / 0.03);
@@ -194,7 +189,7 @@ fn surf_at(coast: Coast, traits_0: vec4f, traits_1: vec4f, traits_2: vec4f, trai
             traits = select(traits, traits_2, is_it.z);
             traits = select(traits, traits_3, is_it.w);
             let number = dot(select(vec4f(0.0), numbers, is_it), vec4f(1.0));
-            seen = add_wave(seen, pixel, front_of(traits, number, pixel.to_go, pixel.speed, pixel.depth, pixel.apart), part);
+            seen = add_wave(seen, pixel, front_of(traits, number, pixel.to_go, pixel.speed, pixel.depth, pixel.ground, pixel.apart), part);
         }
     }
 

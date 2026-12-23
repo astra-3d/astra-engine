@@ -155,7 +155,7 @@ fn move_points(@builtin(global_invocation_id) id: vec3u) {
             for (var i = 0; i < FRONTS; i++) {
                 let number = last + 1.0 - f32(i);
                 let here = traits_of(bends_of(rest + water.corner, number), shoal, apart);
-                fronts[i] = front_of(here, number, shoal.to_go, shoal.speed, shoal.depth, apart);
+                fronts[i] = front_of(here, number, shoal.to_go, shoal.speed, shoal.depth, -coast.depth, apart);
                 traits[slot_of(number)] = packed_traits(here);
             }
             let lifted = lift(coast, &fronts, height, 0.0);

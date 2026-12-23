@@ -187,6 +187,22 @@ fn foam_at(at: vec2f, along: vec2f, across: vec2f) -> vec4f {
     return vec4f(found.x, saturate(12.0 * (found.y - found.x * found.x)), found.zw);
 }
 
+// The small bubbles of foam, on top of its `threads`. As a picture that is magnified is only
+// blurred, there are two finer ones. What a pixel cannot show of them counts as hidden, so foam
+// covers as much and is as calm from everywhere.
+fn with_bubbles(threads: vec4f, at: vec2f, along: vec2f, across: vec2f) -> vec4f {
+    let small = foam_at(at.yx / 2.56, along.yx / 2.56, across.yx / 2.56);
+    let least = foam_at((at + vec2f(0.31, 0.17)) / 0.512, along / 0.512, across / 0.512);
+    let parts = vec3f(1.0, 0.45, 0.36);
+    let all = inverseSqrt(dot(parts, parts));
+    let squares = parts * parts * all * all;
+    return vec4f(
+        saturate(0.5 + dot(vec3f(threads.x, small.x, least.x) - 0.5, parts) * all),
+        dot(vec3f(threads.y, small.y, least.y), squares),
+        threads.zw + 0.8 * small.wz + 1.1 * least.zw,
+    );
+}
+
 // How much of a pixel is white if `part` of the water around it is: the part of its
 // brightnesses that is below. For a pixel with all of them, that is `part` itself.
 fn covered(part: f32, threads: vec2f) -> f32 {
@@ -217,6 +233,12 @@ fn glitter_of(toward: vec3f, size: f32, to_eye: vec3f, normal: vec3f, slope: vec
     let square = half_way.y * half_way.y;
     // Steep water has more surface than the place that it covers.
     return min(PI * mirrored(dot(half_way, to_eye)) * many * normal.y / (4.0 * square * square * eye_up * free), 200.0);
+}
+
+// Light goes from heap to heap in foam, so the shade in it is less blue and its sunny side less
+// yellow than on a wall.
+fn whiter(light: vec3f) -> vec3f {
+    return mix(light, vec3f(dot(light, vec3f(0.2126, 0.7152, 0.0722))), 0.6);
 }
 
 @fragment
@@ -266,10 +288,9 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         }
         flow.from_first = surf.from_place;
     }
-    // Waves that lean squeeze the pattern of the foam, so there its footprint is measured. Smaller
-    // levels of a picture are a little softer than a pixel, which the factor makes up for.
-    let foam_x = 0.8 * dpdx(on_water + flow.from_first);
-    let foam_y = 0.8 * dpdy(on_water + flow.from_first);
+    // Waves that lean squeeze the pattern of the foam, so there its footprint is measured.
+    let foam_x = dpdx(on_water + flow.from_first);
+    let foam_y = dpdy(on_water + flow.from_first);
     // The chance of foam changes inside of a pixel too, which is like more differences there.
     let foam_spread = fwidth(surf.fresh);
     // A front gets steep within a pixel or two. Without the slopes between them, the sun would
@@ -456,17 +477,14 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
             let last = foam_at((on_water + flow.from_last) / 8.0, ahead * foot.x / 8.0, across * foot.y / 8.0);
             threads = mix(last, threads, flow.part);
         }
-        // Close by, white water has smaller bubbles in its large ones. They only change its
-        // light: at the edges of foam they would flicker.
-        var froth = vec4f(0.5, 1.0, 0.0, 0.0);
-        if surf.is_near {
-            froth = foam_at((on_water.yx + flow.from_first.yx) / 3.2, foam_along.yx / 3.2, foam_across.yx / 3.2);
+        if away < 40.0 {
+            threads = with_bubbles(threads, on_water + flow.from_first, foam_along, foam_across);
         }
         // What is fresh is thick, and what is left behind has holes.
         let fresh = covered(chance.x, threads.xy);
         let thin = min(chance.y * 0.9, 0.5);
         let left = covered(thin, threads.xy);
-        let white = saturate(max(fresh * 0.97, left * 0.7));
+        let white = saturate(max(fresh * 0.97, left * 0.8));
         // Around foam and under it, the water is full of bubbles, which send light back.
         let bubbles = saturate(max(chance.x * 1.2, chance.y * 0.6)) * (1.0 - white);
         let cloudy = water.crest * 1.8 * (sunlight * max(sun.y, 0.0) + lamps + view.ambient);
@@ -476,13 +494,13 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         let round = normalize(vec3f(-slope.x * 0.35, 1.0, -slope.y * 0.35));
         // Light inside of foam fills the shade that a low sun would leave.
         let relief = mix(1.2, 1.8, saturate(chance.x)) * mix(0.15, 1.0, saturate(sun.y * 2.0));
-        let heaps = normalize(round - vec3f(threads.z + 0.5 * froth.w, 0.0, threads.w + 0.5 * froth.z) * relief);
+        let heaps = normalize(round - vec3f(threads.z, 0.0, threads.w) * relief);
         // Thin foam lets the water through, and bubbles have shade between them.
-        let shade = mix(threads.x, 0.5 * max(chance.x, thin), threads.y) * mix(1.0, 2.0 * froth.x, 0.6 * (1.0 - froth.y));
+        let shade = mix(threads.x, 0.5 * max(chance.x, thin), threads.y);
         // Light also goes around in foam, so what faces away from the sun is not dark. It is no
         // more light than comes down, or foam would be orange in the evening.
-        let lit = saturate(dot(heaps, sun) * 0.75 + 0.25 * sun.y) * step(0.0, sun.y);
-        let foam = water.foam * mix(1.0, 0.8, saturate(sun.y * 2.0)) * (1.0 - 0.35 * shade) * (sunlight * lit + lamps + view.ambient);
+        let lit = saturate(dot(heaps, sun) * 0.5 + 0.5 * sun.y) * step(0.0, sun.y);
+        let foam = water.foam * mix(1.0, 0.8, saturate(sun.y * 2.0)) * (1.0 - 0.35 * shade) * (whiter(sunlight * lit + view.ambient) + lamps);
         light = mix(light, foam, white * select(1.0, rim, surf.is_near));
     }
     // Water that ends does so softly.

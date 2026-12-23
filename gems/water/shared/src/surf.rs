@@ -31,6 +31,11 @@ const FRONTS: usize = 3;
 /// The distance between the points that are drawn close to a camera, in metres. A front is not
 /// steeper than they can show.
 const APART: f32 = 0.5;
+/// How many seconds before its time a wave is at the edge of the water. This is what
+/// [`still_to_go`] says there.
+const EARLY: f32 = 0.25;
+/// How much deeper it is where waves pile up water, as a part of their height.
+const PILED: f32 = 0.3;
 /// Thinner water on the beach is only wet sand, in metres.
 const THINNEST: f32 = 0.004;
 
@@ -143,9 +148,12 @@ impl Front {
         if inside <= 0.0 {
             return inside;
         }
-        let slow = self.landed / 1.8;
-        let thick = self.climbs * 0.32 / (1.0 + slow * slow) + 0.012;
-        thick * inside / (inside + 0.16 * self.climbs + 0.01)
+        // It comes as thick as the wave was at the water's edge, and gets thinner on the way.
+        let gone = (self.landed - self.up).max(0.0) / 3.0;
+        let kept = (1.0 - 0.75 * smoothstep(0.0, 1.0, self.landed / self.up)) / (1.0 + gone * gone);
+        let thick = self.climbs * 0.42 * kept * smoothstep(0.0, 0.5, self.landed) + 0.012;
+        // Its edge is round and steep, and not a wedge.
+        thick * inside / (inside + 0.12 * self.climbs + 0.01)
     }
 }
 
@@ -199,8 +207,8 @@ impl Surf {
             + 0.09 * sine(-23.0, -29.0, d)
             + 0.045 * sine(71.0, -67.0, b + c)
             + (c - 0.5) * 2.2;
-        let landed = ((moment / f64::from(BEAT) - number) * f64::from(BEAT)) as f32 + late;
-        let age = landed + still_to_go(coast);
+        // The crest is at the edge of the water `EARLY` before its time.
+        let landed = ((moment / f64::from(BEAT) - number) * f64::from(BEAT)) as f32 + late + EARLY;
 
         let ends =
             0.36 * sine(7.0, -4.0, d) + 0.30 * sine(6.0, 11.0, a + b) + 0.20 * sine(-19.0, 13.0, c);
@@ -212,7 +220,7 @@ impl Surf {
 
         let held = held(self.number, coast.depth, 1e6);
         let grown = (1.0 - held * held).max(0.0).sqrt();
-        let depth = (coast.depth + 0.2 * self.height).max(0.01);
+        let depth = (coast.depth + PILED * self.height).max(0.01);
         let shoal = (2.5 * self.height / depth).sqrt().sqrt().clamp(0.8, 1.4);
         let swell = size * grown * shoal;
         let full = swell / (0.78 * depth);
@@ -228,10 +236,15 @@ impl Surf {
         let long = depth * (4.0 * depth / (3.0 * height.max(0.01))).sqrt() * 1.2;
         let long = long.min(speed * 1.5);
         let before = mix(long * (1.0 - 0.4 * tips), height * 0.9 + 0.2, broken);
-        let before = before.max(1.3 * APART);
+        // At the edge of the water the grid needs more points for a front, or the edge gets teeth.
+        let before = before.max(mix(3.2, 1.3, smoothstep(0.0, 0.8, coast.depth)) * APART);
         let climbs = (0.04 + 0.5 * size).min(1.4)
             * near
             * (1.0 + 0.2 * sine(41.0, 23.0, a) + 0.12 * sine(-67.0, 61.0, d));
+        let up = 2.5 + 1.7 * climbs.max(0.0).sqrt();
+        // On the beach the wave goes on, and is later the higher a place is.
+        let higher = (-coast.depth).max(0.0) / climbs.max(0.05);
+        let age = landed - EARLY + still_to_go(coast) - 0.5 * up * higher.min(1.0);
         Front {
             age,
             landed,
@@ -239,10 +252,11 @@ impl Surf {
             before,
             behind: mix(long, speed * 1.5, broken).max(1.3 * APART),
             broken,
+            // Where there is hardly any water, a crest has nothing to fall into.
             // With more it would fold over far, and the grid would show the fold as teeth.
-            lean: (tips * height * 0.9).min(0.6 * before),
+            lean: (tips * height * 0.9).min(0.6 * before) * smoothstep(0.0, 0.8, coast.depth),
             climbs,
-            up: 2.5 + 1.7 * climbs.max(0.0).sqrt(),
+            up,
         }
     }
 
