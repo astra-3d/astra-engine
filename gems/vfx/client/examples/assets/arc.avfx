@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Arc",
+  "seed": 37,
+  "nodes": [
+    {"id":1,"kind":"shape","name":"Start","at":[0,0],"settings":{"x":-1.8,"y":1.5,"width":0.4,"height":0.4,"depth":0.4}},
+    {"id":2,"kind":"shape","name":"End","at":[0,350],"settings":{"x":1.8,"width":0.5,"height":0.5,"depth":0.5}},
+    {"id":3,"kind":"gradient","name":"Plasma","at":[0,710],"settings":{"colors":{"stops":[[0,"#7133ff"],[0.65,"#409dff"],[1,"#ddfaff"]]}}},
+    {"id":4,"kind":"lightning","name":"Arc","at":[330,0],"settings":{"life":0.35,"rate":3,"branches":0.35,"width":0.025}}
+  ],
+  "links": [
+    [[1,"shape"],[4,"start"]],
+    [[2,"shape"],[4,"end"]],
+    [[3,"color"],[4,"color"]]
+  ]
+}

@@ -211,7 +211,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `worldgen` | Creating sectors at run time from a project's generator | M6 |
 | `ui` | Game interface drawn with Astra, and labels attached to world positions | M7 |
 | `audio` | Positional sound, music, mixing | M7 |
-| `particles` | GPU particles and decals | M7 |
+| `vfx` | Particles, trails and lightning from Astra VFX. Decals later | M7 |
 | `physics` | Rigid bodies and collision through Rapier | when a project needs it |
 | `cluster` | One world across several server processes | M9 |
 
@@ -503,7 +503,7 @@ Each milestone ends with something that runs, and is done when its proof holds. 
 | **M4** | Outdoors | Shadows, atmosphere, water, ambient occlusion, anti-aliasing, post-processing | `open-water` meets its target on the M1 Pro |
 | **M5** | Density | Vegetation, impostors, animation and crowds, navigation, roads | `overland` meets its target, and the shading choice is confirmed or changed |
 | **M6** | Persistence | Persistence and worldgen gems, simulation tiers, scheduled events, migrations | A world grows by 1,000 sectors while running, the server is killed at random, and nothing is lost |
-| **M7** | Complete game layer | UI, audio, particles, overlays, settings, input mapping | A sample project has menus, sound, effects and a playable loop, using public API only |
+| **M7** | Complete game layer | UI, audio, vfx, overlays, settings, input mapping | A sample project has menus, sound, effects and a playable loop, using public API only |
 | **M8** | Editor | Editor library, scene editing, properties, placement, play in editor | Someone who did not write it builds the sample scene from nothing |
 | **M9** | Cluster | Regions over many processes, transfer, balancing, rolling restart | Regions move between machines during a load test with no lost or duplicated entity |
 | **M10** | First release | Packaging, signing, crash reports, guides, stable gem contract | A project outside this repository ships builds for all three systems |
@@ -619,6 +619,11 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-23 | Proposed | Surf is a row of numbered waves, each a formula of place and moment, and not a simulation | Servers and players agree without sending anything, and nothing is stored. The price is that waves do not react to each other or to things in the water |
 | 2026-12-23 | Proposed | Bed files have a new version: the time to the shore goes on over land | Waves need it to run up the beach as one. Old `.bed` files are refused and have to be cooked again |
 | 2026-12-23 | Open | Surf costs 1.4 to 1.5 ms on an M4 where the goal was 0.4 ms | A pipeline without surf for squares of open sea is the next step. Looking for the highest water makes questions in the surf 6 times as expensive as elsewhere |
+| 2026-12-23 | Required | The optional `vfx` gem replaces `particles`. Astra VFX stays a standalone tool. | Both use one .avfx file and one simulation in the core crates of the tool. See the [design study](docs/vfx.md). Only the client needs graphics. |
+| 2026-12-23 | Proposed | Pin the client to Astra VFX Git revision `efee2ca` for `vfx-model`, `vfx-plan`, `vfx-gpu` and `vfx-spark`. | Reuse document validation, planning, GPU records and simulation. Keep the server free of all four. Use `serde_json` for graph count limits before link resolution and `bytemuck` for the checked GPU uniform layout. |
+| 2026-12-23 | Proposed | Keep shared pages, batched motion and bolt work in Astra VFX. The client handles priority, sector offsets and scene drawing. | The tool and the game share one simulation. A 64-point page fits one workgroup. The [study](docs/vfx.md) records the capacity comparison, M4 results and remaining checks. |
+| 2026-12-23 | Proposed | Use the atmosphere client for its public haze shader and tables when the game adds AtmosphereGem. | Reuse the same air as the scene. The renderer supplies SunShade for cloud height and shadow and LocalLights for scene lamps. The cloud and water clients are test dependencies for pictures of the complete scene. Neither the server nor the effect tool needs a new dependency. |
+| 2026-12-23 | Proposed | Let the solver report safe bounds and restore fixed emitters from their last live interval. Keep camera policy and drawing limits in the client. | Hidden requests retain their start time without keeping GPU pages. Priority and projected size can reduce drawing without changing particle motion. |
 
 ## Open items
 

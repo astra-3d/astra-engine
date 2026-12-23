@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "Embers",
+  "seed": 61,
+  "nodes": [
+    {"id":1,"kind":"shape","name":"Coal","at":[0,0],"settings":{"width":0.3,"height":0.2,"depth":0.3}},
+    {"id":2,"kind":"source","name":"Fountain","at":[270,0],"settings":{"speed":2.5,"from":"Skin"}},
+    {"id":3,"kind":"push","name":"Lift","at":[270,300],"settings":{"x":0.4,"y":2.5}},
+    {"id":4,"kind":"gradient","name":"Fire","at":[270,540],"settings":{"colors":{"stops":[[0,"#70150a"],[0.6,"#ff6412"],[1,"#fff2a4"]]}}},
+    {"id":5,"kind":"particles","name":"Embers","at":[560,0],"settings":{"rate":900,"life":1.5,"size":0.034,"trail":0.16,"variety":0.7}}
+  ],
+  "links": [
+    [[1,"shape"],[2,"shapes"]],
+    [[2,"source"],[5,"sources"]],
+    [[3,"force"],[5,"forces"]],
+    [[4,"color"],[5,"color"]]
+  ]
+}

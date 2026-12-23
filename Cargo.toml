@@ -49,6 +49,8 @@ skirmish-shared = { path = "samples/skirmish/shared", version = "0.0.0" }
 ae-gem-strategic-camera-client = { path = "gems/strategic-camera/client", version = "0.0.0" }
 ae-gem-terrain-client = { path = "gems/terrain/client", version = "0.0.0" }
 ae-gem-terrain = { path = "gems/terrain/shared", version = "0.0.0" }
+ae-gem-vfx = { path = "gems/vfx/shared", version = "0.0.0" }
+ae-gem-vfx-client = { path = "gems/vfx/client", version = "0.0.0" }
 ae-gem-water-client = { path = "gems/water/client", version = "0.0.0" }
 ae-gem-water = { path = "gems/water/shared", version = "0.0.0" }
 ae-app = { path = "crates/ae-app", version = "0.0.0" }
