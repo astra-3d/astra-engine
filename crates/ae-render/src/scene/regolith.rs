@@ -839,18 +839,24 @@ impl Regolith {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         used: &[bool],
-        pipeline: impl Fn(usize) -> &'a wgpu::RenderPipeline,
+        pipeline: impl Fn(usize) -> Option<&'a wgpu::RenderPipeline>,
     ) {
         let Some(work) = &self.work else { return };
         let Some(sorted) = &work.sorted else {
             let kind = used.iter().position(|used| *used).unwrap_or(0);
-            pass.set_pipeline(pipeline(kind));
-            return self.draw(pass);
+            if let Some(pipeline) = pipeline(kind) {
+                pass.set_pipeline(pipeline);
+                self.draw(pass);
+            }
+            return;
         };
         pass.set_vertex_buffer(0, work.placed.slice(..));
         pass.set_index_buffer(sorted.indices.slice(..), wgpu::IndexFormat::Uint32);
         for (kind, _) in used.iter().enumerate().filter(|(_, used)| **used) {
-            pass.set_pipeline(pipeline(kind));
+            let Some(pipeline) = pipeline(kind) else {
+                continue;
+            };
+            pass.set_pipeline(pipeline);
             pass.draw_indexed_indirect(&sorted.draws, kind as u64 * 20);
         }
     }

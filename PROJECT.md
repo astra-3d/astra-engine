@@ -717,6 +717,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | A kind says whether it has holes, is seen from both sides, and how far it moves corners at most | Only those that need it pay. Those with holes are drawn last, and culling is widened by the largest way of all kinds, so nothing that moves vanishes at the edge |
 | 2026-12-24 | Proposed | What moves corners is a second function of a graph, made of the nodes that lead to "Moved by" | Nodes that need neighbouring pixels are refused there with a message, instead of a shader that fails |
 | 2026-12-24 | Proposed | Smaller versions of pictures with holes keep as many solid pixels as the first | Leaves do not get thinner and vanish with the distance |
+| 2026-12-24 | Proposed | See-through surfaces are drawn without an order: lost light is summed up at four depths in each pixel | The GPU goes on drawing all of a kind at once, and nothing jumps where things cross. 10,000 boxes of glass take 3.3 ms, and the CPU does the same for one (`cargo bench -p ae-gem-material-client --bench surfaces`, Apple M4) |
+| 2026-12-24 | Proposed | Still no depth pass before the solid surfaces | Solid scenes with many kinds are as fast as before see-through ones came. It is worth another look when plants are drawn in masses, whose holes cost a third more |
 
 ## Open items
 

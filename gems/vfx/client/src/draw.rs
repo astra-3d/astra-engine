@@ -6,8 +6,8 @@ use ae_gem_atmosphere_client::{AIR_WGSL, AirOnGpu, SKY_PASS};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, LIGHTS_WGSL, LocalLights,
-    NO_LIGHTS_WGSL, OPAQUE_PASS, PassContext, SHADE_WGSL, ShadeUniform, Sun, SunShade, TONE_PASS,
-    TargetId, View, Wgsl, wgpu, wgsl,
+    NO_LIGHTS_WGSL, OPAQUE_PASS, PassContext, SEE_THROUGH_PASS, SHADE_WGSL, ShadeUniform, Sun,
+    SunShade, TONE_PASS, TargetId, VEILS_WGSL, Veils, View, Wgsl, wgpu, wgsl,
 };
 use bytemuck::{Pod, Zeroable};
 
@@ -71,6 +71,7 @@ pub(super) fn register(
     graph: &mut RenderGraph,
     air: Option<&AirOnGpu>,
     lights: &LocalLights,
+    veils: &Veils,
 ) {
     let color = graph.find(COLOR_TEXTURE).expect("VFX needs scene colour");
     let depth = graph.find(DEPTH_TEXTURE).expect("VFX needs scene depth");
@@ -106,6 +107,8 @@ pub(super) fn register(
                     LIGHT_WGSL,
                     lamps,
                     weight,
+                    VEILS_WGSL[0],
+                    VEILS_WGSL[1],
                     wgsl!("haze.wgsl"),
                     draw,
                 ],
@@ -118,6 +121,8 @@ pub(super) fn register(
                     LIGHT_WGSL,
                     lamps,
                     weight,
+                    VEILS_WGSL[0],
+                    VEILS_WGSL[1],
                     wgsl!("clear.wgsl"),
                     draw,
                 ],
@@ -130,7 +135,7 @@ pub(super) fn register(
                 bind_group_layouts: &[
                     air.map(|a| &a.layout),
                     Some(&layout),
-                    None,
+                    Some(veils.layout()),
                     lit.then(|| lights.layout()),
                 ],
                 immediate_size: 0,
@@ -192,6 +197,7 @@ pub(super) fn register(
             .after(SKY_PASS)
             .after("vfx behind clouds")
             .after("clouds")
+            .after(SEE_THROUGH_PASS)
             .before("under water")
             .before(TONE_PASS)
             .reads(depth)
@@ -358,6 +364,8 @@ impl Drawing {
             return;
         };
         let target = cx.view(color).clone();
+        // What is far away is drawn before glass, which then darkens it by itself.
+        let veils = world.resource::<Veils>().group(cx.gpu, !far);
         let timing = cx.timing();
         let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("vfx"),
@@ -388,6 +396,7 @@ impl Drawing {
             pass.set_bind_group(0, &air.group, &[]);
         }
         pass.set_bind_group(1, group, &[]);
+        pass.set_bind_group(Veils::GROUP, &veils, &[]);
         if dots {
             pass.draw(0..192, 0..data.count);
         } else {

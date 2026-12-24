@@ -36,7 +36,10 @@ WGSL with a function `surface(at: Pixel) -> Surface`, see [`SURFACE_WGSL`](index
   with how the coordinates change from pixel to pixel, and `look_up_still(texture, uv)` for
   its finest version;
 - `to_own(at.thing, way) -> vec3f` for a direction in the world as one on the thing, and
-  `from_own` for the inverse.
+  `from_own` for the inverse;
+- `gap(at) -> f32` for the metres to the next solid thing behind it, and
+  `picture_behind(at, way, blur) -> vec3f` for how the solid things there look, moved by a
+  part of the picture. Both only work for a [`see_through`](kind.md#see_through) kind.
 
 ### holes
 
@@ -49,6 +52,12 @@ Nothing is drawn where its opacity is below 0.5.
 `bool`
 
 It is seen from behind as well.
+
+### see_through
+
+`bool`
+
+Things behind it are seen, as the last fields of `Surface` say. Such things need no order.
 
 ### reach
 

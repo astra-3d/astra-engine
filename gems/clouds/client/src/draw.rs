@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use ae_gem_atmosphere_client::{AIR_PASS, AIR_WGSL, AirOnGpu, ClearLight, SKY_PASS};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, OPAQUE_PASS, PassContext, Rays, SunShade, View,
-    Wgsl, wgpu, wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, OPAQUE_PASS, PassContext, Rays, SEE_THROUGH_PASS,
+    SunShade, View, Wgsl, wgpu, wgsl,
 };
 use astra_engine_client::world::SECTOR_SIZE;
 
@@ -210,6 +210,7 @@ pub fn start(
         Pass::new("clouds")
             .after(SKY_PASS)
             .after("cloud picture")
+            .before(SEE_THROUGH_PASS)
             .reads(depth)
             .writes(color)
             .run(move |world, cx| {

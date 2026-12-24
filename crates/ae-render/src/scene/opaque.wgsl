@@ -272,6 +272,19 @@ fn look_up_still(texture: u32, uv: vec2f) -> vec4f {
     return textureSampleLevel(textures[min(texture, 1023u)], texture_sampler, uv, 0.0);
 }
 
+// The surface in the light of the sun and of lamps.
+fn lit(at: Pixel, looks: Surface, place: vec3f) -> vec3f {
+    let color = max(looks.color, vec3f());
+    // A perfect mirror would show the sun as a point of infinite brightness.
+    let roughness = clamp(looks.roughness, 0.05, 1.0);
+    let metallic = clamp(looks.metallic, 0.0, 1.0);
+    let normal = looks.normal * inverseSqrt(max(dot(looks.normal, looks.normal), 1e-20));
+    let sun = reflect_sun(normal, at.eye, view.sun_direction, color, roughness, metallic);
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, place);
+    let lamps = reflect_lights(place, normal, at.eye, color, roughness, metallic);
+    return color * view.ambient + sun * view.sun_color * reached + lamps + max(looks.light, vec3f());
+}
+
 @fragment
 fn fragment(in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(0) vec4f {
     var at = pixel(in);
@@ -282,13 +295,5 @@ fn fragment(in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(0
     if HOLES && looks.opacity < 0.5 {
         discard;
     }
-    let color = max(looks.color, vec3f());
-    // A perfect mirror would show the sun as a point of infinite brightness.
-    let roughness = clamp(looks.roughness, 0.05, 1.0);
-    let metallic = clamp(looks.metallic, 0.0, 1.0);
-    let normal = looks.normal * inverseSqrt(max(dot(looks.normal, looks.normal), 1e-20));
-    let sun = reflect_sun(normal, at.eye, view.sun_direction, color, roughness, metallic);
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
-    let lamps = reflect_lights(in.place, normal, at.eye, color, roughness, metallic);
-    return vec4f(color * view.ambient + sun * view.sun_color * reached + lamps + max(looks.light, vec3f()), 1.0);
+    return vec4f(lit(at, looks, in.place), 1.0);
 }

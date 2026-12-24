@@ -1,0 +1,115 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "own-color",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "name": "Tint",
+        "value": [
+          0.86,
+          0.96,
+          0.93
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "kind": "own-number",
+      "at": [
+        0.0,
+        160.0
+      ],
+      "values": {
+        "name": "Bend",
+        "value": 0.5
+      }
+    },
+    {
+      "id": 3,
+      "kind": "own-number",
+      "at": [
+        0.0,
+        320.0
+      ],
+      "values": {
+        "name": "Metres thick",
+        "value": 0.4
+      }
+    },
+    {
+      "id": 4,
+      "kind": "own-number",
+      "at": [
+        0.0,
+        480.0
+      ],
+      "values": {
+        "name": "Blur",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 5,
+      "kind": "surface",
+      "at": [
+        300.0,
+        100.0
+      ],
+      "values": {
+        "color": [
+          0.02,
+          0.02,
+          0.02
+        ],
+        "roughness": 0.06,
+        "see-through": "yes"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        1,
+        "out"
+      ],
+      "to": [
+        5,
+        "through"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "out"
+      ],
+      "to": [
+        5,
+        "bend"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        5,
+        "thick"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "out"
+      ],
+      "to": [
+        5,
+        "blur"
+      ]
+    }
+  ]
+}

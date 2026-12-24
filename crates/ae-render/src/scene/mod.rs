@@ -16,6 +16,7 @@ mod shapes;
 mod smooth;
 mod sync;
 mod texture;
+mod veil;
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -45,6 +46,7 @@ pub use regolith::{REGOLITH_PASS, RegolithStats, Shows};
 pub use sync::{Instances, MeshInstance};
 pub(crate) use texture::MAX_TEXTURES;
 pub use texture::{Image, ImageError, ImageKind};
+pub use veil::{SEE_THROUGH_PASS, VEILS_WGSL, Veils};
 
 /// The structs `View` and `Instance`, and how to place a point of an instance, for shaders
 /// that draw the scene. It needs [`SHADE_WGSL`](crate::SHADE_WGSL).
@@ -459,7 +461,16 @@ impl Scene {
     /// The plain kind with holes where the opacity is less than `cut`, seen from both sides, such
     /// as for leaves. None if there is no room for another kind.
     pub fn holes_kind(&mut self, cut: f32) -> Option<KindId> {
-        let kind = Kind::with_holes(cut);
+        self.known_kind(Kind::with_holes(cut))
+    }
+
+    /// The plain kind that things are seen through, as much as its opacity says. None if there is no
+    /// room for another kind.
+    pub fn see_through_kind(&mut self, both_sides: bool) -> Option<KindId> {
+        self.known_kind(Kind::clear(both_sides))
+    }
+
+    fn known_kind(&mut self, kind: Kind) -> Option<KindId> {
         let known = self.kinds.iter().position(|k| k.kind == kind);
         known.map_or_else(|| self.add_kind(kind), |known| Some(KindId(known as u32)))
     }

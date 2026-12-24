@@ -24,6 +24,7 @@ Everything there is to draw.
 | [`add_texture`](#add_texture) | Adds a texture. |
 | [`add_kind`](#add_kind) | Adds a kind of material, or nothing if there are [`MAX_KINDS`](index.md#max_kinds) already. |
 | [`holes_kind`](#holes_kind) | The plain kind with holes where the opacity is less than `cut`, seen from both sides, such as for leaves. |
+| [`see_through_kind`](#see_through_kind) | The plain kind that things are seen through, as much as its opacity says. |
 | [`set_kind`](#set_kind) | Changes how everything of a kind looks. |
 | [`add_material`](#add_material) | Adds a material. |
 | [`set_material`](#set_material) | Changes how everything with this material looks. |
@@ -126,6 +127,21 @@ as for leaves. None if there is no room for another kind.
 **Parameters**
 
 - `cut`: `f32`
+
+**Returns** [`Option<KindId>`](kindid.md)
+
+### see_through_kind
+
+```rust
+fn see_through_kind(&mut self, both_sides: bool) -> Option<KindId>
+```
+
+The plain kind that things are seen through, as much as its opacity says. None if there is no
+room for another kind.
+
+**Parameters**
+
+- `both_sides`: `bool`
 
 **Returns** [`Option<KindId>`](kindid.md)
 

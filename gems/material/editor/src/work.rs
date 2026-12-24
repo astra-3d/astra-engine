@@ -69,6 +69,8 @@ pub struct Work {
     pub chosen: Signal<Selection>,
     pub made: Signal<Rc<Result<Compiled, Mistake>>>,
     pub base: Signal<Rc<Base>>,
+    /// Whether things behind it are seen, so that the preview needs some.
+    clear: Signal<bool>,
     /// Older graphs, for what is pasted: the clipboard has only cards.
     before: Signal<Rc<RefCell<Vec<Graph>>>>,
 }
@@ -86,6 +88,7 @@ impl Work {
             chosen: signal(Selection::new()),
             made: signal(Rc::new(compile(&Graph::default()))),
             base: signal(Rc::default()),
+            clear: signal(false),
             before: signal(Rc::default()),
         };
         // Whatever has changed the file, everything follows.
@@ -137,6 +140,12 @@ impl Work {
             self.made.set(Rc::new(made));
             self.base.set(Rc::new(base));
         });
+        if let Ok(made) = self.made.get_untracked().as_ref()
+            && self.clear.get_untracked() != made.see_through
+        {
+            self.clear.set(made.see_through);
+            self.show();
+        }
         self.send();
     }
 
@@ -189,7 +198,7 @@ impl Work {
     fn show(self) {
         let path = untrack(|| self.open.path());
         let shape = self.shape.get_untracked();
-        let scene = tried::scene(&shape, path.as_deref());
+        let scene = tried::scene(&shape, path.as_deref(), self.clear.get_untracked());
         let preview = self.preview.get_untracked();
         preview.show(scene);
         let is_model = !tried::FORMS.contains(&shape.as_str());

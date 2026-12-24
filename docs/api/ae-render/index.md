@@ -67,6 +67,7 @@ that add passes to the graph.
 | [`TargetId`](targetid.md) | A texture as the graph sees it, before one is created. |
 | [`TextureDescription`](texturedescription.md) | A texture that lives for one frame, at the size of the screen. |
 | [`TextureId`](textureid.md) | A texture of a [`Scene`](scene.md). |
+| [`Veils`](veils.md) | What see-through surfaces are drawn with. |
 | [`Vertex`](vertex.md) | A corner of a triangle. |
 | [`View`](view.md) | What a camera sees. |
 | [`WaitsForKinds`](waitsforkinds.md) | While this is there, each frame waits until the shaders of all kinds of materials are ready. |
@@ -216,6 +217,15 @@ const SCENE_WGSL: Wgsl = _;
 The structs `View` and `Instance`, and how to place a point of an instance, for shaders
 that draw the scene. It needs [`SHADE_WGSL`](index.md#shade_wgsl).
 
+### SEE_THROUGH_PASS
+
+```rust
+const SEE_THROUGH_PASS: &str = "see-through";
+```
+
+The name of the pass that draws see-through surfaces. What belongs behind them, such as the sky,
+runs before it.
+
 ### SHADE_WGSL
 
 ```rust
@@ -231,7 +241,6 @@ const SURFACE_WGSL: Wgsl = _;
 ```
 
 What a [`Kind`](kind.md) gets for each pixel, and what it gives: the structs `Pixel` and `Surface`.
-`surface_library.wgsl` has the functions that it can call.
 
 ### TONE_PASS
 
@@ -242,3 +251,13 @@ const TONE_PASS: &str = "tone";
 The name of the pass that turns the light of the scene into colours of the screen, and then
 smooths its edges. What belongs to the scene is drawn before it, and what lies over the
 picture after it, so that text stays sharp.
+
+### VEILS_WGSL
+
+```rust
+const VEILS_WGSL: [Wgsl; 2] = _;
+```
+
+`veil_left_at(pixel, depth) -> f32` tells how much light from some depth gets through see-through
+surfaces. For passes after [`SEE_THROUGH_PASS`](index.md#see_through_pass) that draw something that stands between them,
+such as sparks. It needs the bind group [`Veils::group`](veils.md#group).

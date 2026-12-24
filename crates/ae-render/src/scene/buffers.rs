@@ -112,6 +112,8 @@ pub struct SceneBuffers {
     kinds: Vec<(usize, Range<u32>)>,
     /// Whether Regolith meshes have materials of each kind.
     regolith_kinds: Vec<bool>,
+    /// Whether anything of each kind is there, apart from Regolith meshes.
+    used_kinds: Vec<bool>,
     /// How far any kind moves corners.
     reach: f32,
     instance_count: u32,
@@ -196,6 +198,7 @@ impl SceneBuffers {
             order: Vec::new(),
             kinds: Vec::new(),
             regolith_kinds: Vec::new(),
+            used_kinds: Vec::new(),
             reach: 0.0,
             instance_count: 0,
             change_words: Vec::new(),
@@ -302,6 +305,8 @@ impl SceneBuffers {
         }
         if scene.changes.counts || scene.changes.order {
             let mut room = 0;
+            self.used_kinds.clear();
+            self.used_kinds.resize(scene.kinds.len(), false);
             let mut draws = Vec::with_capacity(scene.buckets.len() * 5);
             for &bucket in &self.order {
                 let bucket = &scene.buckets[bucket as usize];
@@ -313,7 +318,9 @@ impl SceneBuffers {
                     first_instance: room,
                 };
                 draws.extend_from_slice(args.as_bytes());
-                room += scene.counts[bucket.mesh as usize];
+                let count = scene.counts[bucket.mesh as usize];
+                self.used_kinds[scene.kind_of(bucket.material)] |= count > 0;
+                room += count;
             }
             self.empty_draws.fill(gpu, "empty draws", &draws, sent);
             new |= self.draws.reserve(gpu, "draws", draws.len() as u64);
@@ -611,22 +618,34 @@ impl SceneBuffers {
         self.regolith.is_used()
     }
 
+    /// Whether something is there of a kind for which this is true.
+    pub(super) fn uses(&self, is: impl Fn(usize) -> bool) -> bool {
+        let both = self.used_kinds.iter().zip(&self.regolith_kinds);
+        let mut used = both.enumerate().filter(|(_, (a, b))| **a || **b);
+        used.any(|(kind, _)| is(kind))
+    }
+
     /// Records the draws that culling prepared, each kind of material with the pipelines for
-    /// meshes and for Regolith ones that it gets.
+    /// meshes and for Regolith ones that it gets. Kinds that get none are left out.
     pub(super) fn draw_kinds<'a>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        of: impl Fn(usize) -> &'a [wgpu::RenderPipeline; 2],
+        of: impl Fn(usize) -> Option<&'a [wgpu::RenderPipeline; 2]>,
     ) {
         if self.begin(pass) {
             for (kind, draws) in &self.kinds {
-                pass.set_pipeline(&of(*kind)[0]);
+                let Some([meshes, _]) = of(*kind) else {
+                    continue;
+                };
+                pass.set_pipeline(meshes);
                 let first = u64::from(draws.start) * size_of::<DrawIndexedIndirectArgs>() as u64;
                 pass.multi_draw_indexed_indirect(&self.draws.buffer, first, draws.len() as u32);
             }
         }
         let regolith = &self.regolith;
-        regolith.draw_kinds(pass, &self.regolith_kinds, |kind| &of(kind)[1]);
+        regolith.draw_kinds(pass, &self.regolith_kinds, |kind| {
+            of(kind).map(|pair| &pair[1])
+        });
     }
 
     /// The same with one pair of pipelines for everything.

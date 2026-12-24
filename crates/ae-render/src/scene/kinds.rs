@@ -8,11 +8,11 @@ use ae_ecs::prelude::*;
 
 use super::draw::{COLOR_FORMAT, OPAQUE_PASS};
 use super::regolith::Regolith;
+use super::veil::{self, VEIL_WGSL, Veils};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers};
 use crate::{Gpu, LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, SHADE_WGSL, Wgsl, wgsl};
 
 /// What a [`Kind`] gets for each pixel, and what it gives: the structs `Pixel` and `Surface`.
-/// `surface_library.wgsl` has the functions that it can call.
 pub const SURFACE_WGSL: Wgsl = wgsl!("surface.wgsl");
 
 /// How many kinds a scene can have, with the plain one.
@@ -42,12 +42,17 @@ pub struct Kind {
     ///   with how the coordinates change from pixel to pixel, and `look_up_still(texture, uv)` for
     ///   its finest version;
     /// - `to_own(at.thing, way) -> vec3f` for a direction in the world as one on the thing, and
-    ///   `from_own` for the inverse.
+    ///   `from_own` for the inverse;
+    /// - `gap(at) -> f32` for the metres to the next solid thing behind it, and
+    ///   `picture_behind(at, way, blur) -> vec3f` for how the solid things there look, moved by a
+    ///   part of the picture. Both only work for a [`see_through`](Self::see_through) kind.
     pub wgsl: Arc<str>,
     /// Nothing is drawn where its opacity is below 0.5.
     pub holes: bool,
     /// It is seen from behind as well.
     pub both_sides: bool,
+    /// Things behind it are seen, as the last fields of `Surface` say. Such things need no order.
+    pub see_through: bool,
     /// How far it moves corners at most, in metres. If it is more than 0, the WGSL has another
     /// function `moved(at: Pixel) -> vec3f`, which gives the way in the world. It cannot call
     /// `look_up`. Everything in the scene is drawn from so much further away, so it should not be
@@ -67,6 +72,9 @@ impl Kind {
             self.reach.clamp(0.0, 1e6),
             self.wgsl.contains(".own"),
         );
+        if !self.see_through {
+            flags += "fn gap(at: Pixel) -> f32 { return 1e6; }\nfn picture_behind(at: Pixel, way: vec2f, blur: f32) -> vec3f { return vec3f(); }\n";
+        }
         if !moves {
             flags += "fn moved(at: Pixel) -> vec3f { return vec3f(); }\n";
         }
@@ -85,7 +93,17 @@ impl Kind {
             wgsl: wgsl.into(),
             holes: true,
             both_sides: true,
-            reach: 0.0,
+            ..Self::default()
+        }
+    }
+
+    /// The plain one, as see-through as its opacity says.
+    pub(super) fn clear(both_sides: bool) -> Self {
+        Self {
+            name: "plain, see-through".into(),
+            both_sides,
+            see_through: true,
+            ..Self::plain()
         }
     }
 
@@ -110,6 +128,8 @@ const SHOWS_HOW: &[(&str, f64)] = &[("SHOWS_HOW", 1.0)];
 pub(super) struct Lit {
     pub plain: Pair,
     pub with_lamps: Pair,
+    /// What a see-through kind has besides: its ends, and what light it takes away.
+    pub veil: Option<[Pair; 2]>,
 }
 
 #[derive(Default)]
@@ -151,14 +171,21 @@ struct Maker {
     gpu: Gpu,
     scene: [wgpu::BindGroupLayout; 2],
     lights: wgpu::BindGroupLayout,
+    veil: wgpu::BindGroupLayout,
 }
 
 impl Kinds {
-    pub(super) fn new(gpu: &Gpu, buffers: &SceneBuffers, lights: &LocalLights) -> Self {
+    pub(super) fn new(
+        gpu: &Gpu,
+        buffers: &SceneBuffers,
+        lights: &LocalLights,
+        veils: &Veils,
+    ) -> Self {
         let maker = Maker {
             gpu: gpu.clone(),
             scene: buffers.draw_layouts().map(Clone::clone),
             lights: lights.layout().clone(),
+            veil: veils.own_layout().clone(),
         };
         let lit = maker.lit(&Kind::plain());
         let plain = Slot {
@@ -178,7 +205,7 @@ impl Kinds {
         let maker = &self.maker;
         let module = maker.module(&Kind::plain(), false);
         let module = module.unwrap_or_else(|error| panic!("{error}"));
-        VERTICES.map(|vertex| maker.pipeline(&module, (false, false), vertex, "shown"))
+        VERTICES.map(|vertex| maker.pipeline(&module, &Kind::plain(), false, (vertex, "shown")))
     }
 
     pub(super) fn lit(&self, kind: usize) -> &Lit {
@@ -290,7 +317,7 @@ impl Maker {
     fn lit(&self, kind: &Kind) -> Result<Lit, String> {
         // Somebody may be waiting for it, so all four are made at the same time.
         std::thread::scope(|threads| {
-            let make = |has_lamps, vertex| {
+            let make = |has_lamps, vertex, fragment| {
                 threads.spawn(move || {
                     let module = self.module(kind, has_lamps)?;
                     // It hears only what this thread does.
@@ -298,22 +325,35 @@ impl Maker {
                         .gpu
                         .device
                         .push_error_scope(wgpu::ErrorFilter::Validation);
-                    let made =
-                        self.pipeline(&module, (has_lamps, kind.both_sides), vertex, "fragment");
+                    let made = self.pipeline(&module, kind, has_lamps, (vertex, fragment));
                     match pollster::block_on(errors.pop()) {
                         None => Ok(made),
                         Some(error) => Err(error.to_string()),
                     }
                 })
             };
-            let all = [false, true].map(|has_lamps| VERTICES.map(|v| make(has_lamps, v)));
-            let [plain, with_lamps] = all.map(|pair| {
+            let look = if kind.see_through {
+                "veil_light"
+            } else {
+                "fragment"
+            };
+            let all = [false, true].map(|has_lamps| VERTICES.map(|v| make(has_lamps, v, look)));
+            let more = kind.see_through.then(|| {
+                ["veil_ends_here", "veil_taken"].map(|f| VERTICES.map(|v| make(false, v, f)))
+            });
+            let join = |pair: [std::thread::ScopedJoinHandle<'_, _>; 2]| {
                 let [a, b] = pair.map(|made| made.join().unwrap_or_else(|p| resume_unwind(p)));
                 Ok::<Pair, String>([a?, b?])
-            });
+            };
+            let [plain, with_lamps] = all.map(join);
+            let veil = match more.map(|more| more.map(join)) {
+                Some([ends, taken]) => Some([ends?, taken?]),
+                None => None,
+            };
             Ok(Lit {
                 plain: plain?,
                 with_lamps: with_lamps?,
+                veil,
             })
         })
     }
@@ -324,7 +364,7 @@ impl Maker {
         } else {
             NO_LIGHTS_WGSL
         };
-        let parts = [
+        let mut parts = vec![
             SCENE_WGSL,
             SHADE_WGSL,
             LIGHT_WGSL,
@@ -332,6 +372,9 @@ impl Maker {
             SURFACE_WGSL,
             wgsl!("opaque.wgsl"),
         ];
+        if kind.see_through {
+            parts.extend([VEIL_WGSL, wgsl!("blur.wgsl"), wgsl!("through.wgsl")]);
+        }
         let own = kind.flags() + &kind.wgsl;
         self.gpu.try_shader(OPAQUE_PASS, &parts, &own)
     }
@@ -339,14 +382,20 @@ impl Maker {
     fn pipeline(
         &self,
         module: &wgpu::ShaderModule,
-        (has_lamps, both_sides): (bool, bool),
-        vertex: &str,
-        fragment: &str,
+        kind: &Kind,
+        has_lamps: bool,
+        (vertex, fragment): (&str, &str),
     ) -> wgpu::RenderPipeline {
         let device = &self.gpu.device;
         let [scene, textures] = &self.scene;
-        let groups = [Some(scene), Some(textures), None, Some(&self.lights)];
-        let used = if has_lamps { 4 } else { 2 };
+        // What a shader does not use does not have to be bound either.
+        let veil = kind.see_through.then_some(&self.veil);
+        let groups = [Some(scene), Some(textures), veil, Some(&self.lights)];
+        let used = match (has_lamps, kind.see_through) {
+            (true, _) => 4,
+            (_, true) => 3,
+            _ => 2,
+        };
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(OPAQUE_PASS),
             bind_group_layouts: &groups[..used],
@@ -358,6 +407,11 @@ impl Maker {
             &meshes
         } else {
             &regolith
+        };
+        let targets = if kind.see_through {
+            veil::targets(fragment)
+        } else {
+            vec![Some(COLOR_FORMAT.into())]
         };
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(OPAQUE_PASS),
@@ -372,12 +426,12 @@ impl Maker {
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
-                cull_mode: (!both_sides).then_some(wgpu::Face::Back),
+                cull_mode: (!kind.both_sides).then_some(wgpu::Face::Back),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
+                depth_write_enabled: Some(!kind.see_through),
                 depth_compare: Some(wgpu::CompareFunction::Greater),
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -387,7 +441,7 @@ impl Maker {
                 module,
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
+                targets: &targets,
             }),
             multiview_mask: None,
             cache: None,

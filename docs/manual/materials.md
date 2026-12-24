@@ -67,6 +67,18 @@ All of this happens in the picture, without more triangles. The scene `surfaces.
 
 A glTF model with holes gets a material with holes by itself.
 
+## Glass, holograms and flames
+
+Turn on **See-through** at the node *Surface*. Things behind it are then seen, and more can be set. The scene `glass.ascene` has a ball of glass, frosted and coloured panes, a hologram, a shield, and a sword on fire.
+
+- **Opacity** is how much there is of the surface at all. At 0 only its **Own light** is left, which is added to what is behind: that suits flames and holograms.
+- **Lets through** is the colour of light that goes through it. White is clear glass, and red leaves only red.
+- **Bends light** is 0.5 for glass and 0.33 for water, and **Metres thick** says how far that shifts what is behind it. **Blurs** makes frosted glass.
+- **Soft edge** is 0 where the surface touches something solid, so smoke does not end in a hard line, and a shield can glow where it meets the ground.
+- **Picture behind** gives the solid things behind it as a colour, moved and blurred as you like, such as for hot air.
+
+Nothing has to be sorted: a hundred panes, a hologram inside of a shield, and sparks between them are drawn as they stand, in whatever order they were made. Two limits: see-through things are not seen bent through each other, only solid ones are, and nothing shows them in a mirror yet. A glTF model with see-through materials gets them by itself.
+
 ## Textures on large surfaces
 
 - **Texture without repeats** shows another part of the texture from spot to spot, so that a field does not look like tiles.
@@ -111,7 +123,7 @@ Save a file, also from another program, and everything that has it changes, whil
 
 - Patterns such as *Noise* and *Cells* are at a place in the world. On something that moves they stay behind, unless they get *Place on the thing*.
 - Pictures are PNG or JPEG files. For numbers such as roughness, set `holds` of *Own texture* to `numbers`.
-- *Opacity* only makes holes so far. Glass comes later.
+- See-through things cost more than solid ones, as each is drawn three times. Without any, they cost nothing.
 - *Number of the thing* makes a thousand things of one material differ, without values for each.
 - Regolith models have materials like all others.
 - A server does not know materials.

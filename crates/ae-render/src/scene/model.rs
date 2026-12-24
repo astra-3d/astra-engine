@@ -2,7 +2,7 @@
 //!
 //! Read: the triangles of all nodes, base colours, roughness and metal, with textures, and
 //! how bones and shapes that blend move it. Movements are read by the gem for animation. Not read
-//! yet: normal maps, light that surfaces give off, transparency and vertex colours. The asset
+//! yet: light that surfaces give off and vertex colours. The asset
 //! pipeline replaces this at run time later.
 
 use std::collections::{HashMap, HashSet};
@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use ae_world::glam::{Affine3A, Mat3, Mat4, Vec3};
 use gltf::image::Format;
+use gltf::material::AlphaMode;
 use gltf::mesh::Mode;
 
 use super::cells::{Cells, PARTS};
@@ -21,6 +22,17 @@ use super::{
     Bone, Image, ImageError, ImageKind, Material, MaterialId, Mesh, MeshError, MeshId, Primitive,
     Rig, Scene, Skin, TextureId, Vertex,
 };
+
+/// What the opacity of a material means.
+#[derive(Clone, Copy, Debug)]
+enum Clear {
+    Solid,
+    /// There are holes where it is less than this.
+    Holes(f32),
+    Through {
+        both_sides: bool,
+    },
+}
 
 /// A shape with its materials and textures, not yet part of a [`Scene`].
 ///
@@ -32,8 +44,8 @@ pub struct Model {
     mesh: Mesh,
     /// Their textures are places in `images`.
     materials: Vec<Material>,
-    /// For each material: where its opacity is lower, there are holes, if it has any.
-    holes: Vec<Option<f32>>,
+    /// What its opacity means, for each material.
+    clear: Vec<Clear>,
     images: Vec<Image>,
     /// One for each corner, or none if nothing in the file can move.
     skins: Vec<Skin>,
@@ -614,9 +626,13 @@ impl Reader {
             ..Material::default()
         };
         self.model.materials.push(material_here);
-        let has_holes = material.alpha_mode() == gltf::material::AlphaMode::Mask;
-        let holes = has_holes.then(|| material.alpha_cutoff().unwrap_or(0.5));
-        self.model.holes.push(holes);
+        self.model.clear.push(match material.alpha_mode() {
+            AlphaMode::Opaque => Clear::Solid,
+            AlphaMode::Mask => Clear::Holes(material.alpha_cutoff().unwrap_or(0.5)),
+            AlphaMode::Blend => Clear::Through {
+                both_sides: material.double_sided(),
+            },
+        });
         let place = self.model.mesh.primitives.len();
         self.model.mesh.primitives.push(Primitive {
             indices: Vec::new(),
@@ -734,9 +750,13 @@ impl Scene {
         let materials: Vec<_> = model
             .materials
             .into_iter()
-            .zip(model.holes)
-            .map(|(material, holes)| {
-                let kind = holes.and_then(|cut| self.holes_kind(cut));
+            .zip(model.clear)
+            .map(|(material, clear)| {
+                let kind = match clear {
+                    Clear::Solid => None,
+                    Clear::Holes(cut) => self.holes_kind(cut),
+                    Clear::Through { both_sides } => self.see_through_kind(both_sides),
+                };
                 self.add_material(Material {
                     kind: kind.unwrap_or(material.kind),
                     normal_texture: here(material.normal_texture),

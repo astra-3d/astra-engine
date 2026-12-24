@@ -31,8 +31,9 @@ pub use scene::{
     Bone, COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, Detail, Hit, Image, ImageError,
     ImageKind, InstanceId, Instances, Kind, KindId, Kinds, LIGHT_WGSL, MAX_KINDS, Material,
     MaterialId, Mesh, MeshError, MeshId, MeshInstance, Model, ModelError, OPAQUE_PASS, Picker,
-    Posed, Primitive, REGOLITH_PASS, RegolithStats, Rig, SCENE_WGSL, SURFACE_WGSL, Scene,
-    SceneBuffers, SceneGem, SceneStartup, SceneTime, Shows, Skin, TextureId, Vertex, WaitsForKinds,
+    Posed, Primitive, REGOLITH_PASS, RegolithStats, Rig, SCENE_WGSL, SEE_THROUGH_PASS,
+    SURFACE_WGSL, Scene, SceneBuffers, SceneGem, SceneStartup, SceneTime, Shows, Skin, TextureId,
+    VEILS_WGSL, Veils, Vertex, WaitsForKinds,
 };
 pub use schedule::{RenderSet, RenderStartup, Screen, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};

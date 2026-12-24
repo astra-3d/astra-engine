@@ -32,7 +32,7 @@ pub use ae_gem_vfx::{
 };
 pub use asset::{VfxAsset, VfxAssets};
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{LocalLights, RenderSet, SceneStartup};
+use astra_engine_client::render::{LocalLights, RenderSet, SceneStartup, Veils};
 pub use budget::{VfxBudget, VfxViewport};
 pub use lights::VfxLights;
 pub use part::{EFFECT, Effect, EffectFiles, Effective};
@@ -125,7 +125,7 @@ fn startup(
     mut commands: Commands,
     gpu: Res<Gpu>,
     air: Option<Res<AirOnGpu>>,
-    lights: Res<LocalLights>,
+    (lights, veils): (Res<LocalLights>, Res<Veils>),
     mut graph: ResMut<RenderGraph>,
     (asset, assets): (Option<Res<VfxAsset>>, Option<Res<VfxAssets>>),
     ground: Option<Res<VfxGround>>,
@@ -169,7 +169,7 @@ fn startup(
         behind: false,
         only_dots: false,
     });
-    draw::register(&gpu, &mut graph, air.as_deref(), &lights);
+    draw::register(&gpu, &mut graph, air.as_deref(), &lights, &veils);
 }
 
 // Convert complete ticks before adding the sub-tick fraction. Tick periods are

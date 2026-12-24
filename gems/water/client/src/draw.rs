@@ -7,8 +7,8 @@ use ae_gem_water::{ACTIVE, Bed, Moment, SHALLOW_WGSL, Sea, Wave, Waves};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, LIGHTS_WGSL, LocalLights,
-    NO_LIGHTS_WGSL, OPAQUE_PASS, PassContext, SCENE_WGSL, SunShade, TONE_PASS, TextureDescription,
-    View, Wgsl, wgpu, wgsl,
+    NO_LIGHTS_WGSL, OPAQUE_PASS, PassContext, SCENE_WGSL, SEE_THROUGH_PASS, SunShade, TONE_PASS,
+    TextureDescription, View, Wgsl, wgpu, wgsl,
 };
 
 use crate::bottom::Bottom;
@@ -248,6 +248,7 @@ pub fn start(
             .after("terrain")
             .after(ae_gem_atmosphere_client::AIR_PASS)
             .before(SKY_PASS)
+            .before(SEE_THROUGH_PASS)
             .run(move |world, cx| {
                 let targets = [color, depth, behind_color, behind_depth];
                 let targets = targets.map(|id| cx.view(id).clone());
@@ -261,6 +262,7 @@ pub fn start(
             .writes(color)
             .after(SKY_PASS)
             .after("clouds")
+            .after(SEE_THROUGH_PASS)
             .before(TONE_PASS)
             .run(move |world, cx| {
                 let targets = [color, depth].map(|id| cx.view(id).clone());

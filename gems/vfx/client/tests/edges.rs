@@ -3,7 +3,8 @@
 use ae_gem_vfx_client::*;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    Edges, Look, Picture, PointLight, SceneGem, ShadeArea, SunShade, Tone,
+    Edges, Kind, Look, Material, Picture, PointLight, SceneGem, ShadeArea, SunShade, Tone,
+    WaitsForKinds,
 };
 
 const SIZE: [u32; 2] = [320, 192];
@@ -311,4 +312,59 @@ fn the_range_clears_all_three_hundred_emitters_together() {
     let stats = app.world().resource::<VfxStats>();
     assert_eq!((stats.groups, stats.dispatches, stats.running), (0, 0, 0));
     assert_eq!(empty, Picture::take(&mut app, SIZE));
+}
+
+/// Sparks behind dark glass are darker, and those in front of it are not.
+#[test]
+fn glass_darkens_only_what_is_behind_it() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let brightness = |glass_at: Option<f32>| {
+        let (mut app, _) = setup(&gpu, VfxAsset::from_bytes(ID, EMBERS).unwrap());
+        app.insert_resource(WaitsForKinds);
+        if let Some(z) = glass_at {
+            let mut scene = app.world_mut().resource_mut::<Scene>();
+            let wgsl = "fn surface(at: Pixel) -> Surface {
+                var out: Surface;
+                out.normal = at.normal;
+                out.roughness = 1.0;
+                out.opacity = 1.0;
+                out.through = vec3f(0.26);
+                return out;
+            }";
+            let kind = scene.add_kind(Kind {
+                name: "glass".into(),
+                wgsl: wgsl.into(),
+                see_through: true,
+                ..Kind::default()
+            });
+            let material = scene.add_material(Material {
+                kind: kind.unwrap(),
+                ..Material::default()
+            });
+            let pane = Mesh::cuboid(Vec3::new(20.0, 20.0, 0.01), material);
+            let pane = scene.add_mesh(&pane).unwrap();
+            let place = Transform::at(Vec3::new(0.0, 0.0, z));
+            app.world_mut().spawn((MeshInstance(pane), place));
+        }
+        // What is only the light that the glass itself mirrors does not count.
+        let sun = Sun {
+            color: [0.0; 3],
+            ambient: [0.0; 3],
+            ..Sun::default()
+        };
+        app.insert_resource(sun);
+        app.world_mut().resource_mut::<Look>().exposure = 0.3;
+        let mut picture = Picture::take(&mut app, SIZE);
+        for _ in 0..12 {
+            app.run_ticks(1).unwrap();
+            picture = Picture::take(&mut app, SIZE);
+        }
+        picture.pixels.iter().map(|p| linear(*p).x).sum::<f32>()
+    };
+    let alone = brightness(None);
+    let behind = brightness(Some(4.0));
+    let before = brightness(Some(-4.0));
+    assert!(alone > 0.0);
+    assert!((before / alone - 1.0).abs() < 0.05, "{before} {alone}");
+    assert!((behind / alone - 0.25).abs() < 0.08, "{behind} {alone}");
 }

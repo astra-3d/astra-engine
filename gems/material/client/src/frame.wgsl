@@ -7,3 +7,5 @@ fn look_up_at(texture: u32, uv: vec2f, across: vec2f, down: vec2f) -> vec4f { re
 fn look_up_still(texture: u32, uv: vec2f) -> vec4f { return vec4f(uv, f32(texture), 1.0); }
 fn to_own(thing: u32, way: vec3f) -> vec3f { return way * f32(thing); }
 fn from_own(thing: u32, way: vec3f) -> vec3f { return way * f32(thing); }
+fn gap(at: Pixel) -> f32 { return at.far; }
+fn picture_behind(at: Pixel, way: vec2f, blur: f32) -> vec3f { return vec3f(way, blur) + at.near; }

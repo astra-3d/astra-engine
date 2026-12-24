@@ -1,0 +1,667 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0.0,
+          1.9,
+          6.6
+        ],
+        "rotation": [
+          -10,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -42,
+          -38,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.6,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.3,
+              0.36,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          60,
+          1,
+          60
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/cobbles.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Wall 1",
+      "place": {
+        "position": [
+          -3.6,
+          1.5,
+          -3.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.6,
+          3.0,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/bricks.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Wall 2",
+      "place": {
+        "position": [
+          0.0,
+          1.5,
+          -3.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.6,
+          3.0,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/bricks.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Wall 3",
+      "place": {
+        "position": [
+          3.6,
+          1.5,
+          -3.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.6,
+          3.0,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/bricks.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Glass ball",
+      "place": {
+        "position": [
+          -2.7,
+          0.8,
+          1.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.5,
+          1.5,
+          1.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/glass.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Post",
+      "place": {
+        "position": [
+          -2.75,
+          0.9,
+          -1.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.25,
+          1.8,
+          0.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.9,
+              0.85,
+              0.7
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Frosted pane",
+      "place": {
+        "position": [
+          -1.25,
+          0.9,
+          0.9
+        ],
+        "rotation": [
+          0,
+          18,
+          0
+        ],
+        "scale": [
+          1.1,
+          1.8,
+          0.05
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/frosted-glass.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Post behind frost",
+      "place": {
+        "position": [
+          -1.35,
+          0.8,
+          0.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.25,
+          1.6,
+          0.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.9,
+              0.25,
+              0.1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Red pane",
+      "place": {
+        "position": [
+          0.3,
+          0.85,
+          1.7
+        ],
+        "rotation": [
+          0,
+          -12,
+          0
+        ],
+        "scale": [
+          0.9,
+          1.7,
+          0.03
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/red-glass.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Blue pane",
+      "place": {
+        "position": [
+          0.75,
+          0.95,
+          1.2
+        ],
+        "rotation": [
+          0,
+          14,
+          0
+        ],
+        "scale": [
+          0.9,
+          1.9,
+          0.03
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/blue-glass.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Hologram",
+      "place": {
+        "position": [
+          0.5,
+          0,
+          -1.6
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1.2,
+          1.2,
+          1.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/hologram.amaterial"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "walk": "Walking_A",
+            "run": "Running_A"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Shield",
+      "place": {
+        "position": [
+          2.2,
+          0.35,
+          1.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.5,
+          1.5,
+          1.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/shield.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Stone in the shield",
+      "place": {
+        "position": [
+          2.2,
+          0.2,
+          1.5
+        ],
+        "rotation": [
+          0,
+          30,
+          0
+        ],
+        "scale": [
+          0.4,
+          0.4,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Blade",
+      "place": {
+        "position": [
+          3.6,
+          1.35,
+          0.2
+        ],
+        "rotation": [
+          0,
+          25,
+          0
+        ],
+        "scale": [
+          0.13,
+          1.7,
+          0.04
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.6,
+              0.62,
+              0.66
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Grip",
+      "place": {
+        "position": [
+          3.6,
+          0.28,
+          0.2
+        ],
+        "rotation": [
+          0,
+          25,
+          0
+        ],
+        "scale": [
+          0.09,
+          0.4,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.18,
+              0.1,
+              0.05
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Guard",
+      "place": {
+        "position": [
+          3.6,
+          0.48,
+          0.2
+        ],
+        "rotation": [
+          0,
+          25,
+          0
+        ],
+        "scale": [
+          0.5,
+          0.07,
+          0.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.75,
+              0.55,
+              0.2
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Flames",
+      "place": {
+        "position": [
+          3.6,
+          1.5,
+          0.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.62,
+          2.0,
+          0.62
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/flame.amaterial"
+          }
+        }
+      ]
+    }
+  ]
+}

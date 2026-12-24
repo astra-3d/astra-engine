@@ -10,6 +10,7 @@ use ae_world::{Sector, Settle, Transform, WorldGem};
 use super::kinds::Kinds;
 use super::regolith::{REGOLITH_PASS, RegolithStats, Shows};
 use super::sync::{self, Instances};
+use super::veil::{self, Veils};
 use super::{Scene, SceneBuffers, Smooth, smooth};
 use crate::lights::{self, Lamps};
 use crate::{
@@ -176,7 +177,8 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             usage,
         },
     );
-    let kinds = Kinds::new(&gpu, &buffers, &lights);
+    let veils = Veils::new(&gpu);
+    let kinds = Kinds::new(&gpu, &buffers, &lights, &veils);
     let shown = kinds.shown();
     graph.add(
         Pass::new(CULL_PASS)
@@ -253,15 +255,18 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                 let kinds = world.resource::<Kinds>();
                 buffers.draw_kinds(&mut pass, |kind| {
                     let lit = kinds.lit(kind);
-                    if has_lamps {
+                    let is_solid = lit.veil.is_none();
+                    is_solid.then_some(if has_lamps {
                         &lit.with_lamps
                     } else {
                         &lit.plain
-                    }
+                    })
                 });
             }),
     );
+    veil::add_pass(&mut graph);
     tone::add_pass(&gpu, &mut graph);
+    commands.insert_resource(veils);
     commands.insert_resource(buffers);
     commands.insert_resource(kinds);
     commands.insert_resource(shade);

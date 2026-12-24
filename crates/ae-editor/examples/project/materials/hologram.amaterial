@@ -203,7 +203,15 @@
       ],
       "values": {
         "color": 0.01,
-        "roughness": 0.6
+        "roughness": 0.6,
+        "opacity": 0.15,
+        "through": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "see-through": "yes",
+        "both-sides": "yes"
       }
     }
   ],

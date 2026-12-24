@@ -235,6 +235,11 @@ pub const NODES: &[NodeKind] = &[
             NORMAL,
             input("light", "Own light", Wide(3), 0.0),
             input("opacity", "Opacity", Wide(1), 1.0),
+            // These are only for see-through ones.
+            input("through", "Lets through", Wide(3), 0.0),
+            input("bend", "Bends light", Wide(1), 0.0),
+            input("thick", "Metres thick", Wide(1), 0.1),
+            input("blur", "Blurs", Wide(1), 0.0),
             // Without a link there is no function for it.
             from(MOVED, "Moved by", Wide(3), "vec3f()"),
         ],
@@ -492,6 +497,51 @@ pub const NODES: &[NodeKind] = &[
         "Seconds since the game began",
         &[output("out", "Seconds", Wide(1), "at.time")],
     ),
+    NodeKind {
+        corner: Corner::Never,
+        needs: &["behind"],
+        ..known(
+            "gap",
+            "Metres to what is behind",
+            "How far it is from a see-through surface to the next solid thing behind it",
+            &[output("out", "Metres", Wide(1), "gap(at)")],
+        )
+    },
+    NodeKind {
+        key: "soft-edge",
+        name: "Soft edge",
+        group: "Known",
+        about: "0 where a see-through surface touches something, and 1 so many metres in front of it",
+        inputs: &[input("size", "Metres", Wide(1), 0.3)],
+        outputs: &[output(
+            "out",
+            "Number",
+            Wide(1),
+            "smoothstep(0.0, max({size}, 0.0001), gap(at))",
+        )],
+        corner: Corner::Never,
+        needs: &["behind"],
+        ..NODE
+    },
+    NodeKind {
+        key: "behind",
+        name: "Picture behind",
+        group: "Textures",
+        about: "The solid things behind a see-through surface, moved by a part of the picture and blurred, such as for hot air",
+        inputs: &[
+            input("by", "Moved by", Wide(2), 0.0),
+            input("blur", "Blurred", Wide(1), 0.0),
+        ],
+        outputs: &[output(
+            "out",
+            "Colour",
+            Wide(3),
+            "picture_behind(at, {by}, {blur})",
+        )],
+        corner: Corner::Never,
+        needs: &["behind"],
+        ..NODE
+    },
     math(
         "add",
         "Add",

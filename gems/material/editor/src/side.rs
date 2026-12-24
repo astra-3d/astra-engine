@@ -82,6 +82,10 @@ pub fn side(work: Work) -> Element {
                 let groups = groups.filter(|(_, group)| group.nodes.iter().any(|id| own(*id)));
                 links
                     .chain(groups.map(|(i, _)| format!("in {i}")))
+                    .chain(chosen.iter().filter_map(|id| {
+                        let is_clear = g.node(*id)?.values.contains_key("see-through");
+                        is_clear.then(|| "see-through".to_owned())
+                    }))
                     .collect()
             }),
         };
@@ -434,6 +438,14 @@ fn own(work: Work, node: &Node, kind: &'static NodeKind, rows: &mut Rows) {
     }
 }
 
+/// The inputs of the surface that only matter if it is see-through.
+const CLEAR: [&str; 4] = ["through", "bend", "thick", "blur"];
+
+fn node_says_yes(work: Work, id: u64, key: &'static str) -> bool {
+    let spot = Spot::Node(id, key);
+    work.open.with(|d| spot.read(d)) == Some(Value::Text("yes".into()))
+}
+
 /// What the inputs have that nothing leads to.
 fn inputs(work: Work, id: u64, kind: &'static NodeKind, rows: &mut Rows) {
     let linked: Vec<String> = work.with_graph(|g| {
@@ -444,13 +456,17 @@ fn inputs(work: Work, id: u64, kind: &'static NodeKind, rows: &mut Rows) {
         if linked.iter().any(|key| key == input.key) {
             continue;
         }
+        let is_clear = node_says_yes(work, id, "see-through");
+        if CLEAR.contains(&input.key) && kind.role == Role::Surface && !is_clear {
+            continue;
+        }
         let spot = Spot::Node(id, input.key);
         let default: Vec<f32> = match input.unlinked {
             Unlinked::Number(number) => vec![number],
             Unlinked::Numbers(all) => all.to_vec(),
             Unlinked::Code(_) | Unlinked::Nothing => continue,
         };
-        if kind.role == Role::Surface && input.key == "color" {
+        if kind.role == Role::Surface && ["color", "through"].contains(&input.key) {
             let field = color(work, input.name, &spot, &default);
             rows.push(row(input.name, vec![(1.0, field)]));
             continue;
@@ -475,6 +491,7 @@ fn inputs(work: Work, id: u64, kind: &'static NodeKind, rows: &mut Rows) {
                 "Nothing is drawn where the opacity is below 0.5",
             ),
             ("both-sides", "Both sides", "It is seen from behind as well"),
+            ("see-through", "See-through", "Things behind it are seen"),
         ] {
             let (from, to) = (Spot::Node(id, key), Spot::Node(id, key));
             let switch = work.open.switch(

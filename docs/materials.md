@@ -1,6 +1,6 @@
 # The material graph: the plan
 
-Stages 1 to 3 are built (2026-12-24); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
+Stages 1 to 4 are built (2026-12-24); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
 
 It is not a language for the rules of a game. Those stay in Rust.
 
@@ -29,7 +29,8 @@ It is not a language for the rules of a game. Those stay in Rust.
 - Draws are sorted by kind, and one indirect call draws each kind. Culling still finds the parts of a mesh one after the other, and a list says which draw each belongs to.
 - A material has 48 bytes and a place in a buffer with the values of its kind. The plain material stays a kind without a graph and is as fast as before.
 - **Regolith** sorts its triangles by kind on the GPU, because one cell can have several.
-- Order in a frame: solid, then with holes, then see-through from far to near.
+- Order in a frame: solid, then with holes, then land, water, sky and clouds, then see-through, then sparks.
+- **See-through surfaces need no order.** The GPU draws all of a kind at once, so nothing could sort them, and sorting whole objects would jump where they cross. Instead, they are drawn three times. First: how near the nearest one is in each pixel, and how far the farthest. Second: how much light they take away, summed up at four depths between those two, and how they colour, bend and blur what is behind them. Third: their own light, less by what the sum says is in front of them. Sums and products do not depend on an order. Two surfaces are exact, and more of them if they are not close to each other within the same quarter. The idea to add up lost light in slices goes back to the opacity shadow maps of Kim and Neumann (2001); what is ours is to use it from the eye, between the ends of each pixel, and to take a surface's own share out of the sum.
 
 ## Stages
 
@@ -50,7 +51,7 @@ On an Apple M4 at 2560 × 1440, with a benchmark for each:
 - 10,000 objects with 1,000 materials of 16 kinds take at most 0.1 ms more on the CPU than with one.
 - A change in the editor is seen within 100 ms. Another number is, in 0.5 ms; another node takes 150 ms, while the old picture goes on (`cargo bench -p ae-gem-material-client --bench change`).
 
-What stage 3 costs, measured there with `cargo bench -p ae-gem-material-client --bench surfaces`:
+What stages 3 and 4 cost, measured there with `cargo bench -p ae-gem-material-client --bench surfaces`:
 
 | | GPU, ms |
 |---|---|
@@ -59,5 +60,7 @@ What stage 3 costs, measured there with `cargo bench -p ae-gem-material-client -
 | the same in the wind | 10.0 |
 | A wall that fills the picture, with a colour | 0.24 |
 | the same with bumps and depth | 1.08 |
+| 10,000 boxes of glass, one behind the other | 3.3 |
+| A wall of glass that fills the picture | 1.5 |
 
 Most of the ferns' time is their triangles, not their material: leaves lose few triangles with the distance. That is for the stage of Regolith that takes on plants.

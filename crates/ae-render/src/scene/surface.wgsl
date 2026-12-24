@@ -29,8 +29,16 @@ struct Surface {
     normal: vec3f,
     // What it sends out by itself.
     light: vec3f,
-    // Below 0.5 is a hole, for a kind with holes.
+    // Below 0.5 is a hole, for a kind with holes. For a see-through kind, how much there is of it.
     opacity: f32,
+    // The rest is only for see-through kinds. How much of each colour of light goes through.
+    through: vec3f,
+    // How much more slowly light goes through it than through air: 0.5 for glass, 0.33 for water.
+    bend: f32,
+    // How thick it is, in metres. That only matters for how it bends light.
+    thick: f32,
+    // How blurred things behind it are, from 0 to 1.
+    blur: f32,
 }
 
 // Turns a normal as a texture says: x towards larger u, y towards smaller v. It needs how the

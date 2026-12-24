@@ -297,6 +297,7 @@ impl Materials {
                         wgsl: compiled.wgsl.as_str().into(),
                         holes: compiled.holes,
                         both_sides: compiled.both_sides,
+                        see_through: compiled.see_through,
                         reach: compiled.reach,
                     };
                     let kind = match file.kind {

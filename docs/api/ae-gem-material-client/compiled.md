@@ -56,6 +56,12 @@ There are holes where the opacity is below 0.5.
 
 It is seen from behind as well.
 
+### see_through
+
+`bool`
+
+Things behind it are seen.
+
 ### reach
 
 `f32`

@@ -4,7 +4,7 @@
 //! cargo bench -p ae-gem-material-client --bench surfaces
 //! ```
 //!
-//! 10,000 ferns in the wind, and a wall that fills the picture, at 2560 x 1440. Each has the
+//! 10,000 ferns in the wind, 10,000 boxes of glass that lie one behind the other, and a wall that fills the picture, at 2560 x 1440. Each has the
 //! material of the example project and, to compare, plainer ones. Milliseconds, the middle of 60
 //! frames.
 
@@ -13,8 +13,8 @@ use std::time::Instant;
 use ae_gem_material_client::*;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    Gpu, MaterialId, Model, OPAQUE_PASS, Picture, RenderGraph, SceneGem, Screen, WaitsForKinds,
-    wgpu,
+    Gpu, MaterialId, Model, OPAQUE_PASS, Picture, RenderGraph, SEE_THROUGH_PASS, SceneGem, Screen,
+    WaitsForKinds, wgpu,
 };
 use astra_engine_client::scene::{SceneFile, SceneFileGem, show};
 
@@ -92,6 +92,13 @@ fn main() {
             &["normal", "texture"],
         ),
         (
+            "10,000 boxes of glass",
+            false,
+            "materials/glass.amaterial",
+            &[],
+        ),
+        ("wall of glass", true, "materials/glass.amaterial", &[]),
+        (
             "wall with bumps and depth",
             true,
             "materials/bricks.amaterial",
@@ -140,7 +147,12 @@ fn main() {
             let place = Transform::at(Vec3::new(0.0, 1.6, 0.0));
             world.spawn((MeshInstance(mesh), wears, place));
         } else {
-            let mesh = scene.add_model(fern.clone()).expect("a fern");
+            let mesh = if what.ends_with("glass") {
+                let one = Mesh::cuboid(Vec3::splat(0.4), MaterialId::default());
+                scene.add_mesh(&one).expect("a box")
+            } else {
+                scene.add_model(fern.clone()).expect("a fern")
+            };
             for i in 0..10_000_u16 {
                 let [x, z] = [i % 100, i / 100].map(f32::from);
                 let turn = Quat::from_rotation_y(f32::from(i) * 2.4);
@@ -174,11 +186,15 @@ fn main() {
                 times[0].clear();
                 continue;
             }
+            let [mut solid, mut clear] = [0.0; 2];
             for (name, [from, to]) in passes {
-                if name == OPAQUE_PASS {
-                    times[1].push(to - from);
+                match name {
+                    OPAQUE_PASS => solid = to - from,
+                    SEE_THROUGH_PASS => clear = to - from,
+                    _ => {}
                 }
             }
+            times[1].push(solid + clear);
         }
         let mistake = app
             .world()

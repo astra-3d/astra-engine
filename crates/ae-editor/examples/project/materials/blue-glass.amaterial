@@ -1,0 +1,11 @@
+{
+  "from": "materials/glass.amaterial",
+  "values": {
+    "Tint": [
+      0.1,
+      0.3,
+      0.95
+    ],
+    "Bend": 0.0
+  }
+}

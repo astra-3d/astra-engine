@@ -332,6 +332,7 @@ fn shade_pixel(in: Vertex) -> vec4f {
             incoming += in.reflectance * light_here(index, place).color;
         }
     }
-    let light = incoming * (fade * kernel * through * part);
+    let veil = veil_left_at(vec2i(in.at.xy), z);
+    let light = incoming * (fade * kernel * through * part * veil);
     return vec4f(light, saturate(max(light.x, max(light.y, light.z)) * 4.));
 }

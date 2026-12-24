@@ -26,6 +26,7 @@ fn every_node_becomes_a_shader() {
         for output in kind.outputs {
             for wide in ["number", "uv", "color"] {
                 let mut graph = graph();
+                graph.set(1, "see-through", text("yes"));
                 let node = graph.add(kind.key);
                 graph.set(node, "name", text("Mine"));
                 for input in kind.inputs {
@@ -299,4 +300,14 @@ fn depth_does_not_make_textures_coarse_at_its_edges() {
             .starts_with(&first),
         "{body}"
     );
+}
+
+#[test]
+fn only_a_see_through_surface_knows_what_is_behind_it() {
+    let mut graph = graph();
+    let edge = graph.add("soft-edge");
+    graph.link((edge, "out"), (1, "opacity"));
+    fails(&graph, Some(edge), "see-through");
+    graph.set(1, "see-through", text("yes"));
+    assert!(compile(&graph).unwrap().see_through);
 }

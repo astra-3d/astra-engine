@@ -6,7 +6,8 @@ use ae_gem_terrain::{PAGE_QUADS, Relief, Scale};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, LIGHTS_WGSL, LocalLights,
-    NO_LIGHTS_WGSL, OPAQUE_PASS, SCENE_WGSL, SHADE_WGSL, SunShade, View, wgpu, wgsl,
+    NO_LIGHTS_WGSL, OPAQUE_PASS, SCENE_WGSL, SEE_THROUGH_PASS, SHADE_WGSL, SunShade, View, wgpu,
+    wgsl,
 };
 
 use crate::TerrainGem;
@@ -196,6 +197,7 @@ pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
             .writes(color)
             .writes(depth)
             .after(OPAQUE_PASS)
+            .before(SEE_THROUGH_PASS)
             .run(move |world, cx| {
                 let Some(view) = View::of_frame(world, cx.size) else {
                     return;

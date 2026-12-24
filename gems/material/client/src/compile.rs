@@ -27,6 +27,8 @@ pub struct Compiled {
     pub holes: bool,
     /// It is seen from behind as well.
     pub both_sides: bool,
+    /// Things behind it are seen.
+    pub see_through: bool,
     /// How many metres it moves corners at most.
     pub reach: f32,
 }
@@ -133,6 +135,7 @@ fn write(graph: &Graph, is_live: bool) -> Result<Compiled, Mistake> {
             ));
         }
     };
+    let nodes_end = nodes[&end].0;
     let mut writer = Writer {
         nodes,
         links,
@@ -149,6 +152,7 @@ fn write(graph: &Graph, is_live: bool) -> Result<Compiled, Mistake> {
         words: 0,
         live: is_live.then(Live::default),
         is_corner: false,
+        is_clear: says_yes(nodes_end, "see-through")?,
     };
     writer.place_fixed();
     let mut wgsl = writer.function(end)?;
@@ -203,6 +207,8 @@ struct Writer<'a> {
     live: Option<Live>,
     /// It writes the function that moves corners, and not the one for pixels.
     is_corner: bool,
+    /// The surface is see-through.
+    is_clear: bool,
 }
 
 impl Writer<'_> {
@@ -286,6 +292,10 @@ impl Writer<'_> {
         let (node, kind) = self.nodes[&id];
         if self.is_corner && kind.corner == Corner::Never {
             let text = "it needs pixels, so it cannot say how corners are moved";
+            return Err(Mistake::at(id, text));
+        }
+        if !self.is_clear && kind.needs.contains(&"behind") {
+            let text = "it only works if the node \"Surface\" is see-through";
             return Err(Mistake::at(id, text));
         }
         self.needs.extend(kind.needs);
@@ -600,6 +610,7 @@ impl Writer<'_> {
             fixed,
             holes: says_yes(node, "holes")?,
             both_sides: says_yes(node, "both-sides")?,
+            see_through: self.is_clear,
             reach: if moves { reach } else { 0.0 },
         })
     }

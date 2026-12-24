@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use astra_engine_client::math::Mat3;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, PassContext, SHADE_WGSL, ShadeUniform, SunShade,
-    View, Wgsl, wgpu, wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, PassContext, SEE_THROUGH_PASS, SHADE_WGSL,
+    ShadeUniform, SunShade, View, Wgsl, wgpu, wgsl,
 };
 use half::f16;
 
@@ -276,6 +276,7 @@ pub fn start(
         Pass::new(SKY_PASS)
             .reads(depth)
             .writes(color)
+            .before(SEE_THROUGH_PASS)
             .run(move |world, cx| {
                 let targets = [color, depth].map(|id| cx.view(id).clone());
                 drawing.show(world, cx, &targets);
