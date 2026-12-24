@@ -1,5 +1,6 @@
 //! Bodies and colliders in scenes, in the editor and in scripts.
 
+mod cast;
 mod joints;
 mod outline;
 mod parts;
@@ -14,6 +15,7 @@ use astra_engine::script::{Meeting, Meetings, Reactions, Scripts};
 
 use crate::{Body, Character, Collider, Joint, Moves, PartOf, Physics, Simulate};
 
+pub use cast::{Cast, Casts};
 pub use joints::JOINT;
 pub use parts::{BODY, CHARACTER, COLLIDER};
 pub use physical::{Physical, PhysicalOne};

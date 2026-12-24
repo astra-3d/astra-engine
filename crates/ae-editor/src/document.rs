@@ -58,6 +58,8 @@ pub struct Sight {
     pub shows: Signal<Shows>,
     /// Numbers over the picture.
     pub numbers: Signal<bool>,
+    /// Lines that scripts draw over the game.
+    pub sketch: Signal<bool>,
     /// Where the picture is in the window. Empty while it is hidden.
     pub area: Signal<Rect>,
 }
@@ -143,6 +145,7 @@ impl Document {
                 signs: signal(true),
                 shows: signal(Shows::Light),
                 numbers: signal(false),
+                sketch: signal(true),
                 area: signal(Rect::ZERO),
             },
             layout: Layout::new(dock),

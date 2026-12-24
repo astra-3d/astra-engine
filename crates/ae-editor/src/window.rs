@@ -64,6 +64,14 @@ pub fn root(document: Document, relay: Option<Relay>) -> Element {
                 );
                 vec![views, signs, grid, fit]
             }
+            Pane::Game => {
+                let sketch = document.sight.sketch;
+                vec![changing(
+                    move || (look::SKETCH, sketch.get()),
+                    "Lines that scripts draw",
+                    move |_| sketch.update(|v| *v = !*v),
+                )]
+            }
             _ => vec![],
         },
     );

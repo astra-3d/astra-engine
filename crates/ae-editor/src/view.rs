@@ -12,7 +12,7 @@ use astra::ui::{
 };
 use astra::viewport::Viewport;
 use astra::widgets::TextCache;
-use astra::{ImeEvent, Key, NamedKey, Point, PointerButton, Rect};
+use astra::{Color, ImeEvent, Key, NamedKey, Point, PointerButton, Rect};
 use astra_engine_client::platform::{Stride, Typed};
 use astra_engine_client::prelude::{Input, KeyCode, MouseButton};
 use astra_engine_client::render::Shows;
@@ -237,7 +237,11 @@ pub fn game(document: Document) -> Element {
         is_game: true,
         text: TextCache::default(),
     };
-    Element::new(over).children([picture.into(), numbers(document, true)])
+    Element::new(over).children([
+        picture.into(),
+        Element::new(Sketches(document)),
+        numbers(document, true),
+    ])
 }
 
 /// Hands an event to the game. Says whether it was one for it.
@@ -429,6 +433,48 @@ fn key(key: &Key) -> Option<KeyCode> {
 }
 
 /// A picture, with a line of text where there is nothing to see.
+/// Lines that scripts draw, over the game. The pointer goes through them.
+struct Sketches(Document);
+impl Widget for Sketches {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        SizeHint::new(Extent::expanding(0., 0.), Extent::expanding(0., 0.))
+    }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        let document = self.0;
+        let r = cx.rect();
+        if r.is_empty() || !document.sight.sketch.get() {
+            return;
+        }
+        for round in [document.shown, document.frames] {
+            let _ = round.get();
+        }
+        let lines = document.stage(|s| s.sketch(r.width() / r.height()));
+        let middle = r.center();
+        let at = |[x, y]: [f32; 2]| {
+            Point::new(
+                middle.x + x * r.width() / 2.,
+                middle.y - y * r.height() / 2.,
+            )
+        };
+        cx.list().push_clip(r);
+        for ([a, b], color) in lines {
+            // Far outside, lines would only cost time.
+            if [a, b].iter().flatten().all(|v| v.abs() < 50.) {
+                cx.list().line(
+                    at(a),
+                    at(b),
+                    1.5,
+                    Color::rgba(color.0[0], color.0[1], color.0[2], 1.),
+                );
+            }
+        }
+        cx.list().pop_clip();
+    }
+    fn hit_test(&self, _: Point, _: Rect) -> bool {
+        false
+    }
+}
+
 /// Numbers about the picture, over it. The pointer goes through them.
 struct Numbers {
     document: Document,

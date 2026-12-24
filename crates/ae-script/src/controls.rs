@@ -592,7 +592,7 @@ pub(crate) fn end(mut controls: ResMut<Controls>, input: Res<Input>) {
 
 impl Me<'_> {
     fn controls(&self) -> (&Controls, &Input) {
-        let world = self.world_ref();
+        let world = self.peek();
         (world.resource(), world.resource())
     }
 

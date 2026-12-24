@@ -23,6 +23,8 @@ What of [`Physical`](physical.md) there is for [`One`](../ae-script/one.md) of a
 | [`set_velocity`](#set_velocity) | Gives it another speed. |
 | [`go`](#go) | Lets a [`Character`](character.md) walk, in m/s along the axes of the world. |
 | [`ray`](#ray) | The first thing on a way from its place, without itself, up to a distance. |
+| [`is_on_ground`](#is_on_ground) | Whether it stands on something that is not too steep. |
+| [`around`](#around) | Everything solid that is at least partly in a ball around its place, without itself. |
 
 ### velocity
 
@@ -72,3 +74,27 @@ The first thing on a way from its place, without itself, up to a distance.
 - `reach`: `f32`
 
 **Returns** [`Option<Hit>`](hit.md)
+
+### is_on_ground
+
+```rust
+fn is_on_ground(&self) -> bool
+```
+
+Whether it stands on something that is not too steep. For characters.
+
+**Returns** `bool`
+
+### around
+
+```rust
+fn around(&self, radius: f32) -> Vec<Entity>
+```
+
+Everything solid that is at least partly in a ball around its place, without itself.
+
+**Parameters**
+
+- `radius`: `f32`
+
+**Returns** `Vec<Entity>`

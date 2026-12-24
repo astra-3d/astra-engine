@@ -111,6 +111,7 @@ result to the last digit.
 | Name | What it is |
 |---|---|
 | [`Body`](body.md) | Lets an entity move with everything that is a part of it. |
+| [`Cast`](cast.md) | A ray that is about to be sent, from [`Casts::cast`](casts.md#cast) or [`Casts::cast_to`](casts.md#cast_to). |
 | [`Character`](character.md) | Lets an entity walk like a person. |
 | [`Collider`](collider.md) | A form that others cannot pass. |
 | [`Footing`](footing.md) | How a [`Character`](character.md) stands. |
@@ -144,6 +145,7 @@ result to the last digit.
 
 | Name | What it is |
 |---|---|
+| [`Casts`](casts.md) | Rays of all kinds, for [`Me`](../ae-script/me.md) and for [`One`](../ae-script/one.md) of a crowd. |
 | [`Physical`](physical.md) | Physics for [`Me`](../ae-script/me.md). |
 | [`PhysicalOne`](physicalone.md) | What of [`Physical`](physical.md) there is for [`One`](../ae-script/one.md) of a crowd. |
 

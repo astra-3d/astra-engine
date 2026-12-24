@@ -164,6 +164,10 @@ pub trait PhysicalOne {
     fn go(&mut self, velocity: Vec3);
     /// The first thing on a way from its place, without itself, up to a distance.
     fn ray(&self, way: Vec3, reach: f32) -> Option<Hit>;
+    /// Whether it stands on something that is not too steep. For characters.
+    fn is_on_ground(&self) -> bool;
+    /// Everything solid that is at least partly in a ball around its place, without itself.
+    fn around(&self, radius: f32) -> Vec<Entity>;
 }
 
 impl PhysicalOne for One<'_> {
@@ -191,5 +195,15 @@ impl PhysicalOne for One<'_> {
         let look = Look::except(self.entity());
         self.resource::<Physics>()?
             .ray(self.place(), way, reach, &look)
+    }
+
+    fn is_on_ground(&self) -> bool {
+        self.get::<Footing>().is_some_and(|f| f.ground().is_some())
+    }
+
+    fn around(&self, radius: f32) -> Vec<Entity> {
+        let look = Look::except(self.entity());
+        let physics = self.resource::<Physics>();
+        physics.map_or(vec![], |p| p.around(self.place(), radius, &look))
     }
 }

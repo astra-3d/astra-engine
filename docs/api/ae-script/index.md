@@ -86,6 +86,8 @@ that gets its first by hot patching has to be started again.
 | [`ScenePath`](scenepath.md) | A scene of the project, which is chosen in the editor, for [`Me::open_scene`](me.md#open_scene). |
 | [`Scripts`](scripts.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which scripts run. |
 | [`Signals`](signals.md) | What the player has done in this frame, and with which entity. |
+| [`Sketch`](sketch.md) | The lines that scripts have drawn. |
+| [`SketchLine`](sketchline.md) | A line in the world. |
 | [`Target`](target.md) | Another object of the scene, which is chosen in the editor. |
 | [`Timer`](timer.md) | Something that a script does later. |
 
@@ -183,6 +185,22 @@ The name of the type is what scenes remember, so renaming it takes it off its ob
 
 ## Functions
 
+### bearer
+
+```rust
+fn bearer<S: Script>(world: &World, entity: Entity) -> Option<Entity>
+```
+
+Whoever has a kind of script: the object itself, or the nearest one that it is inside of. A
+shot meets the shield of a knight, and the script is on the knight.
+
+**Parameters**
+
+- `world`: `&World`
+- `entity`: `Entity`
+
+**Returns** `Option<Entity>`
+
 ### ease
 
 ```rust
@@ -208,6 +226,28 @@ Ends all scripts, as if their objects were gone. For programs that throw a world
 **Parameters**
 
 - `world`: `&mut World`
+
+### sketch
+
+```rust
+fn sketch(
+    world: &World,
+    lines: impl IntoIterator<Item = [Position; 2]>,
+    color: Hue,
+    seconds: f32,
+    is_tick: bool,
+)
+```
+
+Draws lines between places, if somebody shows them. For gems that show what they do.
+
+**Parameters**
+
+- `world`: `&World`
+- `lines`: [`impl IntoIterator<Item = [Position; 2]>`](../ae-world/position.md)
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+- `is_tick`: `bool`
 
 ### tell
 

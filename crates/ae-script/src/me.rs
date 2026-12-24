@@ -593,8 +593,14 @@ impl<'w> Me<'w> {
         self.world.get_resource()
     }
 
-    pub(crate) fn world_ref(&self) -> &World {
+    /// The whole world, only to look at it.
+    pub fn peek(&self) -> &World {
         self.world
+    }
+
+    /// Whether it is asked in a tick, and not in a frame.
+    pub fn is_tick(&self) -> bool {
+        self.is_tick
     }
 
     /// The whole world, for everything that is not here.

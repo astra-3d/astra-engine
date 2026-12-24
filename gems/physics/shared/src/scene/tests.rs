@@ -323,3 +323,110 @@ fn joints_of_a_scene_hold_and_copies_hold_to_each_other() {
     );
     assert!(world.get_entity(copy).is_ok());
 }
+
+#[derive(Resource, Default)]
+struct Answers(Vec<Vec<String>>);
+
+script! {
+    /// Asks with rays of all kinds.
+    struct Asker {}
+}
+script! {
+    /// Is a friend.
+    struct Friend {}
+}
+impl Script for Friend {}
+impl Script for Asker {
+    fn fixed_update(&mut self, me: &mut Me<'_>) {
+        let x = Vec3::X;
+        let high = Vec3::new(0.0, 0.7, 0.0);
+        let near = me.find("Friend").unwrap();
+        let first = |cast: Cast<'_>| cast.first().into_iter().collect::<Vec<_>>();
+        let all = [
+            first(me.cast(x, 20.0)),
+            me.cast(x, 20.0).all(),
+            me.cast(x, 20.0).thick(0.2).all(),
+            first(me.cast(x, 20.0).skip::<Friend>()),
+            first(me.cast(x, 20.0).through(near).walls()),
+            me.cast(x, 20.0).only::<Friend>().all(),
+            me.cast(x, 20.0).triggers().all(),
+            // Just over them, where only a thick one meets something.
+            first(me.cast(x, 20.0).from(high)),
+            first(me.cast(x, 20.0).from(high).thick(0.4)),
+            first(me.cast_to(x * 2.0).shown()),
+            first(me.cast_to(x * 20.0).shown()),
+        ];
+        let all = all.map(|hits| {
+            assert!(hits.is_sorted_by_key(|h| h.distance));
+            let name = |h: &Hit| me.peek().get::<Name>(h.entity).unwrap().to_string();
+            hits.iter().map(name).collect()
+        });
+        me.world().resource_mut::<Answers>().0 = all.to_vec();
+    }
+}
+
+#[test]
+fn rays_of_all_kinds_meet_what_they_should() {
+    let mut app = App::new();
+    app.add_gem(SceneFileGem::default())
+        .add_gem(SceneGem)
+        .add_gem(PhysicsGem)
+        .add_script::<Asker>()
+        .add_script::<Friend>()
+        .init_resource::<Answers>()
+        .init_resource::<astra_engine_client::script::Sketch>();
+    app.build().unwrap();
+    let mut scene = SceneFile::default();
+    let mut add = |name: &str, x: f32, parts: Vec<Part>| {
+        add(&mut scene, name, None, [[x, 0.0, 0.0], [1.0; 3]], parts);
+    };
+    let solid = || Part::new(COLLIDER);
+    let free = || Part::new(BODY).with("gravity", Value::Number(0.0));
+    add(
+        "Asker",
+        0.0,
+        vec![shape("Cube"), solid(), Part::new("Asker")],
+    );
+    add(
+        "Friend",
+        4.0,
+        vec![shape("Cube"), solid(), free(), Part::new("Friend")],
+    );
+    let trigger = solid().with("trigger", Value::Switch(true));
+    add("Trigger", 6.0, vec![shape("Cube"), trigger]);
+    add("Crate", 8.0, vec![shape("Cube"), solid(), free()]);
+    add("Wall", 12.0, vec![shape("Cube"), solid()]);
+    show(app.world_mut(), &scene, Path::new("."));
+    app.run_ticks(3).unwrap();
+    let is: Vec<String> = app
+        .world()
+        .resource::<Answers>()
+        .0
+        .iter()
+        .map(|a| a.join(" "))
+        .collect();
+    let should = [
+        "Friend",
+        "Friend Crate Wall",
+        "Friend Crate Wall",
+        "Crate",
+        "Wall",
+        "Friend",
+        "Friend Trigger Crate Wall",
+        "",
+        "Friend",
+        "",
+        "Friend",
+    ];
+    assert_eq!(is, should);
+    // Of the last tick only: one is free, and one ends at the friend.
+    let lines = app
+        .world()
+        .resource::<astra_engine_client::script::Sketch>()
+        .lines();
+    let long: Vec<f32> = lines
+        .iter()
+        .map(|l| (l.ends[1] - l.ends[0]).length())
+        .collect();
+    assert_eq!(long, [2.0, 3.5]);
+}

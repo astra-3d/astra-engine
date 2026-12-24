@@ -17,7 +17,7 @@ use astra_engine_client::scene::{
     FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem, Shown,
     Value, linear,
 };
-use astra_engine_client::script::{Controls, Saves};
+use astra_engine_client::script::{Controls, Saves, Sketch};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -335,6 +335,7 @@ impl Stage {
         // Playing in the editor must not touch what the finished game has saved.
         let saves = self.folder.join(".astra/save.json");
         engine.app.insert_resource(Saves::at(saves));
+        engine.app.init_resource::<Sketch>();
         guard(|| engine.app.run_ticks(0))?.map_err(|e| e.to_string())?;
         self.play = Some(engine);
         Ok(())
@@ -349,6 +350,51 @@ impl Stage {
         {
             crate::log::say(crate::log::Level::ERROR, "editor", e);
         }
+    }
+    /// The lines that scripts of the running game draw, as places in a picture of this shape: -1
+    /// to 1 from left to right and from bottom to top.
+    pub fn sketch(&mut self, width_by_height: f32) -> Vec<([[f32; 2]; 2], Hue)> {
+        let Some(play) = &mut self.play else {
+            return vec![];
+        };
+        let Some(camera) = play.first_camera() else {
+            return vec![];
+        };
+        let world = play.app.world();
+        let lines = world.get_resource::<Sketch>().map(Sketch::lines);
+        let entity = world.entity(camera);
+        let Ok((camera, sector, transform)) =
+            entity.get_components::<(&Camera, &Sector, &Transform)>()
+        else {
+            return vec![];
+        };
+        // The camera is drawn between two ticks.
+        let mut at = (*sector, *transform);
+        if let Some(smooth) = entity.get::<Smooth>() {
+            at = smooth.seen(at, world.resource::<FrameTime>().fraction);
+        }
+        let eye = Position::new(at.0, at.1.translation);
+        let back = at.1.rotation.inverse();
+        let spread = (camera.fov_y / 2.).tan();
+        let near = camera.near.max(0.01);
+        let place = |p: Vec3| {
+            let far = -p.z * spread;
+            [p.x / (far * width_by_height), p.y / far]
+        };
+        let seen = lines.unwrap_or_default().into_iter().filter_map(|line| {
+            let [a, b] = line.ends.map(|p| back * (p - eye));
+            // Only the part in front of the eye can be drawn.
+            let [far_a, far_b] = [-a.z - near, -b.z - near];
+            let cut = |from: Vec3, to: Vec3, f: f32, t: f32| from.lerp(to, f / (f - t));
+            let ends = match (far_a > 0., far_b > 0.) {
+                (true, true) => [a, b],
+                (true, false) => [a, cut(a, b, far_a, far_b)],
+                (false, true) => [cut(a, b, far_a, far_b), b],
+                (false, false) => return None,
+            };
+            Some((ends.map(place), line.color))
+        });
+        seen.collect()
     }
     /// Tells the game that it waits, or that it goes on.
     pub fn hold(&mut self, waits: bool) {

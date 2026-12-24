@@ -222,6 +222,42 @@ impl Script for Guard {
 }
 ```
 
+`me.pointed(100.0)` is the same from the camera through the mouse, and `me.around(5.0)` gives everything in a ball. When you need more than that, begin with `me.cast` and say what kind of ray it is:
+
+```rust
+use ae_gem_physics::Casts;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Shoots at whatever is ahead, over the heads of its friends.
+    pub struct Archer {}
+}
+
+impl Script for Archer {
+    fn fixed_update(&mut self, me: &mut Me) {
+        let eyes = me.position() + Vec3::Y * 0.7;
+        let shot = me.cast(me.forward(), 40.0).from(eyes).thick(0.1);
+        if let Some(hit) = shot.skip::<Archer>().shown().first() {
+            me.other(hit.entity).destroy();
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `me.cast(way, reach)`, `me.cast_to(place)` | Along a way, or to a place |
+| `.from(place)` | Begins somewhere else, such as at the eyes |
+| `.thick(0.2)` | A ball flies instead of a thin ray, so it does not miss narrowly |
+| `.through(other)` | Passes through one more object |
+| `.skip::<Archer>()`, `.only::<Monster>()` | Passes through all with a script, or meets only those |
+| `.walls()` | Meets only floors, walls, doors and lifts |
+| `.triggers()` | Meets triggers too |
+| `.shown()` | Draws the ray over the game in the editor: green if nothing is in the way, otherwise red |
+| `.first()`, `.all()`, `.is_clear()` | The nearest hit, all hits in order, or whether there is none |
+
+All of this also works in `crowd_update`, where thousands ask at the same time.
+
 ## How much is possible
 
 Measured on an Apple M4, with 60 ticks in a second, which leaves 16.7 ms for each:

@@ -10,6 +10,9 @@ use crate::cook::Cooked;
 use crate::joint::Joints;
 use crate::{Layers, Velocity};
 
+/// The most that a thick ray finds, as it has to look for each of them anew.
+const MOST_MET: usize = 64;
+
 /// Two colliders that began or stopped to touch in the last tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {
@@ -271,6 +274,17 @@ impl Physics {
         if !start.is_finite() || reach.is_nan() || radius.is_nan() {
             return None;
         }
+        self.fly(start, radius, way, reach, self.filter(look))
+    }
+
+    fn fly(
+        &self,
+        start: Vec3,
+        radius: f32,
+        way: Vec3,
+        reach: f32,
+        filter: r::QueryFilter<'_>,
+    ) -> Option<Hit> {
         let options = rapier3d::parry::query::ShapeCastOptions {
             max_time_of_impact: reach,
             stop_at_penetration: true,
@@ -279,9 +293,7 @@ impl Physics {
         };
         let ball = r::Ball::new(radius.max(1e-3));
         let pose = r::Pose::from_translation(start);
-        let (handle, hit) = self
-            .world
-            .cast_shape(&pose, way, &ball, options, self.filter(look))?;
+        let (handle, hit) = self.world.cast_shape(&pose, way, &ball, options, filter)?;
         let collider = self.world.colliders.get(handle)?;
         Some(Hit {
             entity: entity_of(collider.user_data),
@@ -289,6 +301,79 @@ impl Physics {
             normal: hit.normal1,
             distance: hit.time_of_impact,
         })
+    }
+
+    /// Whether two entities belong to the same body.
+    pub(crate) fn are_one(&self, a: Entity, b: Entity) -> bool {
+        let body = |e: Entity| {
+            let own = self.bodies.get(&e).map(|b| b.handle);
+            let collider = self.colliders.get(&e).map(|c| c.handle);
+            own.or_else(|| self.world.colliders.get(collider?)?.parent())
+        };
+        a == b || body(a).is_some_and(|own| body(b) == Some(own))
+    }
+
+    /// What a ray, or a ball with a radius, meets on its way, the nearest first and not more than
+    /// so many. It passes through whoever `keep` does not want.
+    #[expect(clippy::too_many_arguments, reason = "they are the pieces of a `Cast`")]
+    pub(crate) fn meets(
+        &self,
+        from: Position,
+        radius: f32,
+        way: Vec3,
+        reach: f32,
+        look: &Look,
+        keep: &dyn Fn(Entity) -> bool,
+        most: usize,
+    ) -> Vec<Hit> {
+        let start = self.inside(from);
+        let is_fine = start.is_finite() && way.is_finite() && way != Vec3::ZERO;
+        if !is_fine || reach.is_nan() || radius.is_nan() {
+            return Vec::new();
+        }
+        let mut found: Vec<Hit> = Vec::new();
+        if radius <= 0.0 {
+            let ray = r::Ray::new(start, way);
+            let hit = |collider: &r::Collider, hit: r::RayIntersection| Hit {
+                entity: entity_of(collider.user_data),
+                place: from + way * hit.time_of_impact,
+                normal: hit.normal,
+                distance: hit.time_of_impact,
+            };
+            if most == 1 {
+                let is_kept = |_: r::ColliderHandle, c: &r::Collider| {
+                    keep(entity_of(c.user_data)) && is_still(look, c)
+                };
+                let mut filter = self.filter(look);
+                filter.predicate = Some(&is_kept);
+                let first = self
+                    .world
+                    .cast_ray_and_get_normal(&ray, reach, true, filter);
+                let first =
+                    first.and_then(|(handle, h)| Some(hit(self.world.colliders.get(handle)?, h)));
+                return first.into_iter().collect();
+            }
+            let all = self
+                .world
+                .intersect_ray(ray, reach, true, self.filter(look));
+            found.extend(all.map(|(_, c, h)| hit(c, h)).filter(|h| keep(h.entity)));
+        } else {
+            // One after the other, each time without those that are known.
+            while found.len() < most.min(MOST_MET) {
+                let is_kept = |_: r::ColliderHandle, c: &r::Collider| {
+                    let entity = entity_of(c.user_data);
+                    is_still(look, c) && !found.iter().any(|h| h.entity == entity) && keep(entity)
+                };
+                let mut filter = self.filter(look);
+                filter.predicate = Some(&is_kept);
+                let Some(next) = self.fly(start, radius, way, reach, filter) else {
+                    break;
+                };
+                found.push(next);
+            }
+        }
+        found.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        found
     }
 
     /// Whether an upright capsule has room at a place, which is its lowest point.
@@ -324,6 +409,11 @@ impl Physics {
         let found = self.world.intersect_shape(pose, &ball, self.filter(look));
         found.map(|(_, c)| entity_of(c.user_data)).collect()
     }
+}
+
+/// The part of [`Physics::filter`] that is lost when a question brings its own predicate.
+fn is_still(look: &Look, collider: &r::Collider) -> bool {
+    !look.only_still || collider.user_data & PERSON == 0
 }
 
 pub(crate) fn groups(layers: Layers) -> r::InteractionGroups {

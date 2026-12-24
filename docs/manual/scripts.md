@@ -310,6 +310,10 @@ impl Script for Gun {
 
 Gems have more functions: [physics](physics.md) for speeds, pushes, walking and rays, the [interface](interface.md) for texts, buttons and menus, [animation](animation.md) for characters that move, and [sound](sound.md).
 
+## Seeing what a script does
+
+`me.draw_line(from, to, Hue::hex(0xFFCC00), 0.0)` and `me.draw_ball(middle, radius, color, seconds)` draw lines over the running game in the editor. The last number is how many seconds they stay, and 0 is only for now. They are also seen through walls. The pencil above the game turns them off, and players of the finished game never see them.
+
 ## What the player does
 
 Scripts ask for a control by its name, and not for a key:

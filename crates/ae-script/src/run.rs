@@ -92,7 +92,7 @@ struct Mail;
 
 /// In which timers run.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
-struct Rings;
+pub(crate) struct Rings;
 
 /// The part of [`Update`] for scripts that need to see where everything is in this frame, such
 /// as cameras. Children have followed their parents by then.
@@ -419,6 +419,7 @@ impl AddScript for App {
         if is_first {
             let tick = (Rings, Starts, Scripts, Mail, Follow, Reactions);
             let frame = (Rings, Starts, Answers, Scripts, Mail, Follow, Late);
+            crate::sketch::add(self);
             let is_late = |late: Res<IsLate>| late.0;
             // What late scripts have moved takes its children along in the same frame.
             let follow = ae_scene::__follow

@@ -251,6 +251,11 @@ impl One<'_> {
         self.seen.world.get_resource::<R>()
     }
 
+    /// The whole world as it was before this tick, for everything that is not here.
+    pub fn peek(&self) -> &World {
+        self.seen.world
+    }
+
     /// Gives it a component, or another value of one that it has. It is there after all of the
     /// crowd have run. For the place, use [`walk`](Self::walk) and the like.
     pub fn put<C: Component<Mutability = Mutable>>(&mut self, value: C) {

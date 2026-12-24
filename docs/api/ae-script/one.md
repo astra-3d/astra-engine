@@ -42,8 +42,11 @@ first. It can change only itself. Everything else waits for [`later`](one.md#lat
 | [`get`](#get) | A component as it was before this tick. |
 | [`get_of`](#get_of) | A component of another object as it was before this tick. |
 | [`resource`](#resource) | Something that there is only once in the world. |
+| [`peek`](#peek) | The whole world as it was before this tick, for everything that is not here. |
 | [`put`](#put) | Gives it a component, or another value of one that it has. |
 | [`later`](#later) | Does something that reaches further, such as sending a message, after all of the crowd have run. |
+| [`draw_line`](#draw_line) | Draws a line that the editor shows, as [`Me::draw_line`](me.md#draw_line) does. |
+| [`draw_ball`](#draw_ball) | Draws a ball of lines, as [`Me::draw_ball`](me.md#draw_ball) does. |
 
 ### entity
 
@@ -277,6 +280,16 @@ Something that there is only once in the world.
 
 **Returns** `Option<&R>`
 
+### peek
+
+```rust
+fn peek(&self) -> &World
+```
+
+The whole world as it was before this tick, for everything that is not here.
+
+**Returns** `&World`
+
 ### put
 
 ```rust
@@ -302,3 +315,33 @@ have run. This happens one after the other, so it is for what is rare.
 **Parameters**
 
 - `act`: [`impl FnOnce(&mut Me<'_>) + Send + 'static`](me.md)
+
+### draw_line
+
+```rust
+fn draw_line(&self, from: Vec3, to: Vec3, color: Hue, seconds: f32)
+```
+
+Draws a line that the editor shows, as [`Me::draw_line`](me.md#draw_line) does.
+
+**Parameters**
+
+- `from`: `Vec3`
+- `to`: `Vec3`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+
+### draw_ball
+
+```rust
+fn draw_ball(&self, middle: Vec3, radius: f32, color: Hue, seconds: f32)
+```
+
+Draws a ball of lines, as [`Me::draw_ball`](me.md#draw_ball) does.
+
+**Parameters**
+
+- `middle`: `Vec3`
+- `radius`: `f32`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`

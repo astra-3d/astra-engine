@@ -298,6 +298,9 @@ script! {
     }
 }
 impl Script for Counter {
+    fn update(&mut self, me: &mut Me<'_>) {
+        me.draw_line(Vec3::new(-1.0, 0.0, 0.0), Vec3::X, Hue::hex(0xFFFFFF), 0.0);
+    }
     fn fixed_update(&mut self, me: &mut Me) {
         me.walk(self.way);
     }
@@ -332,6 +335,8 @@ fn a_script_is_set_up_and_played() {
         for _ in 0..3 {
             d.advance(None);
         }
+        // Only of the last frame.
+        assert_eq!(d.stage(|s| s.sketch(1.5)).len(), 1);
         d.stop();
         assert!(ENDED.load(Ordering::Relaxed));
     });

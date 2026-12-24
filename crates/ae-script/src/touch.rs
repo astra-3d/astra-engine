@@ -5,6 +5,9 @@ use ae_scene::Child;
 use ae_world::Position;
 use ae_world::glam::Vec3;
 
+use crate::Script;
+use crate::run::Live;
+
 /// What an object has met.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Collision {
@@ -61,4 +64,10 @@ pub struct Signals(pub Vec<(Entity, Signal)>);
 pub(crate) fn upwards(world: &World, entity: Entity) -> impl Iterator<Item = Entity> + '_ {
     let above = |e: &Entity| world.get::<Child>(*e).map(Child::parent);
     std::iter::successors(Some(entity), above)
+}
+
+/// Whoever has a kind of script: the object itself, or the nearest one that it is inside of. A
+/// shot meets the shield of a knight, and the script is on the knight.
+pub fn bearer<S: Script>(world: &World, entity: Entity) -> Option<Entity> {
+    upwards(world, entity).find(|e| world.get::<Live<S>>(*e).is_some())
 }

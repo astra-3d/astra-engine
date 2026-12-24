@@ -108,10 +108,14 @@ Places are in metres from the middle of the world. Very far away, use
 | [`insert`](#insert) | Gives the object a component. |
 | [`script`](#script) | Another script on the object. |
 | [`resource`](#resource) | Something that there is only one of in the world, such as a list of scores. |
+| [`peek`](#peek) | The whole world, only to look at it. |
+| [`is_tick`](#is_tick) | Whether it is asked in a tick, and not in a frame. |
 | [`world`](#world) | The whole world, for everything that is not here. |
 | [`listen`](#listen) | Hears everything of a type that is said to the object, from now on. |
 | [`send`](#send) | Says something to all scripts of an object that [listen](me.md#listen) to it. |
 | [`send_all`](#send_all) | Says something to everybody who listens to it, such as that the game is won. |
+| [`draw_line`](#draw_line) | Draws a line that the editor shows over the running game, for so many seconds, or only now with 0. |
+| [`draw_ball`](#draw_ball) | Draws a ball of lines, as [`draw_line`](me.md#draw_line) does. |
 | [`save`](#save) | Keeps a value until the next time that the game runs: numbers, texts, lists, and types of your own that have `serde::Serialize`. |
 | [`saved`](#saved) | What was kept under a name. |
 | [`forget`](#forget) | Forgets what was kept under a name. |
@@ -1174,6 +1178,26 @@ Something that there is only one of in the world, such as a list of scores.
 
 **Returns** `Option<&R>`
 
+### peek
+
+```rust
+fn peek(&self) -> &World
+```
+
+The whole world, only to look at it.
+
+**Returns** `&World`
+
+### is_tick
+
+```rust
+fn is_tick(&self) -> bool
+```
+
+Whether it is asked in a tick, and not in a frame.
+
+**Returns** `bool`
+
 ### world
 
 ```rust
@@ -1258,6 +1282,37 @@ Says something to everybody who listens to it, such as that the game is won.
 **Parameters**
 
 - `message`: `M`
+
+### draw_line
+
+```rust
+fn draw_line(&self, from: Vec3, to: Vec3, color: Hue, seconds: f32)
+```
+
+Draws a line that the editor shows over the running game, for so many seconds, or only
+now with 0. To see what a script does; players never see it.
+
+**Parameters**
+
+- `from`: `Vec3`
+- `to`: `Vec3`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+
+### draw_ball
+
+```rust
+fn draw_ball(&self, middle: Vec3, radius: f32, color: Hue, seconds: f32)
+```
+
+Draws a ball of lines, as [`draw_line`](me.md#draw_line) does.
+
+**Parameters**
+
+- `middle`: `Vec3`
+- `radius`: `f32`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
 
 ### save
 

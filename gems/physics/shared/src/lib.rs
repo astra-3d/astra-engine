@@ -117,7 +117,7 @@ pub use body::{
 pub use character::{Character, Footing, Walk};
 pub use joint::{Joint, Link, Motor};
 pub use physics::{Hit, Look, Physics, Touch};
-pub use scene::{BODY, CHARACTER, COLLIDER, JOINT, Physical, PhysicalOne};
+pub use scene::{BODY, CHARACTER, COLLIDER, Cast, Casts, JOINT, Physical, PhysicalOne};
 pub use triangles::ModelError;
 
 /// The part of [`FixedUpdate`] in which bodies move. What pushes them runs before it, and what
