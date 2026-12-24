@@ -1,0 +1,1830 @@
+{
+  "version": 2,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          17,
+          13
+        ],
+        "rotation": [
+          -54,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        },
+        {
+          "kind": "FollowCamera",
+          "settings": {
+            "whom": {
+              "object": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -48,
+          -40,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "color": [
+              1,
+              0.86,
+              0.7
+            ],
+            "sky": [
+              0.3,
+              0.36,
+              0.48
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          80,
+          1,
+          80
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.36,
+              0.4,
+              0.33
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Player",
+      "place": {
+        "position": [
+          0,
+          0.8,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.7,
+          0.8,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.95,
+              0.75,
+              0.25
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Defender",
+          "settings": {
+            "bolt": "objects/Bolt.aobject"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Walls",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 6,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -6,
+          1.2,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          6,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -9,
+          1.2,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Tower",
+      "parent": 5,
+      "place": {
+        "position": [
+          -9,
+          1.7,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          3.4,
+          2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.5,
+              0.47,
+              0.44
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -6,
+          1.2,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          6,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -9,
+          1.2,
+          6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Tower",
+      "parent": 5,
+      "place": {
+        "position": [
+          -9,
+          1.7,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          3.4,
+          2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.5,
+              0.47,
+              0.44
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          6,
+          1.2,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          6,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          9,
+          1.2,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Tower",
+      "parent": 5,
+      "place": {
+        "position": [
+          9,
+          1.7,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          3.4,
+          2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.5,
+              0.47,
+              0.44
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          6,
+          1.2,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          6,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          9,
+          1.2,
+          6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Tower",
+      "parent": 5,
+      "place": {
+        "position": [
+          9,
+          1.7,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2,
+          3.4,
+          2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.5,
+              0.47,
+              0.44
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          0,
+          1.2,
+          -14
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          9,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -14,
+          1.2,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          9
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          0,
+          1.2,
+          14
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          9,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          14,
+          1.2,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          9
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -20,
+          1.2,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          7,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -19,
+          1.2,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          20,
+          1.2,
+          7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          7,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          21,
+          1.2,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -7,
+          1.2,
+          -21
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          7,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          8,
+          1.2,
+          -20
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -9,
+          1.2,
+          21
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          7,
+          2.4,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          7,
+          1.2,
+          20
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          2.4,
+          7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          0,
+          1.5,
+          -30
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          60.8,
+          3,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          -30,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          3,
+          60.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          0,
+          1.5,
+          30
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          60.8,
+          3,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Wall",
+      "parent": 5,
+      "place": {
+        "position": [
+          30,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          3,
+          60.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Torch",
+      "parent": 5,
+      "place": {
+        "position": [
+          -3.2,
+          2.7,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "light",
+          "settings": {
+            "color": [
+              1,
+              0.6,
+              0.3
+            ],
+            "strength": 3.0,
+            "range": 11
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Torch",
+      "parent": 5,
+      "place": {
+        "position": [
+          -3.2,
+          2.7,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "light",
+          "settings": {
+            "color": [
+              1,
+              0.6,
+              0.3
+            ],
+            "strength": 3.0,
+            "range": 11
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Torch",
+      "parent": 5,
+      "place": {
+        "position": [
+          3.2,
+          2.7,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "light",
+          "settings": {
+            "color": [
+              1,
+              0.6,
+              0.3
+            ],
+            "strength": 3.0,
+            "range": 11
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Torch",
+      "parent": 5,
+      "place": {
+        "position": [
+          3.2,
+          2.7,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "light",
+          "settings": {
+            "color": [
+              1,
+              0.6,
+              0.3
+            ],
+            "strength": 3.0,
+            "range": 11
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "name": "Interface",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "Siege",
+          "settings": {
+            "waves": {
+              "list": [
+                {
+                  "group": {
+                    "monster": "objects/Runner.aobject",
+                    "count": 24,
+                    "flow": 6,
+                    "pause": 2
+                  }
+                },
+                {
+                  "group": {
+                    "monster": "objects/Brute.aobject",
+                    "count": 6,
+                    "flow": 2,
+                    "pause": 10
+                  }
+                },
+                {
+                  "group": {
+                    "monster": "objects/Runner.aobject",
+                    "count": 120,
+                    "flow": 20,
+                    "pause": 8
+                  }
+                },
+                {
+                  "group": {
+                    "monster": "objects/Runner.aobject",
+                    "count": 400,
+                    "flow": 60,
+                    "pause": 12
+                  }
+                },
+                {
+                  "group": {
+                    "monster": "objects/Brute.aobject",
+                    "count": 30,
+                    "flow": 6,
+                    "pause": 4
+                  }
+                }
+              ]
+            },
+            "gates": {
+              "list": [
+                [
+                  -26,
+                  1,
+                  -26
+                ],
+                [
+                  26,
+                  1,
+                  26
+                ],
+                [
+                  26,
+                  1,
+                  -26
+                ],
+                [
+                  -26,
+                  1,
+                  26
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "name": "Wave",
+      "parent": 38,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "Wave 1",
+            "size": 40
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "x": 44,
+            "y": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Slain",
+      "parent": 38,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "0 slain",
+            "size": 40
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Top right",
+            "x": 44,
+            "y": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "name": "Life",
+      "parent": 38,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "bar",
+          "settings": {
+            "value": 100,
+            "color": [
+              0.9,
+              0.3,
+              0.25
+            ]
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Bottom",
+            "y": 84,
+            "width": 520,
+            "height": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Hint",
+      "parent": 38,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "WASD to walk   Hold the mouse to shoot   Shift to run",
+            "size": 24,
+            "bold": false,
+            "opacity": 0.8
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Bottom",
+            "y": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "name": "End",
+      "parent": 38,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "panel"
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Middle",
+            "width": 520,
+            "layer": 10,
+            "hidden": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Title",
+      "parent": 43,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "They were too many",
+            "size": 48,
+            "shadow": false
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Top"
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "name": "Result",
+      "parent": 43,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "0 slain",
+            "size": 32,
+            "shadow": false,
+            "color": [
+              1,
+              0.82,
+              0.4
+            ]
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Top"
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "Again",
+      "parent": 43,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "button",
+          "settings": {
+            "text": "Again"
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "fills": "The width"
+          }
+        }
+      ]
+    }
+  ]
+}

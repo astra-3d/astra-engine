@@ -477,8 +477,22 @@ fn server() -> App {
 }
 ```
 
-A script that both sides use belongs in a crate that depends on `astra-engine` only. Three things are different on a server:
+A script that both sides use belongs in a crate that depends on `astra-engine` only. Some things are different on a server:
 
 - It has ticks and no frames. `start`, `fixed_update`, `crowd_update`, touches, timers and messages run, and `update` and `late_update` do not. So rules belong in `fixed_update`, and what is only for the eye in `update`.
 - Nobody presses anything there. `me.pressed("Jump")` is always false. What players do comes over the network, as [`ae-gem-replication`](../api/ae-gem-replication/index.md) describes.
+- Sounds, the interface and animations are for clients only. Let the rules say with `me.send_all(..)` what has happened, and another script of the client play the sound for it.
 - Scenes do not travel by themselves. Both sides open the same file, and the game says which things the server sends to the players.
+
+## A game that uses all of it
+
+`scenes/siege.ascene` in the example project is a small game: monsters come in waves, find their way round the walls, and are shot. Open it in the editor and press Play.
+
+| Script | Shows |
+|---|---|
+| `monster.rs` | `crowd_update`, finding a way, and hurting others with `me.later` |
+| `bolt.rs` | A ray in a crowd, for what flies fast |
+| `defender.rs` | Controls with names, and a pattern that is made for each shot |
+| `siege.rs` | A list of groups for the waves, texts, and a best result that is kept |
+
+`crates/ae-editor/tests/siege.rs` plays it, also as a server would.

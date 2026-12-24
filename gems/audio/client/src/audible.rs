@@ -12,6 +12,8 @@ use crate::voices::{Voices, Volumes};
 const CROSSFADE: u64 = 1200;
 
 /// Sounds for [`Me`]. Paths are those of files in the project, such as `"sounds/coin.wav"`.
+///
+/// Without the [gem](crate::AudioClientGem), as in a test of the rules, all of this is silent.
 pub trait Audible {
     /// Plays a sound once at the place of the object. It is heard to its end, also if the object
     /// goes away in the meantime: `me.play_sound("sounds/coin.wav")`. [`Sound`] has more to
@@ -47,7 +49,9 @@ impl Audible for Me<'_> {
         }
         let place = self.place();
         let file = full(self, &sound.file);
-        let mut voices = self.world().resource_mut::<Voices>();
+        let Some(mut voices) = self.world().get_resource_mut::<Voices>() else {
+            return;
+        };
         let varied = 1.0 + voices.chance() * sound.varies.clamp(0.0, 0.9);
         let speaker = Speaker {
             file: Some(file.into()),
@@ -66,7 +70,9 @@ impl Audible for Me<'_> {
             return;
         };
         let (entity, place) = (self.entity(), self.place());
-        let mut voices = self.world().resource_mut::<Voices>();
+        let Some(mut voices) = self.world().get_resource_mut::<Voices>() else {
+            return;
+        };
         let voice = voices.begin(Some(entity), &speaker, (place.sector, place.local));
         if let Some(mut playing) = self.get_mut::<Playing>() {
             *playing = Playing {
@@ -89,7 +95,9 @@ impl Audible for Me<'_> {
 
     fn play_music(&mut self, file: &str) {
         let file = full(self, file);
-        let mut voices = self.world().resource_mut::<Voices>();
+        let Some(mut voices) = self.world().get_resource_mut::<Voices>() else {
+            return;
+        };
         let now = voices
             .music
             .and_then(|n| voices.all.iter().find(|v| v.number == n));
@@ -118,7 +126,9 @@ impl Audible for Me<'_> {
     }
 
     fn stop_music(&mut self) {
-        let mut voices = self.world().resource_mut::<Voices>();
+        let Some(mut voices) = self.world().get_resource_mut::<Voices>() else {
+            return;
+        };
         if let Some(old) = voices.music.take() {
             voices.end(old, CROSSFADE);
         }
@@ -130,8 +140,9 @@ impl Audible for Me<'_> {
     }
 
     fn set_volume(&mut self, mix: Mix, volume: f32) {
-        if volume.is_finite() {
-            let mut volumes = self.world().resource_mut::<Volumes>();
+        if volume.is_finite()
+            && let Some(mut volumes) = self.world().get_resource_mut::<Volumes>()
+        {
             volumes.groups[mix as usize] = volume.max(0.0);
         }
     }

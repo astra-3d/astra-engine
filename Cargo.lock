@@ -177,6 +177,7 @@ dependencies = [
  "ae-gem-strategic-camera-client",
  "ae-gem-ui-client",
  "astra",
+ "astra-engine",
  "astra-engine-client",
  "png",
  "serde",

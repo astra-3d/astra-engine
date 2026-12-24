@@ -1,0 +1,49 @@
+{
+  "version": 2,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Runner",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.7,
+          0.8,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.75,
+              0.22,
+              0.2
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Monster"
+        }
+      ]
+    }
+  ]
+}

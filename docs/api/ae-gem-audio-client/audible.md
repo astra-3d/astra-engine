@@ -15,6 +15,8 @@ use ae_gem_audio_client::Audible;
 
 Sounds for [`Me`](../ae-script/me.md). Paths are those of files in the project, such as `"sounds/coin.wav"`.
 
+Without the [gem](audioclientgem.md), as in a test of the rules, all of this is silent.
+
 ## What it needs
 
 | Name | What it does |

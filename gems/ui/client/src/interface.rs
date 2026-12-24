@@ -117,12 +117,15 @@ impl Interface for Me<'_> {
 
     fn focus(&mut self) {
         let entity = self.entity();
-        self.world().resource_mut::<Touched>().focus = Some(entity);
+        if let Some(mut touched) = self.world().get_resource_mut::<Touched>() {
+            touched.focus = Some(entity);
+        }
     }
 
     fn has_focus(&mut self) -> bool {
         let entity = self.entity();
-        self.world().resource::<Touched>().focus == Some(entity)
+        self.resource::<Touched>()
+            .is_some_and(|t| t.focus == Some(entity))
     }
 
     fn unfocus(&mut self) {
