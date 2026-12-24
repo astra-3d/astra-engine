@@ -75,8 +75,8 @@ pub struct Stage {
     pub broken: Option<String>,
 }
 
-struct Engine {
-    app: App,
+pub struct Engine {
+    pub app: App,
     /// What it draws with, once a window has given it something.
     gpu: Option<Gpu>,
     screen: Option<wgpu::Texture>,
@@ -121,6 +121,49 @@ impl Engine {
                 passes: vec![],
             })
         })?
+    }
+    /// One that runs like a game, with the gems of the project.
+    pub fn playing(project: &Project, scene: &SceneFile) -> Result<Self, String> {
+        let mut engine = Self::new(&project.app, scene, &project.folder)?;
+        guard(|| engine.app.run_ticks(0))?.map_err(|e| e.to_string())?;
+        Ok(engine)
+    }
+    /// Goes on for a time, or by one tick. False once it has ended itself.
+    pub fn advance(&mut self, elapsed: Option<Duration>) -> Result<bool, String> {
+        let app = &mut self.app;
+        guard(|| {
+            let tick = app.world().resource::<TickTime>().delta;
+            // After a break it goes on where it was.
+            let elapsed = elapsed.unwrap_or(tick).min(Duration::from_millis(250));
+            if app.advance(elapsed).is_some() {
+                return false;
+            }
+            let left = app.until_next_tick().as_secs_f32() / tick.as_secs_f32().max(1e-6);
+            let world = app.world_mut();
+            let speed = *world.resource::<GameSpeed>();
+            let mut time = world.resource_mut::<FrameTime>();
+            time.frame += 1;
+            time.delta = speed.scale(elapsed);
+            time.real = elapsed;
+            time.fraction = (1. - left).clamp(0., 1.);
+            world.run_schedule(Update);
+            world.resource_mut::<Input>().end_frame();
+            world.resource::<ExitRequest>().requested().is_none()
+        })
+    }
+    /// Draws it as seen by an eye.
+    pub fn show(&mut self, frame: GpuFrame<'_>, eye: Eye) -> Result<(), String> {
+        let own = frame.gpu;
+        if self.gpu.as_ref().is_some_and(|g| g.device != own.device) {
+            return Err("the GPU was lost".into());
+        }
+        if self.gpu.is_none() {
+            let (instance, adapter) = (own.instance.clone(), own.adapter.clone());
+            let (device, queue) = (own.device.clone(), own.queue.clone());
+            let gpu = Gpu::shared(instance, adapter, device, queue).map_err(|e| e.to_string())?;
+            guard(|| self.start(&gpu))?;
+        }
+        guard(|| self.draw(frame, Some(eye), false, false))?
     }
     /// Without anything of the project, so that a scene can be edited even if that fails.
     fn bare(scene: &SceneFile, folder: &Path) -> Self {
@@ -414,28 +457,14 @@ impl Stage {
     }
     /// Lets the game go on for a time, or by one tick. False once it has ended itself.
     pub fn advance(&mut self, elapsed: Option<Duration>) -> Result<bool, String> {
-        let Some(Engine { app, .. }) = &mut self.play else {
+        let Some(play) = &mut self.play else {
             return Ok(true);
         };
-        guard(|| {
-            let tick = app.world().resource::<TickTime>().delta;
-            // After a break it goes on where it was.
-            let elapsed = elapsed.unwrap_or(tick).min(Duration::from_millis(250));
-            if app.advance(elapsed).is_some() {
-                return false;
-            }
-            let left = app.until_next_tick().as_secs_f32() / tick.as_secs_f32().max(1e-6);
-            let world = app.world_mut();
-            let speed = *world.resource::<GameSpeed>();
-            let mut time = world.resource_mut::<FrameTime>();
-            time.frame += 1;
-            time.delta = speed.scale(elapsed);
-            time.real = elapsed;
-            time.fraction = (1. - left).clamp(0., 1.);
-            world.run_schedule(Update);
-            world.resource_mut::<Input>().end_frame();
-            world.resource::<ExitRequest>().requested().is_none()
-        })
+        play.advance(elapsed)
+    }
+    /// The world of the game that runs.
+    pub fn playing(&mut self) -> Option<&mut World> {
+        Some(self.play.as_mut()?.app.world_mut())
     }
     /// What the player does, while a game runs.
     pub fn input(&mut self, feed: impl FnOnce(&mut Input)) {

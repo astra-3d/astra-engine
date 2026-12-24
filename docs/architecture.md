@@ -18,7 +18,7 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 | 7 | `ae-script` | Scripts: behaviour for single objects, with `start`, `update` and `fixed_update` | yes |
 | 7 | `ae-scene-client` | The meshes of the shapes and models of a scene | no |
 | 7 | `samples/*` | Small games that show how to use the engine. Like gems, they use the facades, and gems too | unless the name ends in `-client` |
-| 7 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
+| 7 | `gems/*` | Optional features. Those that end in `-editor` are panels for `ae-editor` and stand above it | unless the name ends in `-client` or `-editor` |
 | 8 | `astra-engine` | Facade: what games and gems depend on | yes |
 | 9 | `astra-engine-client` | Facade for programs with a window; connects window and renderer | no |
 | 10 | `ae-cli` | The `ae` command | no |
@@ -27,7 +27,7 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 `ae-asset` of layer 4 is planned and does not exist yet. `crates/astra-engine/tests/layering.rs` enforces the table:
 
 - A crate depends only on lower layers, and never on a gem.
-- A gem depends on a facade and on other gems, like a gem from outside. This is why the facades cannot re-export gems. There are two, `astra-engine` for servers and shared crates and `astra-engine-client` for the rest, because a Cargo feature could bring the renderer into a server.
+- A gem depends on a facade and on other gems, like a gem from outside. Only an `-editor` crate may also use `ae-editor`, to which it adds a panel. This is why the facades cannot re-export gems. There are two, `astra-engine` for servers and shared crates and `astra-engine-client` for the rest, because a Cargo feature could bring the renderer into a server.
 - Nothing that a server may contain pulls in graphics, windows, audio or the GUI, on any system.
 
 Tests, examples and benchmarks may use any layer. Change the test and this table together.
@@ -669,7 +669,9 @@ They do share it: the window asks Astra for the GPU features of the engine (`Gpu
 
 **The window.** The look is that of Astra VFX: palette, fonts, icons. The arrangement follows Unity: hierarchy, scene and game, inspector, and below them project, console and gems. Panels are tabs that can be dragged anywhere, and `dock.rs` has four arrangements to begin with. `Document` holds everything that panels share, as signals, and every change goes through it, which is where undo is.
 
-**Limits.** A gem that needs `MainWindow` does not work inside the editor yet. Games get keys by the letter that was typed and not by the place of the key, so on other keyboard layouts WASD can be elsewhere. Gems cannot add panels yet.
+**Panels of gems.** A project adds one with `Project::panel`, usually from the `-editor` crate of a gem. A `Panel` has a name, an icon, the endings of the files that it opens, and a function that makes its content. That gets a `Desk`: the open file, the files of the project, the selected object, its settings, and the world of the game that runs. `Preview` is a small game of its own in a panel, made with the gems of the project; it starts when somebody sees it and stands still while nobody does. `ae_editor::kit` has the colours, icons and controls, so that such a panel looks like the others. A layout that names a panel whose gem is gone loses only that tab. `read_window` clicks through the window without a GPU, for tests.
+
+**Limits.** A gem that needs `MainWindow` does not work inside the editor yet. Games get keys by the letter that was typed and not by the place of the key, so on other keyboard layouts WASD can be elsewhere.
 
 ## Scripts
 

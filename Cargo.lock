@@ -171,6 +171,7 @@ name = "ae-editor"
 version = "0.0.0"
 dependencies = [
  "ae-gem-animation-client",
+ "ae-gem-animation-editor",
  "ae-gem-audio-client",
  "ae-gem-navigation",
  "ae-gem-physics",
@@ -205,6 +206,16 @@ dependencies = [
  "ae-gem-physics",
  "astra-engine-client",
  "bytemuck",
+]
+
+[[package]]
+name = "ae-gem-animation-editor"
+version = "0.0.0"
+dependencies = [
+ "ae-editor",
+ "ae-gem-animation",
+ "astra-engine-client",
+ "tempfile",
 ]
 
 [[package]]

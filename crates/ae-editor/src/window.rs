@@ -13,7 +13,7 @@ use crate::{console, files, gems, hierarchy, inspector, log, project, view};
 use astra::layout::{Extent, SizeHint};
 use astra::reactive::{Signal, untrack};
 use astra::ui::{ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget};
-use astra::widgets::{Dropdown, TextCache};
+use astra::widgets::{Dropdown, Flex, TextCache};
 use astra::{Key, NamedKey, Rect, WindowAction};
 use astra_engine_client::platform::Pace;
 use astra_engine_client::render::Shows;
@@ -36,6 +36,10 @@ pub fn root(document: Document, relay: Option<Relay>) -> Element {
             Pane::Console => console::console(document),
             Pane::Gems => gems::gems(document),
             Pane::Controls => crate::controls::controls(document),
+            Pane::Own(name) => {
+                let body = document.layout.body(document, name);
+                body.unwrap_or_else(|| Flex::row().with([]))
+            }
         },
         move |pane| match pane {
             Pane::Scene => {

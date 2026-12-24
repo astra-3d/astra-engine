@@ -46,7 +46,7 @@ Panels that are in front.
 `Vec<String>`
 
 Controls and entries of menus that are clicked one after the other, by their names.
-`type:light` types something instead.
+`type:light` types something instead, and `wait:10` draws as many pictures.
 
 ### ticks
 

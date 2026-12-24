@@ -247,6 +247,63 @@ impl Figure {
         Some(&self.plan.layers[layer].states[state].name)
     }
 
+    /// How much of the movement of a layer is done, from 0 to 1.
+    pub fn part(&self, layer: usize) -> Option<f32> {
+        Some(self.layers.get(layer)?.part)
+    }
+
+    /// Goes to a place in the movement of a layer, from 0 to 1. Ways that wait for it begin to
+    /// count from there.
+    pub fn seek(&mut self, layer: usize, part: f32) {
+        if let Some(runs) = self.layers.get_mut(layer).filter(|_| part.is_finite()) {
+            runs.part = part.clamp(0.0, 1.0);
+            runs.done = runs.part;
+        }
+    }
+
+    /// Goes on with another graph, such as the same one after somebody has changed it. Layers go
+    /// on in the state with the same name, and values stay as they are. Nothing happens if it is
+    /// for another skeleton.
+    pub fn change(&mut self, plan: Arc<Plan>) {
+        if plan.motions.joints.len() != self.plan.motions.joints.len() {
+            return;
+        }
+        let old = std::mem::replace(self, Self::new(plan));
+        for (value, (name, _)) in self.values.iter_mut().zip(&self.plan.values) {
+            if let Some(place) = old.plan.value(name) {
+                *value = old.values[place];
+            }
+        }
+        let layers = self.plan.layers.iter().zip(&mut self.layers);
+        for ((ready, runs), (was, before)) in layers.zip(old.plan.layers.iter().zip(old.layers)) {
+            let name = &was.states[before.state].name;
+            let state = ready.states.iter().position(|s| s.name == *name);
+            let shown = if ready.joints == was.joints {
+                before.shown
+            } else {
+                Shown::default()
+            };
+            *runs = Runs {
+                state: state.unwrap_or(0),
+                // They are worked out anew in the next tick.
+                shares: Shares::default(),
+                part: state.map_or(0.0, |_| before.part),
+                done: state.map_or(0.0, |_| before.done),
+                shown,
+            };
+        }
+        // Movements over it stay only if they are the same ones.
+        if Arc::ptr_eq(&self.plan.motions, &old.plan.motions) {
+            self.overs = old.overs;
+        }
+        self.poses = old.poses;
+        self.is_stale = old.is_stale;
+        self.before = old.before;
+        self.touches = old.touches;
+        self.lying = old.lying;
+        self.is_watched = old.is_watched;
+    }
+
     /// The movement that is seen most, and how much of it is done, from 0 to 1. It is the last
     /// one that was [played](Self::play), or else that of the first layer. None if it is that of
     /// the [`Animator`].

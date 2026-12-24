@@ -1,6 +1,6 @@
 # Animation: the plan
 
-Stages 1 to 3 are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
+Stages 1 to 4 are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
 
 ## What decides the design
 
@@ -15,7 +15,7 @@ Stages 1 to 3 are built (2026-12-24). The goal is a system that a team could cho
 | Bones in the scene | `ae-render` | Vertices with up to four bones, a buffer of bones, bounds that hold the moving shape. Every pass that draws the scene gets it, later shadows too |
 | `ae-gem-animation` | shared | Skeletons, clips from glTF, graphs, events, movement of the root. Runs on a server |
 | `ae-gem-animation-client` | client | Sends bones, and works out crowds on the GPU |
-| Graph editor | editor | Uses `astra-nodegraph`, like Astra VFX |
+| `ae-gem-animation-editor` | editor | The panel "Animation": graph, timeline, preview |
 
 **Heroes** are worked out on the CPU, many at once with `par_iter`. A graph becomes a flat list of steps when it is loaded, so that running it follows no pointers and allocates nothing.
 
@@ -30,11 +30,18 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 1. **Characters move** (built). Bones in the scene, skeletons and clips from glTF, crowds on the GPU, soft changes. An `Animation` part, functions for scripts, and walking and running that fit the speed so that feet do not slide.
 2. **Graphs** (built). States with conditions, blends by one or two values, layers for parts of the body, added poses, clips played over everything once (attacks, waving), events at a time in a clip, movement of the root.
 3. **The world touches the body** (built). Feet on uneven ground, hands at places, looking at something, things held in the hand, and bodies that fall through the physics gem and get up again.
-4. **The editor.** Graphs with a live view of what runs, a timeline for clips and events, a preview of a character.
+4. **The editor** (built). Graphs with a live view of what runs, a timeline for clips and events, a preview of a character.
 5. **One clip for every body.** Clips move from one skeleton to another with other proportions. Compressed clips. Fewer bones and fewer updates far away.
 6. **Choosing by itself.** Motion matching: the next pose is searched in a library of movements by where the character wants to go. Patents have to be checked first.
 7. **Faces and control.** Shapes that blend, for faces, and rigs that are animated in the editor.
 8. **Films.** A timeline for cameras, characters, sound and effects together.
+
+## How the editor shows a graph
+
+- **Cards and arrows, not nodes with ports.** `astra-nodegraph` was tried first. It suits data that flows one way, but states go back and forth: each way needed a port of its own, and the wires back ran behind the cards. Now one arrow stands for all ways between two states, and a click on it shows their conditions. It is drawn on the canvas of Astra (`astra-canvas`).
+- **The preview is a real game.** It has the gems of the project and ticks like the game, so what it shows is what the game does, with feet and ground.
+- **A change is seen at once.** `change_graph` gives characters another graph while they move, in the preview and in the game that runs. `Figure::change` keeps the state with the same name, the values and the pose, so nothing jumps.
+- **The file is the truth.** Changes are written shortly after they are made, and a change from outside is read again. A graph with a mistake is kept and shown in red, while characters go on with the last one that could be played.
 
 ## How a hero is worked out
 

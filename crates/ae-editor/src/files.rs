@@ -408,7 +408,7 @@ fn recovered(copy: &Path) -> Unsaved {
     Some((file, SceneFile::from_text(scene).ok()?))
 }
 /// Writes a file. A crash in the middle leaves the old one as it was.
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let beside = path.with_extension("new");
     std::fs::write(&beside, bytes)
         .and_then(|()| std::fs::rename(&beside, path))
@@ -457,7 +457,7 @@ mod tests {
         assert!(keeper.put_aside(&scene));
         assert_eq!(keeper.recent().len(), 3);
         let (_, dock) = crate::dock::Dock::presets().into_iter().last().unwrap();
-        let layout = crate::dock::Layout::new(dock);
+        let layout = crate::dock::Layout::new(dock, &[]);
         keeper.keep_layout(&layout.kept());
         // Another window can take the place, and gives it back.
         keeper.give_away();

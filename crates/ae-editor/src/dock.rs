@@ -3,6 +3,7 @@
 
 use crate::document::Document;
 use crate::look::{self, Pictured};
+use crate::panel::{Desk, Panel};
 use crate::parts::changing;
 use astra::layout::{Align, Extent, SizeHint};
 use astra::reactive::{Signal, signal, untrack};
@@ -13,7 +14,9 @@ use astra::ui::{
 };
 use astra::widgets::{Dropdown, Flex, MenuEntry, TextCache};
 use astra::{CursorIcon, Point, PointerButton, Rect};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// Height of the bar with the tabs.
 const BAR: f32 = 34.;
@@ -22,11 +25,13 @@ const FIRST: f32 = 38.;
 const SIDE: f32 = 16.;
 /// Between two panels, where they are made larger and smaller.
 const GAP: f32 = 4.;
+/// More splits inside of each other make no sense.
+const DEEPEST: usize = 24;
 /// The least size of a panel.
 const LEAST: [f32; 2] = [170., BAR + 60.];
 
 /// A panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Pane {
     Hierarchy,
     Scene,
@@ -36,6 +41,22 @@ pub enum Pane {
     Console,
     Gems,
     Controls,
+    /// One that a gem has brought along, by its name.
+    Own(&'static str),
+}
+impl Serialize for Pane {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(self.name())
+    }
+}
+impl<'de> Deserialize<'de> for Pane {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(from)?;
+        let own = Self::ALL.into_iter().find(|p| p.name() == name);
+        // Its gem may be gone, which `Layout::restore` finds out. This is done once for each
+        // name of a layout that is read.
+        Ok(own.unwrap_or_else(|| Self::Own(name.leak())))
+    }
 }
 impl Pane {
     pub const ALL: [Self; 8] = [
@@ -58,9 +79,10 @@ impl Pane {
             Self::Console => "Console",
             Self::Gems => "Gems",
             Self::Controls => "Controls",
+            Self::Own(name) => name,
         }
     }
-    pub const fn icon(self) -> look::Icon {
+    fn icon(self) -> look::Icon {
         match self {
             Self::Hierarchy => look::TREE,
             Self::Scene => look::SCENE,
@@ -70,10 +92,8 @@ impl Pane {
             Self::Console => look::CONSOLE,
             Self::Gems => look::PART,
             Self::Controls => look::KEYS,
+            Self::Own(_) => look::PART,
         }
-    }
-    fn index(self) -> usize {
-        self as usize
     }
 }
 
@@ -196,7 +216,7 @@ impl Dock {
     pub fn is_sound(&self) -> bool {
         fn walk(dock: &Dock, seen: &mut Vec<Pane>, depth: usize) -> bool {
             match dock {
-                _ if depth > Pane::ALL.len() => false,
+                _ if depth > DEEPEST => false,
                 Dock::Tabs { panes, on } => {
                     panes.iter().all(|p| {
                         let new = !seen.contains(p);
@@ -283,6 +303,13 @@ impl Dock {
             Self::Split { parts, .. } => parts.iter().any(|p| p.shows(pane)),
         }
     }
+    /// A panel that is not one of these.
+    fn first_but(&self, there: &[Pane]) -> Option<Pane> {
+        match self {
+            Self::Tabs { panes, .. } => panes.iter().find(|p| !there.contains(p)).copied(),
+            Self::Split { parts, .. } => parts.iter().find_map(|p| p.first_but(there)),
+        }
+    }
     /// The tabs that a panel is among.
     fn around(&mut self, pane: Pane) -> Option<&mut Self> {
         if let Self::Tabs { panes, .. } = &self {
@@ -301,7 +328,7 @@ impl Dock {
         }
         // Where it is at first, or else with whatever there is.
         let friends = match pane {
-            Pane::Scene | Pane::Game => [Pane::Scene, Pane::Game, Pane::Project],
+            Pane::Scene | Pane::Game | Pane::Own(_) => [Pane::Scene, Pane::Game, Pane::Project],
             Pane::Hierarchy | Pane::Inspector => [Pane::Hierarchy, Pane::Inspector, Pane::Scene],
             _ => [Pane::Project, Pane::Console, Pane::Gems],
         };
@@ -397,6 +424,10 @@ pub struct Layout {
     pub saved: Signal<Vec<(String, Dock)>>,
     /// How the files of the project are listed.
     pub files: Signal<Listing>,
+    /// The panels of gems.
+    own: Signal<Rc<[Panel]>>,
+    /// The files that are open in them, by the names of the panels.
+    pub opened: Signal<BTreeMap<String, String>>,
 }
 /// How files are listed.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -423,6 +454,8 @@ pub struct Kept {
     saved: Vec<(String, Dock)>,
     #[serde(default)]
     files: Listing,
+    #[serde(default)]
+    opened: BTreeMap<String, String>,
 }
 impl Layout {
     pub fn kept(self) -> Kept {
@@ -430,28 +463,69 @@ impl Layout {
             dock: self.dock.get(),
             saved: self.saved.get(),
             files: self.files.get(),
+            opened: self.opened.get(),
         }
     }
     /// Arranges everything as it was. What makes no sense is left out.
     pub fn restore(self, kept: Kept) {
-        if kept.dock.is_sound() {
-            self.dock.set(kept.dock);
+        let there = self.panes();
+        // Without panels whose gems are gone.
+        let left = |mut dock: Dock| {
+            while let Some(gone) = dock.first_but(&there) {
+                if !dock.close(gone) {
+                    return None;
+                }
+            }
+            Some(dock)
+        };
+        if kept.dock.is_sound()
+            && let Some(dock) = left(kept.dock)
+        {
+            self.dock.set(dock);
         }
+        self.opened.set(kept.opened);
         let [least, most] = Listing::ZOOM;
         let zoom = kept.files.zoom.clamp(least, most);
         self.files.set(Listing { zoom, ..kept.files });
-        let mut saved = kept.saved;
-        saved.retain(|(_, dock)| dock.is_sound());
-        self.saved.set(saved);
+        let saved = kept.saved.into_iter();
+        let saved = saved.filter(|(_, dock)| dock.is_sound());
+        let saved = saved.filter_map(|(name, dock)| Some((name, left(dock)?)));
+        self.saved.set(saved.collect());
     }
-    pub fn new(dock: Dock) -> Self {
+    pub fn new(dock: Dock, own: &[Panel]) -> Self {
         Self {
+            own: signal(own.into()),
+            opened: signal(BTreeMap::new()),
             dock: signal(dock),
             full: signal(None),
             drag: signal(None),
             saved: signal(vec![]),
             files: signal(Listing::default()),
         }
+    }
+    /// Every panel that there is.
+    pub fn panes(self) -> Vec<Pane> {
+        let own = self.own.get_untracked();
+        let own = own.iter().map(|p| Pane::Own(p.name));
+        Pane::ALL.into_iter().chain(own).collect()
+    }
+    pub fn icon(self, pane: Pane) -> look::Icon {
+        let own = self.own.get_untracked();
+        let own = own.iter().find(|p| Pane::Own(p.name) == pane);
+        own.map_or_else(|| pane.icon(), |p| p.icon)
+    }
+    /// What is in a panel of a gem.
+    pub fn body(self, document: Document, name: &'static str) -> Option<Element> {
+        let own = self.own.get_untracked();
+        let own = own.iter().find(|p| p.name == name)?;
+        Some((own.body)(Desk { document, name }))
+    }
+    /// The panel of a gem in which a file is opened.
+    pub fn opener(self, path: &str) -> Option<&'static str> {
+        let ending = std::path::Path::new(path).extension()?.to_str()?;
+        let own = self.own.get_untracked();
+        let is = |p: &&Panel| p.opens.iter().any(|e| e.eq_ignore_ascii_case(ending));
+        own.iter().find(is).map(|p| p.name)
     }
     pub fn show(self, pane: Pane) {
         if self.full.get_untracked().is_some_and(|f| f != pane) {
@@ -487,7 +561,8 @@ pub struct DockView {
     layout: Layout,
     held: Option<Held>,
     pointer: Point,
-    titles: [TextCache; Pane::ALL.len()],
+    panes: Vec<Pane>,
+    titles: Vec<TextCache>,
 }
 impl DockView {
     /// `body` makes a panel, and `buttons` what stands at the right of its tabs.
@@ -497,14 +572,9 @@ impl DockView {
         buttons: impl Fn(Pane) -> Vec<Element>,
     ) -> Element {
         let layout = document.layout;
-        let view = Self {
-            layout,
-            held: None,
-            pointer: Point::ZERO,
-            titles: Default::default(),
-        };
-        let bodies = Pane::ALL.map(|pane| body(pane).clip(true));
-        let rows = Pane::ALL.map(|pane| {
+        let panes = layout.panes();
+        let bodies: Vec<_> = panes.iter().map(|p| body(*p).clip(true)).collect();
+        let rows = panes.iter().map(|&pane| {
             let icon = move || {
                 let full = layout.full.get() == Some(pane);
                 (if full { look::SMALL } else { look::FULL }, false)
@@ -521,6 +591,14 @@ impl DockView {
                 .cross_align(Align::Center)
                 .with(buttons(pane).into_iter().chain([fill]))
         });
+        let rows: Vec<_> = rows.collect();
+        let view = Self {
+            layout,
+            held: None,
+            pointer: Point::ZERO,
+            titles: panes.iter().map(|_| TextCache::default()).collect(),
+            panes,
+        };
         Element::new(view).children(bodies).children(rows)
     }
     fn tabs(stack: &Stack) -> Vec<Rect> {
@@ -590,7 +668,7 @@ impl DockView {
     fn menu(&self, cx: &mut EventCx<'_>, pane: Pane) {
         let layout = self.layout;
         let dock = layout.dock.get_untracked();
-        let missing = Pane::ALL.into_iter().filter(|p| !dock.has(*p));
+        let missing = layout.panes().into_iter().filter(|p| !dock.has(*p));
         let missing: Vec<MenuEntry> = missing
             .map(|new| {
                 MenuEntry::item(new.name(), None, move |_| {
@@ -599,7 +677,7 @@ impl DockView {
                         d.put(new, pane, Side::Tabs(usize::MAX));
                     });
                 })
-                .icon(new.icon())
+                .icon(layout.icon(new))
             })
             .collect();
         let alone = dock.stacks(Rect::ZERO).iter().all(|s| s.panes == [pane]);
@@ -635,9 +713,8 @@ impl Widget for DockView {
     }
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
         let stacks = self.layout.stacks(cx.rect());
-        for pane in Pane::ALL {
-            let i = pane.index();
-            let row = Pane::ALL.len() + i;
+        for (i, &pane) in self.panes.iter().enumerate() {
+            let row = self.panes.len() + i;
             let stack = stacks.iter().find(|s| s.panes[s.on] == pane);
             let Some(stack) = stack.filter(|s| !s.rect.is_empty()) else {
                 cx.place_child(i, Rect::ZERO);
@@ -673,7 +750,10 @@ impl Widget for DockView {
                 let pane = stack.panes[i];
                 let left = tab.x() + if i == 0 { FIRST.min(tab.width()) } else { SIDE };
                 let room = (tab.max.x - 6. - left).max(0.);
-                let title = &mut self.titles[pane.index()];
+                let own = self.panes.iter().position(|p| *p == pane);
+                let Some(title) = own.map(|i| &mut self.titles[i]) else {
+                    continue;
+                };
                 let title = title.get_elided(cx.fonts(), pane.name(), &look::panel(), room);
                 let y = (tab.center().y - title.size().height / 2.).round();
                 cx.list().text(Point::new(left.round(), y), &title, ink);
@@ -859,6 +939,31 @@ mod tests {
                 assert!(tiny.iter().all(|s| s.rect.width() >= 0.));
             }
         }
+    }
+
+    #[test]
+    fn panels_of_gems_are_kept_and_go_with_their_gems() {
+        let scope = astra::reactive::Scope::new();
+        scope.run(|| {
+            let make = |_: Desk| astra::widgets::Flex::row().with([]);
+            let own = [Panel::new("Tides", look::EFFECT, make).opens(&["tide"])];
+            let [(_, first), ..] = Dock::presets();
+            let layout = Layout::new(first.clone(), &own);
+            let tides = Pane::Own("Tides");
+            assert_eq!(layout.opener("seas/north.TIDE"), Some("Tides"));
+            layout.show(tides);
+            assert!(layout.dock.get().has(tides));
+            let text = serde_json::to_string(&layout.kept()).unwrap();
+            let kept = || serde_json::from_str(&text).unwrap();
+            let again = Layout::new(first.clone(), &own);
+            again.restore(kept());
+            assert!(again.dock.get().has(tides));
+            let without = Layout::new(first.clone(), &[]);
+            without.restore(kept());
+            let dock = without.dock.get();
+            assert!(!dock.has(tides) && dock.has(Pane::Scene) && dock.has(Pane::Game));
+        });
+        scope.dispose();
     }
 
     #[test]

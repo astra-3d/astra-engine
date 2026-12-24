@@ -4,6 +4,7 @@ use crate::dock::Listing;
 use crate::document::{Carried, Document};
 use crate::files;
 use crate::look::{self, Icon, IconText, Pictured};
+use crate::panel::Desk;
 use crate::parts::{button, changing, search as search_field};
 use crate::rows::{self, HIGH, Seen};
 use astra::layout::{Extent, SizeHint};
@@ -309,6 +310,8 @@ impl Place {
             files::open_recent(cx, document, self.full(&entry.path));
         } else if is_model(&entry.path) {
             document.add_file(&entry.path, None);
+        } else if let Some(name) = document.layout.opener(&entry.path) {
+            Desk { document, name }.open(Some(&entry.path));
         } else if is_code(&entry.path) {
             document.open_code(&self.full(&entry.path), 1);
         } else {
@@ -336,6 +339,11 @@ impl Place {
                 let add = move |_: &mut EventCx<'_>| self.document.add_file(&path, None);
                 let add = MenuEntry::item("Add to the scene", None, add);
                 entries.push(add.icon(look::ADD));
+            }
+            if entry.is_file && self.document.layout.opener(&path).is_some() {
+                let code = self.full(&path);
+                let open = move |_: &mut EventCx<'_>| self.document.open_code(&code, 1);
+                entries.push(MenuEntry::item("Open as text", None, open).icon(look::CODE));
             }
             let copy = move |cx: &mut EventCx<'_>| cx.set_clipboard_text(&path);
             entries.push(MenuEntry::item("Copy the path", None, copy).icon(look::COPY));

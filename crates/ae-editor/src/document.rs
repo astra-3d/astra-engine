@@ -75,6 +75,7 @@ pub struct Carried {
 /// Everything about the open scene. Cheap to copy, as it holds only signals.
 #[derive(Clone, Copy)]
 pub struct Document {
+    pub project: Signal<Rc<crate::Project>>,
     scene: Signal<Rc<SceneFile>>,
     /// What is selected. The last one is the one that panels show.
     pub selection: Signal<Vec<ObjectId>>,
@@ -133,6 +134,7 @@ impl Document {
         stage.show(&scene, is_pattern);
         let [(_, dock), ..] = Dock::presets();
         let document = Self {
+            project: signal(Rc::new(project.clone())),
             saved: signal(Rc::clone(&scene)),
             selection: signal(vec![]),
             closed: signal(BTreeSet::new()),
@@ -148,7 +150,7 @@ impl Document {
                 sketch: signal(true),
                 area: signal(Rect::ZERO),
             },
-            layout: Layout::new(dock),
+            layout: Layout::new(dock, &project.panels),
             carried: signal(None),
             history: signal(History::default()),
             last: signal(None),

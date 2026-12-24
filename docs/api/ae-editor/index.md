@@ -44,9 +44,20 @@ away afterwards, so a game can never damage a scene.
 
 | Name | What it is |
 |---|---|
+| [`Desk`](desk.md) | What a panel can ask the editor, and tell it. |
+| [`Icon`](icon.md) | An icon of Phosphor, in two tones: a faint body and lines. |
+| [`IconText`](icontext.md) | The laid-out icon, kept from frame to frame. |
+| [`Panel`](panel.md) | A panel of the window that is not the editor's own, see [`Project::panel`](project.md#panel). |
+| [`Preview`](preview.md) | A small game of its own in a panel, such as a character that shows a movement. |
 | [`Project`](project.md) | A game that is edited. |
 | [`Shown`](shown.md) | What a [`screenshot`](index.md#screenshot) shows. |
 | [`Source`](source.md) | How the program with the editor was built, so that it can be built again. |
+
+## Traits
+
+| Name | What it is |
+|---|---|
+| [`Pictured`](pictured.md) | Puts an icon before the name of an entry of a menu. |
 
 ## Macros
 
@@ -57,6 +68,104 @@ How the program that this is written in was built. For
 
 ## Functions
 
+### button
+
+```rust
+fn button(
+    icon: Icon,
+    name: &'static str,
+    act: impl FnMut(&mut EventCx<'_>) + 'static,
+) -> Element
+```
+
+A button with an icon of the library.
+
+**Parameters**
+
+- `icon`: [`Icon`](icon.md)
+- `name`: `&'static str`
+- `act`: `impl FnMut(&mut EventCx<'_>) + 'static`
+
+**Returns** `Element`
+
+### changing
+
+```rust
+fn changing(
+    icon: impl Fn() -> (Icon, bool) + 'static,
+    name: &'static str,
+    act: impl FnMut(&mut EventCx<'_>) + 'static,
+) -> Element
+```
+
+A button with an icon that can change, and that shines while something is on.
+
+**Parameters**
+
+- `icon`: [`impl Fn() -> (Icon, bool) + 'static`](icon.md)
+- `name`: `&'static str`
+- `act`: `impl FnMut(&mut EventCx<'_>) + 'static`
+
+**Returns** `Element`
+
+### choice
+
+```rust
+fn choice(name: &'static str, names: &[&str], index: Signal<usize>) -> Element
+```
+
+A field that shows one of several names and opens a menu with all of them.
+
+**Parameters**
+
+- `name`: `&'static str`
+- `names`: `&[&str]`
+- `index`: `Signal<usize>`
+
+**Returns** `Element`
+
+### colored
+
+```rust
+fn colored(
+    icon: impl Fn() -> (Icon, Option<Color>) + 'static,
+    name: &'static str,
+    act: impl FnMut(&mut EventCx<'_>) + 'static,
+) -> Element
+```
+
+A button with an icon that can change, sometimes in a colour of its own.
+
+**Parameters**
+
+- `icon`: [`impl Fn() -> (Icon, Option<Color>) + 'static`](icon.md)
+- `name`: `&'static str`
+- `act`: `impl FnMut(&mut EventCx<'_>) + 'static`
+
+**Returns** `Element`
+
+### drawn
+
+```rust
+fn drawn(
+    name: &'static str,
+    size: [f32; 2],
+    act: impl FnMut(&mut EventCx<'_>) + 'static,
+    draw: impl FnMut(&mut PaintCx<'_>, Rect, Color) + 'static,
+) -> Element
+```
+
+A button that draws itself.
+
+**Parameters**
+
+- `name`: `&'static str`
+- `size`: `[f32; 2]`
+- `act`: `impl FnMut(&mut EventCx<'_>) + 'static`
+- `draw`: `impl FnMut(&mut PaintCx<'_>, Rect, Color) + 'static`
+
+**Returns** `Element`
+
 ### fonts
 
 ```rust
@@ -66,6 +175,107 @@ fn fonts() -> FontSystem
 The fonts of the window.
 
 **Returns** `FontSystem`
+
+### found
+
+```rust
+fn found(
+    cx: &mut PaintCx<'_>,
+    cache: &mut TextCache,
+    (text, search): (&str, &str),
+    [left, right]: [f32; 2],
+    middle: f32,
+    ink: Color,
+) -> f32
+```
+
+The same, with a mark behind what a search has found. It is searched in small letters.
+
+**Parameters**
+
+- `cx`: `&mut PaintCx<'_>`
+- `cache`: `&mut TextCache`
+- `(text, search)`: `(&str, &str)`
+- `[left, right]`: `[f32; 2]`
+- `middle`: `f32`
+- `ink`: `Color`
+
+**Returns** `f32`
+
+### ground
+
+```rust
+fn ground(cx: &mut PaintCx<'_>, row: Rect, selected: bool, near: bool)
+```
+
+The ground of a row that is selected or under the pointer.
+
+**Parameters**
+
+- `cx`: `&mut PaintCx<'_>`
+- `row`: `Rect`
+- `selected`: `bool`
+- `near`: `bool`
+
+### hex
+
+```rust
+const fn hex(color: u32) -> Color
+```
+
+A colour of the form 0xRRGGBB.
+
+**Parameters**
+
+- `color`: `u32`
+
+**Returns** `Color`
+
+### line
+
+```rust
+fn line(
+    cx: &mut PaintCx<'_>,
+    cache: &mut TextCache,
+    text: &str,
+    room: [f32; 2],
+    middle: f32,
+    ink: Color,
+) -> f32
+```
+
+A line of text in the middle of a row, cut off where the room ends. Says where it ends.
+
+**Parameters**
+
+- `cx`: `&mut PaintCx<'_>`
+- `cache`: `&mut TextCache`
+- `text`: `&str`
+- `room`: `[f32; 2]`
+- `middle`: `f32`
+- `ink`: `Color`
+
+**Returns** `f32`
+
+### read_window
+
+```rust
+fn read_window(project: &Project, shown: &Shown) -> Result<Vec<String>, Box<dyn Error>>
+```
+
+What a screen reader says in the window after some clicks, for tests of panels. Nothing is
+drawn, so it needs no GPU, and 3D views stay empty.
+
+#### Errors
+
+Fails if the scene cannot be read, or something is asked for that is not there.
+
+**Parameters**
+
+- `project`: [`&Project`](project.md)
+- `shown`: [`&Shown`](shown.md)
+
+**Returns** `Result<Vec<String>, Box<dyn Error>>`
 
 ### run
 
@@ -123,6 +333,37 @@ GPU that can do it, or the file cannot be written.
 
 **Returns** `Result<(), Box<dyn Error>>`
 
+### search
+
+```rust
+fn search(text: Signal<String>, hint: &'static str, name: &'static str) -> Element
+```
+
+A field to search in a panel. Like the icons beside it, it has no box of its own: a
+magnifier, the text, and a cross to be rid of it.
+
+**Parameters**
+
+- `text`: `Signal<String>`
+- `hint`: `&'static str`
+- `name`: `&'static str`
+
+**Returns** `Element`
+
+### text
+
+```rust
+fn text(size: f32) -> TextStyle
+```
+
+The style of all other text, times a size.
+
+**Parameters**
+
+- `size`: `f32`
+
+**Returns** `TextStyle`
+
 ### theme
 
 ```rust
@@ -133,3 +374,467 @@ The theme of the window. Outlines have the colour of the canvas, and fields are 
 dark.
 
 **Returns** `Theme`
+
+### width
+
+```rust
+fn width(line: &str) -> f32
+```
+
+How wide a text is at size 1. Every text is measured once.
+
+**Parameters**
+
+- `line`: `&str`
+
+**Returns** `f32`
+
+## Constants
+
+### ADD
+
+```rust
+const ADD: Icon = _;
+```
+
+A plus with a body.
+
+### AXES
+
+```rust
+const AXES: [Color; 3] = _;
+```
+
+The three axes.
+
+### BAR
+
+```rust
+const BAR: Color = _;
+```
+
+Bars and panels.
+
+### BIN
+
+```rust
+const BIN: Icon = _;
+```
+
+A bin with a body.
+
+### CANVAS
+
+```rust
+const CANVAS: Color = _;
+```
+
+Behind the 3D view, and tabs that are open.
+
+### CARD
+
+```rust
+const CARD: Color = _;
+```
+
+Fields, headings of sections and what lies over the 3D view.
+
+### CARE
+
+```rust
+const CARE: Color = _;
+```
+
+Something that may go wrong.
+
+### CHAIN
+
+```rust
+const CHAIN: Icon = _;
+```
+
+A link of a chain.
+
+### CHOSEN
+
+```rust
+const CHOSEN: Color = _;
+```
+
+Behind a row or tile that is selected. Faint, so that icons and names stand out.
+
+### CLOSE
+
+```rust
+const CLOSE: Icon = _;
+```
+
+A cross in a circle.
+
+### CODE
+
+```rust
+const CODE: Icon = _;
+```
+
+A file with code.
+
+### COPY
+
+```rust
+const COPY: Icon = _;
+```
+
+Two sheets.
+
+### CROSS
+
+```rust
+const CROSS: Icon = _;
+```
+
+A cross.
+
+### DOWN
+
+```rust
+const DOWN: Icon = _;
+```
+
+An arrow down.
+
+### DUPLICATE
+
+```rust
+const DUPLICATE: Icon = _;
+```
+
+One that is there twice.
+
+### EDGE
+
+```rust
+const EDGE: Color = _;
+```
+
+The edge around what is selected in the scene.
+
+### EFFECT
+
+```rust
+const EFFECT: Icon = _;
+```
+
+Sparkles.
+
+### FILE
+
+```rust
+const FILE: Icon = _;
+```
+
+A sheet.
+
+### FIT
+
+```rust
+const FIT: Icon = _;
+```
+
+Shows everything.
+
+### FOUND
+
+```rust
+const FOUND: Color = _;
+```
+
+Behind letters that a search has found.
+
+### GO
+
+```rust
+const GO: Color = _;
+```
+
+Something runs.
+
+### GRAPH
+
+```rust
+const GRAPH: Icon = _;
+```
+
+An arrow that flows.
+
+### HALT
+
+```rust
+const HALT: Color = _;
+```
+
+It can be stopped.
+
+### LABEL
+
+```rust
+const LABEL: Color = _;
+```
+
+Other text, and what is turned off.
+
+### LEVEL
+
+```rust
+const LEVEL: Icon = _;
+```
+
+A gauge.
+
+### LIST
+
+```rust
+const LIST: Icon = _;
+```
+
+Lines of a list.
+
+### MARK
+
+```rust
+const MARK: Icon = _;
+```
+
+A flag.
+
+### MODEL
+
+```rust
+const MODEL: Icon = _;
+```
+
+A cube.
+
+### MORE
+
+```rust
+const MORE: Icon = _;
+```
+
+Three dots.
+
+### NEW
+
+```rust
+const NEW: Icon = _;
+```
+
+A new sheet.
+
+### OPEN
+
+```rust
+const OPEN: Icon = _;
+```
+
+An open folder.
+
+### PART
+
+```rust
+const PART: Icon = _;
+```
+
+A piece of a puzzle.
+
+### PAUSE
+
+```rust
+const PAUSE: Icon = _;
+```
+
+Two bars.
+
+### PERSON
+
+```rust
+const PERSON: Icon = _;
+```
+
+Somebody who walks.
+
+### PLAY
+
+```rust
+const PLAY: Icon = _;
+```
+
+Begins.
+
+### PLUS
+
+```rust
+const PLUS: Icon = _;
+```
+
+A plus.
+
+### REDO
+
+```rust
+const REDO: Icon = _;
+```
+
+Forwards in time.
+
+### RENAME
+
+```rust
+const RENAME: Icon = _;
+```
+
+A pencil.
+
+### RESET
+
+```rust
+const RESET: Icon = _;
+```
+
+As in the beginning.
+
+### RIGHT
+
+```rust
+const RIGHT: Icon = _;
+```
+
+An arrow to the right.
+
+### SAVE
+
+```rust
+const SAVE: Icon = _;
+```
+
+A disk.
+
+### SEARCH
+
+```rust
+const SEARCH: Icon = _;
+```
+
+A magnifier.
+
+### SELECTED
+
+```rust
+const SELECTED: Color = _;
+```
+
+What is selected or on.
+
+### SETTINGS
+
+```rust
+const SETTINGS: Icon = _;
+```
+
+Sliders.
+
+### SLIDERS
+
+```rust
+const SLIDERS: Icon = _;
+```
+
+Sliders.
+
+### STEP
+
+```rust
+const STEP: Icon = _;
+```
+
+One step.
+
+### STOP
+
+```rust
+const STOP: Icon = _;
+```
+
+A square.
+
+### TITLE
+
+```rust
+const TITLE: Color = _;
+```
+
+Text that matters.
+
+### TRASH
+
+```rust
+const TRASH: Icon = _;
+```
+
+A bin.
+
+### TURN
+
+```rust
+const TURN: Icon = _;
+```
+
+Around.
+
+### UNDO
+
+```rust
+const UNDO: Icon = _;
+```
+
+Back in time.
+
+### UP
+
+```rust
+const UP: Icon = _;
+```
+
+An arrow up.
+
+### WAIT
+
+```rust
+const WAIT: Color = _;
+```
+
+It waits.
+
+### WARNING
+
+```rust
+const WARNING: Icon = _;
+```
+
+A triangle with a mark.
+
+### WIRE
+
+```rust
+const WIRE: Color = _;
+```
+
+Lines, and text that matters least.
+
+### WRONG
+
+```rust
+const WRONG: Color = _;
+```
+
+Something that went wrong.

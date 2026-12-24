@@ -354,3 +354,37 @@ fn a_trunk_keeps_its_direction_and_an_arm_follows() {
     assert!(far < 0.5, "{far}");
     assert!(apart(&pose[..trunk.start], &alone[..trunk.start]) > 10.0);
 }
+
+#[test]
+fn a_changed_graph_goes_on_where_it_was() {
+    let text = |speed: f32, more: &str| {
+        format!(
+            r#"{{ "values": [{{ "name": "armed" }}], "layers": [{{ "states": [
+            {{ "name": "Rest", "does": {{ "motion": "Idle" }} }}{more},
+            {{ "name": "Go", "speed": {speed}, "does": {{ "motion": "Walk" }} }}],
+            "ways": [{{ "from": ["Rest"], "to": "Go", "when": [{{ "on": "armed" }}] }}] }}] }}"#
+        )
+    };
+    let plan = |text: &str| {
+        let graph = Graph::from_text(text).unwrap();
+        // What an editor writes is the same graph.
+        assert_eq!(Graph::from_text(&graph.to_text()).unwrap(), graph);
+        graph.plan(motions()).unwrap()
+    };
+    let mut stage = Stage::with(Figure::new(plan(&text(1.0, ""))));
+    stage.figure().set("armed", 1.0);
+    stage.play(0.5);
+    let before = stage.figure().poses()[1].to_vec();
+    let part = stage.figure().part(0).unwrap();
+    let more = r#", { "name": "New", "does": { "motion": "Dance" } }"#;
+    stage.figure().change(plan(&text(2.0, more)));
+    assert_eq!(stage.figure().state(0), Some("Go"));
+    assert_eq!(stage.figure().get("armed"), Some(1.0));
+    stage.play(1.0 / 60.0);
+    let figure = stage.figure();
+    let after = figure.part(0).unwrap();
+    assert!(after > part && after < part + 0.1, "{part} {after}");
+    for (a, b) in figure.poses()[1].iter().zip(&before) {
+        assert!(a.rotation.angle_between(b.rotation) < 0.2);
+    }
+}

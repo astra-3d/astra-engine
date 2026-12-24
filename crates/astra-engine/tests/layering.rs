@@ -30,6 +30,8 @@ const CRATES: &[(&str, u32, bool)] = &[
 /// The gems use the facades, as gems from outside do, so those cannot use them.
 const GEM_LAYER: u32 = 7;
 const FACADES: &[&str] = &["astra-engine", "astra-engine-client"];
+/// What the editor part of a gem adds its panels to.
+const EDITOR: &str = "ae-editor";
 
 /// Beginnings of package names that have no place on a server: graphics, windows, audio,
 /// the GUI and development tools.
@@ -115,6 +117,7 @@ fn crates_only_depend_on_lower_layers() {
             let used_is_sample = packages.iter().any(|p| p.is_sample && p.name == *used);
             let allowed = if is_outside {
                 FACADES.contains(&used.as_str())
+                    || used == EDITOR && package.is_gem && name.ends_with("-editor")
                     || used_is_gem
                     || package.is_sample && used_is_sample
             } else {

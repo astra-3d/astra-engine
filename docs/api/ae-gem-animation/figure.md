@@ -32,6 +32,9 @@ An entity that gets it also gets `Transform`.
 | [`get`](#get) | A value of the graph, also one of [`Auto`](auto.md). |
 | [`fire`](#fire) | Says that something happens now, such as a jump. |
 | [`state`](#state) | The name of the state of a layer. |
+| [`part`](#part) | How much of the movement of a layer is done, from 0 to 1. |
+| [`seek`](#seek) | Goes to a place in the movement of a layer, from 0 to 1. |
+| [`change`](#change) | Goes on with another graph, such as the same one after somebody has changed it. |
 | [`motion`](#motion) | The movement that is seen most, and how much of it is done, from 0 to 1. |
 | [`does`](#does) | Whether it does a movement, in any layer or over them. |
 | [`play`](#play) | Does a movement over everything else, or over a part of the body. |
@@ -159,6 +162,48 @@ The name of the state of a layer. The first one is 0.
 - `layer`: `usize`
 
 **Returns** `Option<&str>`
+
+### part
+
+```rust
+fn part(&self, layer: usize) -> Option<f32>
+```
+
+How much of the movement of a layer is done, from 0 to 1.
+
+**Parameters**
+
+- `layer`: `usize`
+
+**Returns** `Option<f32>`
+
+### seek
+
+```rust
+fn seek(&mut self, layer: usize, part: f32)
+```
+
+Goes to a place in the movement of a layer, from 0 to 1. Ways that wait for it begin to
+count from there.
+
+**Parameters**
+
+- `layer`: `usize`
+- `part`: `f32`
+
+### change
+
+```rust
+fn change(&mut self, plan: Arc<Plan>)
+```
+
+Goes on with another graph, such as the same one after somebody has changed it. Layers go
+on in the state with the same name, and values stay as they are. Nothing happens if it is
+for another skeleton.
+
+**Parameters**
+
+- `plan`: [`Arc<Plan>`](plan.md)
 
 ### motion
 

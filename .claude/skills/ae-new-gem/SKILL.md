@@ -33,6 +33,7 @@ impl Gem for WaterGem {
 ```
 
 - Depend on `astra-engine`, or `astra-engine-client` in a `-client` crate, and on other gems. Never on `ae-*` engine crates.
+- Panels: an `-editor` crate also depends on `ae-editor` and offers `pub fn panel() -> Panel`; see `gems/animation/editor`. Test it with `ae_editor::read_window`.
 - Drawing: add passes to `RenderGraph` in the `RenderStartup` schedule, placed with `after` and `before`.
 - Name required gems in `requires`. Adding a gem inside `build` is an error.
 - `build` runs once per region, on any thread. Keep state in resources and components. No `static`, no sockets or threads started per call.

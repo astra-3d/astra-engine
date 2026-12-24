@@ -11,6 +11,7 @@ use astra::{Color, FontFamily, FontWeight, Point, Size, TextStyle};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+/// A colour of the form 0xRRGGBB.
 pub const fn hex(color: u32) -> Color {
     Color::from_hex(color)
 }
@@ -31,8 +32,9 @@ pub const WIRE: Color = hex(0x454A4C);
 pub const SELECTED: Color = hex(0x138FA3);
 /// The edge around what is selected in the scene.
 pub const EDGE: Color = hex(0x2CC4DC);
-/// Something that went wrong, and something that may.
+/// Something that went wrong.
 pub const WRONG: Color = hex(0xFF7A5C);
+/// Something that may go wrong.
 pub const CARE: Color = hex(0xFFB43D);
 /// The three axes.
 pub const AXES: [Color; 3] = [hex(0xE8486A), hex(0x6FCB4B), hex(0x3F8CF0)];
@@ -145,37 +147,58 @@ pub const LOGO: Icon = duotone("\u{e652}", "\u{e653}"); // planet
 pub const OBJECT: Icon = duotone("\u{ec7c}", "\u{ec7d}"); // cube-transparent
 pub const FOLDER: Icon = duotone("\u{e24a}", "\u{e24b}");
 pub const SCENE: Icon = duotone("\u{e8c2}", "\u{e8c3}"); // film-slate
+/// A cube.
 pub const MODEL: Icon = duotone("\u{e1da}", "\u{e1db}"); // cube
 pub const IMAGE: Icon = duotone("\u{e2ca}", "\u{e2cb}");
+/// A file with code.
 pub const CODE: Icon = duotone("\u{e914}", "\u{e915}"); // file-code
 /// The gear of Rust, from the Material Icon Theme.
 pub const RUST: Icon = outline("\u{f500}");
 pub const RUST_COLOR: Color = hex(0xFF7043);
 pub const SOUND: Icon = duotone("\u{e44a}", "\u{e44b}"); // speaker-high
+/// Sparkles.
 pub const EFFECT: Icon = duotone("\u{e6a2}", "\u{e6a3}"); // sparkle
+/// An arrow that flows.
 pub const GRAPH: Icon = duotone("\u{e6ec}", "\u{e6ed}"); // flow-arrow
+/// A sheet.
 pub const FILE: Icon = duotone("\u{e230}", "\u{e231}");
+/// A piece of a puzzle.
 pub const PART: Icon = duotone("\u{e596}", "\u{e597}"); // puzzle-piece
 pub const INFO: Icon = duotone("\u{e2ce}", "\u{e2cf}");
+/// A triangle with a mark.
 pub const WARNING: Icon = duotone("\u{e4e0}", "\u{e4e1}");
 pub const ERROR: Icon = duotone("\u{e4e2}", "\u{e4e3}"); // warning-circle
 
+/// Begins.
 pub const PLAY: Icon = duotone("\u{e3d0}", "\u{e3d1}");
+/// Two bars.
 pub const PAUSE: Icon = duotone("\u{e39e}", "\u{e39f}");
+/// A square.
 pub const STOP: Icon = duotone("\u{e46c}", "\u{e46d}");
+/// One step.
 pub const STEP: Icon = duotone("\u{e5a6}", "\u{e5a7}"); // skip-forward
+/// A plus.
 pub const PLUS: Icon = outline("\u{e3d5}");
+/// A bin.
 pub const TRASH: Icon = outline("\u{e4a7}");
 pub const EYE: Icon = outline("\u{e221}");
 pub const EYE_OFF: Icon = outline("\u{e225}");
+/// An arrow down.
 pub const DOWN: Icon = outline("\u{e137}");
+/// An arrow up.
+pub const UP: Icon = outline("\u{e13d}");
+/// An arrow to the right.
 pub const RIGHT: Icon = outline("\u{e13b}");
+/// Three dots.
 pub const MORE: Icon = outline("\u{e209}"); // dots-three-vertical
+/// As in the beginning.
 pub const RESET: Icon = outline("\u{e039}");
+/// Shows everything.
 pub const FIT: Icon = outline("\u{e1d1}");
 pub const FULL: Icon = outline("\u{ed6f}");
 pub const SMALL: Icon = outline("\u{e1cf}");
 pub const MOVE: Icon = outline("\u{e0a5}");
+/// Around.
 pub const TURN: Icon = outline("\u{e037}");
 pub const SIZE: Icon = outline("\u{e6cf}");
 pub const SKETCH: Icon = outline("\u{e3b2}"); // pencil-line
@@ -184,19 +207,28 @@ pub const SIGNS: Icon = outline("\u{e2dd}"); // lightbulb
 pub const WORLD: Icon = outline("\u{e289}"); // globe
 pub const SNAP: Icon = outline("\u{e681}"); // magnet
 pub const LAYOUT: Icon = outline("\u{e6d7}");
+/// A new sheet.
 pub const NEW: Icon = duotone("\u{e236}", "\u{e237}");
+/// An open folder.
 pub const OPEN: Icon = duotone("\u{e256}", "\u{e257}");
 pub const RECENT: Icon = duotone("\u{e1a0}", "\u{e1a1}");
+/// A disk.
 pub const SAVE: Icon = duotone("\u{e248}", "\u{e249}");
 pub const SAVE_AS: Icon = duotone("\u{eaf4}", "\u{eaf5}");
 pub const QUIT: Icon = duotone("\u{e42a}", "\u{e42b}");
+/// Back in time.
 pub const UNDO: Icon = duotone("\u{e08a}", "\u{e08b}");
+/// Forwards in time.
 pub const REDO: Icon = duotone("\u{e08c}", "\u{e08d}");
 pub const CUT: Icon = duotone("\u{eae0}", "\u{eae1}");
+/// Two sheets.
 pub const COPY: Icon = duotone("\u{e1ca}", "\u{e1cb}");
 pub const PASTE: Icon = duotone("\u{e196}", "\u{e197}");
+/// One that is there twice.
 pub const DUPLICATE: Icon = duotone("\u{e0f8}", "\u{e0f9}");
+/// A pencil.
 pub const RENAME: Icon = duotone("\u{e3b4}", "\u{e3b5}");
+/// A bin with a body.
 pub const BIN: Icon = duotone("\u{e4a6}", "\u{e4a7}");
 pub const ALL: Icon = duotone("\u{e746}", "\u{e747}");
 pub const NONE: Icon = duotone("\u{e69e}", "\u{e69f}");
@@ -205,8 +237,10 @@ pub const CYLINDER: Icon = duotone("\u{e8fc}", "\u{e8fd}");
 pub const CONE: Icon = duotone("\u{e4b0}", "\u{e4b1}");
 pub const CAPSULE: Icon = duotone("\u{e700}", "\u{e701}");
 pub const PLANE: Icon = duotone("\u{e45e}", "\u{e45f}");
+/// Somebody who walks.
 pub const PERSON: Icon = duotone("\u{e73a}", "\u{e73b}"); // person-simple-walk
 pub const WEIGHT: Icon = duotone("\u{e0b6}", "\u{e0b7}"); // barbell
+/// A link of a chain.
 pub const CHAIN: Icon = duotone("\u{e2e2}", "\u{e2e3}"); // link
 pub const EDGES: Icon = duotone("\u{e6ce}", "\u{e6cf}"); // bounding-box
 pub const SPOT: Icon = duotone("\u{e246}", "\u{e247}");
@@ -224,22 +258,31 @@ pub const TO_RIGHT: Icon = duotone("\u{e06c}", "\u{e06d}");
 pub const FORWARD: Icon = duotone("\u{e0a6}", "\u{e0a7}");
 pub const TREE: Icon = duotone("\u{e67c}", "\u{e67d}");
 pub const CONSOLE: Icon = duotone("\u{eae8}", "\u{eae9}");
+/// Sliders.
 pub const SETTINGS: Icon = duotone("\u{e434}", "\u{e435}");
 pub const GAME: Icon = duotone("\u{e26e}", "\u{e26f}");
 pub const KEYS: Icon = duotone("\u{e2d8}", "\u{e2d9}");
+/// A cross in a circle.
 pub const CLOSE: Icon = duotone("\u{e4f8}", "\u{e4f9}");
+/// A flag.
 pub const MARK: Icon = duotone("\u{e0e8}", "\u{e0e9}");
+/// A plus with a body.
 pub const ADD: Icon = duotone("\u{e3d6}", "\u{e3d7}");
 pub const PANEL_ICON: Icon = duotone("\u{e5da}", "\u{e5db}"); // app-window
 pub const LETTERS: Icon = duotone("\u{e48a}", "\u{e48b}"); // text-t
 pub const CARET: Icon = duotone("\u{e7d8}", "\u{e7d9}"); // cursor-text
 pub const POINTER: Icon = duotone("\u{e7c8}", "\u{e7c9}"); // cursor-click
+/// A gauge.
 pub const LEVEL: Icon = duotone("\u{e0c4}", "\u{e0c5}"); // battery-medium
+/// Sliders.
 pub const SLIDERS: Icon = duotone("\u{e434}", "\u{e435}"); // sliders-horizontal
 pub const TOGGLE: Icon = duotone("\u{e676}", "\u{e677}"); // toggle-right
+/// Lines of a list.
 pub const LIST: Icon = outline("\u{e2f3}"); // list-bullets
 pub const TILES: Icon = outline("\u{e465}"); // squares-four
+/// A magnifier.
 pub const SEARCH: Icon = outline("\u{e30d}"); // magnifying-glass
+/// A cross.
 pub const CROSS: Icon = outline("\u{e4f7}"); // x
 pub const SUN: Icon = duotone("\u{e472}", "\u{e473}");
 pub const MOVE_ICON: Icon = duotone("\u{e0a4}", "\u{e0a5}"); // arrows-out-cardinal
@@ -252,13 +295,16 @@ pub const NEW_FOLDER: Icon = outline("\u{e259}");
 pub const CHOSEN: Color = SELECTED.with_alpha(0.18);
 /// Behind letters that a search has found.
 pub const FOUND: Color = SELECTED.with_alpha(0.45);
-/// The game runs, waits, or can be stopped.
+/// Something runs.
 pub const GO: Color = hex(0x5CD07A);
+/// It waits.
 pub const WAIT: Color = hex(0xFFB43D);
+/// It can be stopped.
 pub const HALT: Color = hex(0xF2555A);
 
 /// Puts an icon before the name of an entry of a menu.
 pub trait Pictured {
+    /// Puts an icon there, in the colour of the text.
     fn icon(self, icon: Icon) -> Self;
     /// The same in a colour of its own.
     fn icon_in(self, icon: (Icon, Color)) -> Self;

@@ -22,6 +22,7 @@ serde_json = "1.0.157"
 
 [dev-dependencies]
 ae-gem-animation-client.workspace = true
+ae-gem-animation-editor.workspace = true
 ae-gem-audio-client.workspace = true
 ae-gem-navigation.workspace = true
 ae-gem-physics.workspace = true

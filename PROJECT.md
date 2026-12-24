@@ -205,7 +205,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `water` | Open sea with its bed, shores, foam, lakes, rivers, wakes, and floating (`FloatGem`, optional) | M4 |
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
-| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 3 of 8 built |
+| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 4 of 8 built |
 | `navigation` | Path finding on tiles, and avoidance, for characters of `physics`. Open water and group movement later | started before M5 |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
 | `persistence` | Durable world state, journal, migrations | M6 |
@@ -680,6 +680,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | `gltf` in `ae-gem-physics` | A server needs the triangles of models that others collide with. The renderer and the animation gem use it already |
 | 2026-12-24 | Proposed | `ae-gem-animation` depends on `ae-gem-physics` | Feet have to find the ground and bodies have to fall, on servers too. Navigation depends on it in the same way. Without the gem in the app, characters move as before |
 | 2026-12-24 | Proposed | The part for animation and its functions for scripts are in the shared crate | Scenes and scripts run on servers now, and a server decides whom a sword hits and who falls |
+| 2026-12-24 | Proposed | Gems add panels to the editor, from crates that end in `-editor`. These may depend on `ae-editor`, and the layering test allows only them | It was planned from the beginning. The editor does not have to know any gem, and a gem from outside can do the same |
+| 2026-12-24 | Proposed | Graphs of animation are drawn as cards and arrows on `astra-canvas`, and not with `astra-nodegraph` | States go back and forth. With a port for each way the wires ran behind the cards and could not be read. The graph of materials is one for `astra-nodegraph` |
 
 ## Open items
 

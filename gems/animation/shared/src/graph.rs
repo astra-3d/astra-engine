@@ -13,6 +13,11 @@ use crate::{Motions, Spot};
 /// The most movements that one state can mix.
 pub const MOST_MIXED: usize = 12;
 
+/// What is as in the beginning is left out of files.
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
 /// A graph as in its file, which is JSON and ends in `.agraph`.
 ///
 /// ```
@@ -43,10 +48,12 @@ pub const MOST_MIXED: usize = 12;
 pub struct Graph {
     /// Numbers that scripts set, and that decide what happens. Those in [`Auto`] are there
     /// without being named here.
+    #[serde(skip_serializing_if = "is_default")]
     pub values: Vec<GraphValue>,
     /// The first one moves the whole body. Each one after it goes over those before.
     pub layers: Vec<Layer>,
     /// What scripts are told at some place of a movement.
+    #[serde(skip_serializing_if = "is_default")]
     pub events: Vec<Moment>,
 }
 
@@ -57,6 +64,7 @@ pub struct GraphValue {
     /// Its name.
     pub name: String,
     /// What it is in the beginning.
+    #[serde(skip_serializing_if = "is_default")]
     pub first: f32,
 }
 
@@ -81,16 +89,23 @@ impl Default for Much {
 #[serde(default, deny_unknown_fields)]
 pub struct Layer {
     /// The joint that it moves, with all below it. The whole body if it is empty.
+    #[serde(skip_serializing_if = "is_default")]
     pub joint: String,
     /// How much it counts, from 0 to 1.
+    #[serde(skip_serializing_if = "is_default")]
     pub much: Much,
     /// If it is not empty, movements are added to what is there, as far as they differ from the
     /// beginning of this one. That is good for aiming, breathing and being hit.
+    #[serde(skip_serializing_if = "is_default")]
     pub added_to: String,
     /// The first one is on in the beginning.
     pub states: Vec<State>,
     /// The first one in the list that can be gone is taken.
+    #[serde(skip_serializing_if = "is_default")]
     pub ways: Vec<Way>,
+    /// Where an editor shows the ways that begin in every state.
+    #[serde(skip_serializing_if = "is_default")]
+    pub at: Option<[f32; 2]>,
 }
 
 /// Something that a character does until a way leads to another state.
@@ -100,15 +115,23 @@ pub struct State {
     /// Its name.
     pub name: String,
     /// Which movements it shows.
+    #[serde(skip_serializing_if = "is_default")]
     pub does: Does,
     /// 2 is twice as fast.
+    #[serde(skip_serializing_if = "is_default")]
     pub speed: Much,
     /// Stops at the end, and does not begin again.
+    #[serde(skip_serializing_if = "is_default")]
     pub once: bool,
     /// The movement is as fast as the feet have to be, by how fast the character goes.
+    #[serde(skip_serializing_if = "is_default")]
     pub fits: bool,
     /// How far the root of the skeleton goes is told to scripts, and the shape stays.
+    #[serde(skip_serializing_if = "is_default")]
     pub travels: bool,
+    /// Where an editor shows it.
+    #[serde(skip_serializing_if = "is_default")]
+    pub at: Option<[f32; 2]>,
 }
 
 /// The movements of a state.
@@ -141,13 +164,16 @@ pub enum Does {
 #[serde(default, deny_unknown_fields)]
 pub struct Way {
     /// The states in which it begins, or none for all of them.
+    #[serde(skip_serializing_if = "is_default")]
     pub from: Vec<String>,
     /// The state to which it leads.
     pub to: String,
     /// All of these have to be so.
+    #[serde(skip_serializing_if = "is_default")]
     pub when: Vec<Test>,
     /// It can be gone when so much of the movement is done. 1 is the end, and 2.5 is in the
     /// third time.
+    #[serde(skip_serializing_if = "is_default")]
     pub after: Option<f32>,
     /// How many seconds it takes to go over.
     pub fade: f32,
@@ -425,6 +451,11 @@ impl Plan {
     /// The skeleton and the movements.
     pub fn motions(&self) -> &Arc<Motions> {
         &self.motions
+    }
+
+    /// The names of all values, those of [`Auto`] first.
+    pub fn value_names(&self) -> impl Iterator<Item = &str> {
+        self.values.iter().map(|(name, _)| name.as_str())
     }
 
     pub(crate) fn value(&self, name: &str) -> Option<usize> {

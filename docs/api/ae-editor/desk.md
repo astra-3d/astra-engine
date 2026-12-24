@@ -1,0 +1,228 @@
+---
+title: "Desk"
+description: "What a panel can ask the editor, and tell it."
+kind: "struct"
+package: "ae-editor"
+source: "crates/ae-editor/src/panel.rs"
+generated: true
+---
+
+# Desk
+
+```rust
+use ae_editor::Desk;
+```
+
+What a panel can ask the editor, and tell it. Copies are the same desk.
+
+Whatever says that something is followed is a signal of Astra: a widget that asks for it is
+drawn again when it changes.
+
+## Functions
+
+| Name | What it does |
+|---|---|
+| [`folder`](#folder) | The folder of the project. |
+| [`file`](#file) | The file that is open in the panel, by its path in the project. |
+| [`open`](#open) | Opens another file in the panel, or none, and brings the panel to the front. |
+| [`files`](#files) | The files of the project with one of these endings. |
+| [`write`](#write) | Writes a file of the project. |
+| [`tell`](#tell) | Says something in the bar at the bottom, until something else happens. |
+| [`complain`](#complain) | Writes a mistake into the console. |
+| [`selected`](#selected) | The object that is selected in the scene, the last one of several. |
+| [`setting`](#setting) | The setting of a part of an object, also if it comes from a file of an object. |
+| [`find`](#find) | The first object of the scene for which something is so, with its parts. |
+| [`is_playing`](#is_playing) | Whether a game runs or waits. |
+| [`frames`](#frames) | Goes up with each frame of the game. |
+| [`playing`](#playing) | Asks or changes something in the game that runs, with the entity that an object of the scene has become. |
+| [`game`](#game) | The same for everything in the game that runs. |
+
+### folder
+
+```rust
+fn folder(self) -> PathBuf
+```
+
+The folder of the project.
+
+**Returns** `PathBuf`
+
+### file
+
+```rust
+fn file(self) -> Option<String>
+```
+
+The file that is open in the panel, by its path in the project. It is followed, and the
+same one is still open when the editor starts again.
+
+**Returns** `Option<String>`
+
+### open
+
+```rust
+fn open(self, path: Option<&str>)
+```
+
+Opens another file in the panel, or none, and brings the panel to the front.
+
+**Parameters**
+
+- `path`: `Option<&str>`
+
+### files
+
+```rust
+fn files(self, endings: &[&str]) -> Vec<String>
+```
+
+The files of the project with one of these endings. They are followed.
+
+**Parameters**
+
+- `endings`: `&[&str]`
+
+**Returns** `Vec<String>`
+
+### write
+
+```rust
+fn write(self, path: &str, text: &str) -> Result<(), String>
+```
+
+Writes a file of the project. A crash in the middle leaves the old one as it was.
+
+#### Errors
+
+Says why it could not be written, or that the path leads out of the project.
+
+**Parameters**
+
+- `path`: `&str`
+- `text`: `&str`
+
+**Returns** `Result<(), String>`
+
+### tell
+
+```rust
+fn tell(self, text: impl Into<String>)
+```
+
+Says something in the bar at the bottom, until something else happens.
+
+**Parameters**
+
+- `text`: `impl Into<String>`
+
+### complain
+
+```rust
+fn complain(self, text: impl Into<String>)
+```
+
+Writes a mistake into the console.
+
+**Parameters**
+
+- `text`: `impl Into<String>`
+
+### selected
+
+```rust
+fn selected(self) -> Option<ObjectId>
+```
+
+The object that is selected in the scene, the last one of several. It is followed.
+
+**Returns** [`Option<ObjectId>`](../ae-scene/objectid.md)
+
+### setting
+
+```rust
+fn setting(self, object: ObjectId, part: &str, key: &str) -> Option<Value>
+```
+
+The setting of a part of an object, also if it comes from a file of an object. None if
+the object has no such part, or the setting is as in the beginning. It is followed.
+
+**Parameters**
+
+- `object`: [`ObjectId`](../ae-scene/objectid.md)
+- `part`: `&str`
+- `key`: `&str`
+
+**Returns** [`Option<Value>`](../ae-scene/value.md)
+
+### find
+
+```rust
+fn find(self, is: impl FnMut(Self, ObjectId) -> bool) -> Option<ObjectId>
+```
+
+The first object of the scene for which something is so, with its parts. It is followed.
+
+**Parameters**
+
+- `is`: [`impl FnMut(Self, ObjectId) -> bool`](../ae-scene/objectid.md)
+
+**Returns** [`Option<ObjectId>`](../ae-scene/objectid.md)
+
+### is_playing
+
+```rust
+fn is_playing(self) -> bool
+```
+
+Whether a game runs or waits. It is followed.
+
+**Returns** `bool`
+
+### frames
+
+```rust
+fn frames(self) -> u32
+```
+
+Goes up with each frame of the game. It is followed.
+
+**Returns** `u32`
+
+### playing
+
+```rust
+fn playing<R>(
+    self,
+    object: ObjectId,
+    ask: impl FnOnce(&mut World, Entity) -> R,
+) -> Option<R>
+```
+
+Asks or changes something in the game that runs, with the entity that an object of the
+scene has become. None if there is no game, or no such object in it. No signal may be set
+inside.
+
+**Parameters**
+
+- `object`: [`ObjectId`](../ae-scene/objectid.md)
+- `ask`: `impl FnOnce(&mut World, Entity) -> R`
+
+**Returns** `Option<R>`
+
+### game
+
+```rust
+fn game<R>(self, ask: impl FnOnce(&mut World) -> R) -> Option<R>
+```
+
+The same for everything in the game that runs.
+
+**Parameters**
+
+- `ask`: `impl FnOnce(&mut World) -> R`
+
+**Returns** `Option<R>`
+
+## Traits
+
+`Clone`, `Copy`

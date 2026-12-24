@@ -70,6 +70,21 @@ nothing before it that must happen only once.
 
 **Returns** `Self`
 
+### panel
+
+```rust
+fn panel(self, panel: Panel) -> Self
+```
+
+Adds a panel to the window, such as the one that a gem has for its own files. It is in
+the menu "Window", and in front once one of its files is opened.
+
+**Parameters**
+
+- `panel`: [`Panel`](panel.md)
+
+**Returns** `Self`
+
 ## Traits
 
 `Clone`

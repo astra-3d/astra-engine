@@ -1,0 +1,424 @@
+//! Panels that gems bring along, and what the editor does for them.
+
+use crate::dock::Pane;
+use crate::document::Document;
+use crate::eye::Eye;
+use crate::look::{self, Icon};
+use crate::over::Backdrop;
+use crate::stage::{Engine, Running};
+use crate::{Project, log};
+use astra::layout::{Extent, SizeHint};
+use astra::reactive::{Signal, batch, signal, untrack};
+use astra::render::GpuFrame;
+use astra::ui::{ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget};
+use astra::viewport::Viewport;
+use astra::{Point, PointerButton, Rect};
+use astra_engine_client::prelude::{App, Entity, Vec3, World};
+use astra_engine_client::scene::{ObjectId, SceneFile, Shown, Value, linear};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+type Body = Arc<dyn Fn(Desk) -> Element + Send + Sync>;
+
+/// A panel of the window that is not the editor's own, see [`Project::panel`].
+#[derive(Clone)]
+pub struct Panel {
+    pub(crate) name: &'static str,
+    pub(crate) icon: Icon,
+    pub(crate) opens: &'static [&'static str],
+    pub(crate) body: Body,
+}
+
+impl Panel {
+    /// A panel with a name that no other one has. `body` makes what is in it, once for each
+    /// window. It is not seen at first, so that dear things should wait until they are drawn.
+    pub fn new(
+        name: &'static str,
+        icon: Icon,
+        body: impl Fn(Desk) -> Element + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            name,
+            icon,
+            opens: &[],
+            body: Arc::new(body),
+        }
+    }
+
+    /// Files with these endings open in the panel, instead of in a program for code. The panel
+    /// gets them from [`Desk::file`].
+    #[must_use]
+    pub fn opens(mut self, endings: &'static [&'static str]) -> Self {
+        self.opens = endings;
+        self
+    }
+}
+
+/// What a panel can ask the editor, and tell it. Copies are the same desk.
+///
+/// Whatever says that something is followed is a signal of Astra: a widget that asks for it is
+/// drawn again when it changes.
+#[derive(Clone, Copy)]
+pub struct Desk {
+    pub(crate) document: Document,
+    pub(crate) name: &'static str,
+}
+
+impl Desk {
+    /// The folder of the project.
+    pub fn folder(self) -> PathBuf {
+        self.document.files.get_untracked().folder.clone()
+    }
+
+    /// The file that is open in the panel, by its path in the project. It is followed, and the
+    /// same one is still open when the editor starts again.
+    pub fn file(self) -> Option<String> {
+        let opened = self.document.layout.opened;
+        opened.with(|all| all.get(self.name).cloned())
+    }
+
+    /// Opens another file in the panel, or none, and brings the panel to the front.
+    pub fn open(self, path: Option<&str>) {
+        batch(|| {
+            self.document.layout.opened.update(|all| {
+                match path {
+                    Some(path) => all.insert(self.name.into(), path.into()),
+                    None => all.remove(self.name),
+                };
+            });
+            if path.is_some() {
+                self.document.layout.show(Pane::Own(self.name));
+            }
+        });
+    }
+
+    /// The files of the project with one of these endings. They are followed.
+    pub fn files(self, endings: &[&str]) -> Vec<String> {
+        let _ = self.document.files_round.get();
+        self.document.files.get_untracked().with_endings(endings)
+    }
+
+    /// Writes a file of the project. A crash in the middle leaves the old one as it was.
+    ///
+    /// # Errors
+    ///
+    /// Says why it could not be written, or that the path leads out of the project.
+    pub fn write(self, path: &str, text: &str) -> Result<(), String> {
+        let parts = Path::new(path).components();
+        let is_inside = parts
+            .into_iter()
+            .all(|p| matches!(p, std::path::Component::Normal(_)));
+        if !is_inside {
+            return Err(format!("{path} is not in the project"));
+        }
+        let full = self.folder().join(path);
+        if let Some(folder) = full.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        crate::files::write(&full, text.as_bytes())?;
+        let files = self.document.files.get_untracked();
+        files.look();
+        Ok(())
+    }
+
+    /// Says something in the bar at the bottom, until something else happens.
+    pub fn tell(self, text: impl Into<String>) {
+        self.document.tell(text);
+    }
+
+    /// Writes a mistake into the console.
+    pub fn complain(self, text: impl Into<String>) {
+        log::say(log::Level::ERROR, "editor", text.into());
+    }
+
+    /// The object that is selected in the scene, the last one of several. It is followed.
+    pub fn selected(self) -> Option<ObjectId> {
+        self.document.selection.with(|all| all.last().copied())
+    }
+
+    /// The setting of a part of an object, also if it comes from a file of an object. None if
+    /// the object has no such part, or the setting is as in the beginning. It is followed.
+    pub fn setting(self, object: ObjectId, part: &str, key: &str) -> Option<Value> {
+        let object = self.document.object(object)?;
+        object.part(part)?.settings.get(key).cloned()
+    }
+
+    /// The first object of the scene for which something is so, with its parts. It is followed.
+    pub fn find(self, mut is: impl FnMut(Self, ObjectId) -> bool) -> Option<ObjectId> {
+        let scene = self.document.scene();
+        let mut ids = scene.objects().iter().map(|o| o.id);
+        ids.find(|id| is(self, *id))
+    }
+
+    /// Whether a game runs or waits. It is followed.
+    pub fn is_playing(self) -> bool {
+        self.document.running.get() != Running::No
+    }
+
+    /// Goes up with each frame of the game. It is followed.
+    pub fn frames(self) -> u32 {
+        self.document.frames.get()
+    }
+
+    /// Asks or changes something in the game that runs, with the entity that an object of the
+    /// scene has become. None if there is no game, or no such object in it. No signal may be set
+    /// inside.
+    pub fn playing<R>(
+        self,
+        object: ObjectId,
+        ask: impl FnOnce(&mut World, Entity) -> R,
+    ) -> Option<R> {
+        self.document.stage(|stage| {
+            let world = stage.playing()?;
+            let entity = world.get_resource::<Shown>()?.entity(object)?;
+            Some(ask(world, entity))
+        })
+    }
+
+    /// The same for everything in the game that runs.
+    pub fn game<R>(self, ask: impl FnOnce(&mut World) -> R) -> Option<R> {
+        self.document.stage(|stage| stage.playing().map(ask))
+    }
+}
+
+/// A small game of its own in a panel, such as a character that shows a movement. It is made
+/// with the gems of the project, once somebody sees it, and runs while it is seen. Copies show
+/// the same.
+#[derive(Clone)]
+pub struct Preview {
+    desk: Desk,
+    inner: Arc<Mutex<Inner>>,
+    eye: Signal<Eye>,
+    round: Signal<u32>,
+    /// Whether time goes on.
+    runs: Signal<bool>,
+}
+
+struct Inner {
+    project: Project,
+    scene: SceneFile,
+    engine: Option<Engine>,
+    trouble: Option<String>,
+}
+
+impl Inner {
+    /// Makes the engine if there is none. A scene that cannot be shown is tried only once.
+    fn engine(&mut self) -> Option<&mut Engine> {
+        if self.engine.is_none() && self.trouble.is_none() {
+            match Engine::playing(&self.project, &self.scene) {
+                Ok(mut engine) => {
+                    let ground = look::CANVAS;
+                    let ground = linear([ground.r, ground.g, ground.b]);
+                    engine.app.insert_resource(Backdrop(ground));
+                    self.engine = Some(engine);
+                }
+                Err(e) => self.fail(e),
+            }
+        }
+        self.engine.as_mut()
+    }
+    fn fail(&mut self, why: String) {
+        log::say(log::Level::ERROR, "editor", why.clone());
+        self.engine = None;
+        self.trouble = Some(why);
+    }
+    fn draw(&mut self, eye: Eye, frame: GpuFrame<'_>) {
+        let Some(engine) = self.engine() else { return };
+        if let Err(e) = engine.show(frame, eye) {
+            self.fail(e);
+        }
+    }
+}
+
+impl Preview {
+    /// Shows a scene in a panel. `prepare` can add systems and gems to its app, after those of
+    /// the project.
+    pub fn new(
+        desk: Desk,
+        scene: SceneFile,
+        prepare: impl Fn(&mut App) + Send + Sync + 'static,
+    ) -> Self {
+        let mut project = (*desk.document.project.get_untracked()).clone();
+        let make = Arc::clone(&project.app);
+        project.app = Arc::new(move || {
+            let mut app = make();
+            prepare(&mut app);
+            app
+        });
+        Self {
+            desk,
+            inner: Arc::new(Mutex::new(Inner {
+                project,
+                scene,
+                engine: None,
+                trouble: None,
+            })),
+            eye: signal(Eye::framing([
+                Vec3::new(-0.6, 0., -0.6),
+                Vec3::new(0.6, 1.9, 0.6),
+            ])),
+            round: signal(0),
+            runs: signal(true),
+        }
+    }
+
+    fn inner<R>(&self, ask: impl FnOnce(&mut Inner) -> R) -> R {
+        ask(&mut self.inner.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Begins again with another scene.
+    pub fn show(&self, scene: SceneFile) {
+        self.inner(|inner| {
+            inner.scene = scene;
+            inner.engine = None;
+            inner.trouble = None;
+        });
+        self.redraw();
+    }
+
+    /// Asks or changes something in its world. None as long as nobody has seen it, or if it
+    /// cannot be shown. No signal may be set inside.
+    pub fn world<R>(&self, ask: impl FnOnce(&mut World) -> R) -> Option<R> {
+        self.inner(|i| i.engine.as_mut().map(|e| ask(e.app.world_mut())))
+    }
+
+    /// Why it cannot be shown.
+    pub fn trouble(&self) -> Option<String> {
+        self.inner(|i| i.trouble.clone())
+    }
+
+    /// Goes up whenever it has gone on. It is followed.
+    pub fn round(&self) -> u32 {
+        self.round.get()
+    }
+
+    /// Draws it again, after something was changed in its world.
+    pub fn redraw(&self) {
+        self.round.update(|r| *r = r.wrapping_add(1));
+    }
+
+    /// Whether time goes on in it. It is followed.
+    pub fn runs(&self) -> bool {
+        self.runs.get()
+    }
+
+    /// Lets time go on, or stand still.
+    pub fn run(&self, runs: bool) {
+        self.runs.set_if_changed(runs);
+    }
+
+    /// Lets it go on by some time, also if it stands still.
+    pub fn advance(&self, elapsed: Duration) {
+        self.inner(|inner| {
+            if let Some(Err(e)) = inner.engine().map(|e| e.advance(Some(elapsed))) {
+                inner.fail(e);
+            }
+        });
+        self.redraw();
+    }
+
+    /// Moves what is looked at to a place, and leaves the angle and the distance.
+    pub fn look_at(&self, place: Vec3) {
+        if untrack(|| self.eye.get().target) != place && place.is_finite() {
+            self.eye.update(|eye| eye.target = place);
+        }
+    }
+
+    /// The picture. One can go around it with the pointer and nearer with the wheel. `each` is
+    /// called after each step in time.
+    pub fn element(&self, name: &str, each: impl Fn(&Self) + 'static) -> Element {
+        let (eye, round, runs) = (self.eye, self.round, self.runs);
+        let inner = Arc::clone(&self.inner);
+        let mut held: Option<Point> = None;
+        let picture = Viewport::new(
+            name,
+            move |_| (eye.get(), round.get()),
+            move |(eye, _): &(Eye, u32), frame: GpuFrame<'_>| {
+                let mut inner = inner.lock().unwrap_or_else(PoisonError::into_inner);
+                inner.draw(*eye, frame);
+            },
+        )
+        .on_event(move |cx, event| {
+            match event {
+                Event::PointerDown {
+                    position,
+                    button: PointerButton::Primary | PointerButton::Secondary,
+                    ..
+                } => held = Some(*position),
+                Event::PointerMove { position } => {
+                    let Some(from) = held.replace(*position) else {
+                        held = None;
+                        return Propagation::Continue;
+                    };
+                    let by = *position - from;
+                    eye.update(|e| e.orbit(-by.x * 0.008, by.y * 0.008));
+                }
+                Event::PointerUp { .. } | Event::WindowFocusLost => held = None,
+                Event::Scroll { delta, .. } => {
+                    let steps = delta.zoom_steps();
+                    eye.update(|e| {
+                        e.zoom(steps);
+                        e.distance = e.distance.clamp(0.4, 60.);
+                    });
+                }
+                _ => return Propagation::Continue,
+            }
+            let _ = &cx;
+            Propagation::Stop
+        });
+        let goes = Goes {
+            preview: self.clone(),
+            runs,
+            each: Box::new(each),
+            time: None,
+        };
+        Element::new(goes).child(picture)
+    }
+
+    /// The desk that it was made with.
+    pub fn desk(&self) -> Desk {
+        self.desk
+    }
+}
+
+/// Lets time go on in a preview while it is seen.
+struct Goes {
+    preview: Preview,
+    runs: Signal<bool>,
+    each: Box<dyn Fn(&Preview)>,
+    time: Option<Duration>,
+}
+impl Widget for Goes {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        SizeHint::new(Extent::expanding(0., 0.), Extent::expanding(0., 0.))
+    }
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
+        let r = cx.rect();
+        cx.place_child(0, r);
+    }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        if self.runs.get() && !cx.rect().is_empty() {
+            cx.request_animation();
+        }
+    }
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) -> Propagation {
+        let Event::AnimationFrame { elapsed } = event else {
+            return Propagation::Continue;
+        };
+        if !self.runs.get_untracked() || cx.rect().is_empty() {
+            self.time = None;
+            return Propagation::Stop;
+        }
+        let before = self.time.replace(*elapsed).unwrap_or(*elapsed);
+        // After a break it goes on where it was.
+        let step = elapsed.saturating_sub(before);
+        self.preview.advance(step.min(Duration::from_millis(100)));
+        (self.each)(&self.preview);
+        cx.request_animation();
+        Propagation::Stop
+    }
+    fn hit_test(&self, _: Point, _: Rect) -> bool {
+        false
+    }
+}

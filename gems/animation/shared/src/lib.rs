@@ -46,7 +46,7 @@ pub use graph::{
     Way,
 };
 pub use motions::{Joint, Motion, Motions, MotionsError, SAMPLES, Spot};
-pub use part::{ANIMATION, Act, Animated, HELD, Happened};
+pub use part::{ANIMATION, Act, Animated, HELD, Happened, change_graph};
 pub use touch::{Goal, Held};
 
 /// Lets entities do the movements of their models.

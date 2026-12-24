@@ -10,7 +10,10 @@ use astra_engine::scene::{AddPart, Child, Form, Holds, PartKind, Property, Setti
 use astra_engine::script::tell;
 
 use crate::touch::joint_spot;
-use crate::{Animator, Falls, Figure, Gait, Goal, Goes, Graph, Held, Motions, Plan, Play, seconds};
+use crate::{
+    Animator, Falls, Figure, Gait, Goal, Goes, Graph, GraphError, Held, Motions, Plan, Play,
+    seconds,
+};
 
 /// The key of the part that lets a model move.
 pub const ANIMATION: &str = "animation";
@@ -315,6 +318,49 @@ fn wake(world: &mut World, entity: Entity) -> bool {
         entity.insert(Gait { motions });
     }
     true
+}
+
+/// Gives another graph to all who do what this file of the project says, as if it had been
+/// changed. They go on in the states in which they are. That is how an editor shows a change
+/// at once.
+///
+/// # Errors
+///
+/// If the graph does not fit to one of their models. Those keep what they have.
+pub fn change_graph(world: &mut World, file: &str, graph: &Graph) -> Result<(), GraphError> {
+    let mut all = world.query::<(Entity, &Animation, &Animator)>();
+    let all = all
+        .iter(world)
+        .filter(|(_, a, _)| a.graph.as_deref() == Some(file));
+    let all: Vec<_> = all
+        .map(|(entity, wish, animator)| (entity, wish.feet, Arc::clone(animator.motions())))
+        .collect();
+    let mut plans: Vec<Arc<Plan>> = Vec::new();
+    let mut trouble = Ok(());
+    for (entity, feet, motions) in all {
+        let known = plans.iter().find(|p| Arc::ptr_eq(p.motions(), &motions));
+        let plan = match known {
+            Some(plan) => Arc::clone(plan),
+            None => match graph.plan(motions) {
+                Ok(plan) => {
+                    plans.push(Arc::clone(&plan));
+                    plan
+                }
+                Err(error) => {
+                    trouble = Err(error);
+                    continue;
+                }
+            },
+        };
+        if let Some(mut figure) = world.get_mut::<Figure>(entity) {
+            figure.change(plan);
+        } else {
+            let mut figure = Figure::new(plan);
+            figure.set_feet(feet);
+            world.entity_mut(entity).insert(figure);
+        }
+    }
+    trouble
 }
 
 /// The number of a movement. What is not there is said once.

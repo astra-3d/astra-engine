@@ -1,7 +1,7 @@
 //! The menus on top, the bar that starts the game, and the line at the bottom.
 
 use crate::build::State;
-use crate::dock::{Dock, Pane};
+use crate::dock::Dock;
 use crate::document::{Document, Tool};
 use crate::files;
 use crate::hierarchy::rename;
@@ -582,15 +582,15 @@ fn layouts(d: Document) -> Vec<MenuEntry> {
 }
 fn window(d: Document) -> Vec<MenuEntry> {
     let l = d.layout;
-    let panes = Pane::ALL.map(|pane| {
+    let panes = l.panes().into_iter().map(|pane| {
         let is_there = l.dock.with(|dock| dock.has(pane));
-        item(pane.icon(), pane.name(), move |_| l.show(pane)).selected(is_there)
+        item(l.icon(pane), pane.name(), move |_| l.show(pane)).selected(is_there)
     });
     let more = [
         MenuEntry::separator(),
         MenuEntry::submenu("Layouts", None, layouts(d)).icon(look::LAYOUT),
     ];
-    panes.into_iter().chain(more).collect()
+    panes.chain(more).collect()
 }
 fn help(_: Document) -> Vec<MenuEntry> {
     let k = keys("");

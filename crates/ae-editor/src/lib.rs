@@ -45,9 +45,11 @@ mod gems;
 mod hands;
 mod hierarchy;
 mod inspector;
+pub mod kit;
 mod log;
 mod look;
 mod over;
+mod panel;
 mod parts;
 mod project;
 mod relay;
@@ -76,6 +78,7 @@ use std::time::Duration;
 pub use astra;
 pub use build::Source;
 pub use look::{fonts, theme};
+pub use panel::{Desk, Panel, Preview};
 
 /// A game that is edited.
 #[derive(Clone)]
@@ -84,6 +87,7 @@ pub struct Project {
     folder: PathBuf,
     app: Arc<dyn Fn() -> App + Send + Sync>,
     source: Option<Source>,
+    panels: Vec<Panel>,
 }
 
 impl Project {
@@ -97,6 +101,7 @@ impl Project {
             folder: folder.canonicalize().unwrap_or(folder),
             app: Arc::new(app),
             source: None,
+            panels: vec![],
         }
     }
 
@@ -123,6 +128,14 @@ impl Project {
     #[must_use]
     pub fn scripts(mut self, source: Source) -> Self {
         self.source = Some(source);
+        self
+    }
+
+    /// Adds a panel to the window, such as the one that a gem has for its own files. It is in
+    /// the menu "Window", and in front once one of its files is opened.
+    #[must_use]
+    pub fn panel(mut self, panel: Panel) -> Self {
+        self.panels.push(panel);
         self
     }
 }
@@ -245,7 +258,7 @@ pub struct Shown {
     /// Panels that are in front.
     pub panels: Vec<String>,
     /// Controls and entries of menus that are clicked one after the other, by their names.
-    /// `type:light` types something instead.
+    /// `type:light` types something instead, and `wait:10` draws as many pictures.
     pub clicks: Vec<String>,
     /// How many ticks the game has run, if it is played.
     pub ticks: Option<u32>,
@@ -271,12 +284,8 @@ pub fn screenshot(
     drawn
 }
 
-fn draw(
-    project: &Project,
-    shown: &Shown,
-    path: &Path,
-    [width, height]: [u32; 2],
-) -> Result<(), Box<dyn std::error::Error>> {
+/// A window as it is asked for, before anything is clicked.
+fn set_up(project: &Project, shown: &Shown) -> Result<Document, Box<dyn std::error::Error>> {
     let scene = shown.scene.as_ref().map(SceneFile::read).transpose()?;
     let document = Document::new(project, scene, shown.scene.clone());
     if let Some(source) = project.source {
@@ -294,7 +303,7 @@ fn draw(
         document.start();
     }
     for name in &shown.panels {
-        let mut all = dock::Pane::ALL.into_iter();
+        let mut all = document.layout.panes().into_iter();
         let found = all.find(|p| p.name().eq_ignore_ascii_case(name));
         let pane = found.ok_or_else(|| format!("there is no panel {name}"))?;
         document.layout.show(pane);
@@ -306,6 +315,86 @@ fn draw(
         document.select(vec![object.id]);
         document.focus();
     }
+    Ok(document)
+}
+
+type Done = Result<(), Box<dyn std::error::Error>>;
+
+/// Clicks and types what is asked for. `draw` is called after each step.
+fn click(ui: &mut Ui, clicks: &[String], draw: &mut dyn FnMut(&mut Ui) -> Done) -> Done {
+    for name in clicks {
+        if let Some(count) = name.strip_prefix("wait:") {
+            for _ in 0..count.parse()? {
+                draw(ui)?;
+            }
+            continue;
+        }
+        if let Some(text) = name.strip_prefix("type:") {
+            ui.handle_input(InputEvent::Key {
+                key: Key::Character(text.into()),
+                pressed: true,
+                repeat: false,
+                text: Some(text.into()),
+            });
+            draw(ui)?;
+            continue;
+        }
+        let tree = ui.access_tree();
+        let found = tree.nodes.iter().rfind(|n| n.label.as_ref() == Some(name));
+        let at = found
+            .ok_or_else(|| format!("there is no {name}"))?
+            .rect
+            .center();
+        ui.handle_input(InputEvent::PointerMove(at));
+        for pressed in [true, false] {
+            let button = PointerButton::Primary;
+            ui.handle_input(InputEvent::PointerButton { button, pressed });
+        }
+        draw(ui)?;
+        draw(ui)?;
+    }
+    Ok(())
+}
+
+/// What a screen reader says in the window after some clicks, for tests of panels. Nothing is
+/// drawn, so it needs no GPU, and 3D views stay empty.
+///
+/// # Errors
+///
+/// Fails if the scene cannot be read, or something is asked for that is not there.
+pub fn read_window(
+    project: &Project,
+    shown: &Shown,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let scope = Scope::new();
+    let read = scope.run(|| {
+        let document = set_up(project, shown)?;
+        let mut ui = Ui::with_theme(fonts(), theme(), window::root(document, None));
+        ui.set_size(Size::new(2200., 1300.));
+        let mut time = Duration::ZERO;
+        let mut frame = |ui: &mut Ui| {
+            ui.frame(time);
+            time += Duration::from_millis(450);
+            Ok(())
+        };
+        frame(&mut ui)?;
+        frame(&mut ui)?;
+        click(&mut ui, &shown.clicks, &mut frame)?;
+        frame(&mut ui)?;
+        let nodes = ui.access_tree().nodes;
+        Ok(nodes.into_iter().filter_map(|n| n.label).collect())
+    });
+    scope.dispose();
+    read
+}
+
+fn draw(
+    project: &Project,
+    shown: &Shown,
+    path: &Path,
+    [width, height]: [u32; 2],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let document = set_up(project, shown)?;
     let gpu = GpuContext::new_headless_with(GpuRequest {
         features: Gpu::FEATURES | wgpu::Features::TIMESTAMP_QUERY,
         high_performance: true,
@@ -327,31 +416,10 @@ fn draw(
     }
     document.log_round.set(log::round());
     draw(&mut ui)?;
-    for name in &shown.clicks {
-        if let Some(text) = name.strip_prefix("type:") {
-            ui.handle_input(InputEvent::Key {
-                key: Key::Character(text.into()),
-                pressed: true,
-                repeat: false,
-                text: Some(text.into()),
-            });
-            draw(&mut ui)?;
-            continue;
-        }
-        let tree = ui.access_tree();
-        let found = tree.nodes.iter().rfind(|n| n.label.as_ref() == Some(name));
-        let at = found
-            .ok_or_else(|| format!("there is no {name}"))?
-            .rect
-            .center();
-        ui.handle_input(InputEvent::PointerMove(at));
-        for pressed in [true, false] {
-            let button = PointerButton::Primary;
-            ui.handle_input(InputEvent::PointerButton { button, pressed });
-        }
-        draw(&mut ui)?;
-        draw(&mut ui)?;
-    }
+    click(&mut ui, &shown.clicks, &mut |ui| {
+        draw(ui)?;
+        Ok(())
+    })?;
     while document.refine() {
         draw(&mut ui)?;
     }

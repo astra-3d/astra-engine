@@ -77,6 +77,28 @@ began, so that is all there will be to send.
 
 ## Functions
 
+### change_graph
+
+```rust
+fn change_graph(world: &mut World, file: &str, graph: &Graph) -> Result<(), GraphError>
+```
+
+Gives another graph to all who do what this file of the project says, as if it had been
+changed. They go on in the states in which they are. That is how an editor shows a change
+at once.
+
+#### Errors
+
+If the graph does not fit to one of their models. Those keep what they have.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `file`: `&str`
+- `graph`: [`&Graph`](graph.md)
+
+**Returns** [`Result<(), GraphError>`](grapherror.md)
+
 ### seconds
 
 ```rust

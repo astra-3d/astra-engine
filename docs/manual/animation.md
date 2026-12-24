@@ -162,7 +162,7 @@ In `scenes/crowd.ascene` of the example project the hero has stairs, a slope, a 
 
 ## Graphs
 
-A graph says what a character does when, so that a script need not. Choose "What a graph says" in the part and a file that ends in `.agraph`. It is JSON, and a double click opens it in your code editor; an editor with boxes and arrows [comes later](../animation.md). `graphs/hero.agraph` of the example project is one.
+A graph says what a character does when, so that a script need not. Choose "What a graph says" in the part and a file that ends in `.agraph`. A double click opens it in the panel "Animation". `graphs/hero.agraph` of the example project is one. It is JSON, so it can also be written by hand; "Open as text" in the menu of the file does that:
 
 ```json
 {
@@ -204,6 +204,17 @@ A graph says what a character does when, so that a script need not. Choose "What
 - **Events** tell scripts when a movement comes to a place, such as a foot that comes down. A script hears them with `me.listen`, as [`Happened`](../api/ae-gem-animation-client/happened.md), also if the model is inside of its object.
 
 `me.animate` goes over what the graph says, and `me.walk_again` ends that. A mistake in a graph is told in the console with the name that is not there. [`Graph`](../api/ae-gem-animation/graph.md) has all of it.
+
+### The panel
+
+It shows the graph in the middle, the movements of the model at the left, and a character that does what the graph says at the right. Everything is saved by itself.
+
+- **States.** A right click or a double click on the ground adds one. Drag from the dot at the edge of a card to another card for a way; let go over the ground, and a new state is made there. Drag a card to move it. The green one is the first.
+- **Ways.** Click an arrow to set what has to be so. Two heads mean that there are several ways. "Every state" is where ways begin that can always be gone.
+- **Layers.** The second name in the bar at the top. With nothing selected, the settings of the layer and the values are shown.
+- **Trying it.** Below the character are how fast it goes and turns, and your values. The state that runs is green and fills up as its movement goes on, and an arrow shines when its way is gone.
+- **The timeline.** Click a movement at the left to see it alone, and drag along the line to look at a place in it. The flag adds an event there; drag it, name it above, or remove it with Backspace. A double click on a movement makes a state of it.
+- **In the game.** While the game runs, the panel shows the character that is selected, or the first one with this graph. Changes arrive there at once.
 
 ## Many characters
 
