@@ -64,6 +64,7 @@ pub struct Input {
     is_quiet: bool,
     wants_lock: bool,
     is_locked: bool,
+    lacks_focus: bool,
     /// By place. A place is empty after its gamepad was disconnected.
     gamepads: Vec<Option<Gamepad>>,
 }
@@ -203,6 +204,16 @@ impl Input {
         set(&mut self.keys, just, key, pressed, |key| {
             gone.insert(key);
         });
+    }
+
+    /// Whether the player looks at the game, and not at another window.
+    pub fn has_focus(&self) -> bool {
+        !self.lacks_focus
+    }
+
+    /// Says whether the player looks at the game, like [`set_key`](Self::set_key).
+    pub fn set_focus(&mut self, has_focus: bool) {
+        self.lacks_focus = !has_focus;
     }
 
     /// Presses or releases a mouse button, like [`set_key`](Self::set_key).

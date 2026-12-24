@@ -1,5 +1,7 @@
 //! What scripts are told when objects touch.
 
+use std::collections::BTreeMap;
+
 use ae_ecs::prelude::*;
 use ae_scene::Child;
 use ae_world::Position;
@@ -35,12 +37,75 @@ pub enum Meeting {
     Entered(Entity),
     /// Something left a trigger.
     Exited(Entity),
+    /// What held it to something else broke.
+    Broke,
 }
 
 /// Who is told what in this tick. Whoever notices touches fills it before
 /// [`Reactions`](crate::Reactions), and empties it in the next tick.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Meetings(pub Vec<(Entity, Meeting)>);
+
+/// Two colliders that touch.
+#[derive(Clone, Copy, Debug)]
+struct Pair {
+    /// The objects to which they belonged when they began.
+    wholes: [Entity; 2],
+    is_trigger: bool,
+    is_new: bool,
+}
+
+/// Everything that touches now. Whoever fills [`Meetings`] keeps it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Touching(BTreeMap<[Entity; 2], Pair>);
+
+impl Touching {
+    /// Begins a tick: what began in the last one is no longer new.
+    pub fn go_on(&mut self) {
+        for pair in self.0.values_mut() {
+            pair.is_new = false;
+        }
+    }
+
+    /// Two colliders begin to touch. `wholes` are the objects to which they belong.
+    pub fn begin(&mut self, parts: [Entity; 2], wholes: [Entity; 2], is_trigger: bool) {
+        let is_turned = parts[0] > parts[1];
+        let turn = |[a, b]: [Entity; 2]| if is_turned { [b, a] } else { [a, b] };
+        let pair = Pair {
+            wholes: turn(wholes),
+            is_trigger,
+            is_new: true,
+        };
+        self.0.insert(turn(parts), pair);
+    }
+
+    /// Two colliders no longer touch. Gives the objects to which they belonged, which may not be
+    /// known any more in another way.
+    pub fn end(&mut self, [a, b]: [Entity; 2]) -> Option<[Entity; 2]> {
+        let is_turned = a > b;
+        let pair = self.0.remove(&if is_turned { [b, a] } else { [a, b] })?;
+        let [x, y] = pair.wholes;
+        Some(if is_turned { [y, x] } else { [x, y] })
+    }
+
+    /// Who touches whom since an earlier tick, and whether one of them is a trigger. Each pair
+    /// comes once from each side, however many colliders it has.
+    pub(crate) fn lasting(&self) -> impl Iterator<Item = (Entity, Entity, bool)> {
+        let mut all = Vec::new();
+        for (&[a, b], pair) in self.0.iter().filter(|(_, pair)| !pair.is_new) {
+            let [x, y] = pair.wholes;
+            for (own, whole, other) in [(a, x, y), (b, y, x)] {
+                all.push((own, other, pair.is_trigger));
+                if whole != own {
+                    all.push((whole, other, pair.is_trigger));
+                }
+            }
+        }
+        all.sort_unstable();
+        all.dedup();
+        all.into_iter()
+    }
+}
 
 /// What the player has done with something of the interface of a game.
 #[derive(Clone, Copy, Debug, PartialEq)]

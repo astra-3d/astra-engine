@@ -2,10 +2,11 @@
 
 use ae_ecs::entity::EntityHashMap;
 use ae_ecs::prelude::*;
-use ae_look::{Hidden, PointLight, SpotLight};
+use ae_look::{Hidden, PointLight, SpotLight, Watched};
 use ae_world::{Sector, Transform};
 
 use super::{InstanceId, MeshId, Scene};
+use crate::{Screen, View};
 
 /// Draws a mesh at the entity's [`Transform`].
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +121,33 @@ pub(super) fn sync(
     }
 }
 
+/// Answers those who want to know whether something is in the picture.
+pub(super) fn watch(world: &mut World, watched: &mut QueryState<(Entity, &mut Watched)>) {
+    if watched.is_empty(world, world.last_change_tick(), world.read_change_tick()) {
+        return;
+    }
+    let size = world.resource::<Screen>().size;
+    let view = if size.contains(&0) {
+        None
+    } else {
+        View::of_frame(world, size)
+    };
+    world.resource_scope(|world, scene: Mut<Scene>| {
+        world.resource_scope(|world, instances: Mut<Instances>| {
+            for (entity, watched) in watched.iter_mut(world) {
+                let id = instances.id(entity);
+                let is_seen = view
+                    .as_ref()
+                    .zip(id)
+                    .is_some_and(|(v, id)| scene.is_in(v, id));
+                watched
+                    .map_unchanged(|w| &mut w.is_seen)
+                    .set_if_neq(is_seen);
+            }
+        });
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use ae_ecs::system::RunSystemOnce;
@@ -153,5 +181,35 @@ mod tests {
         assert_eq!(count(&mut world), 1);
         world.entity_mut(entity).insert(Hidden).remove::<Hidden>();
         assert_eq!(count(&mut world), 1);
+    }
+
+    #[test]
+    fn those_who_are_watched_learn_when_they_come_into_the_picture() {
+        let mut world = World::new();
+        world.init_resource::<Scene>();
+        world.init_resource::<Instances>();
+        world.init_resource::<ae_look::Sun>();
+        world.init_resource::<ae_app::FrameTime>();
+        world.insert_resource(Screen::of([200, 100]));
+        world.register_component::<ae_look::Smooth>();
+        world.spawn((ae_look::Camera::default(), Transform::IDENTITY));
+        let mut scene = world.resource_mut::<Scene>();
+        let mesh = Mesh::cuboid(ae_world::glam::Vec3::ONE, Default::default());
+        let mesh = scene.add_mesh(&mesh).unwrap();
+        let ahead = Transform::at(ae_world::glam::Vec3::NEG_Z * 10.0);
+        let entity = world.spawn((MeshInstance(mesh), ahead, Watched::default()));
+        let entity = entity.id();
+        let look = |world: &mut World| {
+            world.run_system_once(sync).unwrap();
+            world.run_system_once(watch).unwrap();
+            world.get::<Watched>(entity).unwrap().is_seen
+        };
+        assert!(look(&mut world));
+        world.get_mut::<Transform>(entity).unwrap().translation.z = 10.0;
+        assert!(!look(&mut world), "it is behind the camera");
+        world.get_mut::<Transform>(entity).unwrap().translation.z = -10.0;
+        assert!(look(&mut world));
+        world.resource_mut::<Screen>().size = [0; 2];
+        assert!(!look(&mut world), "there is no picture");
     }
 }

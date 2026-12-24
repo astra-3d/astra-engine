@@ -58,10 +58,11 @@ impl Gem for SceneGem {
             .init_resource::<Lamps>()
             .init_resource::<Shows>()
             .init_resource::<RegolithStats>()
+            .init_resource::<ae_look::Watching>()
             .add_systems(RenderStartup, add_passes.in_set(SceneStartup))
             .add_systems(
                 Render,
-                (sync::sync, lights::sync, smooth::show, send)
+                (sync::sync, lights::sync, smooth::show, sync::watch, send)
                     .chain()
                     .in_set(RenderSet::Prepare),
             );

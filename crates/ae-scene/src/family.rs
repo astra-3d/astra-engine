@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ae_ecs::change_detection::Tick;
 use ae_ecs::lifecycle::HookContext;
 use ae_ecs::prelude::*;
 use ae_ecs::system::SystemParam;
@@ -208,6 +209,11 @@ pub fn with_inside(world: &World, entity: Entity) -> Vec<Entity> {
     found
 }
 
+/// Who was put into something else or taken out, and when. It is only kept if somebody has added
+/// it, who then also empties it, as scripts do.
+#[derive(Resource, Debug, Default)]
+pub struct Regrouped(pub Vec<(Entity, Tick)>);
+
 /// Puts an entity into another one, or into none. It stays where it is in the world, and from
 /// then on moves along. False if that is not possible, as nothing can be inside of itself.
 pub fn put_in(world: &mut World, entity: Entity, parent: Option<Entity>) -> bool {
@@ -215,6 +221,7 @@ pub fn put_in(world: &mut World, entity: Entity, parent: Option<Entity>) -> bool
     if world.get_entity(entity).is_err() {
         return false;
     }
+    let before = world.get::<Child>(entity).map(|c| c.parent);
     let all = with_inside(world, entity);
     if let Some(parent) = parent {
         let places = (at(world, parent), at(world, entity));
@@ -230,6 +237,12 @@ pub fn put_in(world: &mut World, entity: Entity, parent: Option<Entity>) -> bool
         world.entity_mut(entity).insert(child);
     } else {
         world.entity_mut(entity).remove::<Child>();
+    }
+    let now = world.change_tick();
+    if before != parent
+        && let Some(mut regrouped) = world.get_resource_mut::<Regrouped>()
+    {
+        regrouped.0.push((entity, now));
     }
     for inside in &all[1..] {
         let parent = world.get::<Child>(*inside).map(|c| c.parent);

@@ -43,8 +43,8 @@ mod gem_time;
 mod patch;
 
 pub use app::{
-    App, FixedLast, FixedUpdate, FrameTime, GameSpeed, Render, Resume, Startup, Suspend, TickAge,
-    TickPace, TickStats, TickTime, Update,
+    App, FixedLast, FixedUpdate, FrameTime, GameSpeed, Leave, Render, Resume, Startup, Suspend,
+    TickAge, TickPace, TickStats, TickTime, Update,
 };
 pub use exit::{AppExit, ExitRequest};
 pub use gem::{Gem, GemErrors, GemInfo, Requirements};

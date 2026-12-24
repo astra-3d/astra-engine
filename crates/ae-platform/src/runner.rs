@@ -243,6 +243,7 @@ impl ApplicationHandler for Handler<'_> {
             }
             WindowEvent::Focused(has_focus) => {
                 self.has_focus = has_focus;
+                self.input().set_focus(has_focus);
                 if !has_focus {
                     self.input().release_all();
                     self.lock_pointer();

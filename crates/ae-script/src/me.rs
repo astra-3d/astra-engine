@@ -1,6 +1,7 @@
 //! What a script can reach.
 
 use ae_app::{AppExit, ExitRequest, FrameTime, GameSpeed, TickTime};
+use ae_core::log;
 use ae_ecs::component::Mutable;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
@@ -12,6 +13,19 @@ use ae_world::{Position, Sector, Transform};
 
 use crate::run::{Live, Next, NextScene, Wish, Wishes};
 use crate::{Field, Pattern, Script, Target};
+
+/// From the camera through the pointer, as [`Me::pointer_ray`] gives it. For gems.
+pub fn pointer_ray(world: &mut World) -> Option<(Position, Vec3)> {
+    let input = world.get_resource::<Input>()?;
+    let (pointer, size) = (input.pointer()?, input.view_size());
+    if size.contains(&0) || input.is_covered() {
+        return None;
+    }
+    let mut cameras = world.query::<(&Camera, &Sector, &Transform)>();
+    let (camera, sector, transform) = cameras.iter(world).next()?;
+    let way = transform.rotation * camera.ray(size, pointer);
+    Some((Position::new(*sector, transform.translation), way))
+}
 
 /// The object that a script is on, and through it the whole world.
 ///
@@ -65,6 +79,11 @@ impl<'w> Me<'w> {
     /// Its name in the scene.
     pub fn name(&self) -> &str {
         self.world.get::<Name>(self.entity).map_or("", Name::as_str)
+    }
+
+    /// Writes a line into the log, with the name of the object. The editor shows it.
+    pub fn print(&self, text: impl std::fmt::Display) {
+        log::info!(object = self.name(), "{text}");
     }
 
     // ---- Time ------------------------------------------------------------------------
@@ -341,14 +360,7 @@ impl<'w> Me<'w> {
     /// From the camera through the pointer: where it begins, and its direction. Nothing if the
     /// pointer is not over the picture, or if a button or a panel is under it.
     pub fn pointer_ray(&mut self) -> Option<(Position, Vec3)> {
-        let (pointer, size) = (self.input().pointer()?, self.input().view_size());
-        if size.contains(&0) || self.input().is_covered() {
-            return None;
-        }
-        let camera = self.camera()?;
-        let way = self.world.get::<Camera>(camera)?.ray(size, pointer);
-        let camera = self.other(camera);
-        Some((camera.place(), camera.rotation() * way))
+        pointer_ray(self.world)
     }
 
     /// Whether a mouse button was pressed in this frame. Not if that was on a button or a panel

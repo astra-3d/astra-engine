@@ -430,3 +430,83 @@ fn rays_of_all_kinds_meet_what_they_should() {
         .collect();
     assert_eq!(long, [2.0, 3.5]);
 }
+
+script! {
+    /// Writes down the rest.
+    struct Listener {}
+}
+impl Script for Listener {
+    fn on_collision_stay(&mut self, me: &mut Me<'_>, other: Entity) {
+        Witness::tell(me, "stays on", other);
+    }
+    fn on_collision_exit(&mut self, me: &mut Me<'_>, other: Entity) {
+        Witness::tell(me, "leaves", other);
+    }
+    fn on_joint_break(&mut self, me: &mut Me<'_>) {
+        let own = me.entity();
+        Witness::tell(me, "breaks", own);
+    }
+    fn on_mouse_click(&mut self, me: &mut Me<'_>) {
+        let own = me.entity();
+        Witness::tell(me, "is clicked", own);
+    }
+}
+
+#[test]
+fn scripts_hear_what_stays_breaks_and_is_clicked() {
+    let mut app = app();
+    app.add_script::<Listener>();
+    let mut scene = SceneFile::default();
+    let listener = || part("Listener");
+    let floor = vec![shape("Cube"), part(COLLIDER)];
+    add(
+        &mut scene,
+        "Floor",
+        None,
+        [[0.0, -0.5, 0.0], [9.0, 1.0, 9.0]],
+        floor,
+    );
+    let at = |x: f32, y: f32| [[x, y, 0.0], [1.0; 3]];
+    // The collider is on a child of the body.
+    let body = vec![part(BODY), listener()];
+    let body = add(&mut scene, "Body", None, at(0.0, 0.5), body);
+    let cube = vec![shape("Cube"), part(COLLIDER)];
+    let cube = add(&mut scene, "Cube", Some(body), at(0.0, 0.0), cube);
+    let lamp = vec![shape("Cube"), part(COLLIDER), part(BODY), listener()];
+    let lamp = add(&mut scene, "Lamp", None, at(30.0, 5.0), lamp);
+    show(app.world_mut(), &scene, Path::new("."));
+    let take = |app: &mut App| std::mem::take(&mut app.world_mut().resource_mut::<Told>().0);
+
+    app.run_ticks(20).unwrap();
+    take(&mut app);
+    app.run_ticks(3).unwrap();
+    assert_eq!(take(&mut app), ["Body stays on Floor"; 3]);
+
+    let eye = Transform::at(Vec3::new(0.0, 0.5, 6.0));
+    app.world_mut().spawn((Camera::default(), eye));
+    let mut input = app.world_mut().resource_mut::<Input>();
+    input.set_view_size([200, 100]);
+    input.set_pointer(Some([100.0, 50.0]));
+    input.set_button(MouseButton::Left, true);
+    input.set_button(MouseButton::Left, false);
+    app.world_mut().run_schedule(Update);
+    app.world_mut().resource_mut::<Input>().end_frame();
+    assert_eq!(take(&mut app), ["Body is clicked Body"]);
+
+    let lamp = entity(&app, lamp);
+    let mut thread = Joint::new(None, Link::Fixed);
+    thread.strength = 0.01;
+    app.world_mut().entity_mut(lamp).insert(thread);
+    app.run_ticks(3).unwrap();
+    let breaks = take(&mut app);
+    let breaks = breaks.iter().filter(|t| *t == "Lamp breaks Lamp");
+    assert_eq!(breaks.count(), 1);
+
+    // The body still hears it when only its collider goes.
+    let cube = entity(&app, cube);
+    app.world_mut().despawn(cube);
+    app.run_ticks(3).unwrap();
+    let told = take(&mut app);
+    let own: Vec<_> = told.iter().filter(|t| t.starts_with("Body")).collect();
+    assert_eq!(own, ["Body leaves Floor"]);
+}

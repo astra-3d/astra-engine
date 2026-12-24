@@ -5,18 +5,20 @@ use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Mutex, PoisonError};
 
-use ae_app::{App, FixedUpdate, GameSpeed, Update};
+use ae_app::{App, FixedUpdate, GameSpeed, Leave, Resume, Suspend, Update};
 use ae_core::log;
+use ae_ecs::change_detection::Tick;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_input::Input;
 use ae_look::Smooth;
-use ae_scene::{AddPart, Follow, Part, PartKind, SceneFile, Shown};
+use ae_scene::{AddPart, Follow, Part, PartKind, Regrouped, SceneFile, Shown};
 use ae_world::{Sector, Transform};
 
 use crate::controls::{self, Controls};
 use crate::crowd;
 use crate::dice::Dice;
+use crate::event::{self, Events, Pointed};
 use crate::field::{List, sentence, words};
 use crate::message::{self, Ears, Post, deliver};
 use crate::store::Saves;
@@ -31,7 +33,12 @@ pub(crate) struct Live<S: Script> {
     pub script: Option<S>,
     /// Tells it from others that were on the same entity before.
     pub born: u64,
+    pub is_awake: bool,
     pub is_started: bool,
+    /// When it started.
+    pub since: Tick,
+    /// Whether it wants to know if it is seen.
+    pub is_watching: bool,
 }
 
 /// The part of [`FixedUpdate`] and [`Update`] in which scripts run. Children follow their
@@ -44,6 +51,10 @@ pub struct Scripts;
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Reactions;
 
+/// All scripts are awake before the first of them starts.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+struct Wakes;
+
 /// All scripts start before the first of them runs, so that they can find each other.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 struct Starts;
@@ -52,7 +63,7 @@ type End = fn(&mut World);
 
 /// The kinds of scripts that an application has.
 #[derive(Resource, Default)]
-struct Ends(Vec<(TypeId, End)>);
+struct Ends(Vec<(TypeId, [End; 2])>);
 
 /// What a script has asked for that would pull the ground from under it.
 pub(crate) enum Wish {
@@ -202,12 +213,34 @@ pub(crate) fn call<S: Script>(
 
 type Found<'s, S> = &'s mut QueryState<(Entity, &'static Live<S>)>;
 
+fn wake<S: Script>(world: &mut World, found: Found<'_, S>, mut new: Local<Vec<Entity>>) {
+    let all = found.iter(world).filter(|(_, live)| !live.is_awake);
+    new.extend(all.map(|(entity, _)| entity));
+    for entity in new.drain(..) {
+        rouse::<S>(world, entity);
+    }
+}
+
+fn rouse<S: Script>(world: &mut World, entity: Entity) {
+    if let Some(mut live) = world.get_mut::<Live<S>>(entity)
+        && !std::mem::replace(&mut live.is_awake, true)
+    {
+        call::<S>(world, entity, false, "awake", S::awake);
+    }
+}
+
 fn start<S: Script>(world: &mut World, found: Found<'_, S>, mut new: Local<Vec<Entity>>) {
     let all = found.iter(world).filter(|(_, live)| !live.is_started);
     new.extend(all.map(|(entity, _)| entity));
     for entity in new.drain(..) {
+        // It may have come while others woke.
+        rouse::<S>(world, entity);
+        let since = world.change_tick();
+        world.increment_change_tick();
         if let Some(mut live) = world.get_mut::<Live<S>>(entity) {
             live.is_started = true;
+            live.since = since;
+            event::watch::<S>(world, entity);
             call::<S>(world, entity, false, "start", S::start);
         }
     }
@@ -290,12 +323,14 @@ fn react<S: Script>(world: &mut World, mut all: Local<Vec<(Entity, Meeting)>>) {
             Meeting::Left(_) => "on_collision_exit",
             Meeting::Entered(_) => "on_trigger_enter",
             Meeting::Exited(_) => "on_trigger_exit",
+            Meeting::Broke => "on_joint_break",
         };
         call::<S>(world, entity, true, what, |script, me| match meeting {
             Meeting::Hit(hit) => script.on_collision_enter(me, &hit),
             Meeting::Left(other) => script.on_collision_exit(me, other),
             Meeting::Entered(other) => script.on_trigger_enter(me, other),
             Meeting::Exited(other) => script.on_trigger_exit(me, other),
+            Meeting::Broke => script.on_joint_break(me),
         });
     }
 }
@@ -331,6 +366,7 @@ fn finish<S: Script>(world: &mut World, entity: Entity) {
     if started {
         call::<S>(world, entity, false, "on_destroy", S::on_destroy);
     }
+    event::unwatch::<S>(world, entity);
     message::deafen::<S>(world, entity);
     if let Ok(mut entity) = world.get_entity_mut(entity) {
         entity.remove::<Live<S>>();
@@ -344,11 +380,16 @@ fn finish_all<S: Script>(world: &mut World) {
     }
 }
 
-/// Ends all scripts, as if their objects were gone. For programs that throw a world away.
+/// Ends all scripts, as if the game was over. For programs that throw a world away. An
+/// application that [runs](App::run) does it by itself.
 pub fn end(world: &mut World) {
     let ends = world.get_resource::<Ends>().map(|e| e.0.clone());
-    for (_, end) in ends.unwrap_or_default() {
-        end(world);
+    let ends = ends.unwrap_or_default();
+    // All of them hear that it is over before the first one goes.
+    for step in 0..2 {
+        for (_, steps) in &ends {
+            steps[step](world);
+        }
     }
 }
 
@@ -368,8 +409,13 @@ fn kind<S: Script>() -> PartKind {
         let build = |world: &mut World, entity, set: &ae_scene::Settings<'_>, _: &_| {
             // One that runs already keeps what it knows, and only its settings change.
             if let Some(mut live) = world.get_mut::<Live<S>>(entity) {
+                let is_awake = live.is_awake;
                 if let Some(script) = &mut live.script {
                     script.read(set);
+                    if is_awake {
+                        let what = "on_settings_changed";
+                        call::<S>(world, entity, false, what, S::on_settings_changed);
+                    }
                 }
                 return;
             }
@@ -379,7 +425,10 @@ fn kind<S: Script>() -> PartKind {
             world.entity_mut(entity).insert(Live {
                 script: Some(script),
                 born,
+                is_awake: false,
                 is_started: false,
+                since: Tick::new(0),
+                is_watching: false,
             });
         };
         PartKind::with(S::NAME, name, about, list.0.leak(), build, finish::<S>)
@@ -400,6 +449,9 @@ impl AddScript for App {
             .init_resource::<Ends>()
             .init_resource::<Meetings>()
             .init_resource::<Signals>()
+            .init_resource::<Events>()
+            .init_resource::<Pointed>()
+            .init_resource::<Regrouped>()
             .init_resource::<Saves>()
             .init_resource::<Controls>()
             .init_resource::<Wishes>()
@@ -415,10 +467,10 @@ impl AddScript for App {
             return self;
         }
         let is_first = ends.0.is_empty();
-        ends.0.push((id, finish_all::<S>));
+        ends.0.push((id, [event::quit::<S>, finish_all::<S>]));
         if is_first {
-            let tick = (Rings, Starts, Scripts, Mail, Follow, Reactions);
-            let frame = (Rings, Starts, Answers, Scripts, Mail, Follow, Late);
+            let tick = (Rings, Wakes, Starts, Scripts, Mail, Follow, Reactions);
+            let frame = (Rings, Wakes, Starts, Answers, Scripts, Mail, Follow, Late);
             crate::sketch::add(self);
             let is_late = |late: Res<IsLate>| late.0;
             // What late scripts have moved takes its children along in the same frame.
@@ -430,6 +482,8 @@ impl AddScript for App {
                 .add_systems(FixedUpdate, controls::begin.before(Rings))
                 .add_systems(Update, controls::begin.before(Rings))
                 .add_systems(Update, controls::end.after(Late))
+                .add_systems(Leave, end)
+                .add_systems(Update, event::gather.after(Starts).before(Answers))
                 .add_systems(FixedUpdate, timer::ring.in_set(Rings))
                 .add_systems(FixedUpdate, mail.in_set(Mail))
                 .add_systems(FixedUpdate, mail.after(Reactions))
@@ -438,6 +492,10 @@ impl AddScript for App {
                 .add_systems(Update, follow.after(Late));
         }
         self.add_part(kind::<S>())
+            .add_systems(FixedUpdate, wake::<S>.in_set(Wakes))
+            .add_systems(Update, wake::<S>.in_set(Wakes))
+            .add_systems(Suspend, event::suspend::<S>)
+            .add_systems(Resume, event::resume::<S>)
             .add_systems(FixedUpdate, start::<S>.in_set(Starts))
             .add_systems(
                 FixedUpdate,
@@ -445,9 +503,15 @@ impl AddScript for App {
                     .chain()
                     .in_set(Scripts),
             )
-            .add_systems(FixedUpdate, react::<S>.in_set(Reactions))
+            .add_systems(
+                FixedUpdate,
+                (react::<S>, event::stay::<S>).chain().in_set(Reactions),
+            )
             .add_systems(Update, start::<S>.in_set(Starts))
-            .add_systems(Update, answer::<S>.in_set(Answers))
+            .add_systems(
+                Update,
+                (event::hear::<S>, answer::<S>).chain().in_set(Answers),
+            )
             .add_systems(Update, update::<S>.in_set(Scripts))
             .add_systems(Update, late_update::<S>.in_set(Late))
     }

@@ -109,6 +109,11 @@ pub struct TickAge(pub Duration);
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Suspend;
 
+/// Runs once when an application that [runs](App::run) ends, however that came. Everything is
+/// still there. For what wants to say good-bye, such as scripts.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Leave;
+
 /// Runs when the game goes on after [`Suspend`].
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Resume;
@@ -363,9 +368,16 @@ impl App {
         }
         log::info!(rate = %self.rate, gems = self.gems().len(), "running");
         self.tick_limit = limit;
-        if let Some(runner) = self.runner.take() {
-            return runner(self);
-        }
+        let exit = match self.runner.take() {
+            Some(runner) => runner(self),
+            None => self.run_ticks_in_time(),
+        };
+        // Nobody has to have asked for it.
+        _ = self.world.try_run_schedule(Leave);
+        exit
+    }
+
+    fn run_ticks_in_time(&mut self) -> AppExit {
         let mut before = Instant::now();
         loop {
             let now = Instant::now();

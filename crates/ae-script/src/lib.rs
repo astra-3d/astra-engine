@@ -51,14 +51,15 @@
 //!
 //! # Limits
 //!
-//! [`Script::on_destroy`] is not called when the whole program ends. Scripts run in clients
-//! only, as scenes do. A kind of script without an `update` is not asked in every frame, so one
-//! that gets its first by hot patching has to be started again.
+//! A kind of script without an `update` is not asked in every frame, and
+//! one without another function not again for that either. So one that gets its first by hot
+//! patching has to be started again.
 
 mod choice;
 mod controls;
 mod crowd;
 mod dice;
+mod event;
 mod field;
 mod me;
 mod message;
@@ -77,8 +78,9 @@ mod touch;
 use ae_ecs::prelude::Entity;
 pub use controls::{Control, Controls, Press, Stick};
 pub use crowd::One;
+pub use event::Pointed;
 pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
-pub use me::Me;
+pub use me::{Me, pointer_ray};
 pub use message::tell;
 pub use note::{Notes, note};
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};
@@ -86,7 +88,7 @@ pub use sketch::{Sketch, SketchLine, sketch};
 pub use state::{State, Stateful, StatefulOne, States};
 pub use store::Saves;
 pub use timer::{Timer, ease};
-pub use touch::{Collision, Meeting, Meetings, Signal, Signals, bearer};
+pub use touch::{Collision, Meeting, Meetings, Signal, Signals, Touching, bearer};
 
 /// What an object does. All times are optional.
 ///
@@ -94,6 +96,10 @@ pub use touch::{Collision, Meeting, Meetings, Signal, Signals, bearer};
 /// kind comes first is not promised.
 #[allow(unused_variables)]
 pub trait Script: Fields {
+    /// Once, before the [`start`](Self::start) of all scripts that came at the same time. For what
+    /// others look for in their `start`.
+    fn awake(&mut self, me: &mut Me<'_>) {}
+
     /// Once, before the first of the others.
     fn start(&mut self, me: &mut Me<'_>) {}
 
@@ -125,14 +131,100 @@ pub trait Script: Fields {
     /// two colliders. This and the three below need a gem that notices it, such as physics.
     fn on_collision_enter(&mut self, me: &mut Me<'_>, hit: &Collision) {}
 
+    /// Every tick while it goes on touching something solid, after the one in which that began.
+    fn on_collision_stay(&mut self, me: &mut Me<'_>, other: Entity) {
+        me.mark_unused();
+    }
+
     /// When it no longer touches something solid, which may be gone already.
     fn on_collision_exit(&mut self, me: &mut Me<'_>, other: Entity) {}
 
     /// When something comes into it, if it is a trigger, or when it goes into one.
     fn on_trigger_enter(&mut self, me: &mut Me<'_>, other: Entity) {}
 
+    /// Every tick while something stays in it, if it is a trigger, or while it is in one.
+    fn on_trigger_stay(&mut self, me: &mut Me<'_>, other: Entity) {
+        me.mark_unused();
+    }
+
     /// When it is out again. What was in there may be gone already.
     fn on_trigger_exit(&mut self, me: &mut Me<'_>, other: Entity) {}
+
+    /// When what held it to something else was pulled too hard and broke.
+    fn on_joint_break(&mut self, me: &mut Me<'_>) {}
+
+    /// When the pointer of the mouse comes over it, or over something inside of it. This and the
+    /// six below need a gem that knows where things are, such as physics, and a collider. The
+    /// interface of a game is in front of everything.
+    fn on_mouse_enter(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// Every frame while the pointer is over it.
+    fn on_mouse_over(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When the pointer is no longer over it.
+    fn on_mouse_exit(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When the left button is pressed over it.
+    fn on_mouse_down(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// Every frame while the button that was pressed over it is held, wherever the pointer is.
+    fn on_mouse_drag(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When the button that was pressed over it is let go, wherever the pointer is.
+    fn on_mouse_up(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When the button is let go over it, after it was pressed over it.
+    fn on_mouse_click(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When its own shape comes into the picture or leaves it. Something behind a wall counts as
+    /// in the picture. Never on a server.
+    fn on_visible(&mut self, me: &mut Me<'_>, is_visible: bool) {
+        me.mark_unused();
+    }
+
+    /// When something comes into it or leaves it, directly and not deeper.
+    fn on_children_changed(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When it was put into something else, or taken out.
+    fn on_parent_changed(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When somebody changes its settings while it runs, in the editor or with
+    /// [`Me::set`]. For what it has made of them.
+    fn on_settings_changed(&mut self, me: &mut Me<'_>) {}
+
+    /// When the player goes to another window or comes back.
+    fn on_focus(&mut self, me: &mut Me<'_>, has_focus: bool) {
+        me.mark_unused();
+    }
+
+    /// When the whole game is held from outside, as with the pause of the editor, or goes on.
+    /// [`Me::set_game_speed`] does not count.
+    fn on_pause(&mut self, me: &mut Me<'_>, is_paused: bool) {
+        me.mark_unused();
+    }
+
+    /// When the game ends, before [`on_destroy`](Self::on_destroy) of any script.
+    fn on_quit(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
 
     /// When a button is clicked, which is this object or anywhere inside of it. So one script on
     /// a menu can answer all of its buttons: `me.other(button).name()` says which one it was.
@@ -148,7 +240,7 @@ pub trait Script: Fields {
     /// When the player presses Enter in a field, which ends writing.
     fn on_enter(&mut self, me: &mut Me<'_>, field: Entity) {}
 
-    /// When the object or this script on it goes, and when the game stops in the editor.
+    /// When the object or this script on it goes, and when the game ends.
     fn on_destroy(&mut self, me: &mut Me<'_>) {}
 }
 

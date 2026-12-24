@@ -8,7 +8,7 @@ use ae_world::{Position, Sector, Transform};
 
 use super::sync::Instances;
 use super::{InstanceId, InstanceRecord, Scene, Smooth};
-use crate::Camera;
+use crate::{Camera, View};
 
 impl Scene {
     /// The first instance that a ray meets, and how far away in metres that is. Like in the
@@ -64,6 +64,22 @@ impl Scene {
             }
         }
         first
+    }
+
+    /// Whether any part of an instance may be in a picture. One that moves its bones can reach a
+    /// little out of its sphere, as in the picture itself.
+    pub(super) fn is_in(&self, view: &View, id: InstanceId) -> bool {
+        let instance = &self.instances[id.0 as usize];
+        let mesh = &self.meshes[instance.mesh as usize];
+        let matrix = matrix(instance);
+        let axes = matrix.matrix3;
+        let scale = axes.x_axis.length_squared();
+        let scale = scale
+            .max(axes.y_axis.length_squared())
+            .max(axes.z_axis.length_squared());
+        let middle = matrix.transform_point3(mesh.center.into());
+        let sector = self.sectors.list[instance.sector as usize];
+        view.sees(sector, middle, mesh.radius * scale.sqrt())
     }
 
     /// The nearest triangle of a mesh that a ray meets.

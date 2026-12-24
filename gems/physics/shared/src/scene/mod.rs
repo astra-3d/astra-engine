@@ -11,9 +11,11 @@ mod tests;
 use astra_engine::math::{Affine3A, Quat};
 use astra_engine::prelude::*;
 use astra_engine::scene::{Child, Follow, Loose};
-use astra_engine::script::{Meeting, Meetings, Reactions, Scripts};
+use astra_engine::script::{
+    Answers, Meeting, Meetings, Pointed, Reactions, Scripts, Touching, pointer_ray,
+};
 
-use crate::{Body, Character, Collider, Joint, Moves, PartOf, Physics, Simulate};
+use crate::{Body, Character, Collider, Joint, Look, Moves, PartOf, Physics, Simulate};
 
 pub use cast::{Cast, Casts};
 pub use joints::JOINT;
@@ -24,6 +26,9 @@ pub(crate) fn add(app: &mut App) {
     parts::add(app);
     joints::add(app);
     app.init_resource::<Meetings>()
+        .init_resource::<Touching>()
+        .init_resource::<Pointed>()
+        .add_systems(Update, point.before(Answers))
         .configure_sets(
             FixedUpdate,
             (Scripts, Prepare, Simulate, Follow, Reactions).chain(),
@@ -126,17 +131,53 @@ fn settle(
     }
 }
 
+/// Finds what is under the pointer, for scripts that want to know about the mouse.
+fn point(world: &mut World) {
+    /// In metres from the camera.
+    const REACH: f32 = 10_000.0;
+    let ray = pointer_ray(world);
+    let physics = world.get_resource::<Physics>();
+    let hit = ray
+        .zip(physics)
+        .and_then(|((from, way), physics)| physics.ray(from, way, REACH, &Look::default()));
+    let now = Pointed(hit.map(|h| h.entity));
+    world.resource_mut::<Pointed>().set_if_neq(now);
+}
+
 /// Passes touches on to scripts, on the object with the collider and on that with the body.
-fn tell(physics: Res<Physics>, parts: Query<&PartOf>, mut meetings: ResMut<Meetings>) {
-    if physics.touches().is_empty() && meetings.0.is_empty() {
+fn tell(
+    physics: Res<Physics>,
+    parts: Query<&PartOf>,
+    mut meetings: ResMut<Meetings>,
+    mut touching: ResMut<Touching>,
+) {
+    touching.go_on();
+    let is_quiet = physics.touches().is_empty() && physics.broken().is_empty();
+    if is_quiet && meetings.0.is_empty() {
         return;
     }
     meetings.0.clear();
     let whole = |entity| parts.get(entity).map_or(entity, |part| part.body);
+    for &entity in physics.broken() {
+        meetings.0.push((entity, Meeting::Broke));
+        if whole(entity) != entity {
+            meetings.0.push((whole(entity), Meeting::Broke));
+        }
+    }
     for touch in physics.touches() {
         let [a, b] = touch.entities;
-        for (own, part, normal) in [(a, b, touch.normal), (b, a, -touch.normal)] {
-            let other = whole(part);
+        let wholes = [whole(a), whole(b)];
+        let wholes = if touch.begins {
+            touching.begin(touch.entities, wholes, touch.is_trigger);
+            wholes
+        } else {
+            // One that is gone does not know any more what it was a part of.
+            touching.end(touch.entities).unwrap_or(wholes)
+        };
+        let [x, y] = wholes;
+        for (own, own_whole, part, other, normal) in
+            [(a, x, b, y, touch.normal), (b, y, a, x, -touch.normal)]
+        {
             let meeting = match (touch.is_trigger, touch.begins) {
                 (true, true) => Meeting::Entered(other),
                 (true, false) => Meeting::Exited(other),
@@ -150,8 +191,8 @@ fn tell(physics: Res<Physics>, parts: Query<&PartOf>, mut meetings: ResMut<Meeti
                 }),
             };
             meetings.0.push((own, meeting));
-            if whole(own) != own {
-                meetings.0.push((whole(own), meeting));
+            if own_whole != own {
+                meetings.0.push((own_whole, meeting));
             }
         }
     }

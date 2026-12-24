@@ -19,6 +19,7 @@ type Act = Box<dyn FnMut(&mut World) -> bool + Send + Sync>;
 type Pass = Box<dyn FnMut(&mut World, f32) -> bool + Send + Sync>;
 
 struct Job {
+    who: (Entity, u64),
     act: Act,
     /// In ticks, with a fraction, so that nothing gets late after a while.
     next: f64,
@@ -26,6 +27,7 @@ struct Job {
 }
 
 struct Course {
+    who: (Entity, u64),
     timer: u64,
     start: f64,
     length: f64,
@@ -62,6 +64,11 @@ impl Timers {
     fn cancel(&mut self, timer: Timer) {
         self.jobs.remove(&timer.0);
         self.courses.retain(|c| c.timer != timer.0);
+    }
+
+    fn cancel_all(&mut self, who: (Entity, u64)) {
+        self.jobs.retain(|_, job| job.who != who);
+        self.courses.retain(|c| c.who != who);
     }
 
     fn is_running(&self, timer: Timer) -> bool {
@@ -228,6 +235,7 @@ impl Me<'_> {
         let wait = self.ticks(seconds);
         let now = self.look().resource::<TickTime>().tick;
         let job = Job {
+            who,
             act: Box::new(move |world| call_same::<S>(world, who, "timer", true, &mut act)),
             // Never in the same tick, or it could go on for ever.
             next: (now as f64 + wait).max((now + 1) as f64),
@@ -262,6 +270,7 @@ impl Me<'_> {
         let mut timers = self.world().resource_mut::<Timers>();
         let timer = timers.new_timer();
         timers.courses.push(Course {
+            who,
             timer,
             start,
             length,
@@ -273,6 +282,13 @@ impl Me<'_> {
     /// Lets something not happen, or stops it.
     pub fn cancel(&mut self, timer: Timer) {
         self.world().resource_mut::<Timers>().cancel(timer);
+    }
+
+    /// Stops everything that a script on the object wanted to do later: `me.cancel_all::<Self>()`.
+    pub fn cancel_all<S: Script>(&mut self) {
+        if let Some(who) = self.begin::<S>() {
+            self.world().resource_mut::<Timers>().cancel_all(who);
+        }
     }
 
     /// Whether something will still happen.
