@@ -7,6 +7,7 @@ choices! {
     pub enum Duty {
         StandStill,
         WalkAbout,
+        WalkRounds,
     }
 }
 
@@ -15,6 +16,8 @@ script! {
     pub struct Guard {
         /// What it does as long as it sees nobody.
         duty: Duty = Duty::WalkAbout,
+        /// Where it goes on its rounds, one after the other.
+        rounds: Vec<Vec3> = vec![],
         /// How far it sees.
         #[range(0.0..=100.0)]
         #[unit("m")]
@@ -26,6 +29,7 @@ script! {
         prey: Option<Entity>,
         home: Vec3,
         way: Vec3,
+        next: usize,
         color: Hue,
     }
 }
@@ -64,6 +68,18 @@ impl Guard {
         }
     }
 
+    /// Walks to the next place of its rounds.
+    fn walk_rounds(&mut self, me: &mut Me) {
+        let Some(goal) = self.rounds.get(self.next) else {
+            return;
+        };
+        let way = (*goal - me.position()).with_y(0.0);
+        if way.length() < 0.4 {
+            self.next = (self.next + 1) % self.rounds.len();
+        }
+        self.way = way.normalize_or_zero() * 1.5;
+    }
+
     fn wander(&mut self, me: &mut Me) {
         if self.duty == Duty::WalkAbout {
             // Not too far from where it began.
@@ -84,6 +100,9 @@ impl Script for Guard {
 
     fn fixed_update(&mut self, me: &mut Me) {
         let Some(prey) = self.prey else {
+            if self.duty == Duty::WalkRounds {
+                self.walk_rounds(me);
+            }
             return me.go(self.way);
         };
         let way = (me.other(prey).position() - me.position()).with_y(0.0);

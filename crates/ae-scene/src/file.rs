@@ -29,6 +29,16 @@ pub enum Value {
         /// Which one.
         object: ObjectId,
     },
+    /// Any number of values of one kind.
+    List {
+        /// In their order.
+        list: Vec<Value>,
+    },
+    /// Several values with names.
+    Group {
+        /// By their keys. What is missing has its default.
+        group: BTreeMap<String, Value>,
+    },
 }
 
 impl From<bool> for Value {
@@ -73,7 +83,23 @@ impl Value {
             Self::Number(v) => v.is_finite(),
             Self::Vector(v) => v.iter().all(|v| v.is_finite()),
             Self::Switch(_) | Self::Text(_) | Self::Object { .. } => true,
+            Self::List { list } => list.iter().all(Self::is_finite),
+            Self::Group { group } => group.values().all(Self::is_finite),
         }
+    }
+
+    /// Lets it point to other objects. False if it points to one that is gone.
+    pub(crate) fn point(&mut self, to: &impl Fn(ObjectId) -> Option<ObjectId>) -> bool {
+        match self {
+            Self::Object { object } => match to(*object) {
+                Some(new) => *object = new,
+                None => return false,
+            },
+            Self::List { list } => list.retain_mut(|v| v.point(to)),
+            Self::Group { group } => group.retain(|_, v| v.point(to)),
+            _ => {}
+        }
+        true
     }
 }
 
@@ -207,15 +233,7 @@ impl Object {
     /// Lets its settings point to other objects, or to none.
     pub(crate) fn point(&mut self, to: impl Fn(ObjectId) -> Option<ObjectId>) {
         for part in &mut self.parts {
-            part.settings.retain(|_, value| {
-                if let Value::Object { object } = value {
-                    let Some(new) = to(*object) else {
-                        return false;
-                    };
-                    *object = new;
-                }
-                true
-            });
+            part.settings.retain(|_, value| value.point(&to));
         }
     }
 }

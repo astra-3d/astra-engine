@@ -50,7 +50,10 @@ A field without a default is only for the script itself, and the inspector does 
 | `Target` | Another object of the scene |
 | `Pattern` | The file of an object, for `me.spawn_pattern(&self.monster, place)` |
 | `ScenePath` | A scene of the project, for `me.open_scene(&self.next.0)` |
+| `ModelPath`, and `SoundPath` with the [sound](sound.md) gem | A file of the project |
 | Your own, from `choices!` | A list to choose from |
+| `Vec` of any of these | [As many as one wants](#lists-and-groups) |
+| Your own, from `group!` | [Several settings together](#lists-and-groups) |
 
 For a list to choose from, declare the values:
 
@@ -75,6 +78,50 @@ script! {
 
 impl Script for Guard {}
 ```
+
+### Lists and groups
+
+A `Vec` is a list. In the inspector, **+** adds one more, and the menu of each moves or removes it. A range and a unit are those of every item.
+
+`group!` puts settings together that belong to each other. Every field in it needs a value:
+
+```rust
+use astra_engine_client::prelude::*;
+
+group! {
+    /// Something that can be in a chest.
+    pub struct Loot {
+        /// What it is.
+        what: Pattern = Pattern::NONE,
+        /// How often it is in there.
+        #[range(0.0..=1.0)]
+        chance: f32 = 0.5,
+    }
+}
+
+script! {
+    /// Throws out what is inside when somebody comes.
+    pub struct Chest {
+        /// What can be inside.
+        loot: Vec<Loot> = vec![],
+        /// Where it lands, seen from the chest.
+        places: Vec<Vec3> = vec![Vec3::X, Vec3::Z],
+    }
+}
+
+impl Script for Chest {
+    fn on_trigger_enter(&mut self, me: &mut Me, _: Entity) {
+        let here = me.position();
+        for (loot, place) in self.loot.iter().zip(&self.places) {
+            if me.chance(loot.chance) {
+                me.spawn_pattern(&loot.what, here + *place);
+            }
+        }
+    }
+}
+```
+
+Groups can have lists in them, and lists groups.
 
 ## Times
 

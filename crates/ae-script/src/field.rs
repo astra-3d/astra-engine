@@ -24,8 +24,9 @@ pub trait Fields: Default + Send + Sync + 'static {
 }
 
 /// A type that a field in the editor can have: [`f32`], [`i32`], [`u32`], [`bool`],
-/// [`String`], [`Vec3`], [`Hue`], [`Target`], [`ScenePath`], and those that
-/// [`choices!`](crate::choices) declares.
+/// [`String`], [`Vec3`], [`Hue`], [`Target`], [`Pattern`], [`ScenePath`], [`ModelPath`], those
+/// that [`choices!`](crate::choices) and [`group!`](crate::group) declare, and a `Vec` of any of
+/// them.
 pub trait Field: Sized {
     /// What a range has at its ends. Nothing for types without a range.
     type End;
@@ -253,6 +254,69 @@ impl Field for Pattern {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.text(key).into())
     }
+}
+
+/// A model of the project, which is chosen in the editor. It is empty until then.
+///
+/// `me.set("shape", "model", self.model.clone())` shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelPath(pub String);
+
+impl ModelPath {
+    /// None, until one is chosen.
+    pub const NONE: Self = Self(String::new());
+}
+
+impl From<ModelPath> for Value {
+    fn from(path: ModelPath) -> Self {
+        Self::Text(path.0)
+    }
+}
+
+impl Field for ModelPath {
+    type End = ();
+
+    fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
+        Holds::File(&["glb", "gltf"])
+    }
+
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::File(_))
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        Self(from.text(key).into())
+    }
+}
+
+/// Any number of the same. A range and a unit are those of each of them.
+impl<T: Field + Default> Field for Vec<T> {
+    type End = T::End;
+
+    fn holds(self, range: Option<RangeInclusive<T::End>>, unit: &'static str) -> Holds {
+        let default = self.into_iter();
+        let default: Vec<Value> = default.map(|v| v.holds(None, "").default_value()).collect();
+        let item = T::default().holds(range, unit);
+        Holds::List {
+            // Once for every kind of script, not for every script.
+            of: vec![Property::new(Settings::ITEM, "", "", item)].leak(),
+            default: default.leak(),
+        }
+    }
+
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::List { of: [item], .. } if T::fits(&item.holds))
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        let items = from.list(key);
+        items.map(|item| T::read(&item, Settings::ITEM)).collect()
+    }
+}
+
+#[doc(hidden)]
+pub fn group(list: List) -> Holds {
+    Holds::Group(list.0.leak())
 }
 
 /// Another object of the scene, which is chosen in the editor. Unlike a name, it stays right

@@ -20,7 +20,7 @@ struct Fails;
 fn game() -> App {
     let mut app = App::new();
     app.add_part(PartKind::new("fails", "Fails", "Fails.", &[], |_| Fails));
-    app.add_script::<Counter>();
+    app.add_script::<Counter>().add_script::<Chest>();
     app.add_systems(FixedUpdate, |broken: Query<&Fails>| {
         assert!(broken.is_empty(), "this game is broken");
     });
@@ -533,5 +533,62 @@ fn controls_are_changed_in_their_panel() {
         d.change_controls(Vec::clear);
         let text = std::fs::read_to_string(folder.join("controls.json")).unwrap();
         assert_eq!(text, "{", "a file that cannot be read is not overwritten");
+    });
+}
+
+group! {
+    /// Something to find.
+    struct Loot {
+        /// How often.
+        chance: f32 = 0.5,
+        /// Where it lies.
+        places: Vec<Vec3> = vec![],
+    }
+}
+script! {
+    /// Has many things.
+    struct Chest {
+        /// What is in it.
+        loot: Vec<Loot> = vec![],
+    }
+}
+impl Script for Chest {}
+
+#[test]
+fn lists_are_set_in_the_inspector() {
+    with(|h| {
+        let d = h.document;
+        d.add("Chest", vec![Part::new("Chest")], None, None);
+        h.frame();
+        // The panel follows the selection in the next one.
+        h.frame();
+        let id = d.selected()[0];
+        let loot = || match d.now().get(id).unwrap().parts[0].settings.get("loot") {
+            Some(Value::List { list }) => list.clone(),
+            other => panic!("{other:?}"),
+        };
+        h.click(h.find("Add one"));
+        h.click(h.find("Add one"));
+        assert_eq!(loot().len(), 2);
+        // The first one is that of the list, the second that of the places in the first item.
+        let tree = h.ui.access_tree();
+        let adds = tree.nodes.iter();
+        let adds = adds
+            .filter(|n| n.role == astra::ui::Role::Button && n.label.as_deref() == Some("Add one"));
+        let adds: Vec<Point> = adds.map(|n| n.rect.center()).collect();
+        assert_eq!(adds.len(), 3);
+        h.click(adds[1]);
+        h.frame();
+        let places = |value: &Value| match value {
+            Value::Group { group } => match &group["places"] {
+                Value::List { list } => list.len(),
+                _ => panic!(),
+            },
+            _ => panic!(),
+        };
+        assert_eq!(loot().iter().map(places).collect::<Vec<_>>(), [1, 0]);
+        d.undo();
+        d.undo();
+        assert_eq!(loot().len(), 1);
     });
 }

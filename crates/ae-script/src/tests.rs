@@ -14,7 +14,7 @@ use ae_world::glam::Vec3;
 
 use crate::{
     AddScript, Control, Controls, Hue, Me, Press, Saves, Script, Signal, Signals, Target, Timer,
-    choices, script,
+    choices, group, script,
 };
 
 /// What scripts have said, with a name for each test, as tests run at the same time.
@@ -693,4 +693,84 @@ fn controls_have_names_and_players_can_change_them() {
     assert_eq!(texts(&hero), ["Space", "E"]);
     drop(app);
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+group! {
+    /// Something to find.
+    struct Loot {
+        /// What it is.
+        what: crate::Pattern = crate::Pattern::NONE,
+        /// How often.
+        #[range(0.0..=1.0)]
+        chance: f32 = 0.5,
+        /// Where it lies.
+        places: Vec<Vec3> = vec![Vec3::Y],
+    }
+}
+script! {
+    /// Has many things.
+    struct Chest {
+        /// What is in it.
+        loot: Vec<Loot> = vec![Loot::default()],
+        /// Whom it knows.
+        friends: Vec<Target> = vec![],
+        /// How long it waits each time.
+        #[range(1.0..=9.0)]
+        waits: Vec<f32> = vec![2.0, 3.0],
+        /// The best of all.
+        best: Loot = Loot { chance: 0.9, ..Loot::default() },
+    }
+}
+impl Script for Chest {}
+
+#[test]
+fn settings_can_be_lists_and_groups() {
+    let mut app = app();
+    app.add_script::<Chest>();
+    let mut file = SceneFile::default();
+    let gone = file.add("Gone", None, vec![]);
+    let friend = file.add("Friend", None, vec![]);
+    let list = |list: Vec<Value>| Value::List { list };
+    let object = |object| Value::Object { object };
+    let loot = Value::Group {
+        group: [
+            ("chance".to_owned(), Value::Number(7.0)),
+            (
+                "places".to_owned(),
+                list(vec![Value::Vector([1.0, 2.0, 3.0])]),
+            ),
+        ]
+        .into(),
+    };
+    let set = Part::new("Chest")
+        .with("loot", list(vec![loot, Value::Switch(true)]))
+        .with("friends", list(vec![object(gone), object(friend)]))
+        .with("waits", list(vec![0.0.into(), 4.0.into(), 5.0.into()]));
+    let [set, plain] = [set, Part::new("Chest")].map(|part| file.add("Chest", None, vec![part]));
+    file.remove(&[gone]);
+    // Three numbers in a list are not the same as a place.
+    let file = SceneFile::from_text(&file.to_text()).unwrap();
+    show(app.world_mut(), &file, Path::new(""));
+    app.run_ticks(1).unwrap();
+    let entity = |app: &App, id| app.world().resource::<Shown>().entity(id).unwrap();
+    let (set, plain, friend) = (entity(&app, set), entity(&app, plain), entity(&app, friend));
+    let mut hero = me(&mut app, plain);
+    let chest = hero.script::<Chest>().unwrap();
+    assert_eq!((chest.loot.len(), chest.loot[0].chance), (1, 0.5));
+    assert_eq!(
+        (chest.best.chance, &chest.best.places[..]),
+        (0.9, &[Vec3::Y][..])
+    );
+    assert_eq!(chest.waits, [2.0, 3.0]);
+    let mut hero = me(&mut app, set);
+    let chest = hero.script::<Chest>().unwrap();
+    assert_eq!(chest.waits, [1.0, 4.0, 5.0], "within the range");
+    // What makes no sense has the defaults.
+    let chances: Vec<f32> = chest.loot.iter().map(|l| l.chance).collect();
+    assert_eq!(chances, [1.0, 0.5]);
+    assert_eq!(chest.loot[0].places, [Vec3::new(1.0, 2.0, 3.0)]);
+    assert_eq!(chest.loot[0].what, crate::Pattern::NONE);
+    let friends = chest.friends.clone();
+    assert_eq!(friends.len(), 1, "one was removed from the scene");
+    assert_eq!(hero.target(friends[0]), Some(friend));
 }

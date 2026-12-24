@@ -72,6 +72,31 @@ Any text, with its default.
 
 - `&'static str`
 
+### List
+
+Any number of the same.
+
+- `of`: [`&'static [Property]`](property.md). What each of them is: one property with the key [`Settings::ITEM`](settings.md#item)
+- `default`: [`&'static [Value]`](value.md). Those that are there if nothing is set
+
+### Group
+
+Several properties together.
+
+- [`&'static [Property]`](property.md)
+
+## Functions
+
+### default_value
+
+```rust
+fn default_value(&self) -> Value
+```
+
+What it is if nothing is set, as a value.
+
+**Returns** [`Value`](value.md)
+
 ## Traits
 
 `Clone`, `Copy`, `Debug`, `PartialEq`

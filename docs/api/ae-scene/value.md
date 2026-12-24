@@ -47,6 +47,18 @@ Another object of the scene.
 
 - `object`: [`ObjectId`](objectid.md). Which one
 
+### List
+
+Any number of values of one kind.
+
+- `list`: [`Vec<Value>`](value.md). In their order
+
+### Group
+
+Several values with names.
+
+- `group`: [`BTreeMap<String, Value>`](value.md). By their keys
+
 ## Traits
 
 `Clone`, `Debug`, `Deserialize`, `From`, `PartialEq`, `Serialize`

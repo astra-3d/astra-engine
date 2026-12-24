@@ -1,5 +1,6 @@
 //! What parts there are, what they can be set to, and what they become.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -43,6 +44,39 @@ pub enum Holds {
     Object,
     /// Any text, with its default.
     Text(&'static str),
+    /// Any number of the same.
+    List {
+        /// What each of them is: one property with the key [`Settings::ITEM`].
+        of: &'static [Property],
+        /// Those that are there if nothing is set.
+        default: &'static [Value],
+    },
+    /// Several properties together.
+    Group(&'static [Property]),
+}
+
+impl Holds {
+    /// What it is if nothing is set, as a value.
+    pub fn default_value(&self) -> Value {
+        match *self {
+            Self::Switch(on) => Value::Switch(on),
+            Self::Number { default, .. } => Value::Number(default),
+            Self::Whole { default, .. } => Value::Number(default as f32),
+            Self::Vector(v) | Self::Color(v) => Value::Vector(v),
+            Self::Choice(names) => Value::Text(names.first().copied().unwrap_or_default().into()),
+            Self::Text(text) => Value::Text(text.into()),
+            // An empty text is no file and no object.
+            Self::File(_) | Self::Object => Value::Text(String::new()),
+            Self::List { default, .. } => Value::List {
+                list: default.to_vec(),
+            },
+            Self::Group(all) => Value::Group {
+                group: (all.iter())
+                    .map(|p| (p.key.into(), p.holds.default_value()))
+                    .collect(),
+            },
+        }
+    }
 }
 
 /// Something that a part can be set to.
@@ -236,7 +270,7 @@ impl PartKind {
     pub fn read<'a>(&self, part: &'a Part) -> Settings<'a> {
         Settings {
             properties: self.properties,
-            part,
+            values: Values::Named(&part.settings),
         }
     }
 
@@ -254,13 +288,65 @@ impl PartKind {
 #[derive(Clone, Copy, Debug)]
 pub struct Settings<'a> {
     properties: &'static [Property],
-    part: &'a Part,
+    values: Values<'a>,
 }
 
-impl Settings<'_> {
-    fn find(&self, key: &str) -> Option<(Holds, Option<&Value>)> {
+#[derive(Clone, Copy, Debug)]
+enum Values<'a> {
+    Named(&'a BTreeMap<String, Value>),
+    /// The one of an item of a list.
+    One(&'a Value),
+}
+
+static NOTHING: BTreeMap<String, Value> = BTreeMap::new();
+
+impl<'a> Settings<'a> {
+    /// The key under which each of [`list`](Self::list) has its value.
+    pub const ITEM: &'static str = "item";
+
+    fn set_to(&self, key: &str) -> Option<&'a Value> {
+        match self.values {
+            Values::Named(all) => all.get(key),
+            Values::One(value) => Some(value),
+        }
+    }
+
+    /// What something is set to, or its default. Nothing if there is no such property.
+    pub fn value(&self, key: &str) -> Option<Value> {
+        let (holds, value) = self.find(key)?;
+        Some(value.cloned().unwrap_or_else(|| holds.default_value()))
+    }
+
+    /// The items of a list. Each of them has its value under [`ITEM`](Self::ITEM). Empty if
+    /// there is no such property.
+    pub fn list(&self, key: &str) -> impl Iterator<Item = Settings<'a>> + use<'a> {
+        let (properties, items): (&'static [Property], &'a [Value]) = match self.find(key) {
+            Some((Holds::List { of, .. }, Some(Value::List { list }))) => (of, list),
+            Some((Holds::List { of, default }, _)) => (of, default),
+            _ => (&[], &[]),
+        };
+        items.iter().map(move |value| Settings {
+            properties,
+            values: Values::One(value),
+        })
+    }
+
+    /// What is in a group. Empty if there is no such property.
+    pub fn group(&self, key: &str) -> Settings<'a> {
+        let (properties, values): (&'static [Property], _) = match self.find(key) {
+            Some((Holds::Group(all), Some(Value::Group { group }))) => (all, group),
+            Some((Holds::Group(all), _)) => (all, &NOTHING),
+            _ => (&[], &NOTHING),
+        };
+        Settings {
+            properties,
+            values: Values::Named(values),
+        }
+    }
+
+    fn find(&self, key: &str) -> Option<(Holds, Option<&'a Value>)> {
         let property = self.properties.iter().find(|p| p.key == key)?;
-        Some((property.holds, self.part.settings.get(key)))
+        Some((property.holds, self.set_to(key)))
     }
 
     /// Whether something is on. False if there is no such property.
@@ -326,8 +412,8 @@ impl Settings<'_> {
     }
 
     /// A text or the path of a file. The default, or empty, if nothing is set.
-    pub fn text(&self, key: &str) -> &str {
-        match self.part.settings.get(key) {
+    pub fn text(&self, key: &str) -> &'a str {
+        match self.set_to(key) {
             Some(Value::Text(text)) => text,
             _ => match self.find(key) {
                 Some((Holds::Text(default), _)) => default,

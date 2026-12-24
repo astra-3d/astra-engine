@@ -666,6 +666,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Corners slide to their parents by a pure function of the camera, and cells of original triangles need no locked rims | No gaps in 144 cases with scanned models, no jumps, and one or two steps for each corner. Leaves need steps of their own. See the [plan for geometry](docs/geometry.md), working name Continuum |
 | 2026-12-24 | Proposed | Objects can have a file of their own, and scenes hold links to it with what is different. Links are filled in when a scene is shown | A change reaches every copy, and nothing else in the engine has to know about links. Changing single settings deep inside of one copy is left out: it is unlinked, or gets a file of its own |
 | 2026-12-24 | Proposed | Controls have names in one file of the project, and players change them while they play | Scripts work with every device without knowing it. Part of `ae-script`, as nothing else needs it yet |
+| 2026-12-24 | Proposed | Settings can be lists and groups, in each other as well. A copy of an object that changes one item has the whole list for its own | Merging lists item by item has no clear meaning once one was removed or moved |
 
 ## Open items
 

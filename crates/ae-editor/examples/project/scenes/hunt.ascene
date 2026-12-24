@@ -933,7 +933,34 @@
           0.75
         ]
       },
-      "pattern": "objects/Guard.aobject"
+      "pattern": "objects/Guard.aobject",
+      "parts": [
+        {
+          "kind": "Guard",
+          "settings": {
+            "duty": "Walk Rounds",
+            "rounds": {
+              "list": [
+                [
+                  -7,
+                  0,
+                  -2
+                ],
+                [
+                  -7,
+                  0,
+                  -6
+                ],
+                [
+                  -4,
+                  0,
+                  -2
+                ]
+              ]
+            }
+          }
+        }
+      ]
     },
     {
       "id": 34,

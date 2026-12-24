@@ -69,7 +69,7 @@ mod touch;
 
 use ae_ecs::prelude::Entity;
 pub use controls::{Control, Controls, Press, Stick};
-pub use field::{Field, Fields, Hue, Pattern, ScenePath, Target};
+pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
 pub use me::Me;
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};
 pub use store::Saves;
@@ -186,6 +186,91 @@ macro_rules! script {
     };
 }
 
+/// Declares several settings that belong together, for fields of scripts and lists of them.
+///
+/// ```
+/// use ae_script::{Script, group, script};
+///
+/// group! {
+///     /// Something that can be found.
+///     pub struct Loot {
+///         /// What it is called.
+///         name: String = "Coin".into(),
+///         /// How often it is found.
+///         #[range(0.0..=1.0)]
+///         chance: f32 = 0.5,
+///     }
+/// }
+///
+/// script! {
+///     /// Has something inside.
+///     pub struct Chest {
+///         /// What can be in it.
+///         loot: Vec<Loot> = vec![],
+///     }
+/// }
+///
+/// impl Script for Chest {}
+/// ```
+///
+/// Every field needs a value, as in [`script!`].
+#[macro_export]
+macro_rules! group {
+    (
+        $(#[doc = $about:literal])*
+        $vis:vis struct $name:ident {
+            $(
+                $(#[doc = $doc:literal])*
+                $(#[range($range:expr)])?
+                $(#[unit($unit:literal)])?
+                $field_vis:vis $field:ident : $type:ty = $value:expr
+            ),* $(,)?
+        }
+    ) => {
+        $(#[doc = $about])*
+        #[derive(Clone, Debug)]
+        $vis struct $name {
+            $( $(#[doc = $doc])* $field_vis $field: $type, )*
+        }
+
+        impl ::core::default::Default for $name {
+            fn default() -> Self {
+                Self { $( $field: $value, )* }
+            }
+        }
+
+        impl $crate::Field for $name {
+            type End = ();
+
+            fn holds(
+                self,
+                _: ::core::option::Option<::core::ops::RangeInclusive<()>>,
+                _: &'static str,
+            ) -> $crate::__Holds {
+                let mut list = <$crate::__List as ::core::default::Default>::default();
+                $( $crate::__field!(
+                    @list list, $field, $type, [$($doc),*], [$($range)?], [$($unit)?], self.$field
+                ); )*
+                $crate::__group(list)
+            }
+
+            fn fits(holds: &$crate::__Holds) -> bool {
+                ::core::matches!(holds, $crate::__Holds::Group(_))
+            }
+
+            fn read(from: &$crate::__Settings<'_>, key: &str) -> Self {
+                let from = from.group(key);
+                Self {
+                    $( $field: <$type as $crate::Field>::read(
+                        &from,
+                        ::core::stringify!($field),
+                    ), )*
+                }
+            }
+        }
+    };
+}
+
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __field {
@@ -221,3 +306,5 @@ pub use ae_scene::{Holds as __Holds, Settings as __Settings};
 pub use choice::{chosen as __chosen, holds as __holds, is_choice as __is_choice};
 #[doc(hidden)]
 pub use field::List as __List;
+#[doc(hidden)]
+pub use field::group as __group;

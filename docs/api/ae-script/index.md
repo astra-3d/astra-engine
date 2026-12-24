@@ -77,6 +77,7 @@ that gets its first by hot patching has to be started again.
 | [`Late`](late.md) | The part of [`Update`](../ae-app/update.md) for scripts that need to see where everything is in this frame, such as cameras. |
 | [`Me`](me.md) | The object that a script is on, and through it the whole world. |
 | [`Meetings`](meetings.md) | Who is told what in this tick. |
+| [`ModelPath`](modelpath.md) | A model of the project, which is chosen in the editor. |
 | [`Pattern`](pattern.md) | An object with a file of its own, which is chosen in the editor, for [`Me::spawn_pattern`](me.md#spawn_pattern). |
 | [`Reactions`](reactions.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). |
 | [`Saves`](saves.md) | What [`Me::save`](me.md#save) has kept, and the file in which it is. |
@@ -100,7 +101,7 @@ that gets its first by hot patching has to be started again.
 | Name | What it is |
 |---|---|
 | [`AddScript`](addscript.md) | Adds scripts to an application. |
-| [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec3`, [`Hue`](hue.md), [`Target`](target.md), [`ScenePath`](scenepath.md), and those that [`choices!`](index.md#choices) declares. |
+| [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec3`, [`Hue`](hue.md), [`Target`](target.md), [`Pattern`](pattern.md), [`ScenePath`](scenepath.md), [`ModelPath`](modelpath.md), those that [`choices!`](index.md#choices) and [`group!`](index.md#group) declare, and a `Vec` of any of them. |
 | [`Fields`](fields.md) | What [`script!`](index.md#script) knows about a script. |
 | [`Script`](script.md) | What an object does. |
 
@@ -135,6 +136,37 @@ impl Script for Guard {}
 ```
 
 Scenes remember the names of the values, so renaming one sets it back to the default.
+
+### group
+
+Declares several settings that belong together, for fields of scripts and lists of them.
+
+```rust
+use ae_script::{Script, group, script};
+
+group! {
+    /// Something that can be found.
+    pub struct Loot {
+        /// What it is called.
+        name: String = "Coin".into(),
+        /// How often it is found.
+        #[range(0.0..=1.0)]
+        chance: f32 = 0.5,
+    }
+}
+
+script! {
+    /// Has something inside.
+    pub struct Chest {
+        /// What can be in it.
+        loot: Vec<Loot> = vec![],
+    }
+}
+
+impl Script for Chest {}
+```
+
+Every field needs a value, as in [`script!`](index.md#script).
 
 ### script
 

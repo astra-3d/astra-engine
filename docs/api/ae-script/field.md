@@ -1,6 +1,6 @@
 ---
 title: "Field"
-description: "A type that a field in the editor can have: f32, i32, u32, bool, String, Vec3, Hue, Target, ScenePath, and those that choices! declares."
+description: "A type that a field in the editor can have: f32, i32, u32, bool, String, Vec3, Hue, Target, Pattern, ScenePath, ModelPath, those that choices! and group! declare, and a Vec of any of them."
 kind: "trait"
 package: "ae-script"
 source: "crates/ae-script/src/field.rs"
@@ -14,8 +14,9 @@ use astra_engine_client::script::Field;
 ```
 
 A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`,
-`String`, `Vec3`, [`Hue`](hue.md), [`Target`](target.md), [`ScenePath`](scenepath.md), and those that
-[`choices!`](index.md#choices) declares.
+`String`, `Vec3`, [`Hue`](hue.md), [`Target`](target.md), [`Pattern`](pattern.md), [`ScenePath`](scenepath.md), [`ModelPath`](modelpath.md), those
+that [`choices!`](index.md#choices) and [`group!`](index.md#group) declare, and a `Vec` of any of
+them.
 
 ## What it needs
 

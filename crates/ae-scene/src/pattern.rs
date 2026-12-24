@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ae_core::log;
 use ae_ecs::prelude::*;
 
-use crate::{Object, ObjectId, Part, SceneFile, Value};
+use crate::{Object, ObjectId, Part, SceneFile};
 
 /// The files of patterns that were read. They stay in memory, so that making thousands of
 /// things from one reads it once.
@@ -268,7 +268,6 @@ impl SceneFile {
         if let Some(object) = self.get_mut(id) {
             *object = object.over(root);
             object.pattern = None;
-            // Its settings may point into the pattern, whose numbers mean nothing here.
         }
         let base = self.objects().iter().map(|o| o.id.0).max().unwrap_or(0);
         let new: HashMap<ObjectId, ObjectId> = (inside.objects().iter())
@@ -277,27 +276,14 @@ impl SceneFile {
             .map(|(o, new)| (o.id, ObjectId(new)))
             .chain([(first, id)])
             .collect();
-        let from_pattern: HashMap<(String, String), ObjectId> = (root.parts.iter())
-            .flat_map(|p| {
-                p.settings.iter().filter_map(|(key, value)| match value {
-                    Value::Object { object } => {
-                        Some(((p.kind.clone(), key.clone()), *new.get(object)?))
-                    }
-                    _ => None,
-                })
-            })
-            .collect();
         if let Some(object) = self.get_mut(id) {
             for part in &mut object.parts {
-                for (key, value) in &mut part.settings {
-                    let known = from_pattern.get(&(part.kind.clone(), key.clone()));
-                    let same = root.part(&part.kind).and_then(|p| p.settings.get(key));
-                    if let Some(known) = known
-                        && same == Some(value)
-                    {
-                        *value = Value::Object { object: *known };
-                    }
-                }
+                let first = root.part(&part.kind);
+                part.settings.retain(|key, value| {
+                    // What was set at the link itself points into its own scene already.
+                    let is_from_pattern = first.and_then(|p| p.settings.get(key)) == Some(&*value);
+                    !is_from_pattern || value.point(&|id| new.get(&id).copied())
+                });
             }
         }
         for mut object in inside.objects_mut().drain(..) {
@@ -333,7 +319,7 @@ pub(crate) fn filled<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FromScene, LIGHT, Place, SHAPE, SceneFileGem, Shown, entity_of, show};
+    use crate::{FromScene, LIGHT, Place, SHAPE, SceneFileGem, Shown, Value, entity_of, show};
     use ae_app::App;
     use ae_render::{PointLight, SceneGem};
     use ae_world::glam::Vec3;

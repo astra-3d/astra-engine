@@ -58,6 +58,8 @@ fn row(kind: &PartKind, property: &Property) -> String {
         Holds::File(endings) => (format!("A file: {}", endings.join(", ")), String::new()),
         Holds::Object => ("An object".into(), "None".into()),
         Holds::Text(default) => ("Text".into(), default.into()),
+        Holds::List { .. } => ("A list".into(), String::new()),
+        Holds::Group(_) => ("Several settings".into(), String::new()),
     };
     let only = property.only.map(|(key, names)| {
         let of = kind.property(key).map_or(key, |p| p.label);

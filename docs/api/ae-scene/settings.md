@@ -16,10 +16,23 @@ use astra_engine_client::scene::Settings;
 What a part is set to. Values that are missing, of the wrong kind or out of range become the
 default or the nearest that is allowed, so a damaged file cannot do harm.
 
+## Constants
+
+### ITEM
+
+```rust
+const ITEM: &'static str = "item";
+```
+
+The key under which each of [`list`](settings.md#list) has its value.
+
 ## Functions
 
 | Name | What it does |
 |---|---|
+| [`value`](#value) | What something is set to, or its default. |
+| [`list`](#list) | The items of a list. |
+| [`group`](#group) | What is in a group. |
 | [`switch`](#switch) | Whether something is on. |
 | [`number`](#number) | A number. |
 | [`whole`](#whole) | A number without digits after the point. |
@@ -29,6 +42,49 @@ default or the nearest that is allowed, so a damaged file cannot do harm.
 | [`text`](#text) | A text or the path of a file. |
 | [`object`](#object) | Another object of the scene. |
 | [`is_used`](#is_used) | Whether a property is of use with the other settings. |
+
+### value
+
+```rust
+fn value(&self, key: &str) -> Option<Value>
+```
+
+What something is set to, or its default. Nothing if there is no such property.
+
+**Parameters**
+
+- `key`: `&str`
+
+**Returns** [`Option<Value>`](value.md)
+
+### list
+
+```rust
+fn list(&self, key: &str) -> impl Iterator<Item = Settings<'a>>
+```
+
+The items of a list. Each of them has its value under [`ITEM`](settings.md#item). Empty if
+there is no such property.
+
+**Parameters**
+
+- `key`: `&str`
+
+**Returns** [`impl Iterator<Item = Settings<'a>>`](settings.md)
+
+### group
+
+```rust
+fn group(&self, key: &str) -> Settings<'a>
+```
+
+What is in a group. Empty if there is no such property.
+
+**Parameters**
+
+- `key`: `&str`
+
+**Returns** [`Settings<'a>`](settings.md)
 
 ### switch
 
@@ -118,7 +174,7 @@ The chosen name. Empty if there is no such property.
 ### text
 
 ```rust
-fn text(&self, key: &str) -> &str
+fn text(&self, key: &str) -> &'a str
 ```
 
 A text or the path of a file. The default, or empty, if nothing is set.
@@ -127,7 +183,7 @@ A text or the path of a file. The default, or empty, if nothing is set.
 
 - `key`: `&str`
 
-**Returns** `&str`
+**Returns** `&'a str`
 
 ### object
 
