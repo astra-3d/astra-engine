@@ -187,6 +187,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-ai"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-navigation",
+ "ae-gem-physics",
+ "astra-engine",
+ "astra-engine-client",
+]
+
+[[package]]
 name = "ae-gem-animation"
 version = "0.0.0"
 dependencies = [

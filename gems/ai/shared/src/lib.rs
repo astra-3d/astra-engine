@@ -1,0 +1,60 @@
+//! Characters that notice, remember, decide and work together.
+//!
+//! Give somebody [`Senses`] and a [`Side`], and [`Memory`] fills with what they see and hear of
+//! others. Scripts ask with [`Aware`], or [`AwareOne`] in a crowd.
+//!
+//! # Network
+//!
+//! Nothing replicates or persists. The server decides, and clients see what characters do.
+
+mod aware;
+mod parts;
+mod sense;
+#[cfg(test)]
+mod tests;
+
+use ae_gem_navigation::NavigationGem;
+use ae_gem_physics::PhysicsGem;
+use astra_engine::prelude::*;
+use astra_engine::script::Scripts;
+
+pub use aware::{Aware, AwareOne};
+pub use parts::{SENSES, SIDE};
+pub use sense::{Forgotten, How, Known, Memory, Noise, Noises, Noticed, Senses, Side};
+
+/// The part of [`FixedUpdate`] in which everybody looks around. It runs before scripts.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Sense;
+
+/// Lets characters notice each other and decide what to do.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AiGem;
+
+impl Gem for AiGem {
+    fn info(&self) -> GemInfo {
+        gem_info!()
+    }
+
+    fn requires(&self, needs: &mut Requirements) {
+        needs.gem::<PhysicsGem>();
+        needs.gem::<NavigationGem>();
+    }
+
+    fn build(&self, app: &mut App) {
+        parts::add(app);
+        app.init_resource::<Noises>()
+            .init_resource::<sense::News>()
+            .configure_sets(FixedUpdate, Sense.before(Scripts))
+            .add_systems(
+                FixedUpdate,
+                (sense::sense, sense::spread).chain().in_set(Sense),
+            );
+    }
+}
+
+/// The code in the manual has to work.
+#[cfg(doctest)]
+mod manual {
+    #[doc = include_str!("../../../../docs/manual/behaviour.md")]
+    struct Behaviour;
+}

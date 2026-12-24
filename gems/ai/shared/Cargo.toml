@@ -1,0 +1,24 @@
+[package]
+name = "ae-gem-ai"
+description = "A gem for characters that notice, remember, decide and work together, on servers too."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-gem-physics.workspace = true
+ae-gem-navigation.workspace = true
+astra-engine.workspace = true
+
+[dev-dependencies]
+astra-engine-client.workspace = true
+
+[[bench]]
+name = "senses"
+harness = false

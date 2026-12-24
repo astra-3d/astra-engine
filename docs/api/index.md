@@ -31,6 +31,7 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 
 | Package | What it is |
 |---|---|
+| [ae-gem-ai](ae-gem-ai/index.md) | A gem for characters that notice, remember, decide and work together, on servers too. |
 | [ae-gem-animation](ae-gem-animation/index.md) | Skeletons, movements from glTF files, and who does which of them, on servers too. |
 | [ae-gem-animation-client](ae-gem-animation-client/index.md) | Characters that move: thousands of them on the GPU, with a part for scenes and functions for scripts. |
 | [ae-gem-animation-editor](ae-gem-animation-editor/index.md) | The panel of the editor for animation graphs: states, ways, movements, moments and a preview. |
