@@ -656,6 +656,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Scripts keep values in one JSON file with a version, replaced as a whole | A crash leaves the old file or the new one. A file that cannot be read is put aside and never overwritten |
 | 2026-12-24 | Required | Animation is to rival that of Unreal, and effects are to rival Niagara. Both are built in stages | The user asked for it. See the [plan for animation](docs/animation.md); effects are in Astra VFX |
 | 2026-12-24 | Proposed | Heroes are animated on the CPU with graphs, crowds on the GPU, and both fill the same buffer of bones | Rules on a server need poses and events without a GPU, and thousands of monsters need neither graphs nor work for the CPU |
+| 2026-12-24 | Required | Materials get a graph of nodes, like those of Unreal's materials and Unity's Shader Graph | The user asked for it. It is planned after the first stages of animation. It is to use `astra-nodegraph`, as Astra VFX does, and to become one WGSL shader per kind of material. It is not a visual language for game rules; those stay in Rust scripts |
 
 ## Open items
 
