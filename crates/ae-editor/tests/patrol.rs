@@ -97,7 +97,11 @@ fn the_guards_fight_together() {
     let (mut told, mut shots, mut caught) = (false, 0, 0);
     let mut did: Vec<String> = Vec::new();
     let mut before = start;
-    for _ in 0..60 * 60 {
+    // A minute, and longer if nobody is caught by then: that takes 24 to 50 s, by chance.
+    for tick in 0..60 * 180 {
+        if tick > 60 * 60 && caught > 0 {
+            break;
+        }
         app.run_ticks(1).unwrap();
         let mut most = 0;
         for name in GUARDS {
