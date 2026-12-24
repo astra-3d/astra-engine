@@ -47,8 +47,8 @@ mod nodes;
 mod part;
 
 pub use compile::{Compiled, Parameter, Preset, compile};
-pub use files::{Look, Materials};
-pub use graph::{End, Graph, Link, Mistake, Node, Value};
+pub use files::{Contents, Look, Materials};
+pub use graph::{End, Graph, Group, Link, Mistake, Node, Note, Value};
 pub use nodes::{Holds, Input, NODES, NodeKind, Output, Role, Unlinked, node_kind};
 pub use part::{MATERIAL, OwnValues, Painted, Wears};
 

@@ -2,6 +2,7 @@
 //! and small controls. Everything else is [Astra](astra)'s own.
 
 pub use crate::forms::{HIGH, bar, head, named, over, plain, row, title};
+pub use crate::inspector::color_field;
 pub use crate::look::{
     AXES, BAR, CANVAS, CARD, CARE, CHOSEN, EDGE, FOUND, GO, HALT, Icon, IconText, LABEL, Pictured,
     SELECTED, TITLE, WAIT, WIRE, WRONG, hex, part, text, width,
@@ -13,8 +14,8 @@ pub use crate::rows::{found, ground, line};
 pub mod icons {
     pub use crate::look::{
         ADD, BIN, CAMERA, CHAIN, CLOSE, CODE, COPY, CROSS, DOWN, DUPLICATE, EFFECT, EYE, FEET,
-        FILE, FIT, GRAPH, LEVEL, LIST, MARK, MODEL, MORE, MOVE, NEW, OPEN, PART, PAUSE, PERSON,
-        PLAY, PLUS, REDO, RENAME, RESET, RIGHT, SAVE, SCENE, SEARCH, SETTINGS, SLIDERS, SOUND,
-        STEP, STOP, TRASH, TURN, UNDO, UP, WARNING,
+        FILE, FIT, GRAPH, LEVEL, LIST, MARK, MODEL, MORE, MOVE, NEW, OPEN, PALETTE, PART, PAUSE,
+        PERSON, PLAY, PLUS, REDO, RENAME, RESET, RIGHT, SAVE, SCENE, SEARCH, SETTINGS, SLIDERS,
+        SOUND, STEP, STOP, TRASH, TURN, UNDO, UP, WARNING,
     };
 }

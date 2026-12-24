@@ -17,8 +17,12 @@ pub struct Compiled {
     pub wgsl: String,
     /// What a material can set.
     pub parameters: Vec<Parameter>,
-    /// How many words of 32 bits the parameters of a material take.
+    /// How many words of 32 bits a material takes, for its parameters and what is
+    /// [`fixed`](Self::fixed).
     pub words: u32,
+    /// Words that are the same in every material. There are none after [`compile`], which puts
+    /// numbers of the graph into the shader.
+    pub fixed: Vec<(u32, f32)>,
 }
 
 /// Something that each material of a kind can set.
@@ -61,6 +65,16 @@ const LIBRARY: &str = include_str!("library.wgsl");
 ///
 /// Tells the first mistake that keeps it from being drawn.
 pub fn compile(graph: &Graph) -> Result<Compiled, Mistake> {
+    write(graph, false)
+}
+
+/// The same for somebody who edits it. Its numbers are words of the material too, so that another
+/// number needs no other shader. That is slower to draw.
+pub(crate) fn compile_live(graph: &Graph) -> Result<Compiled, Mistake> {
+    write(graph, true)
+}
+
+fn write(graph: &Graph, is_live: bool) -> Result<Compiled, Mistake> {
     let mut nodes = HashMap::with_capacity(graph.nodes.len());
     let mut ends = Vec::new();
     for node in &graph.nodes {
@@ -127,6 +141,7 @@ pub fn compile(graph: &Graph) -> Result<Compiled, Mistake> {
         needs: BTreeSet::new(),
         parameters: Vec::new(),
         words: 0,
+        live: is_live.then(Live::default),
     };
     let mut order = writer.order(end)?;
     // Parameters first, by their numbers, and they need nothing before them. So a new node does
@@ -135,11 +150,24 @@ pub fn compile(graph: &Graph) -> Result<Compiled, Mistake> {
         Role::Parameter => (0, *id),
         _ => (1, 0),
     });
+    writer.place_fixed();
     for id in order {
         writer.node(id)?;
     }
     writer.finish(end)
 }
+
+/// Where the numbers of a graph are among the words of a material.
+#[derive(Default)]
+struct Live {
+    /// The first word of each number or direction, by node and key.
+    places: HashMap<(u64, &'static str), u32>,
+    end: u32,
+    fixed: Vec<(u32, f32)>,
+}
+
+/// The parameters have room to grow before the numbers have to move.
+const ROOM: u32 = 32;
 
 /// A finished output: WGSL that can be used many times, and what it is.
 #[derive(Clone, Debug)]
@@ -160,9 +188,54 @@ struct Writer<'a> {
     needs: BTreeSet<&'static str>,
     parameters: Vec<Parameter>,
     words: u32,
+    /// Only while somebody edits it.
+    live: Option<Live>,
 }
 
 impl Writer<'_> {
+    /// Every number that the graph can have gets words, by the numbers of the nodes. So neither
+    /// links nor new nodes move them while the last shader still reads them.
+    fn place_fixed(&mut self) {
+        let Some(live) = &mut self.live else { return };
+        let mut nodes: Vec<_> = self
+            .nodes
+            .iter()
+            .map(|(id, (_, kind))| (*id, *kind))
+            .collect();
+        nodes.sort_unstable_by_key(|(id, _)| *id);
+        let own = nodes
+            .iter()
+            .filter(|(_, kind)| kind.role == Role::Parameter);
+        live.end = (own.count() as u32 * 3).next_multiple_of(ROOM);
+        for (id, kind) in nodes {
+            let own = (kind.role == Role::Fixed).then_some("value");
+            for key in own.into_iter().chain(kind.inputs.iter().map(|i| i.key)) {
+                live.places.insert((id, key), live.end);
+                live.end += 4;
+            }
+        }
+    }
+
+    /// The WGSL of numbers of the graph.
+    fn fixed(&mut self, id: u64, key: &'static str, numbers: &[f32]) -> String {
+        let place = self.live.as_mut().and_then(|live| {
+            let at = *live.places.get(&(id, key))?;
+            live.fixed.extend((at..).zip(numbers.iter().copied()));
+            Some(at)
+        });
+        let Some(at) = place else {
+            return literal(numbers);
+        };
+        let one = |i: usize| format!("own_number(at.material, {}u)", at + i as u32);
+        match numbers.len() {
+            1 => one(0),
+            wide => {
+                let all: Vec<_> = (0..wide).map(one).collect();
+                format!("vec{wide}f({})", all.join(", "))
+            }
+        }
+    }
+
     /// All nodes that lead to this one, each after those that it needs. Without calling itself,
     /// so that a long graph cannot use up the stack.
     fn order(&self, end: u64) -> Result<Vec<u64>, Mistake> {
@@ -204,7 +277,8 @@ impl Writer<'_> {
                     return Err(Mistake::at(id, "it cannot have a fixed value"));
                 };
                 let numbers = numbers(node, "value", wide, &[0.0])?;
-                self.keep(id, output.key, literal(&numbers), output.holds);
+                let code = self.fixed(id, "value", &numbers);
+                self.keep(id, output.key, code, output.holds);
                 return Ok(());
             }
             Role::Parameter => return self.parameter(node, kind),
@@ -354,7 +428,7 @@ impl Writer<'_> {
     }
 
     /// The WGSL of an input that has to hold this.
-    fn input(&self, node: &Node, input: &Input, holds: Holds) -> Result<String, Mistake> {
+    fn input(&mut self, node: &Node, input: &Input, holds: Holds) -> Result<String, Mistake> {
         if let Some(made) = self.made(node, input) {
             return match (made.holds, holds) {
                 (a, b) if a == b => Ok(made.code.clone()),
@@ -384,10 +458,11 @@ impl Writer<'_> {
             Unlinked::Number(number) => vec![number],
             Unlinked::Numbers(all) => all.to_vec(),
         };
-        Ok(literal(&numbers(node, input.key, wide, &default)?))
+        let numbers = numbers(node, input.key, wide, &default)?;
+        Ok(self.fixed(node.id, input.key, &numbers))
     }
 
-    fn finish(self, end: u64) -> Result<Compiled, Mistake> {
+    fn finish(mut self, end: u64) -> Result<Compiled, Mistake> {
         let (node, kind) = self.nodes[&end];
         let mut wgsl = String::new();
         for part in LIBRARY.split("//# ").skip(1) {
@@ -405,10 +480,14 @@ impl Writer<'_> {
         }
         wgsl += "    return out;\n}\n";
         check(&wgsl)?;
+        let (end, fixed) = self
+            .live
+            .map_or((0, Vec::new()), |live| (live.end, live.fixed));
         Ok(Compiled {
             wgsl,
             parameters: self.parameters,
-            words: self.words,
+            words: self.words.max(end),
+            fixed,
         })
     }
 }

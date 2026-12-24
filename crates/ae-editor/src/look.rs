@@ -162,6 +162,7 @@ pub const CAMERA: Icon = duotone("\u{e4da}", "\u{e4db}"); // video-camera
 pub const SOUND: Icon = duotone("\u{e44a}", "\u{e44b}"); // speaker-high
 /// Sparkles.
 pub const EFFECT: Icon = duotone("\u{e6a2}", "\u{e6a3}"); // sparkle
+/// Colours and materials.
 pub const PALETTE: Icon = duotone("\u{e6c8}", "\u{e6c9}");
 /// An arrow that flows.
 pub const GRAPH: Icon = duotone("\u{e6ec}", "\u{e6ed}"); // flow-arrow

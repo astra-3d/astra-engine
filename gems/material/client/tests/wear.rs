@@ -150,6 +150,56 @@ fn files_become_materials_and_changes_are_seen() {
 }
 
 #[test]
+fn a_graph_that_is_edited_is_seen_before_it_is_saved() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    // Green by a number that is in the graph itself and in no parameter.
+    let mut graph = Graph::default();
+    let surface = graph.add("surface");
+    graph.set(surface, "color", Value::Number(0.0));
+    let light = graph.add("direction");
+    graph.set(light, "value", [0.0, 1.0, 0.0].into());
+    graph.link((light, "out"), (surface, "light"));
+    write(folder, "glow.amaterial", &graph.to_json(), 0);
+    let (mut app, _) = app(&gpu, folder, ["glow.amaterial"; 3]);
+    assert_eq!(seen(&mut app), [GREEN; 3]);
+    let change = |app: &mut App, graph: &Graph| {
+        let contents = Contents::Graph(graph.clone());
+        let world = app.world_mut();
+        world.resource_scope(|world, mut materials: Mut<Materials>| {
+            let mut scene = world.resource_mut::<Scene>();
+            materials.change(&mut scene, "glow.amaterial", &contents);
+            materials.change(&mut scene, "unknown.amaterial", &contents);
+        });
+    };
+    for (color, wanted) in [([0.0, 0.0, 1.0], BLUE), ([1.0, 0.0, 0.0], RED)] {
+        graph.set(light, "value", color.into());
+        change(&mut app, &graph);
+        assert_eq!(seen(&mut app), [wanted; 3]);
+    }
+    // A parameter and a node more, then without the link, so that the input has its own number.
+    let own = graph.add("own-color");
+    graph.set(own, "name", "Own".into());
+    graph.set(own, "value", [0.0, 1.0, 0.0].into());
+    let sum = graph.add("add");
+    graph.link((own, "out"), (sum, "a"));
+    graph.link((light, "out"), (sum, "b"));
+    graph.link((sum, "out"), (surface, "light"));
+    change(&mut app, &graph);
+    assert_eq!(seen(&mut app), [[255, 255, 0]; 3]);
+    graph.links.clear();
+    graph.set(surface, "light", [0.0, 0.0, 1.0].into());
+    change(&mut app, &graph);
+    assert_eq!(seen(&mut app), [BLUE; 3]);
+    // The file has the last word.
+    graph.set(surface, "light", [1.0, 0.0, 0.0].into());
+    write(folder, "glow.amaterial", &graph.to_json(), 1);
+    wait(&mut app);
+    assert_eq!(seen(&mut app), [RED; 3]);
+}
+
+#[test]
 fn one_thing_can_have_values_of_its_own() {
     let Some(gpu) = Gpu::for_test() else { return };
     let folder = tempfile::tempdir().unwrap();

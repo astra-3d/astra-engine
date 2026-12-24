@@ -1,6 +1,6 @@
 //! The materials of a project, from its files.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -9,6 +9,7 @@ use astra_engine_client::render::{Image, ImageKind, Kind, KindId, MaterialId, Te
 use astra_engine_client::scene::Shown;
 use serde::{Deserialize, Serialize};
 
+use crate::compile::compile_live;
 use crate::{Compiled, Graph, Mistake, Preset, Value, compile};
 
 /// A material that is another one with other values.
@@ -19,6 +20,41 @@ pub struct Look {
     /// Values for parameters, by their names. Colours are linear.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, Value>,
+}
+
+/// What a file `.amaterial` has in it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Contents {
+    /// Nodes.
+    Graph(Graph),
+    /// Another file with other values.
+    Look(Look),
+}
+
+impl Contents {
+    /// Reads the text of a file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is neither of the two.
+    pub fn from_json(text: &str) -> Result<Self, Mistake> {
+        match serde_json::from_str(text) {
+            Ok(look) => Ok(Self::Look(look)),
+            Err(_) => Graph::from_json(text).map(Self::Graph),
+        }
+    }
+
+    /// The text for a file.
+    pub fn to_json(&self) -> String {
+        match self {
+            Self::Graph(graph) => graph.to_json(),
+            Self::Look(look) => {
+                let mut text = serde_json::to_string_pretty(look).expect("nothing in it can fail");
+                text.push('\n');
+                text
+            }
+        }
+    }
 }
 
 /// So many looks can be based on each other.
@@ -69,6 +105,8 @@ struct Own {
 pub struct Materials {
     folder: PathBuf,
     files: BTreeMap<String, File>,
+    /// Files that somebody edits. Their numbers do not need a new shader.
+    live: BTreeSet<String>,
     own: HashMap<MaterialId, Own>,
     /// Materials that nobody has any more.
     free: Vec<MaterialId>,
@@ -90,11 +128,22 @@ impl Materials {
         self.graph(file).map_or(&[], |g| &g.compiled.parameters)
     }
 
+    /// Shows a file as if it had this in it, until it changes on the disk. That is for programs
+    /// that edit it. Nothing happens if the file is not in use.
+    pub fn change(&mut self, scene: &mut Scene, file: &str, contents: &Contents) {
+        if self.files.contains_key(file) {
+            self.live.insert(file.to_owned());
+            self.take(scene, file, Ok(contents.clone()));
+            self.refresh(scene);
+        }
+    }
+
     pub(crate) fn open(&mut self, folder: &Path) {
         if self.folder != folder {
             self.folder = folder.to_owned();
             // Paths mean other files now. What was made stays with those that have it.
             self.files.clear();
+            self.live.clear();
             self.textures.clear();
         }
     }
@@ -130,7 +179,7 @@ impl Materials {
     }
 
     /// Other values for one that was made with [`own`](Self::own).
-    pub(crate) fn change(
+    pub(crate) fn change_own(
         &mut self,
         scene: &mut Scene,
         material: MaterialId,
@@ -214,18 +263,31 @@ impl Materials {
             node: None,
             text: error.to_string(),
         });
-        let result = result.and_then(|text| parse(&text));
-        let new = |inside| File {
-            seen,
-            inside,
+        let result = result.and_then(|text| Contents::from_json(&text));
+        self.take(scene, name, result);
+        if let Some(file) = self.files.get_mut(name) {
+            file.seen = seen;
+        }
+    }
+
+    fn take(&mut self, scene: &mut Scene, name: &str, contents: Result<Contents, Mistake>) {
+        let is_live = self.live.contains(name);
+        let result = contents.and_then(|contents| {
+            Ok(match contents {
+                Contents::Graph(graph) if is_live => Read::Graph(compile_live(&graph)?),
+                Contents::Graph(graph) => Read::Graph(compile(&graph)?),
+                Contents::Look(look) => Read::Look(look),
+            })
+        });
+        let known = self.files.entry(name.to_owned());
+        let file = known.or_insert_with(|| File {
+            seen: None,
+            inside: Inside::Nothing,
             mistake: None,
             kind: None,
             material: None,
-        };
-        let known = self.files.entry(name.to_owned());
-        let file = known.or_insert_with(|| new(Inside::Nothing));
-        file.seen = seen;
-        file.mistake = None;
+        });
+        let old = file.mistake.take();
         let result = result.and_then(|read| {
             file.inside = match read {
                 Read::Look(look) => Inside::Look(look),
@@ -251,7 +313,10 @@ impl Materials {
             Ok(())
         });
         if let Err(mistake) = result {
-            log::error!(file = name, "{mistake}");
+            // Once is enough, also if it stays while somebody goes on.
+            if old.as_ref() != Some(&mistake) {
+                log::error!(file = name, "{mistake}");
+            }
             file.mistake = Some(mistake);
         }
     }
@@ -310,6 +375,9 @@ impl Materials {
             for (word, number) in words[to..].iter_mut().zip(numbers) {
                 *word = number.to_bits();
             }
+        }
+        for (at, number) in &graph.compiled.fixed {
+            words[*at as usize] = number.to_bits();
         }
         for (to, file, is_data) in pictures {
             words[to] = self.texture(scene, &file, is_data);
@@ -396,13 +464,6 @@ impl Materials {
 enum Read {
     Graph(Compiled),
     Look(Look),
-}
-
-fn parse(text: &str) -> Result<Read, Mistake> {
-    if let Ok(look) = serde_json::from_str(text) {
-        return Ok(Read::Look(look));
-    }
-    compile(&Graph::from_json(text)?).map(Read::Graph)
 }
 
 /// Reads files again that somebody has changed, so that a change is seen while the game runs.

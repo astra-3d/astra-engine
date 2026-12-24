@@ -51,6 +51,7 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 | [`Compiled`](compiled.md) | What a graph becomes. |
 | [`End`](end.md) | One end of a [`Link`](link.md): a node, and the key of its input or output. |
 | [`Graph`](graph.md) | What a material is made of: nodes, and links between them. |
+| [`Group`](group.md) | Nodes in a frame with a name. |
 | [`Input`](input.md) | Something that goes into a node. |
 | [`Link`](link.md) | Brings what a node gives to an input of another one. |
 | [`Look`](look.md) | A material that is another one with other values. |
@@ -59,6 +60,7 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 | [`Mistake`](mistake.md) | Why a graph cannot be drawn. |
 | [`Node`](node.md) | One step of a [`Graph`](graph.md). |
 | [`NodeKind`](nodekind.md) | A kind of node. |
+| [`Note`](note.md) | A text beside the nodes. |
 | [`Output`](output.md) | Something that comes out of a node. |
 | [`OwnValues`](ownvalues.md) | Values that an entity has for itself, by the names of parameters. |
 | [`Parameter`](parameter.md) | Something that each material of a kind can set. |
@@ -68,6 +70,7 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 
 | Name | What it is |
 |---|---|
+| [`Contents`](contents.md) | What a file `.amaterial` has in it. |
 | [`Holds`](holds.md) | What goes through a port. |
 | [`Preset`](preset.md) | What a [`Parameter`](parameter.md) is. |
 | [`Role`](role.md) | What a node is to the compiler. |

@@ -18,6 +18,7 @@ use astra_engine_client::scene::{
     Holds, Object, ObjectId, Part, PartKind, Place, Property, Settings, Value,
 };
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 /// Height of a row.
 const ROW: f32 = 32.;
@@ -1163,31 +1164,13 @@ fn property_row(document: Document, way: Way) -> Option<Element> {
                 (color.r, color.g, color.b) = (r, g, b);
                 color
             };
-            Element::new(Filled {
-                name: way.label,
-                text: Box::new(move || {
-                    let c = color();
-                    let [r, g, b] = [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8);
-                    format!("#{r:02X}{g:02X}{b:02X}")
-                }),
-                color: Some(Box::new(color)),
-                act: Box::new(move |cx| {
-                    let now = untrack(color);
-                    document.settle();
-                    ColorPopup::new(way.label, now)
-                        .opaque()
-                        .swatches("In this scene", colors(document))
-                        .on_change(move |c| {
-                            let new = [c.r, c.g, c.b].map(|v| v.clamp(0., 1.));
-                            put(Value::Vector(new));
-                        })
-                        // Each pull at the colour is a step to undo.
-                        .on_rest(move |_| document.settle())
-                        .open(cx);
-                }),
-                cache: TextCache::default(),
-                arrow: IconText::default(),
-            })
+            let put = move |c: Color| {
+                let new = [c.r, c.g, c.b].map(|v| v.clamp(0., 1.));
+                put(Value::Vector(new));
+            };
+            let swatches = move || colors(document);
+            // Each pull at the colour is a step to undo.
+            color_field(way.label, color, put, swatches, move || document.settle())
         }
         Holds::Object => {
             let chosen = move || {
@@ -1195,7 +1178,7 @@ fn property_row(document: Document, way: Way) -> Option<Element> {
                 object.and_then(|o| way.read(document, &o, |s, k| s.object(k)))?
             };
             Element::new(Filled {
-                name: way.label,
+                name: way.label.into(),
                 text: Box::new(move || {
                     let object = chosen().and_then(|id| document.object(id));
                     object.map_or_else(|| "None".into(), |o| o.name)
@@ -1219,7 +1202,7 @@ fn property_row(document: Document, way: Way) -> Option<Element> {
                 path.unwrap_or_default()
             };
             Element::new(Filled {
-                name: way.label,
+                name: way.label.into(),
                 text: Box::new(move || {
                     let path = path();
                     match path.rsplit('/').next() {
@@ -1391,10 +1374,52 @@ impl Widget for Row {
     }
 }
 
+/// A field for a colour, which opens the colour popup. `swatches` are the colours that are offered
+/// there, and `rest` is called before and after each pull at the colour.
+pub fn color_field(
+    name: impl Into<String>,
+    color: impl Fn() -> Color + 'static,
+    put: impl Fn(Color) + 'static,
+    swatches: impl Fn() -> Vec<Color> + 'static,
+    rest: impl Fn() + 'static,
+) -> Element {
+    let name = name.into();
+    let title = name.clone();
+    let color = Rc::new(color);
+    let (put, rest) = (Rc::new(put), Rc::new(rest));
+    let shown = Rc::clone(&color);
+    let text = {
+        let color = Rc::clone(&color);
+        move || {
+            let c = color();
+            let [r, g, b] = [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8);
+            format!("#{r:02X}{g:02X}{b:02X}")
+        }
+    };
+    Element::new(Filled {
+        name,
+        text: Box::new(text),
+        color: Some(Box::new(move || shown())),
+        act: Box::new(move |cx| {
+            let now = untrack(|| color());
+            rest();
+            let (put, rest) = (Rc::clone(&put), Rc::clone(&rest));
+            ColorPopup::new(title.clone(), now)
+                .opaque()
+                .swatches("In use", untrack(&swatches))
+                .on_change(move |c| put(c))
+                .on_rest(move |_| rest())
+                .open(cx);
+        }),
+        cache: TextCache::default(),
+        arrow: IconText::default(),
+    })
+}
+
 type Act = Box<dyn FnMut(&mut EventCx<'_>)>;
 /// A field that shows a colour or the name of a file, and opens something to choose another.
 struct Filled {
-    name: &'static str,
+    name: String,
     text: Box<dyn Fn() -> String>,
     color: Option<Box<dyn Fn() -> Color>>,
     act: Act,
@@ -1455,7 +1480,7 @@ impl Widget for Filled {
         Role::Button
     }
     fn label(&self) -> Option<String> {
-        Some(self.name.into())
+        Some(self.name.clone())
     }
     fn value(&self) -> Option<String> {
         Some(untrack(|| (self.text)()))

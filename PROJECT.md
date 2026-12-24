@@ -709,6 +709,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | `serde` and `serde_json` in `ae-gem-material-client` | Graphs are JSON files, as those of animation and films |
 | 2026-12-24 | Proposed | `image` with PNG and JPEG in `ae-render` | Materials read pictures from files. `gltf` brings the same version along already |
 | 2026-12-24 | Proposed | Files of materials in use are looked at while the game runs, one in every eighth picture | A change is seen at once, also from other programs. Without changes it costs 0.015 ms with 101 files, and 10,000 things that change a value of their own take 2.4 ms (`cargo bench -p ae-gem-material-client`, M4) |
+| 2026-12-24 | Proposed | The panel "Material" draws graphs with `astra-nodegraph`, and shows the values of a node beside the graph | Materials flow one way, unlike states of animation, so its cards fit. Astra got a way to draw them in the colours of this editor, and to leave names and notes to the panel instead of dialogs |
+| 2026-12-24 | Proposed | While a graph is edited, its numbers are words of the material and not constants of the shader | Another number is seen in 0.5 ms and not in 150 (`cargo bench -p ae-gem-material-client --bench change`, Apple M4). A game that only plays gets constants, which draw faster |
+| 2026-12-24 | Proposed | The four pipelines of a kind are made at the same time, each on a thread | A new shader is there after 150 ms and not 254 (the same benchmark) |
+| 2026-12-24 | Proposed | `tempfile` for the tests of `ae-gem-material-editor` | Its panel is clicked in a project of its own |
 
 ## Open items
 

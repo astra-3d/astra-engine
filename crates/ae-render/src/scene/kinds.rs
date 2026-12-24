@@ -1,5 +1,6 @@
 //! Kinds of materials: each has a shader of its own, and is drawn on its own.
 
+use std::panic::resume_unwind;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -43,6 +44,8 @@ pub struct Kind {
 
 /// For meshes, and for Regolith ones.
 type Pair = [wgpu::RenderPipeline; 2];
+/// The entry points for ordinary meshes and for Regolith ones.
+const VERTICES: [&str; 2] = ["vertex", "placed_vertex"];
 
 /// The pipelines of one kind.
 #[derive(Clone)]
@@ -118,7 +121,7 @@ impl Kinds {
         let maker = &self.maker;
         let module = maker.module(wgsl!("plain.wgsl").source, false);
         let module = module.unwrap_or_else(|error| panic!("{error}"));
-        maker.pipelines(&module, false, "shown")
+        VERTICES.map(|vertex| maker.pipeline(&module, false, vertex, "shown"))
     }
 
     pub(super) fn lit(&self, kind: usize) -> &Lit {
@@ -185,7 +188,22 @@ impl Kinds {
             let maker = self.maker.clone();
             let run = move || {
                 // Ends when the application does.
-                while let Ok(job) = work.recv() {
+                let mut waiting: Vec<Job> = Vec::new();
+                loop {
+                    if waiting.is_empty() {
+                        match work.recv() {
+                            Ok(job) => waiting.push(job),
+                            Err(_) => return,
+                        }
+                    }
+                    // Only the newest of each kind, as somebody may be pulling at a value.
+                    for job in work.try_iter() {
+                        match waiting.iter_mut().find(|old| old.kind == job.kind) {
+                            Some(old) => *old = job,
+                            None => waiting.push(job),
+                        }
+                    }
+                    let job = waiting.remove(0);
                     let result = maker.lit(&job.wgsl);
                     let result = result.map_err(|error| format!("{}: {error}", job.name));
                     let done = Done {
@@ -214,19 +232,32 @@ impl Kinds {
 
 impl Maker {
     fn lit(&self, surface: &str) -> Result<Lit, String> {
-        let make = |has_lamps| {
-            let module = self.module(surface, has_lamps)?;
-            let device = &self.gpu.device;
-            let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let pair = self.pipelines(&module, has_lamps, "fragment");
-            match pollster::block_on(errors.pop()) {
-                None => Ok(pair),
-                Some(error) => Err(error.to_string()),
-            }
-        };
-        Ok(Lit {
-            plain: make(false)?,
-            with_lamps: make(true)?,
+        // Somebody may be waiting for it, so all four are made at the same time.
+        std::thread::scope(|threads| {
+            let make = |has_lamps, vertex| {
+                threads.spawn(move || {
+                    let module = self.module(surface, has_lamps)?;
+                    // It hears only what this thread does.
+                    let errors = self
+                        .gpu
+                        .device
+                        .push_error_scope(wgpu::ErrorFilter::Validation);
+                    let made = self.pipeline(&module, has_lamps, vertex, "fragment");
+                    match pollster::block_on(errors.pop()) {
+                        None => Ok(made),
+                        Some(error) => Err(error.to_string()),
+                    }
+                })
+            };
+            let all = [false, true].map(|has_lamps| VERTICES.map(|v| make(has_lamps, v)));
+            let [plain, with_lamps] = all.map(|pair| {
+                let [a, b] = pair.map(|made| made.join().unwrap_or_else(|p| resume_unwind(p)));
+                Ok::<Pair, String>([a?, b?])
+            });
+            Ok(Lit {
+                plain: plain?,
+                with_lamps: with_lamps?,
+            })
         })
     }
 
@@ -247,7 +278,13 @@ impl Maker {
         self.gpu.try_shader(OPAQUE_PASS, &parts, surface)
     }
 
-    fn pipelines(&self, module: &wgpu::ShaderModule, has_lamps: bool, fragment: &str) -> Pair {
+    fn pipeline(
+        &self,
+        module: &wgpu::ShaderModule,
+        has_lamps: bool,
+        vertex: &str,
+        fragment: &str,
+    ) -> wgpu::RenderPipeline {
         let device = &self.gpu.device;
         let [scene, textures] = &self.scene;
         let groups = [Some(scene), Some(textures), None, Some(&self.lights)];
@@ -259,38 +296,40 @@ impl Maker {
         });
         let meshes = SceneBuffers::VERTEX_BUFFERS.map(Some);
         let regolith = [Some(Regolith::VERTEX_BUFFER)];
-        let kinds: [(_, &[_]); 2] = [("vertex", &meshes), ("placed_vertex", &regolith)];
-        kinds.map(|(vertex, vertex_buffers)| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(OPAQUE_PASS),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some(vertex),
-                    compilation_options: Default::default(),
-                    buffers: vertex_buffers,
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(COLOR_FORMAT.into())],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+        let buffers: &[_] = if vertex == VERTICES[0] {
+            &meshes
+        } else {
+            &regolith
+        };
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(OPAQUE_PASS),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some(vertex),
+                compilation_options: Default::default(),
+                buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Greater),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some(fragment),
+                compilation_options: Default::default(),
+                targets: &[Some(COLOR_FORMAT.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
         })
     }
 }

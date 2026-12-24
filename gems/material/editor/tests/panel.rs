@@ -1,0 +1,97 @@
+//! The panel in the window of the editor, clicked as a person would.
+
+use std::path::Path;
+
+use ae_editor::{Project, Shown, read_window};
+use ae_gem_material_client::{Contents, Graph, MaterialGem};
+use astra_engine_client::prelude::*;
+
+const EXAMPLE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../crates/ae-editor/examples/project"
+);
+const GRAPH: &str = "materials/old-metal.amaterial";
+const LOOK: &str = "materials/copper.amaterial";
+
+/// What the window says, and the file on the disk after it is closed.
+fn clicked(file: &str, clicks: &[&str]) -> (Vec<String>, Contents, String) {
+    let folder = tempfile::tempdir().unwrap();
+    for file in [GRAPH, LOOK] {
+        let to = folder.path().join(file);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(Path::new(EXAMPLE).join(file), to).unwrap();
+    }
+    let app = || {
+        let mut app = App::new();
+        app.add_gem(MaterialGem);
+        app
+    };
+    let project = Project::new(folder.path(), app).panel(ae_gem_material_editor::panel());
+    let open = ["Open a material", file, "wait:2"];
+    let shown = Shown {
+        panels: vec!["Material".into()],
+        clicks: open.iter().chain(clicks).map(|c| (*c).to_owned()).collect(),
+        ..Shown::default()
+    };
+    let said = read_window(&project, &shown).unwrap();
+    let text = std::fs::read_to_string(folder.path().join(file)).unwrap();
+    (said, Contents::from_json(&text).unwrap(), text)
+}
+
+fn original(file: &str) -> String {
+    std::fs::read_to_string(Path::new(EXAMPLE).join(file)).unwrap()
+}
+
+fn graph(contents: Contents) -> Graph {
+    match contents {
+        Contents::Graph(graph) => graph,
+        Contents::Look(_) => panic!("it has no nodes"),
+    }
+}
+
+fn has(said: &[String], wanted: &str) {
+    assert!(said.iter().any(|s| s == wanted), "{wanted} in {said:?}");
+}
+
+#[test]
+fn a_graph_is_shown_and_not_written_without_a_change() {
+    let (said, _, text) = clicked(GRAPH, &["wait:4"]);
+    for wanted in ["Metal", "Rust", "How old", "Surface"] {
+        has(&said, wanted);
+    }
+    assert_eq!(text, original(GRAPH));
+}
+
+#[test]
+fn nodes_are_added_and_taken_back() {
+    let add = ["Add a node", "Three numbers", "wait:2"];
+    let (said, contents, _) = clicked(GRAPH, &add);
+    let count = graph(Contents::from_json(&original(GRAPH)).unwrap())
+        .nodes
+        .len();
+    assert_eq!(graph(contents).nodes.len(), count + 1);
+    // The new one is chosen, so its values are beside it.
+    has(&said, "Value Z");
+    let (_, contents, _) = clicked(
+        GRAPH,
+        &[&add[..], &["Undo in the material", "wait:2"]].concat(),
+    );
+    assert_eq!(graph(contents).nodes.len(), count);
+    let (_, contents, _) = clicked(GRAPH, &[&add[..], &["Remove it", "wait:2"]].concat());
+    assert_eq!(graph(contents).nodes.len(), count);
+}
+
+#[test]
+fn a_file_with_other_values_shows_those_and_keeps_its_nodes() {
+    let (said, _, _) = clicked(LOOK, &["wait:2"]);
+    has(&said, "Made from");
+    has(&said, "Metal");
+    let (_, contents, _) = clicked(LOOK, &["Add a note", "wait:2"]);
+    assert_eq!(contents, Contents::from_json(&original(LOOK)).unwrap());
+    let back = "As it is in the other file";
+    let (_, contents, _) = clicked(LOOK, &[back, "wait:2"]);
+    let Contents::Look(look) = contents else {
+        panic!("it has nodes")
+    };
+    assert_eq!(look.values.len(), 2);
+}

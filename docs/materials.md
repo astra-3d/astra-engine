@@ -1,6 +1,6 @@
 # The material graph: the plan
 
-Stage 1 is built (2026-12-24); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
+Stages 1 and 2 are built (2026-12-24); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
 
 It is not a language for the rules of a game. Those stay in Rust.
 
@@ -48,4 +48,4 @@ On an Apple M4 at 2560 × 1440, with a benchmark for each:
 
 - The scene of `cargo bench -p ae-render` with the plain material is as fast as before kinds.
 - 10,000 objects with 1,000 materials of 16 kinds take at most 0.1 ms more on the CPU than with one.
-- A change in the editor is seen within 100 ms.
+- A change in the editor is seen within 100 ms. Another number is, in 0.5 ms; another node takes 150 ms, while the old picture goes on (`cargo bench -p ae-gem-material-client --bench change`).

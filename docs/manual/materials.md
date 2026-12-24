@@ -22,6 +22,19 @@ fn game() -> App {
 
 Then give an object the part **Material** and choose a file. The scene `materials.ascene` of the example project has some to look at. **Single parts** gives the parts of a model materials of their own, in their order; an empty one is as **File** says, and without that it stays as in the model.
 
+## In the editor
+
+The panel **Material** opens these files. Add it to the project with `.panel(ae_gem_material_editor::panel())`, open it from the menu of panels, or double-click a file in **Project**.
+
+- **Add a node** with the plus, with a right click, or by pulling a wire to an empty place. That offers only nodes that fit. The menu can be searched and says what each node does.
+- **Wire** nodes from a dot on the right to a dot on the left. One number fits where a colour or a direction is asked for.
+- **Click a node** and its values are beside it: those of inputs without a wire, and names. Without a node, everything is there that materials can set.
+- **The preview** shows a ball, a box, or a model of the project. Turn it with the mouse.
+- **A mistake** is written in the bar, and its node has a red edge. The last picture that worked stays.
+- **Copy, paste and duplicate** work as everywhere, also from one material to another. Cmd+G, or Ctrl+G, puts nodes in a group with a name, and C adds a note.
+
+Everything is saved by itself, and a game that runs shows each change before that. For a second material from the same nodes, choose **New one with other values** in the menu of files. It shows the values with an arrow beside each, which brings the original back.
+
 ## Many from one
 
 A graph can have values with names: *Own number*, *Own colour* and *Own texture*. A second file can use the same graph with other values:

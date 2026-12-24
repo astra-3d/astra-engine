@@ -14,6 +14,34 @@ pub struct Graph {
     /// What goes where.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
+    /// Frames around nodes that belong together. They change nothing in the picture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
+    /// Texts for people.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
+}
+
+/// Nodes in a frame with a name.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    /// What it says.
+    pub name: String,
+    /// The numbers of its nodes, each of which is in no other group.
+    pub nodes: Vec<u64>,
+}
+
+/// A text beside the nodes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    /// Its number, which no node and no other note has.
+    pub id: u64,
+    /// Where it is, and how large.
+    pub at: [f32; 2],
+    /// Width and height.
+    pub size: [f32; 2],
+    /// What it says.
+    pub text: String,
 }
 
 /// One step of a [`Graph`].
@@ -37,12 +65,15 @@ pub struct Node {
 pub struct End(pub u64, pub String);
 
 /// Brings what a node gives to an input of another one.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Link {
     /// An output.
     pub from: End,
     /// An input. It can have only one link.
     pub to: End,
+    /// Places that it is led through, so that it does not cross other things.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub via: Vec<[f32; 2]>,
 }
 
 /// A value in a file.
@@ -111,9 +142,16 @@ impl Graph {
         self.nodes.iter().find(|node| node.id == id)
     }
 
+    /// A number that is still free.
+    pub fn free(&self) -> u64 {
+        let nodes = self.nodes.iter().map(|node| node.id);
+        let all = nodes.chain(self.notes.iter().map(|note| note.id));
+        all.max().unwrap_or(0) + 1
+    }
+
     /// Adds a node and returns its number.
     pub fn add(&mut self, kind: &str) -> u64 {
-        let id = self.nodes.iter().map(|node| node.id).max().unwrap_or(0) + 1;
+        let id = self.free();
         self.nodes.push(Node {
             id,
             kind: kind.into(),
@@ -134,6 +172,7 @@ impl Graph {
         let end = |(node, key): (u64, &str)| End(node, key.into());
         let (from, to) = (end(from), end(to));
         self.links.retain(|link| link.to != to);
-        self.links.push(Link { from, to });
+        let via = Vec::new();
+        self.links.push(Link { from, to, via });
     }
 }

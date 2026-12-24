@@ -34,7 +34,15 @@ What a material can set.
 
 `u32`
 
-How many words of 32 bits the parameters of a material take.
+How many words of 32 bits a material takes, for its parameters and what is
+[`fixed`](compiled.md#fixed).
+
+### fixed
+
+`Vec<(u32, f32)>`
+
+Words that are the same in every material. There are none after [`compile`](index.md#compile), which puts
+numbers of the graph into the shader.
 
 ## Traits
 

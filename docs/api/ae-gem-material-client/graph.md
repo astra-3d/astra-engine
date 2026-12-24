@@ -30,6 +30,18 @@ Every node, those behind first.
 
 What goes where.
 
+### groups
+
+[`Vec<Group>`](group.md)
+
+Frames around nodes that belong together. They change nothing in the picture.
+
+### notes
+
+[`Vec<Note>`](note.md)
+
+Texts for people.
+
 ## Functions
 
 | Name | What it does |
@@ -37,6 +49,7 @@ What goes where.
 | [`from_json`](#from_json) | Reads the text of a file. |
 | [`to_json`](#to_json) | The text for a file. |
 | [`node`](#node) | The node with this number. |
+| [`free`](#free) | A number that is still free. |
 | [`add`](#add) | Adds a node and returns its number. |
 | [`set`](#set) | Sets a value of a node. |
 | [`link`](#link) | Links an output to an input, in place of what was there. |
@@ -83,6 +96,16 @@ The node with this number.
 - `id`: `u64`
 
 **Returns** [`Option<&Node>`](node.md)
+
+### free
+
+```rust
+fn free(&self) -> u64
+```
+
+A number that is still free.
+
+**Returns** `u64`
 
 ### add
 

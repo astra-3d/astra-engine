@@ -1,0 +1,20 @@
+[package]
+name = "ae-gem-material-editor"
+description = "The panel of the editor for materials: nodes, their values, and a preview."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-editor.workspace = true
+ae-gem-material-client.workspace = true
+astra-engine-client.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

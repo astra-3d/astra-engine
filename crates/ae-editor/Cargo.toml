@@ -28,6 +28,7 @@ ae-gem-audio-client.workspace = true
 ae-gem-film-client = { workspace = true, features = ["vfx"] }
 ae-gem-film-editor.workspace = true
 ae-gem-material-client.workspace = true
+ae-gem-material-editor.workspace = true
 ae-gem-navigation.workspace = true
 ae-gem-physics.workspace = true
 ae-gem-strategic-camera-client.workspace = true

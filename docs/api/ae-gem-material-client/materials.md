@@ -46,6 +46,21 @@ What the materials of a file can set, if it is in use.
 
 **Returns** [`&[Parameter]`](parameter.md)
 
+### change
+
+```rust
+fn change(&mut self, scene: &mut Scene, file: &str, contents: &Contents)
+```
+
+Shows a file as if it had this in it, until it changes on the disk. That is for programs
+that edit it. Nothing happens if the file is not in use.
+
+**Parameters**
+
+- `scene`: [`&mut Scene`](../ae-render/scene.md)
+- `file`: `&str`
+- `contents`: [`&Contents`](contents.md)
+
 ## Traits
 
 `Component`, `Default`, `Resource`

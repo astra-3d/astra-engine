@@ -114,7 +114,7 @@ pub(crate) fn wear(
         let is_same = worn.meshes.is_some_and(|(_, shown)| shown == mesh.0);
         if is_same && !wears.is_changed() && !own.0.is_empty() && !worn.own.is_empty() {
             for material in &worn.own {
-                materials.change(&mut scene, *material, &own.0);
+                materials.change_own(&mut scene, *material, &own.0);
             }
             continue;
         }

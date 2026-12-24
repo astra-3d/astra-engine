@@ -43,6 +43,7 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 | [ae-gem-film-client](ae-gem-film-client/index.md) | The cameras, sounds and effects of films. |
 | [ae-gem-film-editor](ae-gem-film-editor/index.md) | The panel of the editor for films: cameras, shots, movements, sounds and effects on a timeline. |
 | [ae-gem-material-client](ae-gem-material-client/index.md) | Materials that are made of nodes: graphs, and the shaders that they become. |
+| [ae-gem-material-editor](ae-gem-material-editor/index.md) | The panel of the editor for materials: nodes, their values, and a preview. |
 | [ae-gem-navigation](ae-gem-navigation/index.md) | A gem that finds ways round walls and lets thousands walk them, on servers too. |
 | [ae-gem-net](ae-gem-net/index.md) | A gem with connections between clients and a server over QUIC. |
 | [ae-gem-physics](ae-gem-physics/index.md) | A gem with rigid bodies: things that fall, roll, collide and push each other, on servers too. |

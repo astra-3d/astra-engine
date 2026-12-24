@@ -29,6 +29,12 @@ An output.
 
 An input. It can have only one link.
 
+### via
+
+`Vec<[f32; 2]>`
+
+Places that it is led through, so that it does not cross other things.
+
 ## Traits
 
-`Clone`, `Debug`, `Deserialize`, `Eq`, `Hash`, `PartialEq`, `Serialize`
+`Clone`, `Debug`, `Deserialize`, `PartialEq`, `Serialize`

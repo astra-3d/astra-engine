@@ -168,6 +168,31 @@ A field that shows one of several names and opens a menu with all of them.
 
 **Returns** `Element`
 
+### color_field
+
+```rust
+fn color_field(
+    name: impl Into<String>,
+    color: impl Fn() -> Color + 'static,
+    put: impl Fn(Color) + 'static,
+    swatches: impl Fn() -> Vec<Color> + 'static,
+    rest: impl Fn() + 'static,
+) -> Element
+```
+
+A field for a colour, which opens the colour popup. `swatches` are the colours that are offered
+there, and `rest` is called before and after each pull at the colour.
+
+**Parameters**
+
+- `name`: `impl Into<String>`
+- `color`: `impl Fn() -> Color + 'static`
+- `put`: `impl Fn(Color) + 'static`
+- `swatches`: `impl Fn() -> Vec<Color> + 'static`
+- `rest`: `impl Fn() + 'static`
+
+**Returns** `Element`
+
 ### colored
 
 ```rust
@@ -850,6 +875,14 @@ const OPEN: Icon = _;
 ```
 
 An open folder.
+
+### PALETTE
+
+```rust
+const PALETTE: Icon = _;
+```
+
+Colours and materials.
 
 ### PART
 
