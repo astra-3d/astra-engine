@@ -126,7 +126,7 @@ impl Script for Hud {
     fn update(&mut self, me: &mut Me) {
         self.seconds += me.delta();
         write(me, "Clock", format!("{:.1}", self.seconds));
-        if !self.is_over && (me.key_pressed(KeyCode::Escape) || me.key_pressed(KeyCode::KeyP)) {
+        if !self.is_over && (me.pressed("Menu") || me.key_pressed(KeyCode::KeyP)) {
             let is_paused = me.game_speed() == 0.0;
             self.pause(me, !is_paused);
         }

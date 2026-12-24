@@ -71,6 +71,8 @@ that gets its first by hot patching has to be started again.
 |---|---|
 | [`Answers`](answers.md) | The part of [`Update`](../ae-app/update.md) in which scripts are told about [`Signals`](signals.md), before their `update`. |
 | [`Collision`](collision.md) | What an object has met. |
+| [`Control`](control.md) | Something that the player can do, and what it is done with. |
+| [`Controls`](controls.md) | The controls of the game, and those that the player has chosen instead. |
 | [`Hue`](hue.md) | A colour that is chosen in the editor: red, green and blue from 0 to 1, as people write them. |
 | [`Late`](late.md) | The part of [`Update`](../ae-app/update.md) for scripts that need to see where everything is in this frame, such as cameras. |
 | [`Me`](me.md) | The object that a script is on, and through it the whole world. |
@@ -89,7 +91,9 @@ that gets its first by hot patching has to be started again.
 | Name | What it is |
 |---|---|
 | [`Meeting`](meeting.md) | Something that scripts on an object are told. |
+| [`Press`](press.md) | Something that a player can press or push. |
 | [`Signal`](signal.md) | What the player has done with something of the interface of a game. |
+| [`Stick`](stick.md) | A stick and the direction in which it is pushed. |
 
 ## Traits
 

@@ -36,6 +36,7 @@ mod bars;
 mod build;
 mod code;
 mod console;
+mod controls;
 mod dock;
 mod document;
 mod eye;

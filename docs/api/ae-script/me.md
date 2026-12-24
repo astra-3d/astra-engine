@@ -22,6 +22,16 @@ Places are in metres from the middle of the world. Very far away, use
 
 | Name | What it does |
 |---|---|
+| [`pressed`](#pressed) | Whether the player has just pressed a control, such as `"Jump"`. |
+| [`held`](#held) | Whether the player holds a control. |
+| [`released`](#released) | Whether the player has just let go of a control. |
+| [`strength`](#strength) | How far a control is pressed, from 0 to 1. |
+| [`steer`](#steer) | Where the player wants to go, by the controls `Ahead`, `Back`, `Left` and `Right`. x is to the right and -z ahead, and it is never longer than 1. |
+| [`control_names`](#control_names) | The names of all controls, for a menu in which the player can change them. |
+| [`control_text`](#control_text) | What a control is done with, as people call it, such as `Space`. |
+| [`ask_for_control`](#ask_for_control) | Waits for the player to press something, which does this control from then on. |
+| [`asked_control`](#asked_control) | The control for which the player is to press something now. |
+| [`reset_controls`](#reset_controls) | Gives all controls back what the game came with. |
 | [`set_seed`](#set_seed) | Lets chance go the same way every time, such as for the same level again. |
 | [`random`](#random) | Any number from 0 up to, but not, 1. |
 | [`random_in`](#random_in) | Any number in a range, as in `me.random_in(0.5..=2.0)`. |
@@ -61,7 +71,6 @@ Places are in metres from the middle of the world. Very far away, use
 | [`key_pressed`](#key_pressed) | Whether a key was pressed in this frame. |
 | [`key_released`](#key_released) | Whether a key was let go in this frame. |
 | [`axis`](#axis) | -1 while the first key is held, 1 while the second is, and 0 for none or both. |
-| [`steer`](#steer) | Where the player wants to go: W, A, S and D, the arrow keys, or the left stick of a gamepad. x is to the right and -z ahead, and it is never longer than 1. |
 | [`lock_pointer`](#lock_pointer) | Hides the pointer of the mouse and holds it in the middle, for games in the first person, or gives it back, for menus. |
 | [`is_pointer_locked`](#is_pointer_locked) | Whether the pointer is locked now. |
 | [`look_input`](#look_input) | How far the player looks around in this frame, in degrees: x to the right and y up. |
@@ -111,6 +120,133 @@ Places are in metres from the middle of the world. Very far away, use
 | [`over`](#over) | Does something in every frame for some seconds, such as fading or opening. |
 | [`cancel`](#cancel) | Lets something not happen, or stops it. |
 | [`is_waiting`](#is_waiting) | Whether something will still happen. |
+
+### pressed
+
+```rust
+fn pressed(&self, control: &str) -> bool
+```
+
+Whether the player has just pressed a control, such as `"Jump"`. Ask in
+[`update`](script.md#update), as there can be frames without a tick.
+
+The panel Controls of the editor has them all.
+
+**Parameters**
+
+- `control`: `&str`
+
+**Returns** `bool`
+
+### held
+
+```rust
+fn held(&self, control: &str) -> bool
+```
+
+Whether the player holds a control.
+
+**Parameters**
+
+- `control`: `&str`
+
+**Returns** `bool`
+
+### released
+
+```rust
+fn released(&self, control: &str) -> bool
+```
+
+Whether the player has just let go of a control.
+
+**Parameters**
+
+- `control`: `&str`
+
+**Returns** `bool`
+
+### strength
+
+```rust
+fn strength(&self, control: &str) -> f32
+```
+
+How far a control is pressed, from 0 to 1. Keys are 0 or 1, and sticks and triggers are
+also something between.
+
+**Parameters**
+
+- `control`: `&str`
+
+**Returns** `f32`
+
+### steer
+
+```rust
+fn steer(&self) -> Vec3
+```
+
+Where the player wants to go, by the controls `Ahead`, `Back`, `Left` and `Right`. x is
+to the right and -z ahead, and it is never longer than 1.
+
+**Returns** `Vec3`
+
+### control_names
+
+```rust
+fn control_names(&self) -> Vec<String>
+```
+
+The names of all controls, for a menu in which the player can change them.
+
+**Returns** `Vec<String>`
+
+### control_text
+
+```rust
+fn control_text(&self, control: &str) -> String
+```
+
+What a control is done with, as people call it, such as `Space`. For the device that the
+player used last, so a hint in the game is always right.
+
+**Parameters**
+
+- `control`: `&str`
+
+**Returns** `String`
+
+### ask_for_control
+
+```rust
+fn ask_for_control(&mut self, control: &str)
+```
+
+Waits for the player to press something, which does this control from then on. It is kept
+for the next time that the game runs. Escape leaves it as it was.
+
+**Parameters**
+
+- `control`: `&str`
+
+### asked_control
+
+```rust
+fn asked_control(&self) -> Option<&str>
+```
+
+The control for which the player is to press something now.
+
+**Returns** `Option<&str>`
+
+### reset_controls
+
+```rust
+fn reset_controls(&mut self)
+```
+
+Gives all controls back what the game came with.
 
 ### set_seed
 
@@ -577,17 +713,6 @@ fn axis(&self, less: KeyCode, more: KeyCode) -> f32
 - `more`: `KeyCode`
 
 **Returns** `f32`
-
-### steer
-
-```rust
-fn steer(&self) -> Vec3
-```
-
-Where the player wants to go: W, A, S and D, the arrow keys, or the left stick of a
-gamepad. x is to the right and -z ahead, and it is never longer than 1.
-
-**Returns** `Vec3`
 
 ### lock_pointer
 

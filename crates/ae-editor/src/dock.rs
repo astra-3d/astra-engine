@@ -35,9 +35,10 @@ pub enum Pane {
     Project,
     Console,
     Gems,
+    Controls,
 }
 impl Pane {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -45,6 +46,7 @@ impl Pane {
         Self::Project,
         Self::Console,
         Self::Gems,
+        Self::Controls,
     ];
     pub const fn name(self) -> &'static str {
         match self {
@@ -55,6 +57,7 @@ impl Pane {
             Self::Project => "Project",
             Self::Console => "Console",
             Self::Gems => "Gems",
+            Self::Controls => "Controls",
         }
     }
     pub const fn icon(self) -> look::Icon {
@@ -66,6 +69,7 @@ impl Pane {
             Self::Project => look::FOLDER,
             Self::Console => look::CONSOLE,
             Self::Gems => look::PART,
+            Self::Controls => look::KEYS,
         }
     }
     fn index(self) -> usize {
@@ -133,7 +137,7 @@ impl Dock {
     /// The arrangements that one can choose from. The first is that of a new window.
     pub fn presets() -> [(&'static str, Self); 4] {
         use Pane::*;
-        let below = || Self::tabs(&[Project, Console, Gems]);
+        let below = || Self::tabs(&[Project, Console, Gems, Controls]);
         let views = || Self::tabs(&[Scene, Game]);
         let one = Self::tabs;
         let default = Self::split(
@@ -881,7 +885,12 @@ mod tests {
         // Within its own tabs only the order changes.
         let mut dock = first.clone();
         dock.put(Pane::Project, Pane::Project, Side::Tabs(3));
-        assert!(panes(&dock).contains(&vec![Pane::Console, Pane::Gems, Pane::Project]));
+        assert!(panes(&dock).contains(&vec![
+            Pane::Console,
+            Pane::Gems,
+            Pane::Project,
+            Pane::Controls
+        ]));
         // From its own tabs to their side.
         dock.put(Pane::Game, Pane::Game, Side::Right);
         assert!(dock.shows(Pane::Scene) && dock.shows(Pane::Game) && dock.is_sound());

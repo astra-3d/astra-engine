@@ -34,6 +34,7 @@ pub fn root(document: Document, relay: Option<Relay>) -> Element {
             Pane::Project => project::project(document),
             Pane::Console => console::console(document),
             Pane::Gems => gems::gems(document),
+            Pane::Controls => crate::controls::controls(document),
         },
         move |pane| match pane {
             Pane::Scene => {
@@ -185,7 +186,7 @@ impl Window {
         let files = document.files.get_untracked().round();
         if document.files_round.get_untracked() != files {
             document.files_round.set(files);
-            document.refresh_patterns();
+            document.refresh_files();
         }
         document.log_round.set_if_changed(log::round());
         self.beats = self.beats.wrapping_add(1);

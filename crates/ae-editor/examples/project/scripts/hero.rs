@@ -31,11 +31,7 @@ impl Script for Hero {
         let Some(body) = me.child(&self.body) else {
             return;
         };
-        let speed = if me.key(KeyCode::ShiftLeft) {
-            self.run
-        } else {
-            self.walk
-        };
+        let speed = if me.held("Run") { self.run } else { self.walk };
         let strikes = me.other(body).is_animating("Punch_Cross");
         let wish = me.from_camera(me.steer()) * if strikes { 0.0 } else { speed };
         // Nobody starts or stops at once.
@@ -50,7 +46,7 @@ impl Script for Hero {
         let facing = Quat::from_rotation_y(self.facing);
         let is_down = me.is_on_ground();
         let falls = me.velocity().y <= 0.01;
-        let jumps = is_down && me.key_pressed(KeyCode::Space);
+        let jumps = is_down && me.pressed("Jump");
         if jumps {
             me.jump(self.jump);
         }
@@ -62,7 +58,7 @@ impl Script for Hero {
         } else if self.in_air && is_down && falls {
             self.in_air = false;
             body.walk_again();
-        } else if body.button_pressed(MouseButton::Left) && !strikes {
+        } else if body.pressed("Fire") && !strikes {
             body.animate(Act::once("Punch_Cross").speed(1.3).fade(0.1));
         } else if body.key_pressed(KeyCode::KeyE) {
             body.animate(Act::once("Roll").fade(0.1));

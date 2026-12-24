@@ -9,6 +9,7 @@ use astra::ui::{InputEvent, Ui};
 use astra::{Key, Modifiers, NamedKey, Point, PointerButton, Size};
 use astra_engine_client::prelude::*;
 use astra_engine_client::scene::{AddPart, ObjectId, Part, PartKind, Value};
+use astra_engine_client::script::Control;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -497,7 +498,7 @@ fn an_object_gets_a_file_and_copies_follow_it() {
         let parts = &mut pattern.get_mut(id).unwrap().parts;
         parts[0].settings.insert("form".into(), cone.clone());
         pattern.write(&file).unwrap();
-        d.refresh_patterns();
+        d.refresh_files();
         h.frame();
         assert_eq!(form(first), Some(cone));
         assert_eq!(form(second), Some(Value::Text("Ball".into())));
@@ -509,5 +510,28 @@ fn an_object_gets_a_file_and_copies_follow_it() {
         // Adding it was one step.
         d.undo();
         assert_eq!(d.now().objects().len(), count);
+    });
+}
+
+#[test]
+fn controls_are_changed_in_their_panel() {
+    with(|h| {
+        let d = h.document;
+        d.layout.show(crate::dock::Pane::Controls);
+        h.frame();
+        h.find("Jump");
+        h.click(h.find("Space"));
+        h.click(h.find("Remove"));
+        let folder = d.files.get_untracked().folder.clone();
+        let read = || crate::controls::read(&folder).unwrap();
+        let jump = |all: &[Control]| all.iter().find(|c| c.name == "Jump").unwrap().by.len();
+        assert_eq!(jump(&read()), 1);
+        // From outside, such as by another program.
+        std::fs::write(folder.join("controls.json"), "{").unwrap();
+        d.refresh_files();
+        assert!(untrack(|| d.controls.get()).is_err());
+        d.change_controls(Vec::clear);
+        let text = std::fs::read_to_string(folder.join("controls.json")).unwrap();
+        assert_eq!(text, "{", "a file that cannot be read is not overwritten");
     });
 }

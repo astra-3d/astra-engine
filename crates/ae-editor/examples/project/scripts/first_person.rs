@@ -64,13 +64,13 @@ impl Script for FirstPerson {
             let turn = Quat::from_rotation_y(-right) * Quat::from_rotation_x(up);
             me.other(camera).set_rotation(turn);
         }
-        let fast = if me.key(KeyCode::ShiftLeft) { 1.8 } else { 1.0 };
+        let fast = if me.held("Run") { 1.8 } else { 1.0 };
         let way = me.from_camera(me.steer() * self.speed * fast);
         me.go(way);
-        if me.key_pressed(KeyCode::Space) {
+        if me.pressed("Jump") {
             me.jump(self.jump);
         }
-        if me.button_pressed(MouseButton::Left) {
+        if me.pressed("Fire") {
             if me.is_pointer_locked() {
                 self.shoot(me);
             } else {

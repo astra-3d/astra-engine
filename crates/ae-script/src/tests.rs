@@ -12,7 +12,10 @@ use ae_scene::{Holds, Part, PartKinds, Place, SceneFile, SceneFileGem, Shown, Va
 use ae_world::Transform;
 use ae_world::glam::Vec3;
 
-use crate::{AddScript, Hue, Me, Saves, Script, Signal, Signals, Target, Timer, choices, script};
+use crate::{
+    AddScript, Control, Controls, Hue, Me, Press, Saves, Script, Signal, Signals, Target, Timer,
+    choices, script,
+};
 
 /// What scripts have said, with a name for each test, as tests run at the same time.
 static SAID: Mutex<Vec<(String, &str)>> = Mutex::new(Vec::new());
@@ -621,4 +624,73 @@ fn a_script_makes_objects_that_have_a_file() {
     assert!(egg.child("Shell").is_some());
     egg.destroy();
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn controls_have_names_and_players_can_change_them() {
+    let folder = std::env::temp_dir().join(format!("ae-controls-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    // Everything that can be pressed comes back out of a file.
+    let all: Vec<Press> = Press::all().collect();
+    let odd = Control {
+        name: "Odd".into(),
+        by: all.clone(),
+    };
+    Controls::write(&folder, &[odd]).unwrap();
+    assert_eq!(Controls::read(&folder).unwrap()[0].by, all);
+    std::fs::remove_file(folder.join(Controls::FILE)).unwrap();
+
+    let start = |folder: &Path| {
+        let mut app = app();
+        app.insert_resource(Saves::at(folder.join("save.json")));
+        app.add_script::<Traveller>();
+        show(app.world_mut(), &SceneFile::default(), folder);
+        let entity = app.world_mut().spawn(Transform::IDENTITY).id();
+        frame(&mut app);
+        (app, entity)
+    };
+    let set = |app: &mut App, key, on| {
+        app.world_mut().resource_mut::<Input>().set_key(key, on);
+    };
+    let (mut app, entity) = start(&folder);
+    set(&mut app, KeyCode::Space, true);
+    set(&mut app, KeyCode::KeyW, true);
+    set(&mut app, KeyCode::KeyD, true);
+    let hero = me(&mut app, entity);
+    assert!(hero.pressed("Jump") && hero.held("Jump") && !hero.pressed("Nothing"));
+    let way = hero.steer();
+    assert!(way.x > 0.7 && way.z < -0.7 && way.length() < 1.001);
+    assert_eq!(hero.control_text("Jump"), "Space");
+    frame(&mut app);
+    let hero = me(&mut app, entity);
+    assert!(!hero.pressed("Jump") && hero.held("Jump"));
+    for key in [KeyCode::Space, KeyCode::KeyW, KeyCode::KeyD] {
+        set(&mut app, key, false);
+    }
+    assert!(me(&mut app, entity).released("Jump"));
+    frame(&mut app);
+
+    // The key of another control: they change places.
+    me(&mut app, entity).ask_for_control("Jump");
+    assert_eq!(me(&mut app, entity).asked_control(), Some("Jump"));
+    set(&mut app, KeyCode::KeyE, true);
+    frame(&mut app);
+    let hero = me(&mut app, entity);
+    assert_eq!(hero.asked_control(), None);
+    // The key that was chosen does not jump at once.
+    assert!(!hero.held("Jump"));
+    set(&mut app, KeyCode::KeyE, false);
+    frame(&mut app);
+    set(&mut app, KeyCode::KeyE, true);
+    assert!(me(&mut app, entity).pressed("Jump"));
+    drop(app);
+
+    let (mut app, entity) = start(&folder);
+    let mut hero = me(&mut app, entity);
+    let texts = |me: &Me| ["Jump", "Use"].map(|name| me.control_text(name));
+    assert_eq!(texts(&hero), ["E", "Space"]);
+    hero.reset_controls();
+    assert_eq!(texts(&hero), ["Space", "E"]);
+    drop(app);
+    std::fs::remove_dir_all(&folder).unwrap();
 }

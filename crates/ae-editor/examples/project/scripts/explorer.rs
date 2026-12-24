@@ -49,7 +49,7 @@ impl Script for Explorer {
         let way = me.steer() * self.speed;
         let way = me.from_camera(way);
         me.go(way);
-        if me.key_pressed(KeyCode::Space) {
+        if me.pressed("Jump") {
             me.jump(self.jump);
         }
     }

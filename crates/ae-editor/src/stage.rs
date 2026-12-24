@@ -15,7 +15,7 @@ use astra_engine_client::scene::{
     FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem, Shown,
     Value, linear,
 };
-use astra_engine_client::script::Saves;
+use astra_engine_client::script::{Controls, Saves};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -250,6 +250,9 @@ impl Stage {
         {
             if let Some(mut patterns) = engine.app.world_mut().get_resource_mut::<Patterns>() {
                 patterns.forget();
+            }
+            if let Some(mut controls) = engine.app.world_mut().get_resource_mut::<Controls>() {
+                controls.forget();
             }
         }
         if self.scene.has_links() {

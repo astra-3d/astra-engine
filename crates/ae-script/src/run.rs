@@ -14,6 +14,7 @@ use ae_render::Smooth;
 use ae_scene::{AddPart, Follow, Part, PartKind, SceneFile, Shown};
 use ae_world::{Sector, Transform};
 
+use crate::controls::{self, Controls};
 use crate::dice::Dice;
 use crate::field::{List, sentence, words};
 use crate::message::{self, Ears, Post, deliver};
@@ -399,6 +400,7 @@ impl AddScript for App {
             .init_resource::<Meetings>()
             .init_resource::<Signals>()
             .init_resource::<Saves>()
+            .init_resource::<Controls>()
             .init_resource::<Wishes>()
             .init_resource::<NextScene>()
             .init_resource::<IsLate>()
@@ -423,6 +425,9 @@ impl AddScript for App {
                 .run_if(ae_scene::__is_needed);
             self.configure_sets(FixedUpdate, tick.chain())
                 .configure_sets(Update, frame.chain())
+                .add_systems(FixedUpdate, controls::begin.before(Rings))
+                .add_systems(Update, controls::begin.before(Rings))
+                .add_systems(Update, controls::end.after(Late))
                 .add_systems(FixedUpdate, timer::ring.in_set(Rings))
                 .add_systems(FixedUpdate, mail.in_set(Mail))
                 .add_systems(FixedUpdate, mail.after(Reactions))

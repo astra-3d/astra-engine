@@ -102,6 +102,24 @@ impl Saves {
         })
     }
 
+    pub(crate) fn put<T: Serialize + ?Sized>(&mut self, key: &str, value: &T) {
+        let value = match serde_json::to_value(value) {
+            Ok(value) => value,
+            Err(error) => {
+                log::error!(key, "this cannot be saved: {error}");
+                return;
+            }
+        };
+        if self.values().get(key) != Some(&value) {
+            self.values().insert(key.into(), value);
+            self.is_changed = true;
+        }
+    }
+
+    pub(crate) fn of<T: DeserializeOwned>(&mut self, key: &str) -> Option<T> {
+        T::deserialize(self.values().get(key)?).ok()
+    }
+
     pub(crate) fn is_due(&self) -> bool {
         self.is_changed && self.written.is_none_or(|w| w.elapsed() >= PAUSE)
     }
@@ -182,25 +200,13 @@ impl Me<'_> {
     ///
     /// The player can change the file, so do not trust it where others would suffer.
     pub fn save<T: Serialize + ?Sized>(&mut self, key: &str, value: &T) {
-        let value = match serde_json::to_value(value) {
-            Ok(value) => value,
-            Err(error) => {
-                log::error!(key, "this cannot be saved: {error}");
-                return;
-            }
-        };
-        let mut saves = self.world().resource_mut::<Saves>();
-        if saves.values().get(key) != Some(&value) {
-            saves.values().insert(key.into(), value);
-            saves.is_changed = true;
-        }
+        self.world().resource_mut::<Saves>().put(key, value);
     }
 
     /// What was kept under a name. Nothing if there is none, or if it is something else than
     /// what is asked for.
     pub fn saved<T: DeserializeOwned>(&mut self, key: &str) -> Option<T> {
-        let mut saves = self.world().resource_mut::<Saves>();
-        T::deserialize(saves.values().get(key)?).ok()
+        self.world().resource_mut::<Saves>().of(key)
     }
 
     /// Forgets what was kept under a name.

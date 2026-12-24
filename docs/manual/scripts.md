@@ -250,7 +250,7 @@ impl Script for Gun {
 
 | For | Functions |
 |---|---|
-| What the player does | `steer` for WASD, arrow keys and gamepads, `from_camera` to turn that as the camera sees it, `key`, `key_pressed`, `key_released`, `button_pressed` |
+| What the player does | [`pressed`, `held`, `released`](#what-the-player-does) for controls with names, `steer` to walk, `from_camera` to turn that as the camera sees it, and `key_pressed` or `button_pressed` for certain keys |
 | Finding others | `all::<Coin>()`, `nearest::<Enemy>(20.0)`, `parent`, `children`, `child("Hand")` |
 | Picking things up | `me.other(sword).set_parent(Some(hand))`, and `None` to let go |
 | Looks | `hide`, `show`, and `set` for everything that the inspector shows. The keys are in [Parts](parts.md) |
@@ -262,6 +262,39 @@ impl Script for Gun {
 `scenes/hunt.ascene` of the example project is a small game that uses most of this: find five coins, and do not get caught.
 
 Gems have more functions: [physics](physics.md) for speeds, pushes, walking and rays, the [interface](interface.md) for texts, buttons and menus, [animation](animation.md) for characters that move, and [sound](sound.md).
+
+## What the player does
+
+Scripts ask for a control by its name, and not for a key:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Walks and jumps.
+    pub struct Walks {
+        /// How fast.
+        #[unit("m/s")]
+        speed: f32 = 4.0,
+    }
+}
+
+impl Script for Walks {
+    fn update(&mut self, me: &mut Me) {
+        let fast = if me.held("Run") { 2.0 } else { 1.0 };
+        me.walk(me.steer() * self.speed * fast * me.delta());
+        if me.pressed("Jump") {
+            me.walk(Vec3::Y);
+        }
+    }
+}
+```
+
+The panel **Controls** says what each is done with: keys, mouse buttons, and the buttons and sticks of any gamepad. A new project has `Ahead`, `Back`, `Left`, `Right`, `Jump`, `Run`, `Fire`, `Use` and `Menu`. Add your own there. They are in `controls.json` in the project, which belongs to the finished game too.
+
+`me.steer()` is made of `Ahead`, `Back`, `Left` and `Right`. `me.strength("Ahead")` says how far something is pressed, as sticks and triggers can be pressed a little.
+
+Players can choose for themselves. `me.ask_for_control("Jump")` waits for the next thing that they press, and keeps it for the next time. What had that key before gets the old one. Until then `me.asked_control()` has the name, for a text such as "Press a key". `me.control_names()` lists all of them for a menu, `me.control_text("Jump")` says what it is done with now, on the device that was used last, and `me.reset_controls()` goes back to those of the game.
 
 ## Looking around in the first person
 

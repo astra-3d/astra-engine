@@ -14,6 +14,7 @@ use astra_engine_client::prelude::Vec3;
 use astra_engine_client::scene::{
     Object, ObjectId, Part, PartKinds, Patterns, Place, SceneFile, Value,
 };
+use astra_engine_client::script::{Control, Controls};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -97,6 +98,8 @@ pub struct Document {
     pub log_round: Signal<u64>,
     /// Goes up a few times in a second while a game runs, for numbers that change all the time.
     pub pulse: Signal<u32>,
+    /// What the player can do, or why the file cannot be used.
+    pub controls: Signal<Result<Vec<Control>, String>>,
     builder: Signal<Option<Arc<Builder>>>,
     /// What opens code.
     pub program: Signal<Option<Program>>,
@@ -150,6 +153,7 @@ impl Document {
             files_round: signal(0),
             log_round: signal(0),
             pulse: signal(0),
+            controls: signal(crate::controls::read(&project.folder)),
             builder: signal(None),
             program: signal(None),
             scripts: signal(State::Current),
@@ -312,7 +316,7 @@ impl Document {
         self.saved.set(scene);
         self.file.set(Some(path.into()));
         if is_pattern {
-            self.refresh_patterns();
+            self.refresh_files();
         }
         self.tell(format!("Saved {}", path.display()));
         self.remember();
@@ -367,9 +371,28 @@ impl Document {
         let file = self.file.get_untracked();
         file.as_deref().is_some_and(crate::project::is_pattern_file)
     }
-    /// Files of objects may have changed.
-    pub fn refresh_patterns(self) {
+    /// Changes the controls of the project, and those of a game that runs.
+    pub fn change_controls(self, change: impl FnOnce(&mut Vec<Control>)) {
+        let Ok(mut all) = self.controls.get_untracked() else {
+            return;
+        };
+        change(&mut all);
+        let folder = self.files.get_untracked().folder.clone();
+        match Controls::write(&folder, &all) {
+            Ok(()) => {
+                self.controls.set(Ok(all));
+                self.stage(Stage::refresh);
+            }
+            Err(e) => self.tell(format!("The controls are not saved: {e}")),
+        }
+    }
+    /// Files of objects, or the controls, may have changed.
+    pub fn refresh_files(self) {
         self.stage(Stage::refresh);
+        let controls = crate::controls::read(&self.files.get_untracked().folder);
+        if !crate::controls::is_same(self, &controls) {
+            self.controls.set(controls);
+        }
         batch(|| {
             self.patterns.set(Rc::default());
             self.shown.update(|s| *s = s.wrapping_add(1));
@@ -408,7 +431,7 @@ impl Document {
         if let Err(e) = written {
             return self.tell(format!("The object has no file: {e}"));
         }
-        self.refresh_patterns();
+        self.refresh_files();
         self.change(|s| s.link(id, &format!("objects/{name}")));
         files.look();
         self.files_round.set(files.round());

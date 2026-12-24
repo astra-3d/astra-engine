@@ -55,6 +55,7 @@
 //! that gets its first by hot patching has to be started again.
 
 mod choice;
+mod controls;
 mod dice;
 mod field;
 mod me;
@@ -67,6 +68,7 @@ mod timer;
 mod touch;
 
 use ae_ecs::prelude::Entity;
+pub use controls::{Control, Controls, Press, Stick};
 pub use field::{Field, Fields, Hue, Pattern, ScenePath, Target};
 pub use me::Me;
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};

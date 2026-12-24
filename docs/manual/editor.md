@@ -24,6 +24,7 @@ Scenes are files that end in `.ascene`. They are text, so two versions can be co
 | Project | The files of the project |
 | Console | What the game and the scripts say. A double click opens the line of a script |
 | Gems | The gems of the game, and how long each takes |
+| Controls | What the player can do, and with which keys, buttons and sticks |
 
 Drag a panel by its tab to put it somewhere else. **Window**, **Layouts** has some arrangements and keeps your own.
 

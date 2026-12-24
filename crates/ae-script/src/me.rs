@@ -283,23 +283,6 @@ impl<'w> Me<'w> {
         f32::from(i8::from(self.key(more)) - i8::from(self.key(less)))
     }
 
-    /// Where the player wants to go: W, A, S and D, the arrow keys, or the left stick of a
-    /// gamepad. x is to the right and -z ahead, and it is never longer than 1.
-    pub fn steer(&self) -> Vec3 {
-        let mut way = Vec3::new(
-            self.axis(KeyCode::KeyA, KeyCode::KeyD)
-                + self.axis(KeyCode::ArrowLeft, KeyCode::ArrowRight),
-            0.0,
-            self.axis(KeyCode::KeyW, KeyCode::KeyS)
-                + self.axis(KeyCode::ArrowUp, KeyCode::ArrowDown),
-        );
-        for pad in self.input().gamepads() {
-            let [x, y] = pad.left_stick();
-            way += Vec3::new(x, 0.0, -y);
-        }
-        way.clamp_length_max(1.0)
-    }
-
     /// Hides the pointer of the mouse and holds it in the middle, for games in the first person,
     /// or gives it back, for menus. The player can always get it back by going to another
     /// window, and in the editor with Escape.
@@ -608,6 +591,10 @@ impl<'w> Me<'w> {
     /// Something that there is only one of in the world, such as a list of scores.
     pub fn resource<R: Resource>(&self) -> Option<&R> {
         self.world.get_resource()
+    }
+
+    pub(crate) fn world_ref(&self) -> &World {
+        self.world
     }
 
     /// The whole world, for everything that is not here.
