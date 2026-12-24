@@ -1,0 +1,21 @@
+[package]
+name = "ae-gem-audio-client"
+description = "Sounds at places in the world, music, and how loud everything is."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-engine-client.workspace = true
+# Decodes and mixes. It is used only here.
+kira = { version = "0.12.6", default-features = false, features = ["cpal", "wav", "pcm", "flac", "ogg", "vorbis", "mp3"] }
+
+[[bench]]
+name = "crowd"
+harness = false

@@ -53,6 +53,7 @@ that add passes to the graph.
 | [`SceneBuffers`](scenebuffers.md) | The GPU's copy of a [`Scene`](scene.md), and the lists that culling writes. |
 | [`SceneGem`](scenegem.md) | Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity with a [`Camera`](camera.md), in the light of the [`Sun`](sun.md) and of all entities with a [`PointLight`](pointlight.md) or a [`SpotLight`](spotlight.md). |
 | [`SceneStartup`](scenestartup.md) | The part of [`RenderStartup`](renderstartup.md) that adds the passes and the depth texture of the scene. |
+| [`Screen`](screen.md) | What the next frame is drawn on. |
 | [`ShadeArea`](shadearea.md) | The part of the world that a [`SunShade`](sunshade.md) is for. |
 | [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
 | [`Smooth`](smooth.md) | Draws an entity between its places in the last two ticks, so that what moves 20 times a second looks smooth at any frame rate. |

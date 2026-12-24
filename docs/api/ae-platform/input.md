@@ -28,6 +28,8 @@ The keyboard, mouse and gamepads in this frame.
 | [`button`](#button) | Whether a mouse button is held. |
 | [`button_just_pressed`](#button_just_pressed) | Whether a mouse button was just pressed. |
 | [`button_just_released`](#button_just_released) | Whether a mouse button was just let go. |
+| [`is_covered`](#is_covered) | Whether the pointer is over a button or a panel of the game, so that a click is not meant for what is behind it. |
+| [`set_covered`](#set_covered) | Says whether something of the interface is under the pointer. |
 | [`view_size`](#view_size) | Width and height of what the player sees, in the same pixels as the [`pointer`](input.md#pointer). |
 | [`pointer`](#pointer) | Where the pointer is, in physical pixels from the top left, if it is in the window. |
 | [`motion`](#motion) | How far the mouse has just moved. |
@@ -127,6 +129,29 @@ Whether a mouse button was just let go.
 - `button`: `MouseButton`
 
 **Returns** `bool`
+
+### is_covered
+
+```rust
+fn is_covered(&self) -> bool
+```
+
+Whether the pointer is over a button or a panel of the game, so that a click is not meant
+for what is behind it.
+
+**Returns** `bool`
+
+### set_covered
+
+```rust
+fn set_covered(&mut self, covered: bool)
+```
+
+Says whether something of the interface is under the pointer.
+
+**Parameters**
+
+- `covered`: `bool`
 
 ### view_size
 

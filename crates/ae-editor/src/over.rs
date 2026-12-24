@@ -254,6 +254,8 @@ pub fn add_passes(gpu: &Gpu, graph: &mut RenderGraph) {
             .reads(mask)
             .writes(screen)
             .after(TONE_PASS)
+            // The interface of the game is in front of the grid.
+            .before("interface")
             .run(draw),
     );
 }

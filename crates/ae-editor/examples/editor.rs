@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 
 use ae_editor::{Project, Shown};
+use ae_gem_audio_client::AudioClientGem;
 use ae_gem_physics_client::PhysicsClientGem;
 use ae_gem_strategic_camera_client::StrategicCameraGem;
 use ae_gem_ui_client::UiClientGem;
@@ -19,11 +20,12 @@ use astra_engine_client::prelude::*;
 #[path = "project/scripts/mod.rs"]
 mod scripts;
 
-fn game() -> App {
+fn game(audio: AudioClientGem) -> App {
     let mut app = App::new();
     app.add_gem(StrategicCameraGem)
         .add_gem(PhysicsClientGem)
         .add_gem(UiClientGem)
+        .add_gem(audio)
         .set_tick_rate(TickRate::new(60).expect("more than none"));
     scripts::add(&mut app);
     app
@@ -56,7 +58,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let town = folder.join("scenes/yard.ascene");
     let scene = shown.scene.take().or(town.is_file().then_some(town));
-    let project = Project::new(folder, game).scripts(ae_editor::source!());
+    // Nobody hears a picture.
+    let audio = if picture.is_some() {
+        AudioClientGem::silent()
+    } else {
+        AudioClientGem::default()
+    };
+    let project = Project::new(folder, move || game(audio)).scripts(ae_editor::source!());
     if let Some(path) = picture {
         shown.scene = scene;
         return ae_editor::screenshot(&project, &shown, &path, size);

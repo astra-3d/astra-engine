@@ -12,10 +12,19 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Light](#light)
 - [Sun](#sun)
 - [Camera](#camera)
+- [Sound](#sound)
 - [Body](#body)
 - [Character](#character)
 - [Collider](#collider)
 - [Joint](#joint)
+- [Place on the screen](#place on the screen)
+- [Panel](#panel)
+- [Text](#text)
+- [Button](#button)
+- [Bar](#bar)
+- [Slider](#slider)
+- [Switch](#switch)
+- [Picture](#picture)
 
 ## Shape
 
@@ -61,6 +70,22 @@ Takes the picture of the game. The first one in the scene counts. (`camera`)
 |---|---|---|---|---|
 | Field of view | `view` | The angle between the bottom and the top of the picture. | 1 to 170 ° | 45 |
 | Near | `near` | Anything closer is not drawn. | 0.001 to 100 m | 0.1 |
+
+## Sound
+
+Something that is heard, at its place or everywhere. (`sound`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| File | `file` | What is heard. | A file: wav, ogg, flac, mp3 |  |
+| Volume | `volume` | 1 is as loud as the file. | 0 to 4 | 1 |
+| Speed | `speed` | 2 is twice as fast, and higher. | 0.05 to 8 | 1 |
+| Again and again | `loops` | It begins again at its end. | On or off | On |
+| At once | `starts` | It begins with the game. Otherwise a script says when. | On or off | On |
+| Group | `mix` | Sounds of a group get louder and quieter together. Effects and voices wait while the game is paused. | Effects, Voices, Music, Interface | Effects |
+| Heard | `heard` | At its place in the world, or everywhere, like music. | At its place, Everywhere | At its place |
+| Loudest within | `near` | Nearer than this it does not get louder. Only if Heard is At its place. | 0.01 to 10000 m | 2 |
+| Heard up to | `reach` | From further away it is not heard. Only if Heard is At its place. | 0.1 to 100000 m | 30 |
 
 ## Body
 
@@ -128,3 +153,108 @@ Holds its body, or the one that it is inside of, to another object. (`joint`)
 | Damping | `damping` | How quickly it stops to swing. Only if Kind is Spring. | 0 to 1000000 | 5 |
 | Collide | `collides` | The two still collide with each other. Things without a body always do. | On or off | Off |
 | Breaks at | `strength` | How hard something has to pull to break it. 0 for never. | 0 to 1000000000 N | 0 |
+
+## Place on the screen
+
+Where a part of the interface is. (`place`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Where | `on` | On the screen, or over the place of its object in the world, like a name. | On the screen, Over its object | On the screen |
+| Side | `at` | The side of the screen, or of the panel that it is in, to which it is put. Only if Where is On the screen. | Top left, Top, Top right, Left, Middle, Right, Bottom left, Bottom, Bottom right | Top left |
+| Across | `x` | How far it is moved inwards from that side. A screen is 1080 high. | -4000 to 4000 | 0 |
+| Down | `y` | How far it is moved inwards from the top or the bottom. | -4000 to 4000 | 0 |
+| Width | `width` | 0 is as wide as what is in it. | 0 to 4000 | 0 |
+| Height | `height` | 0 is as high as what is in it. | 0 to 4000 | 0 |
+| Fills | `fills` | It takes all the room of the screen, or of its panel. | Nothing, The width, The height, Everything | Nothing |
+| Seen up to | `reach` | From further away it is not shown. Only if Where is Over its object. | 0 to 10000 m | 30 |
+| Layer | `layer` | What has a higher number is in front. | -1000 to 1000 | 0 |
+
+## Panel
+
+An area behind other things, which puts them in order. (`panel`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Color | `color` | Its colour. | A colour | 0.055, 0.07, 0.09 |
+| Opacity | `opacity` | 0 is not seen at all, and 1 hides what is behind it. | 0 to 1 | 0.82 |
+| Round | `round` | The radius of its corners. | 0 to 4000 | 18 |
+| Line | `border` | The width of a line around it. | 0 to 4000 | 0 |
+| Color of the line | `border_color` | The colour of the line around it. | A colour | 0.35, 0.4, 0.47 |
+| Inside | `inside` | How the things in it are arranged. | In a column, In a row, Freely | In a column |
+| Gap | `gap` | The room between them. Only if Inside is In a column or In a row. | 0 to 4000 | 14 |
+| Padding | `padding` | The room between them and its sides. | 0 to 4000 | 24 |
+| Stops clicks | `stops` | Clicks on it do not reach the game behind it. | On or off | On |
+
+## Text
+
+Words and numbers, on the screen or over things. (`text`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Text | `text` | What it says. \n begins a new line. | Text | Text |
+| Size | `size` | How large the letters are. | 0 to 4000 | 32 |
+| Color | `color` | The colour of the letters. | A colour | 1, 1, 1 |
+| Opacity | `opacity` | 0 is not seen at all. | 0 to 1 | 1 |
+| Bold | `bold` | Thicker letters. | On or off | On |
+| Lines | `align` | Where the lines are if there is more room. | Left, In the middle, Right | Left |
+| Shadow | `shadow` | Makes it readable over anything. | On or off | On |
+| Font | `font` | A font of the project. Without one it is Inter. | A file: ttf, otf |  |
+
+## Button
+
+Something to click on. Scripts hear about it in on_click. (`button`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Text | `text` | What it says. | Text | Button |
+| Size | `size` | How large the letters are. | 0 to 4000 | 28 |
+| Color of the text | `ink` | The colour of the letters. | A colour | 1, 1, 1 |
+| Color | `color` | The colour of the button. | A colour | 0.16, 0.44, 0.92 |
+| Round | `round` | The radius of its corners. | 0 to 4000 | 12 |
+| Off | `off` | It cannot be clicked for now. | On or off | Off |
+
+## Bar
+
+How much there is of something, such as health. (`bar`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Value | `value` | How much there is. | 0 to 1000000 | 70 |
+| Most | `most` | How much there can be. | 0.001 to 1000000 | 100 |
+| Color | `color` | The colour of what there is. | A colour | 0.3, 0.82, 0.42 |
+| Color behind | `back` | The colour of what is missing. | A colour | 0.055, 0.07, 0.09 |
+| Round | `round` | The radius of its corners. | 0 to 4000 | 100 |
+
+## Slider
+
+A number that the player sets. Scripts hear about it in on_change. (`slider`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Value | `value` | What it is set to. | -1000000 to 1000000 | 0.5 |
+| Least | `least` | At its left end. | -1000000 to 1000000 | 0 |
+| Most | `most` | At its right end. | -1000000 to 1000000 | 1 |
+| Step | `step` | 0 is without steps. | 0 to 1000000 | 0 |
+| Color | `color` | The colour of its filled side. | A colour | 0.16, 0.44, 0.92 |
+
+## Switch
+
+Something to turn on and off. Scripts hear about it in on_change. (`switch`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| On | `on` | Whether it is on. | On or off | Off |
+| Text | `text` | What it says beside it. | Text | Switch |
+| Size | `size` | How large the letters are. | 0 to 4000 | 28 |
+| Color of the text | `ink` | The colour of the letters. | A colour | 1, 1, 1 |
+| Color | `color` | Its colour while it is on. | A colour | 0.16, 0.44, 0.92 |
+
+## Picture
+
+A picture from a file, such as an icon. (`picture`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| File | `file` | The picture. | A file: png, jpg, jpeg |  |
+| Round | `round` | The radius of its corners. | 0 to 4000 | 0 |

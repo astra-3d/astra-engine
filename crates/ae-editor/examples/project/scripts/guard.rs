@@ -41,6 +41,7 @@ impl Guard {
                 .is_none_or(|hit| hit.entity == *prey)
         });
         if self.prey.is_some() != before.is_some() {
+            self.warn(me);
             let angry = Hue::hex(0xFF3B2F);
             let color = if self.prey.is_some() {
                 angry
@@ -48,6 +49,18 @@ impl Guard {
                 self.color
             };
             me.set("shape", "color", color);
+        }
+    }
+
+    /// Shows the sign over its head, if it has one, as long as it sees somebody.
+    fn warn(&self, me: &mut Me) {
+        if let Some(sign) = me.child("Sign") {
+            let mut sign = me.other(sign);
+            if self.prey.is_some() {
+                sign.show();
+            } else {
+                sign.hide();
+            }
         }
     }
 
@@ -64,6 +77,7 @@ impl Script for Guard {
     fn start(&mut self, me: &mut Me) {
         self.home = me.position();
         self.color = me.setting("shape", "color").unwrap_or_default();
+        self.warn(me);
         me.every(0.2, Self::look);
         me.every(1.6, Self::wander);
     }

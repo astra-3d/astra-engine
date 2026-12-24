@@ -3,10 +3,13 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ae_gem_audio_client::AudioClientGem;
 use ae_gem_physics_client::PhysicsClientGem;
+use ae_gem_ui_client::{Text, UiClientGem};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::SceneGem;
 use astra_engine_client::scene::{SceneFile, SceneFileGem, Shown, show};
+use astra_engine_client::script::Saves;
 
 #[path = "../examples/project/scripts/mod.rs"]
 mod scripts;
@@ -17,7 +20,11 @@ fn game() -> App {
     app.add_gem(SceneFileGem::default())
         .add_gem(SceneGem)
         .add_gem(PhysicsClientGem)
+        .add_gem(UiClientGem)
+        .add_gem(AudioClientGem::silent())
         .set_tick_rate(TickRate::new(60).unwrap());
+    // Nothing of an earlier game, and nothing is left behind.
+    app.insert_resource(Saves::nowhere());
     scripts::add(&mut app);
     app.run_ticks(0).unwrap();
     let file = SceneFile::read(folder.join("scenes/hunt.ascene")).unwrap();
@@ -57,6 +64,11 @@ fn set_place(app: &mut App, entity: Entity, place: Vec3) {
         .translation = place;
 }
 
+fn says(app: &App, label: &str) -> String {
+    let text = app.world().get::<Text>(entity(app, label));
+    text.unwrap().text.clone()
+}
+
 fn is_there(app: &App, entity: Entity) -> bool {
     app.world().get_entity(entity).is_ok()
 }
@@ -84,6 +96,7 @@ fn the_gate_opens_once_all_coins_are_found() {
         .set_key(KeyCode::KeyW, false);
     for i in 1..=5 {
         assert_eq!(place(&app, door), shut);
+        assert_eq!(says(&app, "Counter"), format!("Coins {} / 5", i - 1));
         let coin = entity(&app, &format!("Coin {i}"));
         let there = place(&app, coin);
         set_place(&mut app, player, there);
@@ -101,6 +114,10 @@ fn the_gate_opens_once_all_coins_are_found() {
         .set_key(KeyCode::KeyW, true);
     play(&mut app, 0.9);
     assert!(place(&app, player).z < -11.5, "{}", place(&app, player));
+    // And that is the end, with a time that is kept.
+    assert_eq!(app.world().resource::<GameSpeed>().0, 0.0);
+    assert!(says(&app, "Time").ends_with(" seconds"));
+    assert_eq!(says(&app, "Record"), "That is the best so far!");
 }
 
 #[test]

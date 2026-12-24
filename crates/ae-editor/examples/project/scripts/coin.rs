@@ -1,3 +1,4 @@
+use ae_gem_audio_client::{Audible, Sound};
 use astra_engine_client::prelude::*;
 
 /// Said to everybody when the player has found a coin.
@@ -31,6 +32,7 @@ impl Script for Coin {
         self.is_found = true;
         self.speed *= 6.0;
         me.send_all(Found);
+        me.play_sound(Sound::new("sounds/coin.wav").everywhere().varies(0.04));
         // It flies up and gets smaller.
         let (start, size) = (me.position(), me.scale());
         me.over(0.4, move |_: &mut Self, me, part| {

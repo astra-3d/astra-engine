@@ -52,6 +52,8 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 | [`Object`](object.md) | A thing in a scene. |
 | [`ObjectId`](objectid.md) | Names an object within its file. |
 | [`Objects`](objects.md) | The same as [`entity_of`](index.md#entity_of) for systems. |
+| [`Offer`](offer.md) | Something that the editor offers to add, ready to use: an object with some parts. |
+| [`Order`](order.md) | Which place an entity has among all objects of its scene, from top to bottom as the editor lists them. |
 | [`Part`](part.md) | Something that an object is or does, such as a shape or a light. |
 | [`PartKind`](partkind.md) | A kind of part: what it is called, what it can be set to and what it becomes. |
 | [`PartKinds`](partkinds.md) | All kinds of parts that a project has. |

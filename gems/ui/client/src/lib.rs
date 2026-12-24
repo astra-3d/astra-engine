@@ -46,6 +46,11 @@
 //!
 //! Nothing here is sent. An interface belongs to one player, and shows what the others have sent.
 
+/// The code in the manual has to work.
+#[cfg(doctest)]
+#[doc = include_str!("../../../../docs/manual/interface.md")]
+mod manual {}
+
 mod draw;
 mod interface;
 mod layout;

@@ -5,7 +5,7 @@ description: "From nothing to a scene that runs."
 
 # Getting started
 
-The engine needs [Rust](https://rustup.rs). On Linux it also needs `pkg-config` and the development files of libudev and fontconfig.
+The engine needs [Rust](https://rustup.rs). On Linux it also needs `pkg-config` and the development files of libudev, ALSA and fontconfig.
 
 ## Look around in the editor
 

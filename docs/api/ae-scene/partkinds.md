@@ -20,6 +20,7 @@ All kinds of parts that a project has.
 | Name | What it does |
 |---|---|
 | [`add`](#add) | Adds a kind, instead of one with the same key. |
+| [`offers`](#offers) | What the editor offers besides the objects that it knows itself. |
 | [`get`](#get) | The kind with a key. |
 | [`company`](#company) | Those that [go along with](partkind.md#along_with) a part. |
 | [`iter`](#iter) | All kinds, in the order in which they were added. |
@@ -35,6 +36,16 @@ Adds a kind, instead of one with the same key.
 **Parameters**
 
 - `kind`: [`PartKind`](partkind.md)
+
+### offers
+
+```rust
+fn offers(&self) -> &[Offer]
+```
+
+What the editor offers besides the objects that it knows itself.
+
+**Returns** [`&[Offer]`](offer.md)
 
 ### get
 

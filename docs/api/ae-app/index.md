@@ -61,7 +61,9 @@ assert_eq!(app.world().resource::<Score>().0, 3);
 | [`GemTimes`](gemtimes.md) | The time spent in the systems of each gem since the application started. |
 | [`Render`](render.md) | Runs every frame after [`Update`](update.md), and draws. |
 | [`Requirements`](requirements.md) | The gems that a gem cannot work without. |
+| [`Resume`](resume.md) | Runs when the game goes on after [`Suspend`](suspend.md). |
 | [`Startup`](startup.md) | Runs once, before the first tick. |
+| [`Suspend`](suspend.md) | Runs when the game is held from outside and gets no frames for a while, as when somebody pauses it in the editor. |
 | [`TickAge`](tickage.md) | How long before the end of the real time that has passed the running tick was due. |
 | [`TickPace`](tickpace.md) | How fast real time goes on for this application, for clients that have to stay in step with a server. |
 | [`TickStats`](tickstats.md) | How well the application keeps up. |

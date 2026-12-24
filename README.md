@@ -19,7 +19,7 @@ cargo run -p my-game-server                     # stop it with Ctrl+C
 
 To see 100,000 boxes: `cargo run --release -p astra-engine-client --example field`. To see a model of your own: `cargo run --release -p astra-engine-client --example model -- path/to/model.glb`.
 
-On Linux, windows and gamepads need `pkg-config` and the development files of libudev (`libudev-dev` on Debian and Ubuntu).
+On Linux, windows, gamepads and sound need `pkg-config` and the development files of libudev and ALSA (`libudev-dev libasound2-dev` on Debian and Ubuntu).
 
 To open the editor with a small scene: `cargo run --release -p ae-editor --example editor`. On Linux it needs `pkg-config` and the development files of fontconfig. Its scripts are in `crates/ae-editor/examples/project/scripts`: save one while the editor is open, and it takes over the change.
 

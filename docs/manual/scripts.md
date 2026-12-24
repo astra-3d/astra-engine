@@ -227,7 +227,28 @@ impl Script for Gun {
 
 `scenes/hunt.ascene` of the example project is a small game that uses most of this: find five coins, and do not get caught.
 
-[Physics](physics.md) has more functions, for speeds, pushes, walking and rays.
+Gems have more functions: [physics](physics.md) for speeds, pushes, walking and rays, the [interface](interface.md) for texts, buttons and menus, and [sound](sound.md).
+
+## Keeping things for the next time
+
+`me.save("best", &points)` keeps a value until the game runs again, and `me.saved("best")` gives it back:
+
+```rust
+use astra_engine_client::prelude::*;
+
+/// Shown when the game is over. True if nobody was better so far.
+fn is_best(me: &mut Me, points: u32) -> bool {
+    let best: u32 = me.saved("best").unwrap_or(0);
+    if points > best {
+        me.save("best", &points);
+    }
+    points > best
+}
+```
+
+Numbers, texts and lists can be kept, and types of your own that have `Serialize` and `Deserialize` of the crate `serde`. `me.forget("best")` takes it away.
+
+All values are in one file, `save.json`, in the folder that the system has for data of programs, under the name of the program. It is written in the background, at most once in a second, and once more at the end. In the editor it is `.astra/save.json` in the project, so playing there does not change what the finished game has kept. For a file of your own, use `app.insert_resource(Saves::at("path"))`.
 
 ## Many objects
 

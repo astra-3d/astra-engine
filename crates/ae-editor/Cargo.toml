@@ -21,6 +21,7 @@ png = "0.18.1"
 serde_json = "1.0.157"
 
 [dev-dependencies]
+ae-gem-audio-client.workspace = true
 ae-gem-physics-client.workspace = true
 ae-gem-strategic-camera-client.workspace = true
 ae-gem-ui-client.workspace = true

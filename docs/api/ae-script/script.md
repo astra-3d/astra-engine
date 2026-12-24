@@ -30,6 +30,8 @@ kind comes first is not promised.
 | [`on_collision_exit`](#on_collision_exit) | When it no longer touches something solid, which may be gone already. |
 | [`on_trigger_enter`](#on_trigger_enter) | When something comes into it, if it is a trigger, or when it goes into one. |
 | [`on_trigger_exit`](#on_trigger_exit) | When it is out again. |
+| [`on_click`](#on_click) | When a button is clicked, which is this object or anywhere inside of it. |
+| [`on_change`](#on_change) | When the player moves a slider, which is this object or anywhere inside of it. |
 | [`on_destroy`](#on_destroy) | When the object or this script on it goes, and when the game stops in the editor. |
 
 ### start
@@ -134,6 +136,34 @@ When it is out again. What was in there may be gone already.
 
 - `me`: [`&mut Me<'_>`](me.md)
 - `other`: `Entity`
+
+### on_click
+
+```rust
+fn on_click(&mut self, me: &mut Me<'_>, button: Entity)
+```
+
+When a button is clicked, which is this object or anywhere inside of it. So one script on
+a menu can answer all of its buttons: `me.other(button).name()` says which one it was.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `button`: `Entity`
+
+### on_change
+
+```rust
+fn on_change(&mut self, me: &mut Me<'_>, slider: Entity, value: f32)
+```
+
+When the player moves a slider, which is this object or anywhere inside of it.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `slider`: `Entity`
+- `value`: `f32`
 
 ### on_destroy
 

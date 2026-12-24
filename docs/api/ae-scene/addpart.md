@@ -30,3 +30,17 @@ Adds a kind of part, which scenes can use and the editor offers.
 - `kind`: [`PartKind`](partkind.md)
 
 **Returns** `&mut Self`
+
+### add_offer
+
+```rust
+fn add_offer(&mut self, offer: Offer) -> &mut Self
+```
+
+Lets the editor offer an object that is made of such parts.
+
+**Parameters**
+
+- `offer`: [`Offer`](offer.md)
+
+**Returns** `&mut Self`

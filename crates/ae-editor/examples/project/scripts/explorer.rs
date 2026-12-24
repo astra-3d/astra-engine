@@ -1,3 +1,4 @@
+use ae_gem_audio_client::{Audible, Sound};
 use ae_gem_physics_client::Physical;
 use astra_engine_client::prelude::*;
 
@@ -6,7 +7,7 @@ pub struct Caught;
 
 script! {
     /// Walks with WASD, the arrow keys or a gamepad, as the camera sees it. It needs a
-    /// character. P pauses the game, and R begins it again.
+    /// character. R begins the game again.
     pub struct Explorer {
         /// How fast it walks.
         #[range(0.0..=50.0)]
@@ -27,6 +28,7 @@ impl Explorer {
         }
         self.is_caught = true;
         me.go(Vec3::ZERO);
+        me.play_sound(Sound::new("sounds/caught.wav").everywhere());
         me.set("shape", "color", Hue::hex(0x555555));
         me.after(1.5, |_: &mut Self, me| me.restart_scene());
     }
@@ -38,10 +40,6 @@ impl Script for Explorer {
     }
 
     fn update(&mut self, me: &mut Me) {
-        if me.key_pressed(KeyCode::KeyP) {
-            let is_paused = me.game_speed() == 0.0;
-            me.set_game_speed(if is_paused { 1.0 } else { 0.0 });
-        }
         if me.key_pressed(KeyCode::KeyR) {
             me.restart_scene();
         }

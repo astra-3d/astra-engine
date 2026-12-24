@@ -29,6 +29,7 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 | Package | What it is |
 |---|---|
 | [ae-gem-atmosphere-client](ae-gem-atmosphere-client/index.md) | A gem with sky, sun and haze. |
+| [ae-gem-audio-client](ae-gem-audio-client/index.md) | Sounds at places in the world, music, and how loud everything is. |
 | [ae-gem-clouds-client](ae-gem-clouds-client/index.md) | A gem with volumetric clouds, weather and cloud shadows. |
 | [ae-gem-diagnostics](ae-gem-diagnostics/index.md) | A gem that logs how long ticks and gems take. |
 | [ae-gem-net](ae-gem-net/index.md) | A gem with connections between clients and a server over QUIC. |
@@ -39,6 +40,7 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 | [ae-gem-strategic-camera-client](ae-gem-strategic-camera-client/index.md) | A gem with a camera that looks down on the world, as in strategy games. |
 | [ae-gem-terrain](ae-gem-terrain/index.md) | A gem with land made of heights: its files, its import from Astra Terrain, and questions about it. |
 | [ae-gem-terrain-client](ae-gem-terrain-client/index.md) | Draws the land of ae-gem-terrain, and loads it around the camera. |
+| [ae-gem-ui-client](ae-gem-ui-client/index.md) | The interface of a game: texts, buttons, bars and menus, over the picture and over things. |
 | [ae-gem-vfx](ae-gem-vfx/index.md) | Live Astra VFX effects in Astra Engine. |
 | [ae-gem-vfx-client](ae-gem-vfx-client/index.md) | Live Astra VFX effects in Astra Engine. |
 | [ae-gem-water](ae-gem-water/index.md) | A gem with a sea: which waves the wind makes, and how high the water is at a place and a moment. |

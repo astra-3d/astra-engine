@@ -12,7 +12,7 @@ use astra_engine_client::math::Affine3A;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{self, Picture, SceneGem, Screen, wgpu};
 use astra_engine_client::scene::{
-    FromScene, Meshes, ObjectId, PartKinds, SceneFile, SceneFileGem, Shown, linear,
+    FromScene, Meshes, Object, ObjectId, PartKinds, SceneFile, SceneFileGem, Shown, linear,
 };
 use astra_engine_client::script::Saves;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -379,8 +379,14 @@ impl Stage {
             engine.app.world_mut().remove_resource::<Over>();
         }
         // Over the scene it would be in the way, except while somebody works on it.
-        let mut selected = shot.selected.iter().filter_map(|id| self.scene.get(*id));
-        let has_overlay = shot.eye.is_none() || selected.any(|o| o.part("place").is_some());
+        let is_chosen = |o: &Object| {
+            let above = o.parent.is_some_and(|p| shot.selected.contains(&p));
+            above || shot.selected.contains(&o.id)
+        };
+        let mut objects = self.scene.objects().iter();
+        let has_overlay = shot.eye.is_none()
+            || !shot.selected.is_empty()
+                && objects.any(|o| is_chosen(o) && crate::hands::is_on_screen(o));
         guard(|| engine.draw(frame, shot.eye, has_overlay))?
     }
 

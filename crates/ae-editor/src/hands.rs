@@ -128,7 +128,11 @@ struct Thing {
 impl Thing {
     fn selected(document: Document) -> Option<Self> {
         let id = document.active()?;
-        let world = document.scene().in_world(id);
+        let scene = document.scene();
+        if scene.get(id).is_some_and(is_on_screen) {
+            return None;
+        }
+        let world = scene.in_world(id);
         let (_, turn, place) = world.to_scale_rotation_translation();
         let turn = turn.normalize();
         (turn.is_finite() && place.is_finite()).then_some(Self { place, turn })
@@ -228,11 +232,12 @@ fn balls(eye: Eye, r: Rect) -> [(Point, usize, bool); 6] {
     all.map(|(_, ball)| ball)
 }
 fn has_sign(object: &Object) -> bool {
-    // What is on the screen has no place in the world.
-    let is_on_screen = object
-        .part("place")
-        .is_some_and(|p| !p.settings.contains_key("on"));
-    object.part(SHAPE).is_none() && !is_on_screen
+    object.part(SHAPE).is_none() && !is_on_screen(object)
+}
+/// A part of the interface at a side of the screen has no place in the world.
+pub fn is_on_screen(object: &Object) -> bool {
+    let place = object.part("place");
+    place.is_some_and(|p| !p.settings.contains_key("on"))
 }
 impl Hands {
     fn lens(&self, area: Rect) -> Lens {

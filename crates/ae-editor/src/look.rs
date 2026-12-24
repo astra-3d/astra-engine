@@ -296,6 +296,7 @@ pub fn part(key: &str) -> (Icon, Color) {
         "slider" => (SLIDERS, hex(0x5CC8E8)),
         "switch" => (TOGGLE, hex(0x5CC8E8)),
         "picture" => (IMAGE, hex(0x5CC8E8)),
+        "sound" => (SOUND, hex(0xF58FB8)),
         // Types have capital letters, and only scripts are types.
         _ if key.starts_with(char::is_uppercase) => (RUST, RUST_COLOR),
         _ => (PART, hex(0xB49CF5)),

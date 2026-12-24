@@ -648,11 +648,39 @@ They do share it: the window asks Astra for the GPU features of the engine (`Gpu
 
 `cargo bench -p ae-script --bench many` measures these.
 
+- **Saving** (`store.rs`). `Saves` is read when somebody asks for the first value, and written by a thread of its own, at most once in a second and once more when it is dropped. The new file is complete on the disk before it takes the place of the old one.
+
+## Interface of a game
+
+`gems/ui/client`. In each frame, before anything is drawn:
+
+1. **Gather.** Things without another one above them are found, those over places in the world are projected, and what is out of sight or too far away is left out there. The rest is sorted by layer, distance, and the order in the scene (`Order` of `ae-scene`).
+2. **Lay out.** One flat list with parents before their children is passed four times: how wide everything wants to be, how wide it is, and the same for heights. Lines are broken in between, as heights depend on them. Nothing is allocated once the lists have grown.
+3. **Paint.** The result is a display list of Astra. The pass `interface` runs after `TONE_PASS` and draws it over the finished picture, through a view of the screen that takes colours as they are.
+
+Texts are shaped only when they change. Clicks are compared with what the last picture showed, before scripts run, and `Input::is_covered` keeps them from the game. `Screen` says how large the picture will be, and an editor turns the interface off with it while it looks from elsewhere.
+
+`cargo bench -p ae-gem-ui-client`, on an Apple M4 at 1920 × 1080, with a name and a bar for each monster:
+
+| Monsters | In the world | In the pass |
+|---|---|---|
+| 1,000, all seen | 0.13 ms | 0.78 ms |
+| 10,000, all seen | 1.4 ms | 8.4 ms |
+| 10,000, those within 30 m seen | 0.35 ms | 2.1 ms |
+
+## Sound
+
+`gems/audio/client`. A voice is something that goes on, whether or not it is heard. Its time passes in our own list, and only the loudest where the camera is (`Volumes::most`, 48) have a sound in the mixer. When a voice becomes loud enough, it begins there at the place where it would be by now. With more than 256 voices, those that are unheard are looked at in every fourth frame.
+
+Files are read by one thread. Those of more than a megabyte are read while they play. Without loudspeakers all of this goes on, so tests need none.
+
+`cargo bench -p ae-gem-audio-client`: 1,000 sounds take 0.12 ms in a frame, and 10,000 take 1.0 ms. Mixing is in another thread.
+
 ## Documentation
 
 `docs/index.md` is the beginning. There are three kinds of pages, all Markdown with a title and a description at the top, so that a site can be made of them later:
 
-- `docs/manual` is written by hand. The code in the pages about scripts and physics is compiled and run by the tests of `ae-gem-physics-client`.
+- `docs/manual` is written by hand. The code in the pages about scripts and physics is compiled and run by the tests of `ae-gem-physics-client`, and the pages about the interface and sound by those of their gems.
 - `docs/manual/parts.md` lists every part and its settings. A test of `ae-editor` fails if it is old, and says how to write it again.
 - `docs/api` has a page for every public type. `ae docs` makes it from the comments in the code: `cargo run -p ae-cli -- docs`. It lets rustdoc write JSON and makes pages of that. The format of the JSON is not stable, so `docs.rs` says for which version it was written and warns about another one. It works in the project of a game too, and never deletes a page that it has not made.
 

@@ -43,6 +43,7 @@ ae-gem-atmosphere-client = { path = "gems/atmosphere/client", version = "0.0.0" 
 ae-gem-clouds-client = { path = "gems/clouds/client", version = "0.0.0" }
 ae-gem-physics-client = { path = "gems/physics/client", version = "0.0.0" }
 ae-gem-physics = { path = "gems/physics/shared", version = "0.0.0" }
+ae-gem-audio-client = { path = "gems/audio/client", version = "0.0.0" }
 ae-gem-ui-client = { path = "gems/ui/client", version = "0.0.0" }
 ae-gem-net = { path = "gems/net/shared", version = "0.0.0" }
 ae-gem-replication = { path = "gems/replication/shared", version = "0.0.0" }

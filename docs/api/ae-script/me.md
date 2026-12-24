@@ -99,6 +99,9 @@ Places are in metres from the middle of the world. Very far away, use
 | [`listen`](#listen) | Hears everything of a type that is said to the object, from now on. |
 | [`send`](#send) | Says something to all scripts of an object that [listen](me.md#listen) to it. |
 | [`send_all`](#send_all) | Says something to everybody who listens to it, such as that the game is won. |
+| [`save`](#save) | Keeps a value until the next time that the game runs: numbers, texts, lists, and types of your own that have `serde::Serialize`. |
+| [`saved`](#saved) | What was kept under a name. |
+| [`forget`](#forget) | Forgets what was kept under a name. |
 | [`after`](#after) | Does something once, after some seconds, in a tick. |
 | [`every`](#every) | Does something again and again, the first time after `seconds`. |
 | [`over`](#over) | Does something in every frame for some seconds, such as fading or opening. |
@@ -614,7 +617,7 @@ fn pointer_ray(&mut self) -> Option<(Position, Vec3)>
 ```
 
 From the camera through the pointer: where it begins, and its direction. Nothing if the
-pointer is not over the picture.
+pointer is not over the picture, or if a button or a panel is under it.
 
 **Returns** [`Option<(Position, Vec3)>`](../ae-world/position.md)
 
@@ -624,7 +627,8 @@ pointer is not over the picture.
 fn button_pressed(&self, button: MouseButton) -> bool
 ```
 
-Whether a mouse button was pressed in this frame.
+Whether a mouse button was pressed in this frame. Not if that was on a button or a panel
+of the interface; [`input`](me.md#input) also knows about those.
 
 **Parameters**
 
@@ -1072,6 +1076,56 @@ Says something to everybody who listens to it, such as that the game is won.
 **Parameters**
 
 - `message`: `M`
+
+### save
+
+```rust
+fn save<T: Serialize + ?Sized>(&mut self, key: &str, value: &T)
+```
+
+Keeps a value until the next time that the game runs: numbers, texts, lists, and types of
+your own that have `serde::Serialize`.
+
+```rust
+let best: u32 = me.saved("best").unwrap_or(0);
+if points > best {
+    me.save("best", &points);
+}
+```
+
+The player can change the file, so do not trust it where others would suffer.
+
+**Parameters**
+
+- `key`: `&str`
+- `value`: `&T`
+
+### saved
+
+```rust
+fn saved<T: DeserializeOwned>(&mut self, key: &str) -> Option<T>
+```
+
+What was kept under a name. Nothing if there is none, or if it is something else than
+what is asked for.
+
+**Parameters**
+
+- `key`: `&str`
+
+**Returns** `Option<T>`
+
+### forget
+
+```rust
+fn forget(&mut self, key: &str)
+```
+
+Forgets what was kept under a name.
+
+**Parameters**
+
+- `key`: `&str`
 
 ### after
 

@@ -1,4 +1,5 @@
 use super::coin::{Coin, Found};
+use ae_gem_audio_client::{Audible, Sound, SoundPath};
 use astra_engine_client::prelude::*;
 
 script! {
@@ -12,6 +13,8 @@ script! {
         #[range(0.0..=20.0)]
         #[unit("m")]
         depth: f32 = 2.6,
+        /// What is heard while it opens.
+        sound: SoundPath = SoundPath::NONE,
         left: usize,
     }
 }
@@ -28,6 +31,7 @@ impl CoinGate {
         let Some(door) = me.target(self.door) else {
             return;
         };
+        me.play_sound(Sound::from(&self.sound).reach(60.0));
         let start = me.other(door).position();
         me.over(1.5, move |gate: &mut Self, me, part| {
             let down = Vec3::NEG_Y * gate.depth * ease(part);
