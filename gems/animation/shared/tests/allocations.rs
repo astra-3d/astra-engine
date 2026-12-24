@@ -20,11 +20,11 @@ fn walk(mut all: Query<&mut Transform>, time: Res<TickTime>) {
 
 #[test]
 fn a_walking_crowd_allocates_nothing() {
-    let file = "../../../crates/ae-editor/examples/project/models/figure.glb";
+    let file = "../../../crates/ae-editor/examples/project/models/mannequin.glb";
     let motions = Motions::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
     let motions = Arc::new(motions);
     let gait = Gait {
-        motions: ["Idle", "Walk", "Run"].map(|name| motions.find(name)),
+        motions: ["Idle", "Walk", "Jog_Fwd"].map(|name| motions.find(name)),
     };
     let mut app = App::new();
     app.add_gem(AnimationGem).add_systems(FixedUpdate, walk);

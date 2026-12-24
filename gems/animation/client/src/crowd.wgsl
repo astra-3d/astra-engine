@@ -120,7 +120,7 @@ fn crowd(@builtin(global_invocation_id) id: vec3u) {
     let passed = now.time - before.y;
     let left = bitcast<i32>(who.fade_end - now.time);
     var share = 1.0;
-    if left > 0 && before.z != 0u && passed <= RECENT {
+    if who.fade > 0u && left > 0 && before.z != 0u && passed <= RECENT {
         let whole = f32(who.fade);
         let done = smoothstep(0.0, 1.0, 1.0 - f32(left) / whole);
         let was = smoothstep(0.0, 1.0, 1.0 - min(f32(left) + f32(passed), whole) / whole);

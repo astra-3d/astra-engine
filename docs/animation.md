@@ -40,20 +40,20 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 
 Only targets until a benchmark has measured them.
 
-- 5,000 characters of a crowd with 65 bones: at most 0.3 ms on the CPU and 1.5 ms on the GPU, without drawing. Measured with 52 bones below.
+- 5,000 characters of a crowd with 65 bones: at most 0.3 ms on the CPU and 1.5 ms on the GPU, without drawing. Measured with 53 bones below.
 - 100 heroes with a graph, feet on the ground and layers: at most 1 ms on the CPU.
 - A tick in which nothing begins or ends allocates nothing.
 
 ## Measured
 
-`cargo bench -p ae-gem-animation-client` on an Apple M4 at 2560 × 1440, 2026-12-24. Everybody is in view, has 52 bones and 3,028 triangles, and the times are milliseconds in one frame, the middle of 60. The CPU has one tick and one frame.
+`cargo bench -p ae-gem-animation-client` on an Apple M4 at 2560 × 1440, 2026-12-24. Everybody is in view, has 53 bones and 13,743 triangles, and the times are milliseconds in one frame, the middle of 60. The CPU has one tick and one frame.
 
 | Characters | CPU | Bones on the GPU | Drawing on the GPU |
 |---|---|---|---|
-| 1,000 standing | 0.02 | 0.11 | 1.4 |
-| 1,000 walking | 0.05 | 0.11 | 1.4 |
-| 5,000 standing | 0.07 | 0.67 | 6.4 |
-| 5,000 walking | 0.20 | 0.67 | 6.5 |
-| 10,000 walking | 0.38 | 1.55 | 12.6 |
+| 1,000 standing | 0.03 | 0.11 | 5.6 |
+| 1,000 walking | 0.06 | 0.11 | 5.6 |
+| 5,000 standing | 0.08 | 0.66 | 27.9 |
+| 5,000 walking | 0.21 | 0.66 | 27.8 |
+| 10,000 walking | 0.40 | 1.48 | 54.5 |
 
-Drawing is what costs now: a figure that is a few pixels high has as many triangles as a near one. Shapes with fewer triangles far away would help, and come with the asset pipeline.
+Drawing is what costs now: a character that is a few pixels high has as many triangles as a near one.

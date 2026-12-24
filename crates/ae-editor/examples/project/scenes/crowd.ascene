@@ -109,7 +109,11 @@
           }
         },
         {
-          "kind": "Hero"
+          "kind": "Hero",
+          "settings": {
+            "walk": 1.4,
+            "run": 5.0
+          }
         }
       ]
     },
@@ -139,11 +143,14 @@
           "kind": "shape",
           "settings": {
             "form": "Model",
-            "model": "models/figure.glb"
+            "model": "models/mannequin.glb"
           }
         },
         {
-          "kind": "animation"
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
         }
       ]
     },
@@ -207,11 +214,14 @@
           "kind": "shape",
           "settings": {
             "form": "Model",
-            "model": "models/figure.glb"
+            "model": "models/mannequin.glb"
           }
         },
         {
-          "kind": "animation"
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
         },
         {
           "kind": "Stroller"
@@ -296,7 +306,7 @@
         {
           "kind": "text",
           "settings": {
-            "text": "WASD to walk   Shift to run   Space to jump   Click to strike   E to wave",
+            "text": "WASD to walk   Shift to run   Space to jump   Click to strike   E to roll   T to dance",
             "size": 24,
             "bold": false,
             "opacity": 0.8

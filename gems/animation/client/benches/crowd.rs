@@ -75,8 +75,12 @@ fn main() {
         for i in 0..count {
             let shape = Part::new(SHAPE)
                 .with("form", text("Model"))
-                .with("model", text("models/figure.glb"));
-            let id = scene.add("One", None, vec![shape, Part::new(ANIMATION)]);
+                .with("model", text("models/mannequin.glb"));
+            let id = scene.add(
+                "One",
+                None,
+                vec![shape, Part::new(ANIMATION).with("run", text("Jog_Fwd"))],
+            );
             let (x, z) = (f32::from(i % 100) - 50.0, f32::from(i / 100));
             scene.get_mut(id).unwrap().place = Place::at([x * 0.9, 0.0, 10.0 - z * 0.9]);
         }

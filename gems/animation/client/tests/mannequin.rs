@@ -1,15 +1,17 @@
-//! The figure of the example project moves.
+//! The mannequin of the example project moves.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ae_gem_animation_client::{
-    ANIMATION, Act, Animated, AnimationClientGem, Animator, Gait, Goes, Joint, Motions, Spot,
-    count, seconds,
+    ANIMATION, Act, Animated, AnimationClientGem, Animator, Gait, Goes, Joint, Motions, count,
+    seconds,
 };
 use astra_engine_client::app::FrameTime;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Hidden, Picture, Posed, SceneBuffers, SceneGem, Screen};
+use astra_engine_client::render::{
+    Bone, Hidden, Picture, Posed, Scene, SceneBuffers, SceneGem, Screen,
+};
 use astra_engine_client::scene::{
     CAMERA, Part, Place, SHAPE, SceneFile, SceneFileGem, Value, show,
 };
@@ -19,7 +21,7 @@ fn folder() -> PathBuf {
 }
 
 fn motions() -> Motions {
-    Motions::read(folder().join("models/figure.glb")).unwrap()
+    Motions::read(folder().join("models/mannequin.glb")).unwrap()
 }
 
 fn text(text: &str) -> Value {
@@ -29,8 +31,8 @@ fn text(text: &str) -> Value {
 fn figure() -> Vec<Part> {
     let shape = Part::new(SHAPE)
         .with("form", text("Model"))
-        .with("model", text("models/figure.glb"));
-    vec![shape, Part::new(ANIMATION)]
+        .with("model", text("models/mannequin.glb"));
+    vec![shape, Part::new(ANIMATION).with("run", text("Jog_Fwd"))]
 }
 
 fn app(add: impl FnOnce(&mut App)) -> App {
@@ -74,17 +76,16 @@ fn does(app: &App, entity: Entity) -> String {
 #[test]
 fn a_file_has_a_skeleton_and_movements() {
     let motions = motions();
-    let names: Vec<&str> = motions.all.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(
-        names,
-        ["Idle", "Walk", "Run", "Attack", "Wave", "Jump", "Dance"]
-    );
-    assert_eq!(motions.find("walk"), Some(1));
+    assert_eq!(motions.all.len(), 46);
+    let name = |name: &str| motions.find(name).map(|i| motions.all[i].name.as_str());
+    assert_eq!(name("walk"), Some("Walk_Loop"));
+    assert_eq!(name("Sword_Attack"), Some("Sword_Attack"));
+    assert_eq!(name("Wal"), None);
     // The feet tell how fast it walks.
     let speed = |name: &str| motions.all[motions.find(name).unwrap()].ground_speed;
     assert_eq!(speed("Idle"), 0.0);
-    assert!((speed("Walk") - 1.45).abs() < 0.12, "{}", speed("Walk"));
-    assert!((speed("Run") - 4.6).abs() < 0.4, "{}", speed("Run"));
+    assert!((speed("Walk") - 1.05).abs() < 0.03, "{}", speed("Walk"));
+    assert!((speed("Jog_Fwd") - 5.8).abs() < 0.2, "{}", speed("Jog_Fwd"));
 }
 
 script! {
@@ -101,8 +102,8 @@ impl Script for Runner {
     }
     fn update(&mut self, me: &mut Me) {
         if me.key_pressed(KeyCode::KeyE) {
-            assert!(me.animate(Act::once("attack")));
-            assert!(me.is_animating("Attack"));
+            assert!(me.animate(Act::once("punch_cross")));
+            assert!(me.is_animating("Punch_Cross"));
         }
         if me.key_pressed(KeyCode::KeyX) {
             assert!(!me.animate("Fly"));
@@ -141,28 +142,28 @@ fn it_walks_by_how_fast_it_goes_and_strikes_in_between() {
         input.end_frame();
     };
     play(&mut app, 0.1);
-    assert_eq!(does(&app, one), "Idle");
+    assert_eq!(does(&app, one), "Idle_Loop");
     set(&mut app, 1.5);
-    assert_eq!(does(&app, one), "Walk");
+    assert_eq!(does(&app, one), "Walk_Loop");
     let speed = app.world().get::<Goes>(one).unwrap().speed;
     assert!((speed - 1.5).abs() < 0.02, "{speed}");
     set(&mut app, 6.0);
-    assert_eq!(does(&app, one), "Run");
+    assert_eq!(does(&app, one), "Jog_Fwd_Loop");
     let rate = app.world().get::<Animator>(one).unwrap().speed();
-    assert!((rate - 6.0 / 4.6).abs() < 0.15, "{rate}");
+    assert!((rate - 6.0 / 5.78).abs() < 0.15, "{rate}");
     press(&mut app, KeyCode::KeyE);
     play(&mut app, 0.3);
-    assert_eq!(does(&app, one), "Attack");
+    assert_eq!(does(&app, one), "Punch_Cross");
     play(&mut app, 1.0);
-    assert_eq!(does(&app, one), "Run");
+    assert_eq!(does(&app, one), "Jog_Fwd_Loop");
     press(&mut app, KeyCode::KeyX);
-    assert_eq!(does(&app, one), "Run");
+    assert_eq!(does(&app, one), "Jog_Fwd_Loop");
     press(&mut app, KeyCode::KeyT);
     set(&mut app, 0.0);
-    assert_eq!(does(&app, one), "Dance");
+    assert_eq!(does(&app, one), "Dance_Loop");
     press(&mut app, KeyCode::KeyG);
     set(&mut app, 0.0);
-    assert_eq!(does(&app, one), "Idle");
+    assert_eq!(does(&app, one), "Idle_Loop");
 }
 
 /// The rows of the bones of an entity on the GPU.
@@ -219,21 +220,23 @@ fn draw(app: &mut App, frames: u32) {
     }
 }
 
-/// Where the joints are on the GPU. The figure stands in its file as it is drawn, so a bone
-/// takes the place of its joint at rest to where the joint is.
-fn joints(app: &App, gpu: &Gpu, entity: Entity, file: &Motions) -> Vec<Vec3> {
+/// Where the joints with a bone are on the GPU, with their numbers. The mannequin stands in its
+/// file as it is drawn, so a bone takes the place of its joint at rest to where the joint is.
+fn joints(app: &App, gpu: &Gpu, entity: Entity, file: &Motions) -> Vec<(usize, Vec3)> {
     let mut rest: Vec<_> = file.joints.iter().map(|j| j.rest).collect();
     file.stand(&mut rest);
-    let rows = bones(app, gpu, entity, file.joints.len());
-    let rows = rows.as_chunks::<12>().0;
-    let place = |(joint, rest): (&Joint, &Spot)| {
-        // The last one is the node with the shape, and no bone.
-        let rows = rows[..file.joints.len() - 1].get(joint.node)?;
-        let from = rest.translation.extend(1.0).to_array();
+    let mesh = app.world().get::<MeshInstance>(entity).unwrap().0;
+    let rig = app.world().resource::<Scene>().rig(mesh).unwrap();
+    let rows = bones(app, gpu, entity, rig.bones.len());
+    let place = |(bone, rows): (&Bone, &[f32; 12])| {
+        let same = |j: &Joint| j.node == bone.node;
+        let joint = file.joints.iter().position(same).unwrap();
+        let from = rest[joint].translation.extend(1.0).to_array();
         let row = |i: usize| (0..4).map(|k| rows[i * 4 + k] * from[k]).sum::<f32>();
-        Some(Vec3::new(row(0), row(1), row(2)))
+        (joint, Vec3::new(row(0), row(1), row(2)))
     };
-    file.joints.iter().zip(&rest).filter_map(place).collect()
+    let rows = rows.as_chunks::<12>().0;
+    rig.bones.iter().zip(rows).map(place).collect()
 }
 
 fn agrees(app: &App, gpu: &Gpu, entity: Entity, file: &Motions) {
@@ -245,11 +248,9 @@ fn agrees(app: &App, gpu: &Gpu, entity: Entity, file: &Motions) {
     world.get::<Animator>(entity).unwrap().pose(now, &mut spots);
     let are = joints(app, gpu, entity, file);
     assert!(are.len() > 50, "{}", are.len());
-    let known = file.joints.iter().zip(&spots);
-    let known = known.filter(|(j, _)| j.node < file.joints.len() - 1);
-    for (is, (joint, spot)) in are.iter().zip(known) {
-        let should = spot.translation;
-        assert!(is.distance(should) < 2e-3, "{}: {is} {should}", joint.name);
+    for (joint, is) in are {
+        let (name, should) = (&file.joints[joint].name, spots[joint].translation);
+        assert!(is.distance(should) < 2e-3, "{name}: {is} {should}");
     }
 }
 
@@ -267,7 +268,7 @@ fn the_gpu_agrees_with_the_skeleton() {
     let still = Picture::take(&mut app, [320, 240]);
     let file = motions();
     let one = entity(&mut app, "One");
-    for (motion, fade) in [("Run", 0.0), ("Attack", 0.1), ("Dance", 0.3)] {
+    for (motion, fade) in [("Jog_Fwd", 0.0), ("Punch_Cross", 0.1), ("Dance", 0.3)] {
         repeat(&mut app, one, motion, fade);
         draw(&mut app, 30);
         agrees(&app, &gpu, one, &file);
@@ -309,12 +310,12 @@ fn a_movement_can_be_interrupted_without_a_jump() {
         let mut before = joints(&app, &gpu, one, &file);
         let mut most = 0.0_f32;
         // Each one begins while the one before still fades in.
-        for motion in ["Dance", "Idle", "Wave", "Idle", "Dance", "Idle"] {
+        for motion in ["Dance", "Idle", "Swim_Idle", "Idle", "Dance", "Idle"] {
             repeat(&mut app, one, motion, fade);
             for _ in 0..6 {
                 draw(&mut app, 1);
                 let now = joints(&app, &gpu, one, &file);
-                let ways = now.iter().zip(&before).map(|(a, b)| a.distance(*b));
+                let ways = now.iter().zip(&before).map(|(a, b)| a.1.distance(b.1));
                 most = ways.fold(most, f32::max);
                 before = now;
             }

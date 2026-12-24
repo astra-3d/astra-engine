@@ -303,13 +303,20 @@ impl Motions {
     /// some programs write in front, as in `Armature|Walk`.
     pub fn find(&self, name: &str) -> Option<usize> {
         let same = |m: &Motion| m.name.eq_ignore_ascii_case(name);
-        let last = |m: &Motion| {
+        let parts = |m: &Motion| {
             let mut parts = m.name.rsplit('|');
             parts.any(|part| part.trim().eq_ignore_ascii_case(name))
         };
-        let mut all = self.all.iter();
-        let exact = all.position(same);
-        exact.or_else(|| self.all.iter().position(last))
+        let repeats = |m: &Motion| {
+            let last = m.name.rsplit('|').next().unwrap_or_default().trim();
+            let cut = last.len().saturating_sub("_loop".len());
+            let end = last.get(cut..).unwrap_or_default();
+            end.eq_ignore_ascii_case("_loop") && last[..cut].eq_ignore_ascii_case(name)
+        };
+        let all = || self.all.iter();
+        let exact = all().position(same);
+        let exact = exact.or_else(|| all().position(parts));
+        exact.or_else(|| all().position(repeats))
     }
 
     /// The number of a joint.

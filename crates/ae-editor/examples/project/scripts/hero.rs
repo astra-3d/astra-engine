@@ -20,6 +20,7 @@ script! {
         #[range(0.0..=20.0)]
         #[unit("m")]
         jump: f32 = 0.9,
+        in_air: bool,
         going: Vec3,
         facing: f32,
     }
@@ -35,7 +36,7 @@ impl Script for Hero {
         } else {
             self.walk
         };
-        let strikes = me.other(body).is_animating("Attack");
+        let strikes = me.other(body).is_animating("Punch_Cross");
         let wish = me.from_camera(me.steer()) * if strikes { 0.0 } else { speed };
         // Nobody starts or stops at once.
         let part = 1.0 - (-9.0 * me.delta()).exp();
@@ -47,18 +48,28 @@ impl Script for Hero {
             self.facing += (way - std::f32::consts::PI) * part;
         }
         let facing = Quat::from_rotation_y(self.facing);
-        let jumps = me.key_pressed(KeyCode::Space) && me.is_on_ground();
+        let is_down = me.is_on_ground();
+        let falls = me.velocity().y <= 0.01;
+        let jumps = is_down && me.key_pressed(KeyCode::Space);
         if jumps {
             me.jump(self.jump);
         }
         let mut body = me.other(body);
         body.set_rotation(facing);
         if jumps {
-            body.animate(Act::once("Jump").speed(1.4).fade(0.08));
+            self.in_air = true;
+            body.animate(Act::from("Jump").fade(0.12));
+        } else if self.in_air && is_down && falls {
+            self.in_air = false;
+            body.walk_again();
         } else if body.button_pressed(MouseButton::Left) && !strikes {
-            body.animate(Act::once("Attack"));
+            body.animate(Act::once("Punch_Cross").speed(1.3).fade(0.1));
         } else if body.key_pressed(KeyCode::KeyE) {
-            body.animate(Act::once("Wave").fade(0.25));
+            body.animate(Act::once("Roll").fade(0.1));
+        } else if body.key_pressed(KeyCode::KeyT) {
+            body.animate("Dance");
+        } else if self.going.length() > 0.3 && body.is_animating("Dance") {
+            body.walk_again();
         }
     }
 }

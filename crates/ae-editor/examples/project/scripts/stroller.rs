@@ -57,7 +57,7 @@ impl Script for Stroller {
         if way.length() < 0.3 {
             self.waits = 1.0 + self.chance() * 6.0;
             if self.chance() < 0.15 {
-                me.animate(Act::once("Wave").fade(0.3));
+                me.animate(Act::once("Idle_Talking").fade(0.3));
             }
             return;
         }

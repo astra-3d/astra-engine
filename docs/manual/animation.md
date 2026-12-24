@@ -15,13 +15,13 @@ let mut app = App::new();
 app.add_gem(AnimationClientGem);
 ```
 
-The model is a `.glb` or `.gltf` file with a skeleton and its movements in one file, as Blender exports it. `models/figure.glb` of the example project is one, and `figure.py` beside it makes it.
+The model is a `.glb` or `.gltf` file with a skeleton and its movements in one file, as Blender exports it. `models/mannequin.glb` of the example project is one: a mannequin with 46 movements by Quaternius, free for everything (CC0). Its movements do for a first version of most games.
 
 ## Walking by itself
 
 By default a character looks at how fast it goes, and stands, walks or runs. The movement is as fast as the feet have to be, so they do not slide. It does not matter who moves the object: a script, physics, or something that it is inside of.
 
-The part has the names of the three movements. `Idle`, `Walk` and `Run` are found by themselves, also as `Armature|Walk`. Models look along -Z, the blue arrow backwards.
+The part has the names of the three movements. `Idle`, `Walk` and `Run` are found by themselves, also as `Armature|Walk` or `Walk_Loop`. The mannequin runs with `Jog_Fwd`. Models look along -Z, the blue arrow backwards.
 
 ## From scripts
 
@@ -38,14 +38,14 @@ script! {
 
 impl Script for Fighter {
     fn update(&mut self, me: &mut Me) {
-        let strikes = me.is_animating("Attack");
+        let strikes = me.is_animating("Punch_Cross");
         if me.button_pressed(MouseButton::Left) && !strikes {
             // Once, and then it does again what it did before.
-            me.animate(Act::once("Attack").speed(1.2).fade(0.08));
+            me.animate(Act::once("Punch_Cross").speed(1.2).fade(0.08));
             self.has_hit = false;
         }
         // The fist is in front in the middle of the movement.
-        if strikes && !self.has_hit && me.animation_part() > 0.48 {
+        if strikes && !self.has_hit && me.animation_part() > 0.33 {
             self.has_hit = true;
             log::info!("hit");
         }
