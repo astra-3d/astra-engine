@@ -1,0 +1,187 @@
+//! Graphs become shaders, and mistakes are found.
+
+use ae_gem_material_client::{Default as Preset, *};
+
+fn text(text: &str) -> Value {
+    Value::Text(text.into())
+}
+
+/// A graph with a surface, whose number is 1.
+fn graph() -> Graph {
+    let mut graph = Graph::default();
+    graph.add("surface");
+    graph
+}
+
+fn fails(graph: &Graph, node: Option<u64>, part: &str) {
+    let mistake = compile(graph).unwrap_err();
+    assert_eq!(mistake.node, node, "{mistake}");
+    assert!(mistake.text.contains(part), "{mistake}");
+}
+
+/// Every output of every node, with numbers and with links of each width that fits.
+#[test]
+fn every_node_becomes_a_shader() {
+    for kind in NODES.iter().filter(|kind| kind.role != Role::Surface) {
+        for output in kind.outputs {
+            for wide in ["number", "uv", "color"] {
+                let mut graph = graph();
+                let node = graph.add(kind.key);
+                graph.set(node, "name", text("Mine"));
+                for input in kind.inputs {
+                    if input.holds == Holds::Texture {
+                        let texture = graph.add("own-texture");
+                        graph.set(texture, "name", text("Picture"));
+                        graph.link((texture, "out"), (node, input.key));
+                    } else if input.holds == Holds::Fit {
+                        let from = graph.add(wide);
+                        graph.link((from, "out"), (node, input.key));
+                    }
+                }
+                let mut from = (node, output.key);
+                if output.holds == Holds::Texture {
+                    let sample = graph.add("sample");
+                    graph.link(from, (sample, "texture"));
+                    from = (sample, "red");
+                }
+                // Takes any width, and its parts do not matter here.
+                let length = graph.add("absolute");
+                graph.link(from, (length, "a"));
+                let to_one = match (output.holds, wide) {
+                    (Holds::Wide(2), _) | (Holds::Fit, "uv") => {
+                        let tile = graph.add("tile");
+                        graph.link((length, "out"), (tile, "uv"));
+                        let noise = graph.add("sample");
+                        let texture = graph.add("own-texture");
+                        graph.set(texture, "name", text("Another"));
+                        graph.link((texture, "out"), (noise, "texture"));
+                        graph.link((tile, "out"), (noise, "uv"));
+                        (noise, "color")
+                    }
+                    _ => (length, "out"),
+                };
+                graph.link(to_one, (1, "color"));
+                if let Err(mistake) = compile(&graph) {
+                    panic!("{} {} {wide}: {mistake}", kind.key, output.key);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_what_is_used_is_written_and_nothing_twice() {
+    let mut graph = graph();
+    let unused = graph.add("noise");
+    let [a, b] = [(); 2].map(|()| {
+        let texture = graph.add("own-texture");
+        graph.set(texture, "name", text("Skin"));
+        let sample = graph.add("sample");
+        graph.link((texture, "out"), (sample, "texture"));
+        sample
+    });
+    graph.link((a, "color"), (1, "color"));
+    graph.link((b, "green"), (1, "roughness"));
+    let shader = compile(&graph).unwrap();
+    assert_eq!(
+        shader.wgsl.matches("look_up(").count(),
+        1,
+        "{}",
+        shader.wgsl
+    );
+    assert!(!shader.wgsl.contains("fn noise"));
+    assert_eq!((shader.parameters.len(), shader.words), (1, 1));
+    graph.link((unused, "out"), (1, "metallic"));
+    assert!(compile(&graph).unwrap().wgsl.contains("fn noise"));
+}
+
+#[test]
+fn parameters_have_places_and_defaults() {
+    let mut graph = graph();
+    let color = graph.add("own-color");
+    graph.set(color, "name", text("Tint"));
+    graph.set(color, "value", Value::Numbers(vec![1.0, 0.5, 0.0]));
+    let dull = graph.add("own-number");
+    graph.set(dull, "name", text("Dull"));
+    graph.set(dull, "value", Value::Number(0.25));
+    graph.link((color, "out"), (1, "color"));
+    graph.link((dull, "out"), (1, "roughness"));
+    let shader = compile(&graph).unwrap();
+    assert_eq!(shader.words, 4);
+    let all: Vec<_> = shader
+        .parameters
+        .iter()
+        .map(|p| (p.name.as_str(), p.at, p.default.clone()))
+        .collect();
+    assert_eq!(
+        all,
+        [
+            ("Tint", 0, Preset::Color([1.0, 0.5, 0.0])),
+            ("Dull", 3, Preset::Number(0.25)),
+        ]
+    );
+    // The same name with another value cannot be one parameter.
+    let other = graph.add("own-number");
+    graph.set(other, "name", text("Dull"));
+    graph.link((other, "out"), (1, "metallic"));
+    fails(&graph, Some(other), "Dull");
+}
+
+#[test]
+fn mistakes_name_their_node() {
+    fails(&Graph::default(), None, "Surface");
+    let mut two = graph();
+    let second = two.add("surface");
+    fails(&two, Some(second), "only one");
+    let mut unknown = graph();
+    let node = unknown.add("magic");
+    fails(&unknown, Some(node), "magic");
+
+    let mut circle = graph();
+    let [a, b] = [(); 2].map(|()| circle.add("add"));
+    circle.link((a, "out"), (b, "a"));
+    circle.link((b, "out"), (a, "a"));
+    circle.link((a, "out"), (1, "roughness"));
+    assert!(compile(&circle).unwrap_err().text.contains("own result"));
+
+    let mut wide = graph();
+    let uv = wide.add("uv");
+    wide.link((uv, "out"), (1, "color"));
+    fails(&wide, Some(1), "needs 3 numbers and gets 2");
+
+    let mut empty = graph();
+    let sample = empty.add("sample");
+    empty.link((sample, "red"), (1, "roughness"));
+    fails(&empty, Some(sample), "needs a link");
+
+    let mut broken = graph();
+    broken.set(1, "roughness", Value::Number(f32::NAN));
+    fails(&broken, Some(1), "not a number");
+    broken.set(1, "roughness", text("); evil("));
+    fails(&broken, Some(1), "has to be a number");
+}
+
+#[test]
+fn a_very_long_graph_does_not_use_up_the_stack() {
+    let mut graph = graph();
+    let mut last = graph.add("time");
+    for _ in 0..3_000 {
+        let next = graph.add("one-minus");
+        graph.link((last, "out"), (next, "a"));
+        last = next;
+    }
+    graph.link((last, "out"), (1, "roughness"));
+    let shader = compile(&graph).unwrap();
+    assert!(shader.wgsl.lines().count() > 3_000);
+}
+
+#[test]
+fn a_file_keeps_everything() {
+    let mut graph = graph();
+    let color = graph.add("own-color");
+    graph.set(color, "name", text("Tint"));
+    graph.set(color, "value", Value::Numbers(vec![1.0, 0.5, 0.0]));
+    graph.link((color, "out"), (1, "color"));
+    assert_eq!(Graph::from_json(&graph.to_json()).unwrap(), graph);
+    assert!(Graph::from_json("{").is_err());
+}

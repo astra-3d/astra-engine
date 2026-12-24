@@ -1,17 +1,20 @@
 //! The passes that cull and draw the scene.
 
+use std::time::Duration;
+
 use ae_app::{App, FixedLast, FrameTime, Gem, GemInfo, Render, gem_info};
 use ae_ecs::prelude::*;
 use ae_look::{Elsewhere, Remember};
 use ae_world::{Sector, Settle, Transform, WorldGem};
 
-use super::regolith::{REGOLITH_PASS, Regolith, RegolithStats, Shows};
+use super::kinds::Kinds;
+use super::regolith::{REGOLITH_PASS, RegolithStats, Shows};
 use super::sync::{self, Instances};
-use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
+use super::{Scene, SceneBuffers, Smooth, smooth};
 use crate::lights::{self, Lamps};
 use crate::{
-    Camera, Gpu, LIGHTS_WGSL, LocalLights, Look, NO_LIGHTS_WGSL, Pass, RenderGraph, RenderSet,
-    RenderStartup, SHADE_WGSL, Sun, SunShade, TextureDescription, View, tone, wgsl,
+    Camera, Gpu, LocalLights, Look, Pass, RenderGraph, RenderSet, RenderStartup, Sun, SunShade,
+    TextureDescription, View, tone,
 };
 
 /// The name of the pass that draws solid surfaces.
@@ -57,12 +60,20 @@ impl Gem for SceneGem {
             .init_resource::<Instances>()
             .init_resource::<Lamps>()
             .init_resource::<Shows>()
+            .init_resource::<SceneTime>()
             .init_resource::<RegolithStats>()
             .init_resource::<ae_look::Watching>()
             .add_systems(RenderStartup, add_passes.in_set(SceneStartup))
             .add_systems(
                 Render,
-                (sync::sync, lights::sync, smooth::show, sync::watch, send)
+                (
+                    pass_time,
+                    sync::sync,
+                    lights::sync,
+                    smooth::show,
+                    sync::watch,
+                    send,
+                )
                     .chain()
                     .in_set(RenderSet::Prepare),
             );
@@ -82,9 +93,33 @@ fn send(
     mut scene: ResMut<Scene>,
     mut buffers: ResMut<SceneBuffers>,
     mut stats: ResMut<RegolithStats>,
+    (mut kinds, waits): (ResMut<Kinds>, Option<Res<WaitsForKinds>>),
 ) {
+    kinds.update(&scene, waits.is_some());
     buffers.update(&gpu, &mut scene);
     stats.set_if_neq(buffers.regolith_stats());
+}
+
+/// While this is there, each frame waits until the shaders of all kinds of materials are ready. For
+/// tests and single pictures.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct WaitsForKinds;
+
+/// How long the scene has been shown, which materials that move go by. It stands still while the
+/// game does.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct SceneTime {
+    /// It can be set, to show a certain moment.
+    pub now: Duration,
+    frame: u64,
+}
+
+fn pass_time(mut time: ResMut<SceneTime>, frame: Res<FrameTime>) {
+    // Once for each frame, also if several pictures are taken of it.
+    if time.frame != frame.frame {
+        time.frame = frame.frame;
+        time.now += frame.delta;
+    }
 }
 
 type Seen = (
@@ -110,7 +145,10 @@ impl View {
             (&other.camera, other.sector, other.transform)
         });
         let sun = world.resource::<Sun>();
-        let view = Self::new(camera, (sector, &transform), sun, size);
+        let mut view = Self::new(camera, (sector, &transform), sun, size);
+        if let Some(time) = world.get_resource::<SceneTime>() {
+            view.uniform.time = time.now.as_secs_f32();
+        }
         let shade = world.get_resource::<SunShade>();
         Some(shade.map_or(view, |shade| view.with_shade(shade)))
     }
@@ -138,10 +176,8 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             usage,
         },
     );
-    // Without and with lamps, and without light: for meshes, and for Regolith ones.
-    let [plain, with_lamps] =
-        [None, Some(&lights)].map(|l| pipelines(&gpu, &buffers, l, "fragment"));
-    let shown = pipelines(&gpu, &buffers, None, "shown");
+    let kinds = Kinds::new(&gpu, &buffers, &lights);
+    let shown = kinds.shown();
     graph.add(
         Pass::new(CULL_PASS)
             .before(OPAQUE_PASS)
@@ -204,93 +240,30 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                     timestamp_writes: timing,
                     ..Default::default()
                 });
-                let lights = world.resource::<LocalLights>();
-                let [meshes, regolith] = if *world.resource::<Shows>() != Shows::Light {
-                    &shown
-                } else if lights.count() > 0 {
-                    pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
-                    &with_lamps
-                } else {
-                    &plain
-                };
-                pass.set_pipeline(meshes);
                 let buffers = world.resource::<SceneBuffers>();
-                buffers.draw(&mut pass);
-                buffers.draw_regolith(&mut pass, regolith);
+                if *world.resource::<Shows>() != Shows::Light {
+                    buffers.draw_shown(&mut pass, &shown);
+                    return;
+                }
+                let lights = world.resource::<LocalLights>();
+                let has_lamps = lights.count() > 0;
+                if has_lamps {
+                    pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
+                }
+                let kinds = world.resource::<Kinds>();
+                buffers.draw_kinds(&mut pass, |kind| {
+                    let lit = kinds.lit(kind);
+                    if has_lamps {
+                        &lit.with_lamps
+                    } else {
+                        &lit.plain
+                    }
+                });
             }),
     );
     tone::add_pass(&gpu, &mut graph);
     commands.insert_resource(buffers);
+    commands.insert_resource(kinds);
     commands.insert_resource(shade);
     commands.insert_resource(lights);
-}
-
-/// For meshes, and for Regolith ones.
-fn pipelines(
-    gpu: &Gpu,
-    buffers: &SceneBuffers,
-    lights: Option<&LocalLights>,
-    fragment: &str,
-) -> [wgpu::RenderPipeline; 2] {
-    let module = gpu.shader(
-        OPAQUE_PASS,
-        &[
-            SCENE_WGSL,
-            SHADE_WGSL,
-            LIGHT_WGSL,
-            lights.map_or(NO_LIGHTS_WGSL, |_| LIGHTS_WGSL),
-            wgsl!("opaque.wgsl"),
-        ],
-    );
-    let [scene, textures] = buffers.draw_layouts();
-    let groups = [
-        Some(scene),
-        Some(textures),
-        None,
-        lights.map(LocalLights::layout),
-    ];
-    let used = if lights.is_some() { 4 } else { 2 };
-    let layout = gpu
-        .device
-        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(OPAQUE_PASS),
-            bind_group_layouts: &groups[..used],
-            immediate_size: 0,
-        });
-    let meshes = SceneBuffers::VERTEX_BUFFERS.map(Some);
-    let regolith = [Some(Regolith::VERTEX_BUFFER)];
-    let kinds: [(_, &[_]); 2] = [("vertex", &meshes), ("placed_vertex", &regolith)];
-    kinds.map(|(vertex, vertex_buffers)| {
-        gpu.device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(OPAQUE_PASS),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some(vertex),
-                    compilation_options: Default::default(),
-                    buffers: vertex_buffers,
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(COLOR_FORMAT.into())],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-    })
 }

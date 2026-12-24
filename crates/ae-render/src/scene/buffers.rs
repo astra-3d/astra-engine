@@ -1,5 +1,7 @@
 //! The GPU's copy of a [`Scene`].
 
+use std::ops::Range;
+
 use ae_ecs::prelude::*;
 use ae_world::Sector;
 use bytemuck::Pod;
@@ -7,7 +9,7 @@ use wgpu::util::DrawIndexedIndirectArgs;
 
 use super::regolith::{Regolith, RegolithStats, Shows};
 use super::texture::{self, MAX_TEXTURES};
-use super::{InstanceRecord, MaterialRecord, SCENE_WGSL, Scene, Vertex};
+use super::{InstanceRecord, Part, SCENE_WGSL, Scene, Vertex};
 use crate::view::{View, ViewUniform};
 use crate::{Gpu, SHADE_WGSL, SunShade, Wgsl, wgsl};
 
@@ -50,6 +52,26 @@ impl Growing {
         *sent += bytes.len() as u64;
         new
     }
+
+    /// Sends a part of the content, or all of it to a new buffer. Returns whether it is new.
+    pub fn fill_part<T: Pod>(
+        &mut self,
+        gpu: &Gpu,
+        label: &str,
+        data: &[T],
+        part: Range<usize>,
+        sent: &mut u64,
+    ) -> bool {
+        if self.reserve(gpu, label, size_of_val(data) as u64) {
+            self.fill(gpu, label, data, sent);
+            return true;
+        }
+        let first = (part.start * size_of::<T>()) as u64;
+        let bytes: &[u8] = bytemuck::cast_slice(&data[part]);
+        gpu.queue.write_buffer(&self.buffer, first, bytes);
+        *sent += bytes.len() as u64;
+        false
+    }
 }
 
 /// Words per entry in the list of changes: the slot and the record.
@@ -70,8 +92,10 @@ pub struct SceneBuffers {
     faces: Growing,
     indices: Growing,
     materials: Growing,
+    words: Growing,
     meshes: Growing,
-    bucket_materials: Growing,
+    /// The material and the draw of each bucket.
+    buckets: Growing,
     instances: Growing,
     /// The way from the camera's sector to each sector that has instances.
     sector_ways: Growing,
@@ -82,6 +106,12 @@ pub struct SceneBuffers {
     visible: Growing,
     changes: Growing,
     draw_count: u32,
+    /// The buckets in the order of their draws: those of one kind of material together.
+    order: Vec<u32>,
+    /// The draws of each kind that has some.
+    kinds: Vec<(usize, Range<u32>)>,
+    /// Whether Regolith meshes have materials of each kind.
+    regolith_kinds: Vec<bool>,
     instance_count: u32,
     /// Kept to reuse its memory.
     change_words: Vec<u32>,
@@ -151,7 +181,8 @@ impl SceneBuffers {
             indices: Growing::new(gpu, "indices", Usage::INDEX | Usage::COPY_DST),
             materials: Growing::new(gpu, "materials", storage),
             meshes: Growing::new(gpu, "meshes", storage),
-            bucket_materials: Growing::new(gpu, "bucket materials", storage),
+            buckets: Growing::new(gpu, "buckets", storage),
+            words: Growing::new(gpu, "material words", storage),
             instances: Growing::new(gpu, "instances", storage),
             sector_ways: Growing::new(gpu, "sectors", storage),
             sectors: Vec::new(),
@@ -160,6 +191,9 @@ impl SceneBuffers {
             visible: Growing::new(gpu, "visible", storage | Usage::VERTEX | Usage::COPY_SRC),
             changes: Growing::new(gpu, "changes", storage),
             draw_count: 0,
+            order: Vec::new(),
+            kinds: Vec::new(),
+            regolith_kinds: Vec::new(),
             instance_count: 0,
             change_words: Vec::new(),
             sent: 0,
@@ -183,6 +217,7 @@ impl SceneBuffers {
                         of_corners(7),
                         of_corners(8),
                         of_corners(9),
+                        entry(10, read),
                     ],
                 }),
             draw_group: None,
@@ -232,13 +267,27 @@ impl SceneBuffers {
             }
             self.indices.fill(gpu, "indices", &scene.indices, sent);
             new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
-            let materials: Vec<u32> = scene.buckets.iter().map(|b| b.material).collect();
-            let buffer = &mut self.bucket_materials;
-            new |= buffer.fill(gpu, "bucket materials", &materials, sent);
+        } else if scene.changes.order {
+            // Meshes in another dress have no new corners.
+            new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
         }
-        if scene.changes.materials {
-            let records: Vec<MaterialRecord> = scene.materials.iter().map(Into::into).collect();
-            new |= self.materials.fill(gpu, "materials", &records, sent);
+        if scene.changes.order {
+            new |= self.sort(gpu, scene);
+        }
+        let sent = &mut self.sent;
+        let Part(changed) = std::mem::take(&mut scene.changes.materials);
+        if !changed.is_empty() {
+            let all = &scene.records;
+            new |= self
+                .materials
+                .fill_part(gpu, "materials", all, changed, sent);
+        }
+        let Part(changed) = std::mem::take(&mut scene.changes.words);
+        if !changed.is_empty() {
+            let all = &scene.words;
+            new |= self
+                .words
+                .fill_part(gpu, "material words", all, changed, sent);
         }
         if !scene.new_images.is_empty() {
             for image in scene.new_images.drain(..) {
@@ -248,10 +297,11 @@ impl SceneBuffers {
             }
             new_textures = true;
         }
-        if scene.changes.counts {
+        if scene.changes.counts || scene.changes.order {
             let mut room = 0;
             let mut draws = Vec::with_capacity(scene.buckets.len() * 5);
-            for bucket in &scene.buckets {
+            for &bucket in &self.order {
+                let bucket = &scene.buckets[bucket as usize];
                 let args = DrawIndexedIndirectArgs {
                     index_count: bucket.indices.len() as u32,
                     instance_count: 0,
@@ -266,6 +316,16 @@ impl SceneBuffers {
             new |= self.draws.reserve(gpu, "draws", draws.len() as u64);
             new |= self.visible.reserve(gpu, "visible", u64::from(room) * 8);
             self.draw_count = scene.buckets.len() as u32;
+            // Only of what is really there, as one kind alone needs no sorting.
+            self.regolith_kinds.clear();
+            self.regolith_kinds.resize(scene.kinds.len(), false);
+            for (mesh, materials) in scene.regolith.used() {
+                if scene.counts[mesh as usize] > 0 {
+                    for material in materials {
+                        self.regolith_kinds[scene.kind_of(*material)] = true;
+                    }
+                }
+            }
         }
         if self.sectors != scene.sectors.list {
             self.sectors.clone_from(&scene.sectors.list);
@@ -274,7 +334,7 @@ impl SceneBuffers {
         }
         new |= self.update_instances(gpu, scene);
         scene.changes.geometry = false;
-        scene.changes.materials = false;
+        scene.changes.order = false;
         scene.changes.counts = false;
         if new || self.cull_group.is_none() {
             self.bind(gpu);
@@ -285,10 +345,36 @@ impl SceneBuffers {
             &self.meshes.buffer,
             &self.sector_ways.buffer,
         ];
-        self.regolith.update(gpu, of_scene, new);
+        let is_mixed = self.regolith_kinds.iter().filter(|used| **used).count() > 1;
+        let kinds = (scene.kinds.len() as u32, is_mixed);
+        self.regolith.update(gpu, of_scene, new, kinds);
         if new_textures {
             self.bind_textures(gpu);
         }
+    }
+
+    /// Puts the draws of each kind of material together.
+    fn sort(&mut self, gpu: &Gpu, scene: &Scene) -> bool {
+        let kind = |bucket: &u32| scene.kind_of(scene.buckets[*bucket as usize].material);
+        self.order.clear();
+        self.order.extend(0..scene.buckets.len() as u32);
+        self.order.sort_by_key(kind);
+        let mut buckets: Vec<_> = scene.buckets.iter().map(|b| [b.material, 0]).collect();
+        self.kinds.clear();
+        for (draw, bucket) in (0..).zip(&self.order) {
+            buckets[*bucket as usize][1] = draw;
+            match self.kinds.last_mut() {
+                Some((last, draws)) if *last == kind(bucket) => draws.end = draw + 1,
+                _ => self.kinds.push((kind(bucket), draw..draw + 1)),
+            }
+        }
+        let materials = scene.regolith.materials().iter();
+        let packed = materials.map(|m| m | (scene.kind_of(*m) as u32) << 24);
+        let packed: Vec<u32> = packed.collect();
+        if !packed.is_empty() {
+            self.regolith.fill_materials(gpu, &packed, &mut self.sent);
+        }
+        self.buckets.fill(gpu, "buckets", &buckets, &mut self.sent)
     }
 
     fn update_instances(&mut self, gpu: &Gpu, scene: &mut Scene) -> bool {
@@ -365,7 +451,7 @@ impl SceneBuffers {
                 entry(0, self.view.as_entire_binding()),
                 entry(1, self.instances.buffer.as_entire_binding()),
                 entry(2, self.meshes.buffer.as_entire_binding()),
-                entry(3, self.bucket_materials.buffer.as_entire_binding()),
+                entry(3, self.buckets.buffer.as_entire_binding()),
                 entry(4, self.draws.buffer.as_entire_binding()),
                 entry(5, self.visible.buffer.as_entire_binding()),
                 entry(6, self.sector_ways.buffer.as_entire_binding()),
@@ -386,6 +472,7 @@ impl SceneBuffers {
                 entry(7, self.poses.buffer.as_entire_binding()),
                 entry(8, self.shapes.buffer.as_entire_binding()),
                 entry(9, self.faces.buffer.as_entire_binding()),
+                entry(10, self.words.buffer.as_entire_binding()),
             ],
         }));
     }
@@ -508,21 +595,34 @@ impl SceneBuffers {
         self.regolith.is_used()
     }
 
-    /// Records the draw of Regolith meshes, with a pipeline of its own.
-    pub(super) fn draw_regolith(
+    /// Records the draws that culling prepared, each kind of material with the pipelines for
+    /// meshes and for Regolith ones that it gets.
+    pub(super) fn draw_kinds<'a>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        pipeline: &wgpu::RenderPipeline,
+        of: impl Fn(usize) -> &'a [wgpu::RenderPipeline; 2],
     ) {
-        let (Some(group), Some(textures)) = (&self.draw_group, &self.texture_group) else {
-            return;
-        };
-        if self.regolith.is_used() {
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.set_bind_group(1, textures, &[]);
-            self.regolith.draw(pass);
+        if self.begin(pass) {
+            for (kind, draws) in &self.kinds {
+                pass.set_pipeline(&of(*kind)[0]);
+                let first = u64::from(draws.start) * size_of::<DrawIndexedIndirectArgs>() as u64;
+                pass.multi_draw_indexed_indirect(&self.draws.buffer, first, draws.len() as u32);
+            }
         }
+        let regolith = &self.regolith;
+        regolith.draw_kinds(pass, &self.regolith_kinds, |kind| &of(kind)[1]);
+    }
+
+    /// The same with one pair of pipelines for everything.
+    pub(super) fn draw_shown(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        [meshes, regolith]: &[wgpu::RenderPipeline; 2],
+    ) {
+        pass.set_pipeline(meshes);
+        self.draw(pass);
+        pass.set_pipeline(regolith);
+        self.regolith.draw(pass);
     }
 
     /// What was drawn of Regolith meshes some frames ago.
@@ -533,18 +633,22 @@ impl SceneBuffers {
     /// Records the draws that culling prepared. The pass has a pipeline made with
     /// [`draw_layouts`](Self::draw_layouts) and [`VERTEX_BUFFERS`](Self::VERTEX_BUFFERS).
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let (Some(group), Some(textures)) = (&self.draw_group, &self.texture_group) else {
-            return;
-        };
-        if self.draw_count == 0 {
-            return;
+        if self.begin(pass) {
+            pass.multi_draw_indexed_indirect(&self.draws.buffer, 0, self.draw_count);
         }
+    }
+
+    /// Binds everything. Returns whether there are draws of meshes.
+    fn begin(&self, pass: &mut wgpu::RenderPass<'_>) -> bool {
+        let (Some(group), Some(textures)) = (&self.draw_group, &self.texture_group) else {
+            return false;
+        };
         pass.set_bind_group(0, group, &[]);
         pass.set_bind_group(1, textures, &[]);
         pass.set_vertex_buffer(0, self.vertices.buffer.slice(..));
         pass.set_vertex_buffer(1, self.visible.buffer.slice(..));
         pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.multi_draw_indexed_indirect(&self.draws.buffer, 0, self.draw_count);
+        self.draw_count > 0
     }
 
     /// The vertices, and for each instance its slot and material.

@@ -25,7 +25,8 @@ const TOLERANCE: f32 = 0.4;
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> meshes: array<Mesh>;
-@group(0) @binding(3) var<storage, read> bucket_materials: array<u32>;
+// The material of each, and its draw. Draws are sorted by the kind of the material.
+@group(0) @binding(3) var<storage, read> buckets: array<vec2u>;
 @group(0) @binding(4) var<storage, read_write> draws: array<Draw>;
 // The slot and the material of each visible instance.
 @group(0) @binding(5) var<storage, read_write> visible: array<vec2u>;
@@ -72,9 +73,9 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
     let first_bucket = mesh.first_bucket + level * mesh.bucket_count;
     for (var i = 0u; i < mesh.bucket_count; i++) {
-        let bucket = first_bucket + i;
+        let bucket = buckets[first_bucket + i];
         // Cannot overflow: each range has room for all instances of its mesh.
-        let n = atomicAdd(&draws[bucket].instance_count, 1u);
-        visible[draws[bucket].first_instance + n] = vec2u(slot, bucket_materials[bucket]);
+        let n = atomicAdd(&draws[bucket.y].instance_count, 1u);
+        visible[draws[bucket.y].first_instance + n] = vec2u(slot, bucket.x);
     }
 }

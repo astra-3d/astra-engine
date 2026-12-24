@@ -76,6 +76,7 @@ pub struct RegolithStats {
 #[derive(Clone, Debug)]
 struct Part {
     cells: Range<usize>,
+    materials: Range<usize>,
 }
 
 /// The Regolith meshes of a scene.
@@ -92,11 +93,9 @@ pub(super) struct RegolithMeshes {
 
 impl RegolithMeshes {
     /// Returns the place of the cell with the whole mesh.
-    pub fn add(&mut self, mesh: u32, ready: Cells, materials: impl Iterator<Item = u32>) -> u32 {
+    pub fn add(&mut self, mesh: u32, ready: Cells, materials: Range<usize>) -> u32 {
         let corner = self.corners.len() as u32;
         let first = self.cells.len();
-        let materials_at = self.materials.len() as u32;
-        self.materials.extend(materials);
         let mut cells = ready.cells;
         for cell in &mut cells {
             // The highest bits of a corner tell the part, so there is room for 134 million.
@@ -107,7 +106,6 @@ impl RegolithMeshes {
             let triangles = &triangles[..cell.triangle_count as usize];
             self.words.extend(triangles);
             cell.children += first as u32;
-            cell.materials = materials_at;
         }
         self.cells.extend(cells);
         let corners = ready.corners.into_iter().map(|mut c| {
@@ -117,9 +115,39 @@ impl RegolithMeshes {
         self.corners.extend(corners);
         self.depth = self.depth.max(ready.depth);
         let cells = first..self.cells.len();
-        self.of.insert(mesh, Part { cells });
+        self.of.insert(mesh, Part { cells, materials });
         self.is_new = true;
         self.cells.len() as u32 - 1
+    }
+
+    /// Keeps the materials of the parts of a mesh. Returns where they begin.
+    pub fn add_materials(&mut self, materials: impl Iterator<Item = u32>) -> Range<usize> {
+        let first = self.materials.len();
+        self.materials.extend(materials);
+        first..self.materials.len()
+    }
+
+    /// The materials of all meshes.
+    pub fn materials(&self) -> &[u32] {
+        &self.materials
+    }
+
+    /// Those of each mesh.
+    pub fn used(&self) -> impl Iterator<Item = (u32, &[u32])> {
+        let all = self.of.iter();
+        all.map(|(mesh, part)| (*mesh, &self.materials[part.materials.clone()]))
+    }
+
+    /// Lets a mesh have the same cells as another one, and materials of its own for its parts.
+    /// Returns where these begin.
+    pub fn share(&mut self, mesh: u32, other: u32, material: impl Fn(usize) -> u32) -> u32 {
+        let Some(mut part) = self.of.get(&other).cloned() else {
+            return 0;
+        };
+        part.materials = self.add_materials((0..part.materials.len()).map(material));
+        let first = part.materials.start as u32;
+        self.of.insert(mesh, part);
+        first
     }
 
     /// The triangles that a ray may meet, or none for a mesh of another kind.
@@ -179,7 +207,7 @@ struct Settings {
     cell_room: u32,
     corner_room: u32,
     index_room: u32,
-    end: u32,
+    is_mixed: u32,
 }
 
 /// How many of each there is room for.
@@ -269,6 +297,8 @@ struct Pipelines {
     begin_placing: wgpu::ComputePipeline,
     put: wgpu::ComputePipeline,
     finish: wgpu::ComputePipeline,
+    /// The four steps of `sort.wgsl`.
+    sort: [wgpu::ComputePipeline; 4],
 }
 
 /// Buffers that are there once a scene has Regolith meshes.
@@ -280,6 +310,20 @@ struct Work {
     /// With the view, the instances and the cells; with the corners; for the next compute
     /// shader; for the draw.
     groups: [wgpu::BindGroup; 4],
+    /// Only there if there are several kinds of materials.
+    sorted: Option<Sorted>,
+}
+
+/// The triangles once more, sorted by the kind of their material.
+struct Sorted {
+    indices: wgpu::Buffer,
+    /// One for each kind.
+    draws: wgpu::Buffer,
+    next: wgpu::Buffer,
+    /// The number of kinds.
+    kinds: u32,
+    group: wgpu::BindGroup,
+    dispatch: wgpu::BindGroup,
 }
 
 /// The GPU's copy of the Regolith meshes, and what it works with.
@@ -294,9 +338,12 @@ pub(super) struct Regolith {
     no_counts: wgpu::Buffer,
     dispatch: wgpu::Buffer,
     draw: wgpu::Buffer,
-    layouts: [wgpu::BindGroupLayout; 3],
+    layouts: [wgpu::BindGroupLayout; 4],
     pipelines: Pipelines,
     work: Option<Work>,
+    /// How many kinds of materials there are, and whether Regolith meshes have more than
+    /// one of them.
+    kinds: (u32, bool),
     room: Room,
     rounds: u32,
     readers: Vec<Reader>,
@@ -343,6 +390,7 @@ impl Regolith {
             ]),
             bound(&[read, read, read, write, write]),
             bound(&[write]),
+            bound(&[read, read, write, write, write]),
         ];
         let module = gpu.shader(
             REGOLITH_PASS,
@@ -368,7 +416,36 @@ impl Regolith {
                     cache: None,
                 })
         };
+        let sorting = gpu.shader("sort", &[wgsl!("sort.wgsl")]);
+        let sort_layouts = [2, 1].map(|used| {
+            let groups = [Some(&layouts[3]), Some(&layouts[2])];
+            gpu.device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("sort"),
+                    bind_group_layouts: &groups[..used],
+                    immediate_size: 0,
+                })
+        });
+        let sort = [
+            ("begin_sorting", 0),
+            ("count_kinds", 1),
+            ("add_up", 1),
+            ("spread", 1),
+        ];
+        // Only the first writes how many groups the others have, which cannot hold that then.
+        let sort = sort.map(|(name, layout)| {
+            gpu.device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&sort_layouts[layout]),
+                    module: &sorting,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+        });
         let pipelines = Pipelines {
+            sort,
             begin: pipeline("begin", [true, false, false]),
             next: pipeline("next", [true, false, true]),
             again: pipeline("again", [true, false, true]),
@@ -402,6 +479,7 @@ impl Regolith {
             layouts,
             pipelines,
             work: None,
+            kinds: (1, false),
             room: Room::FIRST,
             rounds: 0,
             readers: Vec::new(),
@@ -422,8 +500,6 @@ impl Regolith {
                 .fill(gpu, "regolith corners", &meshes.corners, sent),
             self.words.fill(gpu, "regolith words", &meshes.words, sent),
             self.cells.fill(gpu, "regolith cells", &meshes.cells, sent),
-            self.materials
-                .fill(gpu, "regolith materials", &meshes.materials, sent),
         ];
         if new.contains(&true) {
             self.work = None;
@@ -432,18 +508,36 @@ impl Regolith {
         self.rounds = meshes.depth.div_ceil(3);
         self.stats.mesh_bytes = (size_of_val(&*meshes.corners)
             + size_of_val(&*meshes.words)
-            + size_of_val(&*meshes.cells)
-            + size_of_val(&*meshes.materials)) as u64;
+            + size_of_val(&*meshes.cells)) as u64;
+    }
+
+    /// Sends the materials of the parts of all meshes, with their kinds in the highest 8 bits.
+    pub fn fill_materials(&mut self, gpu: &Gpu, materials: &[u32], sent: &mut u64) {
+        if self
+            .materials
+            .fill(gpu, "regolith materials", materials, sent)
+        {
+            self.work = None;
+        }
     }
 
     /// Gets ready for the next frame. `scene` has the buffers of the view, the instances, the
-    /// meshes and the sectors, and `is_new` says that these are others now.
-    pub fn update(&mut self, gpu: &Gpu, scene: [&wgpu::Buffer; 4], is_new: bool) {
+    /// meshes and the sectors, and `is_new` says that these are others now. `kinds`
+    /// tells how many kinds of materials there are, and whether Regolith meshes have more than
+    /// one of them.
+    pub fn update(
+        &mut self,
+        gpu: &Gpu,
+        scene: [&wgpu::Buffer; 4],
+        is_new: bool,
+        kinds: (u32, bool),
+    ) {
         if self.rounds == 0 {
             return;
         }
         self.read(gpu);
-        if self.work.is_none() || is_new {
+        let is_other = std::mem::replace(&mut self.kinds, kinds) != kinds;
+        if self.work.is_none() || is_new || is_other {
             self.make(gpu, scene);
         }
         self.calm = self.calm.saturating_add(1);
@@ -546,8 +640,12 @@ impl Regolith {
             buffer(gpu, label, u64::from(count) * size, Usage::STORAGE | usage)
         };
         let old = self.work.take();
+        let mut old_sorted = None;
         let (open, chosen, placed, indices) = match old {
-            Some(old) => (old.open, old.chosen, old.placed, old.indices),
+            Some(old) => {
+                old_sorted = old.sorted;
+                (old.open, old.chosen, old.placed, old.indices)
+            }
             None => (
                 make("regolith open cells", open * 2, 8, Usage::empty()),
                 make("regolith chosen cells", cells, 8, Usage::empty()),
@@ -598,12 +696,37 @@ impl Regolith {
             group(2, &[&self.dispatch]),
             group(2, &[&self.draw]),
         ];
+        let (kinds, is_mixed) = self.kinds;
+        let sorted = is_mixed.then(|| {
+            let old = old_sorted.filter(|old| old.kinds == kinds);
+            let (again, draws, next) = match old {
+                Some(old) => (old.indices, old.draws, old.next),
+                None => (
+                    make("regolith sorted", self.room.indices, 4, Usage::INDEX),
+                    make("regolith draws", kinds, 20, Usage::INDIRECT),
+                    make("regolith next", kinds, 4, Usage::empty()),
+                ),
+            };
+            let group = group(3, &[&indices, &self.draw, &draws, &next, &again]);
+            Sorted {
+                indices: again,
+                draws,
+                next,
+                kinds,
+                group,
+                dispatch: groups[2].clone(),
+            }
+        });
+        if let Some(sorted) = &sorted {
+            self.stats.frame_bytes += sorted.indices.size();
+        }
         self.work = Some(Work {
             open,
             chosen,
             placed,
             indices,
             groups,
+            sorted,
         });
     }
 
@@ -627,7 +750,7 @@ impl Regolith {
             cell_room: self.room.cells,
             corner_room: self.room.corners,
             index_room: self.room.indices,
-            end: 0,
+            is_mixed: u32::from(work.sorted.is_some() && shows == Shows::Light),
         };
         gpu.queue
             .write_buffer(&self.settings, 0, bytemuck::bytes_of(&settings));
@@ -667,6 +790,19 @@ impl Regolith {
         pass.set_pipeline(&all.finish);
         pass.set_bind_group(2, draw, &[]);
         pass.dispatch_workgroups(1, 1, 1);
+        if let Some(sorted) = work.sorted.as_ref().filter(|_| shows == Shows::Light) {
+            let [begin, count, add_up, spread] = &all.sort;
+            pass.set_bind_group(0, &sorted.group, &[]);
+            pass.set_bind_group(1, &sorted.dispatch, &[]);
+            pass.set_pipeline(begin);
+            pass.dispatch_workgroups(1, 1, 1);
+            pass.set_pipeline(count);
+            pass.dispatch_workgroups_indirect(&self.dispatch, 0);
+            pass.set_pipeline(add_up);
+            pass.dispatch_workgroups(1, 1, 1);
+            pass.set_pipeline(spread);
+            pass.dispatch_workgroups_indirect(&self.dispatch, 0);
+        }
         drop(pass);
         if let Some(reader) = self.reader.map(|i| &self.readers[i]) {
             encoder.copy_buffer_to_buffer(&self.counts, 0, &reader.buffer, 0, None);
@@ -679,12 +815,33 @@ impl Regolith {
         self.work.is_some()
     }
 
-    /// Records the draw. The groups of the scene are bound already.
+    /// Records the draw of all. The groups of the scene are bound already.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(work) = &self.work else { return };
         pass.set_vertex_buffer(0, work.placed.slice(..));
         pass.set_index_buffer(work.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed_indirect(&self.draw, 0);
+    }
+
+    /// The same with a pipeline for each kind of material that is in use.
+    pub fn draw_kinds<'a>(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        used: &[bool],
+        pipeline: impl Fn(usize) -> &'a wgpu::RenderPipeline,
+    ) {
+        let Some(work) = &self.work else { return };
+        let Some(sorted) = &work.sorted else {
+            let kind = used.iter().position(|used| *used).unwrap_or(0);
+            pass.set_pipeline(pipeline(kind));
+            return self.draw(pass);
+        };
+        pass.set_vertex_buffer(0, work.placed.slice(..));
+        pass.set_index_buffer(sorted.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for (kind, _) in used.iter().enumerate().filter(|(_, used)| **used) {
+            pass.set_pipeline(pipeline(kind));
+            pass.draw_indexed_indirect(&sorted.draws, kind as u64 * 20);
+        }
     }
 
     pub fn stats(&self) -> RegolithStats {

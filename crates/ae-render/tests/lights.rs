@@ -68,6 +68,7 @@ const DULL: Material = Material {
     roughness: 1.0,
     metallic: 0.0,
     roughness_metallic_texture: None,
+    kind: ae_render::KindId::PLAIN,
 };
 
 /// The model of `light.wgsl` once more, for gray that is not metal.

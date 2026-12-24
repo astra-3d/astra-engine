@@ -71,15 +71,27 @@ impl Gpu {
     ///
     /// If it has mistakes, naming the files and lines. wgpu's own message leaves those out.
     pub fn shader(&self, label: &str, parts: &[Wgsl]) -> wgpu::ShaderModule {
+        let module = self.try_shader(label, parts, "");
+        module.unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// The same with one more part that was made while the program runs, and with what is wrong
+    /// as a text.
+    pub(crate) fn try_shader(
+        &self,
+        label: &str,
+        parts: &[Wgsl],
+        last: &str,
+    ) -> Result<wgpu::ShaderModule, String> {
         let errors = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = self
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(join(parts).into()),
+                source: wgpu::ShaderSource::Wgsl((join(parts) + last).into()),
             });
         let Some(error) = pollster::block_on(errors.pop()) else {
-            return module;
+            return Ok(module);
         };
         let mut text = format!("the shader `{label}` has mistakes");
         for message in pollster::block_on(module.get_compilation_info()).messages {
@@ -89,7 +101,7 @@ impl Gpu {
                 None => write!(text, "\n  {}", message.message),
             };
         }
-        panic!("{text}\n{error}");
+        Err(format!("{text}\n{error}"))
     }
 }
 

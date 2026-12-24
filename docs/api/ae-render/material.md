@@ -47,6 +47,13 @@ From 0 for a mirror to 1 for a dull surface.
 
 Its green is multiplied with the roughness and its blue with the metal, as in glTF.
 
+### kind
+
+[`KindId`](kindid.md)
+
+What gives it its look. A kind of its own gets the other fields only as long as its shader
+is not ready; it has the values of [`Scene::set_words`](scene.md#set_words).
+
 ## Traits
 
 `Clone`, `Copy`, `Debug`, `Default`, `PartialEq`

@@ -206,6 +206,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
 | `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | built |
+| `material` | Materials made of nodes, each graph with a shader of its own. The [plan](docs/materials.md) has six stages | in work |
 | `film` | Films: cameras, characters, settings, sounds and effects on one timeline, with a panel in the editor | built |
 | `navigation` | Path finding on tiles with jumps that are marked or found, ladders, doors and lifts, areas, avoidance, patrol and flight, for characters of `physics`. Open water later | started before M5 |
 | `ai` | Sight, hearing and memory of characters, plans that decide what they do, squads, high and low cover, formations, danger, and a director that leads how hard a game is, for `physics` and `navigation` | in work |
@@ -702,6 +703,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Cameras of films are in the file of the film, and the camera of the game is seen from there through `Elsewhere` | Nothing has to be put into the scene, no script of a camera has to know about films, and the way back is always right |
 | 2026-12-24 | Proposed | `Waits` lets all scripts of an entity rest from outside | A film must be able to do it without knowing the scripts |
 | 2026-12-24 | Proposed | The part `Effect` finds all `.avfx` files of the project by itself | Nobody has to number files in code to see one in a scene. A game that gives its own list keeps it |
+| 2026-12-24 | Proposed | Each graph of materials is a kind with its own shader, drawn with its own indirect call. Materials of a kind only have other values | 16 kinds cost nothing measurable for 10,000 boxes with 1,000 materials (`cargo bench -p ae-render --bench kinds`, M4) |
+| 2026-12-24 | Proposed | Triangles of Regolith meshes are sorted by kind after they are chosen | A cell can have several kinds, so cells cannot be sorted. A brainstorm with EGM advised ranges with an upper bound and another format of cells. Sorting leaves the format as it is, and takes 0.5 ms for 1.2 million triangles (same benchmark) |
+| 2026-12-24 | Proposed | No depth pass before the solid surfaces yet | Nothing has measured that costly materials need it. It is to be measured when see-through materials come |
+| 2026-12-24 | Proposed | `serde` and `serde_json` in `ae-gem-material-client` | Graphs are JSON files, as those of animation and films |
 
 ## Open items
 

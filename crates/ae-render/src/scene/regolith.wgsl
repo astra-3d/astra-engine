@@ -4,6 +4,7 @@
 struct Mesh {
     center: vec3f,
     radius: f32,
+    // Where the materials of its parts begin, for one with cells.
     first_bucket: u32,
     bucket_count: u32,
     levels: u32,
@@ -76,6 +77,9 @@ struct Settings {
     cell_room: u32,
     corner_room: u32,
     index_room: u32,
+    // Whether the first index of each triangle has the kind of its material in the highest 8 bits,
+    // for `sort.wgsl`.
+    is_mixed: u32,
 }
 
 const SHOWS_TRIANGLES: u32 = 1u;
@@ -95,6 +99,7 @@ const SHOWS_MOVING: u32 = 4u;
 @group(0) @binding(8) var<storage, read_write> chosen: array<vec2u>;
 @group(1) @binding(0) var<storage, read> corners: array<Corner>;
 @group(1) @binding(1) var<storage, read> words: array<u32>;
+// Materials, with their kinds in the highest 8 bits.
 @group(1) @binding(2) var<storage, read> cell_materials: array<u32>;
 @group(1) @binding(3) var<storage, read_write> placed: array<Placed>;
 @group(1) @binding(4) var<storage, read_write> indices: array<u32>;
@@ -342,6 +347,7 @@ fn put(
     let z = instance.row_z.xyz;
     let turn = mat3x3f(cross(y, z), cross(z, x), cross(x, y));
     let triangles = cell.words + cell.corner_count;
+    let materials = meshes[instance.mesh].first_bucket;
     for (var i = me; i < room; i += 64u) {
         var word_at = i;
         if is_apart {
@@ -374,7 +380,7 @@ fn put(
         out.place = place(instance, sector, at, view.camera);
         out.normal = pack_normal(normalize(normal * turn));
         out.uv = uv;
-        out.material = cell_materials[cell.materials + (word >> 27u)];
+        out.material = cell_materials[materials + (word >> 27u)] & 0xffffffu;
         switch settings.shows {
             case SHOWS_TRIANGLES: {
                 out.color = pack4x8unorm(vec4f(color_of(what.y * 131u + i / 3u), 1.0));
@@ -450,9 +456,14 @@ fn put(
     for (var i = me; i < count; i += 64u) {
         let triangle = list[i];
         let word = words[triangles + triangle];
+        var kind = 0u;
+        if settings.is_mixed != 0u {
+            let part = words[cell.words + (word & 1023u)] >> 27u;
+            kind = cell_materials[materials + part] & 0xff000000u;
+        }
         for (var k = 0u; k < 3u; k++) {
             let own = extractBits(word, k * 10u, 10u);
-            indices[to + i * 3u + k] = begin + select(own, triangle * 3u + k, is_apart);
+            indices[to + i * 3u + k] = begin + select(own, triangle * 3u + k, is_apart) + select(0u, kind, k == 0u);
         }
     }
 }

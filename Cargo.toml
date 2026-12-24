@@ -53,6 +53,7 @@ ae-gem-film = { path = "gems/film/shared", version = "0.0.0" }
 ae-gem-film-client = { path = "gems/film/client", version = "0.0.0" }
 ae-gem-film-editor = { path = "gems/film/editor", version = "0.0.0" }
 ae-gem-vfx-client = { path = "gems/vfx/client", version = "0.0.0" }
+ae-gem-material-client = { path = "gems/material/client", version = "0.0.0" }
 ae-gem-ui-client = { path = "gems/ui/client", version = "0.0.0" }
 ae-gem-net = { path = "gems/net/shared", version = "0.0.0" }
 ae-gem-replication = { path = "gems/replication/shared", version = "0.0.0" }

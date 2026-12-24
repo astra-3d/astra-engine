@@ -599,6 +599,7 @@ impl Reader {
             roughness: surface.roughness_factor(),
             metallic: surface.metallic_factor(),
             roughness_metallic_texture: texture(roughness, ImageKind::Data)?,
+            ..Material::default()
         };
         self.model.materials.push(material_here);
         let place = self.model.mesh.primitives.len();

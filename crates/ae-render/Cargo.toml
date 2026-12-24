@@ -41,3 +41,7 @@ harness = false
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[[bench]]
+name = "kinds"
+harness = false

@@ -3,7 +3,7 @@
 use ae_look::{Camera, Sun};
 use ae_world::glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use ae_world::glam::{Mat4, Vec3, Vec4};
-use ae_world::{Position, Sector, Transform};
+use ae_world::{Position, SECTOR_SIZE, Sector, Transform};
 use bytemuck::{Pod, Zeroable};
 
 use crate::{ShadeUniform, SunShade};
@@ -47,8 +47,12 @@ pub(crate) struct ViewUniform {
     sun_direction: Vec3,
     /// How large a pixel is at a distance of one metre, in metres.
     pub(crate) detail: f32,
-    sun_color: [f32; 4],
+    sun_color: [f32; 3],
+    /// Seconds that the game has shown.
+    pub(crate) time: f32,
     ambient: [f32; 4],
+    /// The place of the camera in the world, which begins again after [`AROUND`] metres.
+    origin: [f32; 4],
     pub(crate) shade: ShadeUniform,
 }
 
@@ -72,8 +76,10 @@ impl View {
             instance_count: 0,
             sun_direction: sun.direction.normalize_or(Vec3::Y),
             detail: 2.0 * (camera.fov_y / 2.0).tan() / size[1].max(1) as f32,
-            sun_color: with_padding(sun.color),
+            sun_color: sun.color,
+            time: 0.0,
             ambient: with_padding(sun.ambient),
+            origin: with_padding(around(sector, transform.translation)),
             shade: ShadeUniform::default(),
         };
         let turn = |x, y, z| transform.rotation * Vec3::new(x, y, z);
@@ -136,6 +142,25 @@ impl View {
         let way = center - self.uniform.camera + sector.way_from(self.sector);
         length / (way.length() * self.uniform.detail).max(1e-6)
     }
+}
+
+/// After so many metres, the places that materials get begin again. Numbers of 32 bits are good to
+/// 4 mm until there.
+const AROUND: f64 = 65_536.0;
+
+fn around(sector: Sector, local: Vec3) -> [f32; 3] {
+    let size = f64::from(SECTOR_SIZE);
+    let along = |index: i32, local: f32| {
+        // Exact, as both are whole parts of a power of two.
+        let start = (f64::from(index) * size).rem_euclid(AROUND);
+        let start = if start >= AROUND / 2.0 {
+            start - AROUND
+        } else {
+            start
+        };
+        (start + f64::from(local)) as f32
+    };
+    [along(sector.x, local.x), local.y, along(sector.z, local.z)]
 }
 
 fn with_padding([r, g, b]: [f32; 3]) -> [f32; 4] {

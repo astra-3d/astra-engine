@@ -1,0 +1,17 @@
+[package]
+name = "ae-gem-material-client"
+description = "Materials that are made of nodes: graphs, and the shaders that they become."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-engine-client.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

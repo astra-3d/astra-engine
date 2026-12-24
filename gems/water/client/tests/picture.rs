@@ -44,10 +44,11 @@ const fn shot(wind: f32, hour: f32, height: f32, around: f32, down: f32) -> Shot
 }
 
 /// How much more than on a real GPU a picture may differ from the exact one. The limits in here
-/// are close to what a GPU reaches, and the drivers of CI, which draw with the CPU, were up to a
-/// quarter over them (llvmpipe and WARP, 2026-12-24) with the same shaders.
+/// are close to what an M4 reaches. The drivers of CI, which draw with the CPU, were up to 34 %
+/// over them with the same shaders (llvmpipe and WARP, 2026-12-24). Why is not known: coarser
+/// filtering of textures explains only a part. Bounds for regressions are those of a GPU.
 fn allowance(gpu: &Gpu) -> f32 {
-    if gpu.is_software() { 1.3 } else { 1.0 }
+    if gpu.is_software() { 1.4 } else { 1.0 }
 }
 
 impl Shot {

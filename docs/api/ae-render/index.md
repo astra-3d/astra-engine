@@ -32,6 +32,9 @@ that add passes to the graph.
 | [`Image`](image.md) | A picture for a surface, row by row from the top. |
 | [`InstanceId`](instanceid.md) | An instance of a [`Scene`](scene.md). |
 | [`Instances`](instances.md) | Which entity is which instance, and what has disappeared since the last frame. |
+| [`Kind`](kind.md) | How everything of one kind of material gets its look. |
+| [`KindId`](kindid.md) | A kind of material of a [`Scene`](scene.md). |
+| [`Kinds`](kinds.md) | The pipelines of all kinds. |
 | [`LocalLights`](locallights.md) | The lamps of a frame on the GPU, for passes that shade something. |
 | [`Look`](look.md) | How the light of the scene becomes a picture. |
 | [`Material`](material.md) | How a surface looks. |
@@ -55,6 +58,7 @@ that add passes to the graph.
 | [`SceneBuffers`](scenebuffers.md) | The GPU's copy of a [`Scene`](scene.md), and the lists that culling writes. |
 | [`SceneGem`](scenegem.md) | Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity with a [`Camera`](../ae-look/camera.md), in the light of the [`Sun`](../ae-look/sun.md) and of all entities with a [`PointLight`](../ae-look/pointlight.md) or a [`SpotLight`](../ae-look/spotlight.md). |
 | [`SceneStartup`](scenestartup.md) | The part of [`RenderStartup`](renderstartup.md) that adds the passes and the depth texture of the scene. |
+| [`SceneTime`](scenetime.md) | How long the scene has been shown, which materials that move go by. |
 | [`Screen`](screen.md) | What the next frame is drawn on. |
 | [`ShadeArea`](shadearea.md) | The part of the world that a [`SunShade`](sunshade.md) is for. |
 | [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
@@ -65,6 +69,7 @@ that add passes to the graph.
 | [`TextureId`](textureid.md) | A texture of a [`Scene`](scene.md). |
 | [`Vertex`](vertex.md) | A corner of a triangle. |
 | [`View`](view.md) | What a camera sees. |
+| [`WaitsForKinds`](waitsforkinds.md) | While this is there, each frame waits until the shaders of all kinds of materials are ready. |
 | [`Wgsl`](wgsl.md) | A piece of WGSL. |
 | [`WindowSurface`](windowsurface.md) | The chain of pictures that a window shows. |
 
@@ -169,6 +174,14 @@ Finding the lamps at a place, and how a surface looks in their light: `reflect_l
 `lights_at`, `next_light` and `light_here`. It needs [`LIGHT_WGSL`](index.md#light_wgsl), and
 the group [`LocalLights::GROUP`](locallights.md#group) in the layout of the pipeline.
 
+### MAX_KINDS
+
+```rust
+const MAX_KINDS: usize = 256;
+```
+
+How many kinds a scene can have, with the plain one.
+
 ### NO_LIGHTS_WGSL
 
 ```rust
@@ -210,6 +223,15 @@ const SHADE_WGSL: Wgsl = _;
 ```
 
 The struct `Shade`, and `sun_reaches`, which reads the map.
+
+### SURFACE_WGSL
+
+```rust
+const SURFACE_WGSL: Wgsl = _;
+```
+
+What a [`Kind`](kind.md) gets for each pixel, and what it gives: the structs `Pixel` and `Surface`.
+`surface_library.wgsl` has the functions that it can call.
 
 ### TONE_PASS
 

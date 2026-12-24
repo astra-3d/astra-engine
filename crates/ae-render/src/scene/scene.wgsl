@@ -13,7 +13,11 @@ struct View {
     // How large a pixel is at a distance of one metre, in metres.
     detail: f32,
     sun_color: vec3f,
+    // Seconds that the game has shown.
+    time: f32,
     ambient: vec3f,
+    // Where the places relative to the camera begin, in the world. It begins again after 65,536 m.
+    origin: vec3f,
     shade: Shade,
 }
 

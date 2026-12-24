@@ -1,0 +1,51 @@
+# The material graph: the plan
+
+Stage 1 is in work (2026-12-24): the compiler and the kinds in the renderer are there, and materials in scenes are not yet. The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
+
+It is not a language for the rules of a game. Those stay in Rust.
+
+## What decides the design
+
+- **Kinds and materials.** A graph is a *kind* of material and becomes one shader. A *material* is a kind with its own numbers, colours and textures. A thousand materials of one kind are drawn together and need no other shader, so a game should have few kinds and may have many materials.
+- **The GPU goes on deciding what is drawn.** Today one draw call with prepared draws covers the whole scene. With kinds there is one for each kind in use, and the CPU does nothing for each object.
+- **Nobody waits for a shader.** A new one is made beside the game. Until it is ready, the last one that worked is drawn, or plain grey.
+- **A mistake is shown where it is.** A graph is checked before it becomes a shader, and the message names the node.
+- **What is not used costs nothing.** Only nodes that lead to the output get into the shader, and work that does not depend on the pixel is done once.
+
+## From graph to picture
+
+1. **The file** (`.amaterial`, JSON) has nodes with settings, links, and the parameters that a material may change. A material that only changes parameters is a small file (`.alook`) that names its kind.
+2. **Check.** Types are numbers with one to four parts, and textures. One number fits everywhere; everything else has to agree. Circles are refused.
+3. **Order and share.** Equal nodes with equal inputs become one, constants are worked out, and what does not reach the output falls away.
+4. **WGSL.** Each node writes a line or calls a function. The result is one function, `surface`, between the engine's own vertex and light code. So light, lamps, shade and fog are the same for all kinds, and a change of them reaches every graph.
+5. **Validation** by `naga`, which wgpu brings along, before a device sees it.
+
+`surface` gets the place, the direction to the eye, normal, texture coordinates, time, and what the instance brings. It returns colour, roughness, metal, normal, light of its own, and opacity. A second function may move corners.
+
+**Textures** stay in the one table, so kinds do not need groups of their own. **Tangents** for normal maps are worked out from the picture, so meshes do not have to carry them.
+
+## How it is drawn
+
+- Draws are sorted by kind, and one indirect call draws each kind. Culling still finds the parts of a mesh one after the other, and a list says which draw each belongs to.
+- A material has 48 bytes and a place in a buffer with the values of its kind. The plain material stays a kind without a graph and is as fast as before.
+- **Regolith** sorts its triangles by kind on the GPU, because one cell can have several.
+- Order in a frame: solid, then with holes, then see-through from far to near.
+
+## Stages
+
+Each one ends with something to try in the editor, a benchmark, and a look at it in motion.
+
+1. **Kinds.** Files, check, WGSL, several pipelines in the scene, parameters, and materials in scenes. Nodes for numbers, textures, noise, time and place.
+2. **The editor.** The panel "Material" with graph, preview on a ball, a cube or a model of the project, fields of parameters, and undo.
+3. **More than colour.** Normal maps, parallax, holes, light of its own, moved corners such as wind, and textures that do not repeat visibly.
+4. **See-through.** Glass, holograms, flames on a sword, soft edges where something touches another, and work with Astra VFX.
+5. **Parts to reuse.** Graphs inside of graphs, a node with own WGSL, layers of materials, and nodes from gems.
+6. **Painting.** Brushes that put materials on the ground and on models, and materials for land.
+
+## Targets
+
+On an Apple M4 at 2560 × 1440, with a benchmark for each:
+
+- The scene of `cargo bench -p ae-render` with the plain material is as fast as before kinds.
+- 10,000 objects with 1,000 materials of 16 kinds take at most 0.1 ms more on the CPU than with one.
+- A change in the editor is seen within 100 ms.

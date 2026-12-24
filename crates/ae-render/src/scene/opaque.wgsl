@@ -8,6 +8,9 @@ struct Material {
     roughness: f32,
     metallic: f32,
     roughness_metallic_texture: u32,
+    // Where its own values begin in `material_words`.
+    words: u32,
+    kind: u32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -25,6 +28,8 @@ struct Material {
 // For each face, where the list of corner 0 is in `shapes`, the length of the longest way, and how
 // much of each shape is seen.
 @group(0) @binding(9) var<storage, read> faces: array<u32>;
+// What materials have for their kind.
+@group(0) @binding(10) var<storage, read> material_words: array<u32>;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -153,19 +158,45 @@ fn shown(in: VertexOut) -> @location(0) vec4f {
     return vec4f(in.color.rgb * (0.4 + 0.6 * max(facing, 0.0)), 1.0);
 }
 
+// What kinds can call. A place that is not there gives a value that does no harm.
+fn own_word(material: u32, word: u32) -> u32 {
+    return material_words[materials[material].words + word];
+}
+
+fn own_number(material: u32, word: u32) -> f32 {
+    return bitcast<f32>(own_word(material, word));
+}
+
+fn own_color(material: u32, word: u32) -> vec3f {
+    return vec3f(own_number(material, word), own_number(material, word + 1u), own_number(material, word + 2u));
+}
+
+fn own_texture(material: u32, word: u32) -> u32 {
+    return own_word(material, word);
+}
+
+fn look_up(texture: u32, uv: vec2f) -> vec4f {
+    return textureSample(textures[min(texture, 1023u)], texture_sampler, uv);
+}
+
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4f {
-    let material = materials[in.material];
-    let texel = textureSample(textures[material.texture], texture_sampler, in.uv);
-    let color = material.base_color.rgb * texel.rgb;
-    let surface = textureSample(textures[material.roughness_metallic_texture], texture_sampler, in.uv);
+    var at: Pixel;
+    at.world = view.origin + in.place;
+    at.far = length(in.place);
+    at.eye = -in.place / max(at.far, 1e-30);
+    at.normal = normalize(in.normal);
+    at.uv = in.uv;
+    at.time = view.time;
+    at.material = in.material;
+    let looks = surface(at);
+    let color = max(looks.color, vec3f());
     // A perfect mirror would show the sun as a point of infinite brightness.
-    let roughness = max(material.roughness * surface.g, 0.05);
-    let normal = normalize(in.normal);
-    let eye = normalize(-in.place);
-    let metallic = material.metallic * surface.b;
-    let sun = reflect_sun(normal, eye, view.sun_direction, color, roughness, metallic);
+    let roughness = clamp(looks.roughness, 0.05, 1.0);
+    let metallic = clamp(looks.metallic, 0.0, 1.0);
+    let normal = looks.normal * inverseSqrt(max(dot(looks.normal, looks.normal), 1e-20));
+    let sun = reflect_sun(normal, at.eye, view.sun_direction, color, roughness, metallic);
     let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
-    let lamps = reflect_lights(in.place, normal, eye, color, roughness, metallic);
-    return vec4f(color * view.ambient + sun * view.sun_color * reached + lamps, 1.0);
+    let lamps = reflect_lights(in.place, normal, at.eye, color, roughness, metallic);
+    return vec4f(color * view.ambient + sun * view.sun_color * reached + lamps + max(looks.light, vec3f()), 1.0);
 }

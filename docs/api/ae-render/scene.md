@@ -22,8 +22,12 @@ Everything there is to draw.
 | [`add_model`](#add_model) | Adds the shape, the materials and the textures of a model. |
 | [`cast`](#cast) | The first instance that a ray meets, and how far away in metres that is. |
 | [`add_texture`](#add_texture) | Adds a texture. |
+| [`add_kind`](#add_kind) | Adds a kind of material, or nothing if there are [`MAX_KINDS`](index.md#max_kinds) already. |
+| [`set_kind`](#set_kind) | Changes how everything of a kind looks. |
 | [`add_material`](#add_material) | Adds a material. |
 | [`set_material`](#set_material) | Changes how everything with this material looks. |
+| [`set_words`](#set_words) | Sets what a material has for its kind: decimal numbers as their bits, and textures as [`TextureId::word`](textureid.md#word). |
+| [`dress`](#dress) | The same mesh with other materials for its primitives, or the last of them for the rest. |
 | [`add_mesh`](#add_mesh) | Adds a mesh. |
 | [`rig`](#rig) | The bones of a mesh, if its model has some. |
 | [`skin_way`](#skin_way) | What has to be added to the number of a corner to find its [`Skin`](skin.md), going round at the end of the numbers. |
@@ -93,6 +97,39 @@ Refuses an image of the wrong size, and more images than there is room for.
 
 **Returns** [`Result<TextureId, ImageError>`](textureid.md)
 
+### add_kind
+
+```rust
+fn add_kind(&mut self, kind: Kind) -> Option<KindId>
+```
+
+Adds a kind of material, or nothing if there are [`MAX_KINDS`](index.md#max_kinds) already. Its shader is made
+beside the game.
+
+**Parameters**
+
+- `kind`: [`Kind`](kind.md)
+
+**Returns** [`Option<KindId>`](kindid.md)
+
+### set_kind
+
+```rust
+fn set_kind(&mut self, id: KindId, kind: Kind)
+```
+
+Changes how everything of a kind looks. Until the new shader is ready, the old one is
+drawn. Words that it needs have to be set before.
+
+#### Panics
+
+If it is the plain kind, or from another scene.
+
+**Parameters**
+
+- `id`: [`KindId`](kindid.md)
+- `kind`: [`Kind`](kind.md)
+
 ### add_material
 
 ```rust
@@ -100,6 +137,10 @@ fn add_material(&mut self, material: Material) -> MaterialId
 ```
 
 Adds a material.
+
+#### Panics
+
+If its kind is from another scene.
 
 **Parameters**
 
@@ -117,12 +158,50 @@ Changes how everything with this material looks.
 
 #### Panics
 
-If the material is from another scene.
+If the material or its kind is from another scene.
 
 **Parameters**
 
 - `id`: [`MaterialId`](materialid.md)
 - `material`: [`Material`](material.md)
+
+### set_words
+
+```rust
+fn set_words(&mut self, id: MaterialId, words: &[u32])
+```
+
+Sets what a material has for its kind: decimal numbers as their bits, and textures as
+[`TextureId::word`](textureid.md#word).
+
+#### Panics
+
+If the material is from another scene.
+
+**Parameters**
+
+- `id`: [`MaterialId`](materialid.md)
+- `words`: `&[u32]`
+
+### dress
+
+```rust
+fn dress(&mut self, mesh: MeshId, materials: &[MaterialId]) -> MeshId
+```
+
+The same mesh with other materials for its primitives, or the last of them for the rest.
+It shares all triangles, so it costs next to nothing.
+
+#### Panics
+
+If there are no materials, or something is from another scene.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+- `materials`: [`&[MaterialId]`](materialid.md)
+
+**Returns** [`MeshId`](meshid.md)
 
 ### add_mesh
 
