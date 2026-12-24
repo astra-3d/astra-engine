@@ -591,6 +591,21 @@ With habits (`cargo bench -p ae-gem-navigation --bench habits`, the same machine
 
 What is missing: ways across land that physics has not loaded, water, and jumps that are found without a passage.
 
+## Behaviour
+
+`gems/ai/shared` lets characters notice, decide and work together, also on a server. It asks `Physics` and `Paths` only what everybody may ask. States are in `ae-script`, as every script can use them.
+
+- **States** (`ae-script/src/state.rs`). `states!` makes a kind of states that can be in each other. A script says what happens on entering, during and on leaving.
+- **Notes** (`ae-script/src/note.rs`). Scripts write down what they do for entities that somebody watches. For all others it costs a look into a short list.
+- **Senses** (`sense.rs`). Everybody looks every 0.1 s, not all in the same tick. Those of the other sides are found by their square, and a ray tests only the most important ones.
+- **Plans** (`plans.rs`). A tree is made once for each kind of script and shared. Each one only keeps where it is in it.
+- **Squads** (`squad.rs`). Scripts put what they want on themselves, and before the next scripts a system decides for the whole squad: whose turn it is, who stands where around somebody, and which place in the formation. So a crowd can ask in parallel, and gets the answer a tick later.
+- **Places** (`tactics.rs`). Cover and places to shoot from are chosen among what `Paths::around` gives, one for each metre, by how far they are, and tested with rays to both shoulders. It looks 6 m far first and 14 m only if that finds nothing, which made the search four times cheaper.
+
+Measured on an M4 on 2026-12-24, 10,000 each: hunting one 0.3 ms and two armies that see each other 1.3 ms (`--bench senses`), plans 0.5 ms as a crowd (`--bench plans`). Whole ticks with physics, in squads of eight (`--bench tactics`): shooting and hiding 10.0 and 14.0 ms (99th percentile), surrounding 15.4 and 21.8 ms, in formation 11.3 and 17.0 ms. Other work ran on the machine during the last two.
+
+What is missing: crouching behind low cover, and grenades and the like that make places dangerous for a moment.
+
 ## Strategic camera
 
 `gems/strategic-camera` is the first gem with only a client side. Its camera has a pose: a focus on the ground, a distance and a direction. Input changes the goal, and what is shown moves towards it at a speed that does not depend on the frame rate. Zooming and dragging keep the ground under the pointer. It looks down more steeply from higher up. `follow_ground` keeps the focus on terrain and the camera above it. Between two frames the ground counts as level at the height of the focus, so on steep land dragging is close but not exact.

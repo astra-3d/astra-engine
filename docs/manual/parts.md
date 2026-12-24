@@ -23,6 +23,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Area](#area)
 - [Traveller](#traveller)
 - [Side](#side)
+- [Squad](#squad)
 - [Senses](#senses)
 - [Place on the screen](#place on the screen)
 - [Panel](#panel)
@@ -232,6 +233,15 @@ Says who are its friends. Those with senses notice whoever is on another side. (
 |---|---|---|---|---|
 | Side | `name` | Whoever has the same word here is a friend, and all others are enemies. | Text | Monsters |
 | Visible | `visible` | How well others see it: 1 as usual, less for somebody who hides, and 0 never. | 0 to 1 | 1 |
+
+## Squad
+
+Lets characters work together: they share what they see, and take turns. (`squad`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Squad | `name` | Whoever has the same word here works together. | Text | Guards |
+| Voice | `voice` | How far they tell each other whom they see. | 0 to 10000 m | 40 |
 
 ## Senses
 

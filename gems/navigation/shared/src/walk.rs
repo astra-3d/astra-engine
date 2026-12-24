@@ -15,6 +15,8 @@ use crate::{Destination, GoalKey, Going, Paths, Traveller, Trip, Walkable, Way};
 const LOOK: u32 = 12;
 /// How often it looks again where there was no way.
 pub(crate) const AGAIN: u32 = 60;
+/// A place that moved less than this is still about the same, in metres.
+const MOVED: f32 = 3.0;
 /// Whoever has arrived goes back if they were pushed this far, in metres.
 const PUSHED: f32 = 1.5;
 /// From this near, in metres, it begins with a passage.
@@ -129,8 +131,17 @@ pub(crate) fn think(
     walkers.par_iter_mut().for_each(
         |(entity, trip, mut way, mut walk, character, collider, skills, sector, transform)| {
             let way = way.bypass_change_detection();
-            let is_new = way.walk.trip.is_none_or(|old| old.to != trip.to);
-            if is_new {
+            let old = way.walk.trip.map(|old| old.to);
+            let is_new = old != Some(trip.to);
+            let is_moved = matches!((old, trip.to), (Some(Destination::Place(a)), Destination::Place(b))
+                if (a - b).length_squared() < MOVED * MOVED);
+            if is_new && is_moved && way.walk.cross.is_none() {
+                // It goes on walking, and looks at once whether that is still right.
+                way.walk.wait = 0;
+                if way.going != Going::Walking {
+                    way.going = Going::Looking;
+                }
+            } else if is_new {
                 // Nobody lets go of a ladder because they have to go somewhere else.
                 let (size, cross) = (way.walk.size, way.walk.cross);
                 let (radius, leg) = (way.walk.radius, way.walk.leg);
@@ -161,7 +172,7 @@ pub(crate) fn think(
                 return;
             }
             // Not all in the same tick.
-            let spread = if is_new { entity.index_u32() % LOOK } else { 0 };
+            let spread = if is_new && !is_moved { entity.index_u32() % LOOK } else { 0 };
             way.walk.wait = LOOK - spread;
             let Some([low, high]) = physics.bounds(entity) else {
                 way.walk.wait = 0;

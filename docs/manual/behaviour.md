@@ -230,3 +230,52 @@ Every piece is either busy, done, or has failed. Those that hold others decide w
 `rise(value, low, high)` makes scores: 0 at `low`, 1 at `high`, and between them in between. With `low` above `high` it gets less instead. Multiply several if all of them have to be so.
 
 For thousands, use `plan_one` and `ThinksOne` with `&mut One`, and call `think` in `crowd_update`. Measured on an Apple M4, 10,000 who decide in this way take 0.5 ms in a tick, and 1.2 ms as single scripts.
+
+## Working together
+
+Give characters the part **Squad** with the same word in it, and they work together. By itself, a squad shares whom one of its members sees, as far as they hear each other. `me.known(who)` then says `How::Told`.
+
+For all the rest, a script says what it wants in every tick, as long as it should go on:
+
+```rust
+use ae_gem_ai::{Aware, Does, Tactics};
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Shoots when it is its turn, hides as long as others do, and searches for whoever is gone.
+    pub struct Soldier {
+        reload: f32,
+    }
+}
+
+impl Script for Soldier {
+    fn fixed_update(&mut self, me: &mut Me) {
+        self.reload -= me.delta();
+        let Some(foe) = me.foe() else { return };
+        if !foe.is_seen && foe.age > 3.0 {
+            if me.search(foe.place, 12.0, 3.0) == Does::Done {
+                me.give_up(foe.who);
+            }
+        } else if !me.may_attack(foe.who, 2) {
+            me.take_cover(foe.who, 4.5);
+        } else if me.take_shot(foe.who, 4.0, 15.0, 4.0) == Does::Done && self.reload <= 0.0 {
+            self.reload = 0.5;
+            me.make_noise(30.0);
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `me.may_attack(who, 2)` | Whether it is its turn. At most two of a squad attack at the same time, and after 3 s others may |
+| `me.take_cover(who, speed)` | Goes behind something that hides it, each of a squad somewhere else |
+| `me.take_shot(who, near, far, speed)` | Goes to the nearest place from which it can shoot, between two distances |
+| `me.surround(who, radius, speed)` | Around somebody, with the same room between all who do it |
+| `me.follow(who, formation, gap, speed)` | Behind a leader as a `Wedge`, `Column`, `Line` or `Circle` |
+| `me.search(place, radius, speed)` | First to the place, and then behind the things around it. Done after six places |
+| `me.mates()` | The others of its squad |
+
+Most of them answer with `Does`, so they fit into a plan: `run("hide", |guard, me| me.take_cover(foe, 4.5))`. They go by what the character knows, and not by where the enemy really is. Cover hides somebody who stands. Low walls behind which one has to crouch do not count.
+
+In a crowd, use `TacticsOne`. Measured on an Apple M4, a whole tick with physics takes 10.0 ms for 10,000 in squads of eight who shoot and hide among houses, and 1.4 ms for 1,000 (`cargo bench -p ae-gem-ai --bench tactics`).

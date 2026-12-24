@@ -3,12 +3,14 @@
 use astra_engine::prelude::*;
 use astra_engine::scene::{AddPart, Holds, PartKind, Property};
 
-use crate::{Senses, Side};
+use crate::{Senses, Side, Squad};
 
 /// The key of the part that says on whose side an object is.
 pub const SIDE: &str = "side";
 /// The key of the part that lets an object see and hear.
 pub const SENSES: &str = "senses";
+/// The key of the part that says with whom an object works together.
+pub const SQUAD: &str = "squad";
 
 const SIDE_PROPERTIES: &[Property] = &[
     Property::new(
@@ -24,6 +26,23 @@ const SIDE_PROPERTIES: &[Property] = &[
         1.0,
         (0.0, 1.0),
         "",
+    ),
+];
+
+const SQUAD_PROPERTIES: &[Property] = &[
+    Property::new(
+        "name",
+        "Squad",
+        "Whoever has the same word here works together.",
+        Holds::Text("Guards"),
+    ),
+    Property::number(
+        "voice",
+        "Voice",
+        "How far they tell each other whom they see.",
+        40.0,
+        (0.0, 10000.0),
+        "m",
     ),
 ];
 
@@ -135,5 +154,18 @@ pub(crate) fn add(app: &mut App) {
             memory: set.number("memory"),
         },
     );
-    app.add_part(side).add_part(senses.outlined(outline));
+    let squad = PartKind::new(
+        SQUAD,
+        "Squad",
+        "Lets characters work together: they share what they see, and take turns.",
+        SQUAD_PROPERTIES,
+        |set| {
+            let mut squad = Squad::new(set.text("name"));
+            squad.voice = set.number("voice");
+            squad
+        },
+    );
+    app.add_part(side)
+        .add_part(squad)
+        .add_part(senses.outlined(outline));
 }

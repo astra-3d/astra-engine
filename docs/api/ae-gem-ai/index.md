@@ -11,7 +11,7 @@ Characters that notice, remember, decide and work together.
 
 Give somebody [`Senses`](senses.md) and a [`Side`](side.md), and [`Memory`](memory.md) fills with what they see and hear of
 others. Scripts ask with [`Aware`](aware.md), or [`AwareOne`](awareone.md) in a crowd. With a `plan` they decide what
-to do.
+to do. A [`Squad`](squad.md) works together, and [`Tactics`](tactics.md) finds cover and good places to stand.
 
 ## Network
 
@@ -37,12 +37,14 @@ Nothing replicates or persists. The server decides, and clients see what charact
 | [`Sense`](sense.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which everybody looks around. |
 | [`Senses`](senses.md) | What somebody can see and hear. |
 | [`Side`](side.md) | On whose side somebody is. |
+| [`Squad`](squad.md) | A group that works together: whoever has the same name in it. |
 
 ## Enums
 
 | Name | What it is |
 |---|---|
 | [`Does`](does.md) | How a piece of a plan goes. |
+| [`Formation`](formation.md) | How a group walks behind its leader. |
 | [`How`](how.md) | How somebody was noticed last. |
 
 ## Traits
@@ -51,6 +53,8 @@ Nothing replicates or persists. The server decides, and clients see what charact
 |---|---|
 | [`Aware`](aware.md) | Noticing others, for [`Me`](../ae-script/me.md). |
 | [`AwareOne`](awareone.md) | The same for [`One`](../ae-script/one.md) of a crowd. |
+| [`Tactics`](tactics.md) | Working together and choosing good places, for [`Me`](../ae-script/me.md). |
+| [`TacticsOne`](tacticsone.md) | The same as [`Tactics`](tactics.md), for [`One`](../ae-script/one.md) of a crowd. |
 | [`Thinks`](thinks.md) | A script that decides with a plan. |
 | [`ThinksOne`](thinksone.md) | A script that decides with a plan. |
 
@@ -570,3 +574,11 @@ const SIDE: &str = "side";
 ```
 
 The key of the part that says on whose side an object is.
+
+### SQUAD
+
+```rust
+const SQUAD: &str = "squad";
+```
+
+The key of the part that says with whom an object works together.

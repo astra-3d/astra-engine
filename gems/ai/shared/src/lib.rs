@@ -2,7 +2,7 @@
 //!
 //! Give somebody [`Senses`] and a [`Side`], and [`Memory`] fills with what they see and hear of
 //! others. Scripts ask with [`Aware`], or [`AwareOne`] in a crowd. With a [`plan`] they decide what
-//! to do.
+//! to do. A [`Squad`] works together, and [`Tactics`] finds cover and good places to stand.
 //!
 //! # Network
 //!
@@ -14,6 +14,10 @@ mod parts;
 mod plan_tests;
 mod plans;
 mod sense;
+mod squad;
+mod tactics;
+#[cfg(test)]
+mod tactics_tests;
 #[cfg(test)]
 mod tests;
 
@@ -23,9 +27,11 @@ use astra_engine::prelude::*;
 use astra_engine::script::Scripts;
 
 pub use aware::{Aware, AwareOne};
-pub use parts::{SENSES, SIDE};
+pub use parts::{SENSES, SIDE, SQUAD};
 pub use plans::{Does, plan, plan_one, rise};
 pub use sense::{Forgotten, How, Known, Memory, Noise, Noises, Noticed, Senses, Side};
+pub use squad::{Formation, Squad};
+pub use tactics::{Tactics, TacticsOne};
 
 /// The part of [`FixedUpdate`] in which everybody looks around. It runs before scripts.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
@@ -50,10 +56,19 @@ impl Gem for AiGem {
         app.init_resource::<Noises>()
             .init_resource::<sense::News>()
             .init_resource::<plans::Plans>()
+            .init_resource::<squad::Squads>()
             .configure_sets(FixedUpdate, Sense.before(Scripts))
             .add_systems(
                 FixedUpdate,
-                (sense::sense, sense::spread).chain().in_set(Sense),
+                (
+                    sense::sense,
+                    squad::gather,
+                    squad::share,
+                    (squad::turns, squad::rings, squad::ranks),
+                    sense::spread,
+                )
+                    .chain()
+                    .in_set(Sense),
             );
     }
 }

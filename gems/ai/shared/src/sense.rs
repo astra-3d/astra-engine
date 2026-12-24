@@ -51,6 +51,10 @@ impl Side {
         &self.name
     }
 
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Whether both are on the same side.
     pub fn is_same(&self, other: &Self) -> bool {
         self.id == other.id

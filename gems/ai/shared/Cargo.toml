@@ -26,3 +26,7 @@ harness = false
 [[bench]]
 name = "plans"
 harness = false
+
+[[bench]]
+name = "tactics"
+harness = false

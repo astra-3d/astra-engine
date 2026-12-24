@@ -207,7 +207,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
 | `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 6 of 8 built |
 | `navigation` | Path finding on tiles with jumps, ladders, doors and lifts, areas, avoidance, patrol and flight, for characters of `physics`. Open water later | started before M5 |
-| `ai` | Sight, hearing and memory of characters, and plans that decide what they do, for `physics` and `navigation` | in work |
+| `ai` | Sight, hearing and memory of characters, plans that decide what they do, squads, cover and formations, for `physics` and `navigation` | in work |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
 | `persistence` | Durable world state, journal, migrations | M6 |
 | `worldgen` | Creating sectors at run time from a project's generator | M6 |
