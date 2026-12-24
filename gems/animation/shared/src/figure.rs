@@ -3,10 +3,12 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use ae_gem_physics::Physics;
 use astra_engine::prelude::*;
 
 use crate::graph::{Auto, Check, Number, Plan, ReadyLayer, ReadyState, Shares};
-use crate::{Animator, Graph, GraphError, Motions, Spot, seconds};
+use crate::touch::{Around, Touches};
+use crate::{Animator, Goal, Graph, GraphError, Motions, Spot, seconds};
 
 /// The way over to something else. It goes on from the pose that was shown last.
 #[derive(Clone, Copy, Debug, Default)]
@@ -146,6 +148,19 @@ pub struct Figure {
     is_watched: bool,
     /// The poses are old, and nothing goes on from them.
     is_stale: bool,
+    /// Something hangs on a joint, so the pose is needed even if nobody sees it.
+    is_held: bool,
+    touches: Touches,
+    lying: Option<Lying>,
+    velocity: Vec3,
+}
+
+/// The pose of somebody who falls, or gets up from the ground.
+#[derive(Clone, Debug)]
+struct Lying {
+    pose: Vec<Spot>,
+    /// Seconds that are left to get up, and how many it takes. None while physics has it.
+    up: Option<[f32; 2]>,
 }
 
 impl Figure {
@@ -172,6 +187,10 @@ impl Figure {
             room: rest,
             is_watched: true,
             is_stale: true,
+            is_held: false,
+            touches: Touches::default(),
+            lying: None,
+            velocity: Vec3::ZERO,
             plan,
         }
     }
@@ -190,7 +209,10 @@ impl Figure {
     /// Whether it goes over an [`Animator`] and has nothing left to do, so that it can be taken
     /// away.
     pub fn is_done(&self) -> bool {
-        self.plan.layers.is_empty() && self.overs.is_empty()
+        self.plan.layers.is_empty()
+            && self.overs.is_empty()
+            && self.touches.is_empty()
+            && self.lying.is_none()
     }
 
     /// Sets a value of the graph. False if there is none with this name.
@@ -301,6 +323,62 @@ impl Figure {
         true
     }
 
+    /// Puts the feet on uneven ground, or no longer. It needs the gem for physics, and the model
+    /// two legs, see [`Build`](crate::Build). False if it has none.
+    pub fn set_feet(&mut self, is_on: bool) -> bool {
+        self.touches.set_feet(&self.plan.motions, is_on)
+    }
+
+    /// Whether its feet look for the ground.
+    pub fn has_feet(&self) -> bool {
+        self.touches.has_feet()
+    }
+
+    /// Turns the head to something, with some help of neck and chest, or ahead again with None.
+    /// It does not turn to what is behind. False without a head.
+    pub fn look_at(&mut self, goal: Option<Goal>) -> bool {
+        self.touches.look(&self.plan.motions, goal)
+    }
+
+    /// Reaches for something with a hand, or lets go with None. `hand` is the name of its joint,
+    /// such as `right hand`. What is too far away is only pointed at. False without such a hand.
+    pub fn reach(&mut self, hand: &str, goal: Option<Goal>) -> bool {
+        let motions = &self.plan.motions;
+        let joint = motions.joint(hand);
+        let mut arms = motions.build.arms.iter();
+        let arm = arms.position(|a| a.is_some_and(|a| Some(a.end) == joint));
+        arm.is_some_and(|arm| self.touches.reach(motions, arm, goal))
+    }
+
+    /// How fast it goes, in metres per second in the world.
+    pub fn velocity(&self) -> Vec3 {
+        self.velocity
+    }
+
+    /// Whether it falls, lies on the ground or gets up.
+    pub fn is_down(&self) -> bool {
+        self.lying.is_some()
+    }
+
+    /// Takes a pose from physics. With `up` it goes over from there to its movement, in so many
+    /// seconds.
+    pub(crate) fn lie(&mut self, pose: &[Spot], up: Option<f32>) {
+        let lying = self.lying.get_or_insert_with(|| Lying {
+            pose: Vec::with_capacity(pose.len()),
+            up: None,
+        });
+        lying.pose.clear();
+        lying.pose.extend_from_slice(pose);
+        lying.up = up.map(|seconds| [seconds; 2]);
+        self.poses[1].clear();
+        self.poses[1].extend_from_slice(pose);
+    }
+
+    /// Something that hangs on a joint needs the pose in the next tick.
+    pub(crate) fn keep_pose(&mut self) {
+        self.is_held = true;
+    }
+
     /// How far the root has gone in the last tick, in metres, seen from the entity, without its
     /// scale. Only movements that travel count.
     pub fn travel(&self) -> Vec3 {
@@ -339,8 +417,9 @@ impl Figure {
     }
 
     /// Goes on for one tick.
-    fn step(&mut self, animator: &Animator, now: f64, tick: f32, at: (Position, &Transform)) {
-        self.look(tick, at);
+    fn step(&mut self, animator: &Animator, now: f64, around: &Around<'_>) {
+        let tick = around.tick;
+        self.look(tick, (around.here, &around.transform));
         self.heard.clear();
         self.travel = Vec3::ZERO;
         let plan = Arc::clone(&self.plan);
@@ -359,8 +438,8 @@ impl Figure {
         }
         self.overs
             .retain(|o| !(o.is_ending && o.shown.fade.left <= 0.0));
-        if self.is_watched {
-            self.work_out(&plan, animator, now, tick);
+        if self.is_watched || std::mem::take(&mut self.is_held) || self.lying.is_some() {
+            self.work_out(&plan, animator, now, around);
         } else {
             // It begins without a soft change when somebody looks again.
             let all = self.layers.iter_mut().map(|l| &mut l.shown);
@@ -379,6 +458,7 @@ impl Figure {
             let speed = way.length() / tick;
             // Otherwise it was put somewhere else.
             if speed < 60.0 {
+                self.velocity = way / tick;
                 // A large one takes longer steps.
                 let size = transform.scale.y.abs().max(1e-3);
                 let own = transform.rotation.inverse() * way / (tick * size);
@@ -404,7 +484,8 @@ impl Figure {
         self.before = Some((here, turned));
     }
 
-    fn work_out(&mut self, plan: &Plan, animator: &Animator, now: f64, tick: f32) {
+    fn work_out(&mut self, plan: &Plan, animator: &Animator, now: f64, around: &Around<'_>) {
+        let tick = around.tick;
         let motions = &*plan.motions;
         self.poses.swap(0, 1);
         let pose = &mut self.poses[1];
@@ -472,6 +553,38 @@ impl Figure {
             over.shown.follow(room);
             let (own, much) = (&over.shown.spots, over.shown.weight);
             cover(motions, pose, &over.joints, own, much);
+        }
+        match &mut self.lying {
+            // Physics decides, or did a moment ago.
+            Some(lying) if lying.up.is_none() => self.poses[1].copy_from_slice(&lying.pose),
+            lying => {
+                self.touches.apply(motions, &mut self.poses[1], around);
+                if let Some(Lying {
+                    pose,
+                    up: Some([left, whole]),
+                }) = lying
+                {
+                    *left -= tick;
+                    let part = 1.0 - (*left / whole.max(1e-3)).clamp(0.0, 1.0);
+                    let ease = |t: f32| {
+                        let t = t.clamp(0.0, 1.0);
+                        t * t * (3.0 - 2.0 * t)
+                    };
+                    // First the legs come under the body, and then it stands up.
+                    crate::touch::crouch(motions, &mut self.poses[1], 1.0 - ease(part * 2.0 - 1.0));
+                    let part = ease(part * 1.6);
+                    for (spot, from) in self.poses[1].iter_mut().zip(&*pose) {
+                        *spot = from.mix(*spot, part);
+                    }
+                    // Not at the ends, where the poses are right as they are.
+                    if part > 0.0 && part < 1.0 {
+                        crate::touch::above_ground(motions, &mut self.poses[1]);
+                    }
+                    if *left <= 0.0 {
+                        *lying = None;
+                    }
+                }
+            }
         }
         if std::mem::take(&mut self.is_stale) {
             let [before, after] = &mut self.poses;
@@ -557,8 +670,8 @@ fn blend(
 ) {
     let count = motions.joints.len();
     let mut is_first = true;
-    for (motion, share) in shares.iter() {
-        let motion = &motions.all[motion];
+    for (number, share) in shares.iter() {
+        let motion = &motions.all[number];
         let steps = motion.steps(count);
         let at = part.clamp(0.0, 1.0) * steps as f32;
         let step = (at as usize).min(steps - 1);
@@ -590,7 +703,7 @@ fn blend(
                 motions,
                 root,
                 motion.spots[root],
-                sample_of(motions, motion, root, part),
+                motions.spot(number, root, part),
             );
             into[root - joints.start].translation -= own * share;
         }
@@ -598,16 +711,6 @@ fn blend(
     for spot in into.iter_mut() {
         spot.rotation = spot.rotation.normalize();
     }
-}
-
-/// One joint at a part of a movement.
-fn sample_of(motions: &Motions, motion: &crate::Motion, joint: usize, part: f32) -> Spot {
-    let count = motions.joints.len();
-    let steps = motion.steps(count);
-    let at = part.clamp(0.0, 1.0) * steps as f32;
-    let step = (at as usize).min(steps - 1);
-    let spot = |step: usize| motion.spots[step * count + joint];
-    spot(step).mix(spot(step + 1), at - step as f32)
 }
 
 /// How far a joint goes over the ground between two spots: seen from the model, and from the
@@ -628,11 +731,10 @@ fn carried(motions: &Motions, joint: usize, from: Spot, to: Spot) -> (Vec3, Vec3
 /// How far a movement carries the body between two parts of it. `rounds` is how often it has
 /// begun again in between.
 fn travelled(motions: &Motions, motion: usize, from: f32, to: f32, rounds: f32) -> Vec3 {
-    let motion = &motions.all[motion];
-    let Some(root) = motion.root else {
+    let Some(root) = motions.all[motion].root else {
         return Vec3::ZERO;
     };
-    let at = |part: f32| sample_of(motions, motion, root, part);
+    let at = |part: f32| motions.spot(motion, root, part);
     let way = |a: f32, b: f32| carried(motions, root, at(a), at(b)).0;
     way(from, to) + way(0.0, 1.0) * rounds
 }
@@ -791,19 +893,35 @@ type Moving<'a> = (&'a mut Figure, &'a Animator, &'a Sector, &'a Transform);
 /// saves for fewer, and it is the only thing here that touches the heap.
 const MANY: usize = 64;
 
-pub(crate) fn step(time: Res<TickTime>, mut all: Query<Moving<'_>>) {
+pub(crate) fn step(
+    time: Res<TickTime>,
+    physics: Option<Res<Physics>>,
+    places: Query<(&Sector, &Transform)>,
+    mut all: Query<Moving<'_>>,
+) {
     let (now, tick) = (seconds(&time), time.delta.as_secs_f32());
     if tick <= 0.0 {
         return;
     }
+    let physics = physics.as_deref();
+    let place = |entity: Entity| {
+        let (sector, transform) = places.get(entity).ok()?;
+        Some((Position::new(*sector, transform.translation), *transform))
+    };
     let step = |(mut figure, animator, sector, transform): (
         Mut<'_, Figure>,
         &Animator,
         &Sector,
         &Transform,
     )| {
-        let here = Position::new(*sector, transform.translation);
-        figure.step(animator, now, tick, (here, transform));
+        let around = Around {
+            physics,
+            place: &place,
+            here: Position::new(*sector, transform.translation),
+            transform: *transform,
+            tick,
+        };
+        figure.step(animator, now, &around);
     };
     if all.iter().len() < MANY {
         all.iter_mut().for_each(step);

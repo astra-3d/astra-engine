@@ -133,6 +133,7 @@ The **Joint** part holds a body to another object, or to the world if you choose
 |---|---|
 | Hinge | Doors, wheels, bridges. It turns around its axis |
 | Ball | Chains and lamps. It turns in every way |
+| Socket | Shoulders and hips. It leans and twists only so far |
 | Slider | Drawers and lifts. It goes along its axis |
 | Fixed | Things that are glued together, until they break |
 | Rope | Holds back only when it is tight |

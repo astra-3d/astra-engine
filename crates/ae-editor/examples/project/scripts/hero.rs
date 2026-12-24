@@ -3,7 +3,8 @@ use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 script! {
-    /// Walks, runs, strikes and rolls through the world, seen from behind. It needs a character,
+    /// Walks, runs, strikes, rolls and falls through the world, seen from behind. K lets it fall
+    /// and get up again, and L lets it look at something and point at it. It needs a character,
     /// with a model inside of it that does what `graphs/hero.agraph` says.
     pub struct Hero {
         /// The name of the model inside of it.
@@ -20,6 +21,11 @@ script! {
         #[range(0.0..=20.0)]
         #[unit("m")]
         jump: f32 = 0.9,
+        /// What it looks at and points at with L.
+        interest: Target = Target::NONE,
+        /// What it has in its hand. It is only there while the hero is armed.
+        weapon: Target = Target::NONE,
+        points: bool,
         is_armed: bool,
         going: Vec3,
         facing: f32,
@@ -31,6 +37,22 @@ impl Script for Hero {
         let Some(body) = me.child(&self.body) else {
             return;
         };
+        if me.key_pressed(KeyCode::KeyK) {
+            let blow = Quat::from_rotation_y(self.facing) * Vec3::new(0.0, 0.5, 2.0);
+            let mut body = me.other(body);
+            if body.is_down() {
+                body.get_up(1.2);
+            } else if self.going.length() > 2.0 {
+                // Who runs falls over by itself.
+                body.fall(Vec3::ZERO);
+            } else {
+                body.fall(blow);
+            }
+        }
+        if me.other(body).is_down() {
+            self.going = Vec3::ZERO;
+            return;
+        }
         let rolls = me.other(body).is_animating("Roll_RM");
         let speed = if me.held("Run") { self.run } else { self.walk };
         let wish = me.from_camera(me.steer()) * if rolls { 0.0 } else { speed };
@@ -49,12 +71,33 @@ impl Script for Hero {
             me.jump(self.jump);
         }
         let in_air = jumps || !is_down;
+        let interest = me.target(self.interest);
+        if let Some(weapon) = me.target(self.weapon) {
+            let mut weapon = me.other(weapon);
+            match (self.is_armed, weapon.is_hidden()) {
+                (true, true) => weapon.show(),
+                (false, false) => weapon.hide(),
+                _ => {}
+            }
+        }
         let mut body = me.other(body);
         body.set_rotation(facing);
         body.switch_animation("in_air", in_air);
         if body.key_pressed(KeyCode::KeyF) {
             self.is_armed = !self.is_armed;
             body.switch_animation("armed", self.is_armed);
+        }
+        if body.key_pressed(KeyCode::KeyL)
+            && let Some(thing) = interest
+        {
+            self.points = !self.points;
+            if self.points {
+                body.look_with_head(thing);
+                body.reach("left hand", thing);
+            } else {
+                body.look_ahead();
+                body.take_back("left hand");
+            }
         }
         if body.pressed("Fire") && !body.is_animating("Sword_Attack") {
             // The legs go on with what they do.

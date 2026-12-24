@@ -32,6 +32,13 @@ It turns around the axis, like a door or a wheel.
 
 It turns in every way around the place, like a shoulder or the link of a chain.
 
+### Socket
+
+Like a ball, but it cannot turn all the way, like a shoulder or a hip.
+
+- `swing`: `f32`. How far the axis can lean to each side, in degrees
+- `twist`: `f32`. How far it can turn around the axis to each side, in degrees
+
 ### Slider
 
 It slides along the axis without turning, like a drawer.

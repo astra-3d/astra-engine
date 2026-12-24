@@ -29,16 +29,38 @@ Parents come before their children.
 
 In the order of the file.
 
+### build
+
+[`Build`](build.md)
+
+Which joint is which part of the body.
+
 ## Functions
 
 | Name | What it does |
 |---|---|
+| [`under`](#under) | A joint and all that hang on it, by its number. |
 | [`read`](#read) | Reads the skeleton and the movements of a `.gltf` or `.glb` file. |
 | [`find`](#find) | The number of a movement. |
-| [`joint`](#joint) | The number of a joint. |
+| [`joint`](#joint) | The number of a joint, by its name in the file. |
+| [`spot`](#spot) | The spot of one joint at a part of a movement, from 0 to 1, seen from the joint above. |
 | [`below`](#below) | A joint and all that hang on it. |
 | [`sample`](#sample) | The spots of all joints at a part of a movement, from 0 to 1, each seen from the joint above. |
 | [`stand`](#stand) | Changes spots that are seen from the joint above into ones seen from the model. |
+
+### under
+
+```rust
+fn under(&self, joint: usize) -> Range<usize>
+```
+
+A joint and all that hang on it, by its number.
+
+**Parameters**
+
+- `joint`: `usize`
+
+**Returns** `Range<usize>`
 
 ### read
 
@@ -81,13 +103,31 @@ some programs write in front, as in `Armature|Walk`.
 fn joint(&self, name: &str) -> Option<usize>
 ```
 
-The number of a joint.
+The number of a joint, by its name in the file. Or by what it is, which is the same for
+every [person](build.md): `hips`, `upper body`, `chest`, `neck`, `head`, and with `left` or
+`right` in front `shoulder`, `arm`, `forearm`, `hand`, `leg`, `shin`, `foot` and `toes`.
 
 **Parameters**
 
 - `name`: `&str`
 
 **Returns** `Option<usize>`
+
+### spot
+
+```rust
+fn spot(&self, motion: usize, joint: usize, part: f32) -> Spot
+```
+
+The spot of one joint at a part of a movement, from 0 to 1, seen from the joint above.
+
+**Parameters**
+
+- `motion`: `usize`
+- `joint`: `usize`
+- `part`: `f32`
+
+**Returns** [`Spot`](spot.md)
 
 ### below
 

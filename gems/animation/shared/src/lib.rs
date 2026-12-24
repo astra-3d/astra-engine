@@ -20,15 +20,25 @@
 //! began, so that is all there will be to send.
 
 mod animator;
+mod build;
+mod fall;
 mod figure;
 mod gait;
 mod graph;
+mod limb;
 mod motions;
+mod part;
+mod touch;
 
+use astra_engine::look::Remember;
 use astra_engine::prelude::*;
+use astra_engine::scene::follow;
+use astra_engine::script::Scripts;
 use astra_engine::world::Settle;
 
 pub use animator::{Animator, seconds};
+pub use build::{Build, Limb};
+pub use fall::{FALLING, Falls};
 pub use figure::{Figure, Play};
 pub use gait::{Gait, Goes};
 pub use graph::{
@@ -36,6 +46,8 @@ pub use graph::{
     Way,
 };
 pub use motions::{Joint, Motion, Motions, MotionsError, SAMPLES, Spot};
+pub use part::{ANIMATION, Act, Animated, HELD, Happened};
+pub use touch::{Goal, Held};
 
 /// Lets entities do the movements of their models.
 #[derive(Clone, Copy, Debug, Default)]
@@ -51,12 +63,27 @@ impl Gem for AnimationGem {
     }
 
     fn build(&self, app: &mut App) {
+        part::add(app);
+        app.world_mut().add_observer(fall::clear);
+        let begin = || part::begin.run_if(part::is_needed).before(Scripts);
+        app.add_systems(FixedUpdate, (begin(), part::take.after(Scripts)))
+            .add_systems(Update, begin())
+            .add_systems(FixedLast, part::after.after(Animate));
         app.add_systems(
             FixedLast,
-            (animator::finish, gait::go, figure::step)
+            (
+                animator::finish,
+                gait::go,
+                figure::step,
+                fall::fall,
+                touch::carry,
+                // What is inside of a sword goes with it at once.
+                follow.run_if(any_with_component::<Held>),
+            )
                 .chain()
                 .in_set(Animate)
-                .after(Settle),
+                .after(Settle)
+                .before(Remember),
         );
     }
 }

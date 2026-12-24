@@ -68,6 +68,13 @@ What it turns around or slides along, seen from the entity.
 The other end of a rope or spring, seen from what holds it and before its scale. Seen
 from `place` if the world holds it.
 
+### rest
+
+`Option<Quat>`
+
+How the entity is turned, seen from what holds it, where the angles of a hinge or a socket
+are 0. Without it, that is how it is when the two are joined.
+
 ### collides
 
 `bool`

@@ -10,7 +10,7 @@ generated: true
 Characters that move.
 
 An object with a model that has bones, and the part `Animation`, stands, walks and runs by how
-fast it goes. Scripts do everything else with [`Animated`](animated.md):
+fast it goes. Scripts do everything else with [`Animated`](../ae-gem-animation/animated.md):
 
 ```rust
 use ae_gem_animation_client::{Act, Animated};
@@ -52,15 +52,7 @@ It also has everything of [ae-gem-animation](../ae-gem-animation/index.md).
 
 | Name | What it is |
 |---|---|
-| [`Act`](act.md) | A movement for [`Animated::animate`](animated.md#animate). |
 | [`AnimationClientGem`](animationclientgem.md) | Lets characters move, and shows it. |
-| [`Happened`](happened.md) | What scripts hear when a [moment](../ae-gem-animation/moment.md) of a graph comes, such as a foot that comes down. |
-
-## Traits
-
-| Name | What it is |
-|---|---|
-| [`Animated`](animated.md) | Movements for [`Me`](../ae-script/me.md), for objects with the part `Animation`. |
 
 ## Functions
 
@@ -77,13 +69,3 @@ How many characters have bones on the GPU.
 - `world`: `&World`
 
 **Returns** `usize`
-
-## Constants
-
-### ANIMATION
-
-```rust
-const ANIMATION: &str = "animation";
-```
-
-The key of the part that lets a model move.

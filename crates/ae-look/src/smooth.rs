@@ -3,6 +3,11 @@
 use ae_ecs::prelude::*;
 use ae_world::{Sector, Transform};
 
+/// The part of `FixedLast` in which the renderer remembers where
+/// everything is after a tick. What moves things near the end of a tick runs before it.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Remember;
+
 /// On an entity that is not drawn for now. Its mesh and its lamps come back when it is removed.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Hidden;

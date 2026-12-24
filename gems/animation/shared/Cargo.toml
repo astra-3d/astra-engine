@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ae-gem-physics.workspace = true
 astra-engine.workspace = true
 # Reads the files. Without its pictures, which a server does not need.
 gltf = { version = "1.4.1", default-features = false, features = ["import", "names", "utils"] }

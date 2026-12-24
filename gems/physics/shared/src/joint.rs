@@ -41,6 +41,13 @@ pub enum Link {
     },
     /// It turns in every way around the place, like a shoulder or the link of a chain.
     Ball,
+    /// Like a ball, but it cannot turn all the way, like a shoulder or a hip.
+    Socket {
+        /// How far the axis can lean to each side, in degrees.
+        swing: f32,
+        /// How far it can turn around the axis to each side, in degrees.
+        twist: f32,
+    },
     /// It slides along the axis without turning, like a drawer.
     Slider {
         /// How far it can go, in metres from where it was joined.
@@ -110,6 +117,9 @@ pub struct Joint {
     /// The other end of a rope or spring, seen from what holds it and before its scale. Seen
     /// from `place` if the world holds it.
     pub there: Vec3,
+    /// How the entity is turned, seen from what holds it, where the angles of a hinge or a socket
+    /// are 0. Without it, that is how it is when the two are joined.
+    pub rest: Option<Quat>,
     /// Whether the two bodies still collide with each other. Things without a body, such as
     /// walls, always do.
     pub collides: bool,
@@ -126,6 +136,7 @@ impl Joint {
             place: Vec3::ZERO,
             axis: Vec3::Y,
             there: Vec3::ZERO,
+            rest: None,
             collides: false,
             strength: f32::INFINITY,
         }
@@ -146,7 +157,10 @@ impl Joint {
     }
 
     fn is_sound(&self) -> bool {
-        self.place.is_finite() && self.axis.is_finite() && self.there.is_finite()
+        self.rest.is_none_or(|r| r.is_finite() && r.length() > 0.5)
+            && self.place.is_finite()
+            && self.axis.is_finite()
+            && self.there.is_finite()
     }
 
     /// Whether going from the other one to this one does not need new ends.
@@ -155,6 +169,7 @@ impl Joint {
             && self.place == other.place
             && self.axis == other.axis
             && self.there == other.there
+            && self.rest == other.rest
             && discriminant(&self.link) == discriminant(&other.link)
     }
 
@@ -164,7 +179,7 @@ impl Joint {
         let mask = match self.link {
             Link::Fixed => r::JointAxesMask::LOCKED_FIXED_AXES,
             Link::Hinge { .. } => r::JointAxesMask::LOCKED_REVOLUTE_AXES,
-            Link::Ball => r::JointAxesMask::LOCKED_SPHERICAL_AXES,
+            Link::Ball | Link::Socket { .. } => r::JointAxesMask::LOCKED_SPHERICAL_AXES,
             Link::Slider { .. } => r::JointAxesMask::LOCKED_PRISMATIC_AXES,
             Link::Rope { .. } | Link::Spring { .. } => r::JointAxesMask::empty(),
         };
@@ -206,6 +221,13 @@ impl Joint {
             } => {
                 let sound = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
                 new = r::SpringJoint::new(long(length), sound(stiffness), sound(damping)).into();
+                None
+            }
+            Link::Socket { swing, twist } => {
+                let both = |angle: f32| Some([-angle.abs(), angle.abs()]);
+                limit(r::JointAxis::AngX, both(twist), degree, PI);
+                limit(r::JointAxis::AngY, both(swing), degree, PI);
+                limit(r::JointAxis::AngZ, both(swing), degree, PI);
                 None
             }
             Link::Fixed | Link::Ball => None,
@@ -352,6 +374,9 @@ impl Physics {
                 }
                 None => self.pose((*sector, *transform)),
             };
+            if let Some(rest) = joint.rest {
+                there.rotation = pose.rotation * rest.normalize() * turn;
+            }
             if is_line {
                 there.translation = pose.transform_point(joint.there * transform.scale);
             }

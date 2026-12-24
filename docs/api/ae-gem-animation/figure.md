@@ -37,6 +37,12 @@ An entity that gets it also gets `Transform`.
 | [`play`](#play) | Does a movement over everything else, or over a part of the body. |
 | [`stop`](#stop) | Ends everything that was [played](figure.md#play), softly. |
 | [`set_speed`](#set_speed) | Changes how fast the last movement that was [played](figure.md#play) is. |
+| [`set_feet`](#set_feet) | Puts the feet on uneven ground, or no longer. |
+| [`has_feet`](#has_feet) | Whether its feet look for the ground. |
+| [`look_at`](#look_at) | Turns the head to something, with some help of neck and chest, or ahead again with None. |
+| [`reach`](#reach) | Reaches for something with a hand, or lets go with None. |
+| [`velocity`](#velocity) | How fast it goes, in metres per second in the world. |
+| [`is_down`](#is_down) | Whether it falls, lies on the ground or gets up. |
 | [`travel`](#travel) | How far the root has gone in the last tick, in metres, seen from the entity, without its scale. |
 | [`heard`](#heard) | The names of the [moments](moment.md) that came in the last tick. |
 | [`is_watched`](#is_watched) | Whether poses are worked out. |
@@ -215,6 +221,82 @@ none.
 **Parameters**
 
 - `speed`: `f32`
+
+**Returns** `bool`
+
+### set_feet
+
+```rust
+fn set_feet(&mut self, is_on: bool) -> bool
+```
+
+Puts the feet on uneven ground, or no longer. It needs the gem for physics, and the model
+two legs, see [`Build`](build.md). False if it has none.
+
+**Parameters**
+
+- `is_on`: `bool`
+
+**Returns** `bool`
+
+### has_feet
+
+```rust
+fn has_feet(&self) -> bool
+```
+
+Whether its feet look for the ground.
+
+**Returns** `bool`
+
+### look_at
+
+```rust
+fn look_at(&mut self, goal: Option<Goal>) -> bool
+```
+
+Turns the head to something, with some help of neck and chest, or ahead again with None.
+It does not turn to what is behind. False without a head.
+
+**Parameters**
+
+- `goal`: [`Option<Goal>`](goal.md)
+
+**Returns** `bool`
+
+### reach
+
+```rust
+fn reach(&mut self, hand: &str, goal: Option<Goal>) -> bool
+```
+
+Reaches for something with a hand, or lets go with None. `hand` is the name of its joint,
+such as `right hand`. What is too far away is only pointed at. False without such a hand.
+
+**Parameters**
+
+- `hand`: `&str`
+- `goal`: [`Option<Goal>`](goal.md)
+
+**Returns** `bool`
+
+### velocity
+
+```rust
+fn velocity(&self) -> Vec3
+```
+
+How fast it goes, in metres per second in the world.
+
+**Returns** `Vec3`
+
+### is_down
+
+```rust
+fn is_down(&self) -> bool
+```
+
+Whether it falls, lies on the ground or gets up.
 
 **Returns** `bool`
 

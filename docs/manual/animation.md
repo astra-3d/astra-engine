@@ -106,6 +106,60 @@ impl Script for Roller {
 
 A character of the physics gem takes a speed: `me.go(me.animation_travel() / me.delta())`.
 
+## The world
+
+A character with a graph puts its feet on steps and slopes by itself, if the project has the physics gem and the ground a collider. The part has a switch for it. Scripts can do more:
+
+```rust
+use ae_gem_animation_client::{Act, Animated};
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Looks at a visitor and opens a door for them. A blow throws it over.
+    pub struct Porter {
+        visitor: Target = Target::NONE,
+        handle: Target = Target::NONE,
+        lies: f32,
+    }
+}
+
+impl Script for Porter {
+    fn start(&mut self, me: &mut Me) {
+        if let Some(visitor) = me.target(self.visitor) {
+            // It follows them, until `me.look_ahead()`.
+            me.look_with_head(visitor);
+        }
+    }
+
+    fn update(&mut self, me: &mut Me) {
+        if me.key_pressed(KeyCode::KeyO)
+            && let Some(handle) = me.target(self.handle)
+        {
+            me.reach("right hand", handle);
+        }
+        if me.key_pressed(KeyCode::KeyC) {
+            me.take_back("right hand");
+        }
+        if me.key_pressed(KeyCode::KeyH) {
+            // 3 m/s backwards.
+            me.fall(Vec3::new(0.0, 0.0, 3.0));
+        }
+        self.lies = if me.lies_still() { self.lies + me.delta() } else { 0.0 };
+        if self.lies > 2.0 {
+            me.get_up(1.2);
+        }
+    }
+}
+```
+
+Joints have their name in the file, and for people also a plain one that is the same for every model: `hips`, `upper body`, `chest`, `neck`, `head`, and with `left` or `right` in front `shoulder`, `arm`, `forearm`, `hand`, `leg`, `shin`, `foot` and `toes`. `only` takes them too. Skeletons of Blender, Mixamo, Unreal and VRM are known.
+
+**In the hand.** Put the sword inside of the character in the scene, move it to the hand while the character stands as in its file, and give it the part `Held`. Scripts take things with `me.hold(sword, "right hand")` and let them go with `me.put_down(sword)`.
+
+**Falling.** The object stays with the body, also a character around the model, which cannot walk until `get_up`. While it lies, `me.is_down()` is true. If the file has a movement that gets up, begin it together with `get_up`.
+
+In `scenes/crowd.ascene` of the example project the hero has stairs, a slope, a sword (F), something to point at (L), and falls and gets up with K.
+
 ## Graphs
 
 A graph says what a character does when, so that a script need not. Choose "What a graph says" in the part and a file that ends in `.agraph`. It is JSON, and a double click opens it in your code editor; an editor with boxes and arrows [comes later](../animation.md). `graphs/hero.agraph` of the example project is one.
@@ -157,4 +211,4 @@ The graphics card works out the bones, and only of those who can be seen. Copies
 
 ## Limits
 
-Feet do not know about slopes, and nothing can be held in a hand. [The plan](../animation.md) says what comes next. In the editor a character stands as in its file until the game runs.
+Only people can fall and get up, not animals. Feet need colliders that do not move freely; they do not stand on a crate that falls. [The plan](../animation.md) says what comes next. In the editor a character stands as in its file until the game runs.

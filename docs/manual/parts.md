@@ -12,6 +12,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Light](#light)
 - [Sun](#sun)
 - [Camera](#camera)
+- [Held](#held)
 - [Animation](#animation)
 - [Sound](#sound)
 - [Body](#body)
@@ -74,6 +75,14 @@ Takes the picture of the game. The first one in the scene counts. (`camera`)
 | Field of view | `view` | The angle between the bottom and the top of the picture. | 1 to 170 ° | 45 |
 | Near | `near` | Anything closer is not drawn. | 0.001 to 100 m | 0.1 |
 
+## Held
+
+Goes where a hand goes, or another joint of the character that it is inside of. Put it to its place while the character stands as in its file. (`held`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Held by | `joint` | A joint of the skeleton, by its name or by what it is: left hand, right hand, head, chest, hips and others. | Text | right hand |
+
 ## Animation
 
 Lets a model with bones move. The model is that of its shape. (`animation`)
@@ -82,6 +91,7 @@ Lets a model with bones move. The model is that of its shape. (`animation`)
 |---|---|---|---|---|
 | Does | `does` | It stands, walks and runs by how fast it goes, so that its feet do not slide. Or it does one movement again and again. Or a graph says what it does when, which suits heroes and important enemies. | To how fast it goes, One movement, What a graph says | To how fast it goes |
 | Graph | `graph` | A file of the project with states, the ways between them, and layers for parts of the body. Only if Does is What a graph says. | A file: agraph |  |
+| Feet on the ground | `feet` | The feet follow steps and slopes. It needs a model with two legs. Only if Does is What a graph says. | On or off | On |
 | Movement | `motion` | Its name in the file of the model. If it is empty, it is the first one. Only if Does is One movement. | Text |  |
 | Speed | `speed` | 2 is twice as fast, and less than 0 is backwards. Only if Does is One movement. | -10 to 10 | 1 |
 | Standing | `idle` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Idle |
@@ -153,11 +163,13 @@ Holds its body, or the one that it is inside of, to another object. (`joint`)
 
 | Setting | Key | What it does | Values | Default |
 |---|---|---|---|---|
-| Kind | `link` | Hinge for doors and wheels, ball for chains, slider for drawers. A rope only holds back, and a spring pulls and pushes. | Hinge, Ball, Slider, Fixed, Rope, Spring | Hinge |
+| Kind | `link` | Hinge for doors and wheels, ball for chains, socket for shoulders, slider for drawers. A rope only holds back, and a spring pulls and pushes. | Hinge, Ball, Socket, Slider, Fixed, Rope, Spring | Hinge |
 | Held by | `to` | The object that holds it. Without one, it is held by the world. | An object | None |
 | Place | `place` | Where it is held, seen from the object, before its scale. | Three numbers | 0, 0, 0 |
 | Other end | `there` | Seen from what holds it, before its scale. Without an object, seen from the place. Only if Kind is Rope or Spring. | Three numbers | 0, 0, 0 |
-| Axis | `axis` | What it turns around or slides along, seen from the object. Only if Kind is Hinge or Slider. | Three numbers | 0, 1, 0 |
+| Axis | `axis` | What it turns around or slides along, seen from the object. Only if Kind is Hinge or Socket or Slider. | Three numbers | 0, 1, 0 |
+| Leans | `swing` | How far the axis can lean to each side. Only if Kind is Socket. | 0 to 180 ° | 60 |
+| Twists | `twist` | How far it can turn around the axis to each side. Only if Kind is Socket. | 0 to 180 ° | 30 |
 | Turns from | `turn_from` | How far it turns with the clock. All the way with -180 and 180. Only if Kind is Hinge. | -180 to 180 ° | -180 |
 | Turns to | `turn_to` | How far it turns against the clock. Only if Kind is Hinge. | -180 to 180 ° | 180 |
 | Slides from | `slide_from` | How far it goes against the axis. Only if Kind is Slider. | -10000 to 10000 m | 0 |

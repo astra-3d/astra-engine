@@ -818,6 +818,45 @@ fn ropes_and_springs_hold_at_their_length() {
 }
 
 #[test]
+fn a_socket_leans_only_so_far() {
+    let mut app = app();
+    // An arm that stands upright on a point, and falls over as far as it can.
+    let link = Link::Socket {
+        swing: 40.0,
+        twist: 10.0,
+    };
+    let shape = || Collider::new(Shape::Box(Vec3::new(0.1, 1.0, 0.1)));
+    let joint = Joint::new(None, link).at(Vec3::Y * -0.5);
+    let arm = join(&mut app, shape(), joint, Vec3::Y * 5.0);
+    let kick = |app: &mut App, arm| {
+        let mut velocity = app.world_mut().get_mut::<Velocity>(arm).unwrap();
+        velocity.angular = Vec3::new(1.0, 3.0, 0.4);
+        app.run_ticks(180).unwrap();
+        let turn = app.world().get::<Transform>(arm).unwrap().rotation;
+        (turn * Vec3::Y).angle_between(Vec3::Y).to_degrees()
+    };
+    let lean = kick(&mut app, arm);
+    assert!((25.0..62.0).contains(&lean), "{lean}");
+    // One whose rest is elsewhere is pulled there.
+    let post = app
+        .world_mut()
+        .spawn((
+            Collider::new(Shape::Ball(0.05)),
+            Transform::at(Vec3::Y * 9.0),
+        ))
+        .id();
+    let joint = Joint {
+        rest: Some(Quat::from_rotation_z(90_f32.to_radians())),
+        ..Joint::new(Some(post), link)
+    };
+    let arm = join(&mut app, shape(), joint, Vec3::Y * 9.0);
+    app.run_ticks(180).unwrap();
+    let turn = app.world().get::<Transform>(arm).unwrap().rotation;
+    let lean = (turn * Vec3::Y).angle_between(Vec3::NEG_X).to_degrees();
+    assert!(lean < 45.0, "{lean}");
+}
+
+#[test]
 fn a_joint_breaks_only_when_it_is_pulled_too_hard() {
     let mut app = app();
     let mut x = 0.0;

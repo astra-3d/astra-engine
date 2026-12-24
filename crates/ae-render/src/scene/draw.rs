@@ -2,6 +2,7 @@
 
 use ae_app::{App, FixedLast, FrameTime, Gem, GemInfo, Render, gem_info};
 use ae_ecs::prelude::*;
+use ae_look::Remember;
 use ae_world::{Sector, Settle, Transform, WorldGem};
 
 use super::regolith::{REGOLITH_PASS, Regolith, RegolithStats, Shows};
@@ -64,7 +65,7 @@ impl Gem for SceneGem {
                     .chain()
                     .in_set(RenderSet::Prepare),
             );
-        app.add_systems(FixedLast, smooth::remember.after(Settle));
+        app.add_systems(FixedLast, smooth::remember.in_set(Remember).after(Settle));
         app.world_mut().add_observer(sync::forget);
         app.world_mut().add_observer(super::pose::forget);
         app.world_mut().add_observer(sync::hide);

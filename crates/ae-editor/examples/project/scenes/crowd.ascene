@@ -112,7 +112,13 @@
           "kind": "Hero",
           "settings": {
             "walk": 1.4,
-            "run": 5.0
+            "run": 5.0,
+            "interest": {
+              "object": 28
+            },
+            "weapon": {
+              "object": 24
+            }
           }
         }
       ]
@@ -318,6 +324,709 @@
           "settings": {
             "at": "Bottom",
             "y": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Step 1",
+      "place": {
+        "position": [
+          -7,
+          0.085,
+          4.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          0.17,
+          0.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Step 2",
+      "place": {
+        "position": [
+          -7,
+          0.17,
+          3.64
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          0.34,
+          0.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Step 3",
+      "place": {
+        "position": [
+          -7,
+          0.255,
+          3.28
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          0.51,
+          0.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Step 4",
+      "place": {
+        "position": [
+          -7,
+          0.34,
+          2.92
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          0.68,
+          0.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Step 5",
+      "place": {
+        "position": [
+          -7,
+          0.425,
+          2.56
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          0.85,
+          0.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Step 6",
+      "place": {
+        "position": [
+          -7,
+          0.51,
+          2.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          1.02,
+          0.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Step 7",
+      "place": {
+        "position": [
+          -7,
+          0.595,
+          1.84
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          1.19,
+          0.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Landing",
+      "place": {
+        "position": [
+          -7,
+          0.595,
+          -0.15
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          1.19,
+          3.62
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Slope",
+      "place": {
+        "position": [
+          -7,
+          0.498,
+          -4.364
+        ],
+        "rotation": [
+          -13.77,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          0.2,
+          5.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Slab 1",
+      "place": {
+        "position": [
+          4,
+          0.05,
+          3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.0,
+          0.1,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Slab 2",
+      "place": {
+        "position": [
+          5,
+          0.11,
+          3.4
+        ],
+        "rotation": [
+          0,
+          17,
+          0
+        ],
+        "scale": [
+          1.0,
+          0.22,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Slab 3",
+      "place": {
+        "position": [
+          4.6,
+          0.08,
+          2.2
+        ],
+        "rotation": [
+          0,
+          34,
+          0
+        ],
+        "scale": [
+          1.0,
+          0.16,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Slab 4",
+      "place": {
+        "position": [
+          5.6,
+          0.15,
+          2.4
+        ],
+        "rotation": [
+          0,
+          51,
+          0
+        ],
+        "scale": [
+          1.0,
+          0.3,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Slab 5",
+      "place": {
+        "position": [
+          6.4,
+          0.06,
+          3.2
+        ],
+        "rotation": [
+          0,
+          68,
+          0
+        ],
+        "scale": [
+          1.0,
+          0.12,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Sword",
+      "parent": 4,
+      "place": {
+        "position": [
+          0.83,
+          1.41,
+          0.05
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "held"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Blade",
+      "parent": 24,
+      "place": {
+        "position": [
+          0,
+          0,
+          -0.55
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.055,
+          0.012,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.8,
+              0.82,
+              0.86
+            ],
+            "roughness": 0.3,
+            "metal": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Guard",
+      "parent": 24,
+      "place": {
+        "position": [
+          0,
+          0,
+          -0.13
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.18,
+          0.03,
+          0.03
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.75,
+              0.55,
+              0.2
+            ],
+            "roughness": 0.3,
+            "metal": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Grip",
+      "parent": 24,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.035,
+          0.03,
+          0.24
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.2,
+              0.12,
+              0.08
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Lamp",
+      "place": {
+        "position": [
+          2.2,
+          1.9,
+          -3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.3,
+          0.3,
+          0.3
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              1,
+              0.8,
+              0.4
+            ]
           }
         }
       ]

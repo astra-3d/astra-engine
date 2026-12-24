@@ -1,11 +1,13 @@
 //! What characters with a graph cost: a body that mixes standing, walking and running, a layer
-//! for the upper body, one that is added, and an arm that strikes over all of them.
+//! for the upper body, one that is added, and an arm that strikes over all of them. Then the same
+//! with feet on real ground, and people who fall.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ae_gem_animation_client::{AnimationClientGem, Animator, Figure, Graph, Motions, Play};
+use ae_gem_animation_client::{AnimationClientGem, Animator, Falls, Figure, Graph, Motions, Play};
+use ae_gem_physics::{Collider, PhysicsGem, Shape};
 use astra_engine_client::app::Render;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Picture, SceneGem, Screen, wgpu};
@@ -23,6 +25,16 @@ const GRAPH: &str = r#"{ "layers": [
     { "joint": "DEF-spine.001", "added_to": "Pistol_Aim_Neutral", "much": 0.5,
       "states": [{ "name": "Up", "does": { "motion": "Pistol_Aim_Up" } }] }
 ] }"#;
+
+/// What the characters have to do with the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum World {
+    None,
+    /// Physics and a ground, but no feet that look for it.
+    Ground,
+    Feet,
+    Falling,
+}
 
 fn middle(times: &mut [f64]) -> f64 {
     times.sort_by(f64::total_cmp);
@@ -64,14 +76,19 @@ fn main() {
     let plan = Graph::from_text(GRAPH).unwrap();
     let plan = plan.plan(Arc::clone(&motions)).unwrap();
     println!("  milliseconds, the middle of 60 frames with one tick each");
-    println!("  count   seen    tick   render   gpu bones");
-    for (count, is_seen) in [
-        (0_u16, true),
-        (50, true),
-        (100, true),
-        (1000, true),
-        (1000, false),
-        (5000, true),
+    println!("  count   seen    world    tick   render   gpu bones");
+    for (count, is_seen, around) in [
+        (0_u16, true, World::None),
+        (50, true, World::None),
+        (100, true, World::None),
+        (1000, true, World::None),
+        (1000, false, World::None),
+        (5000, true, World::None),
+        (100, true, World::Ground),
+        (100, true, World::Feet),
+        (1000, true, World::Ground),
+        (1000, true, World::Feet),
+        (100, true, World::Falling),
     ] {
         let mut app = App::new();
         app.add_gem(SceneFileGem::default())
@@ -79,6 +96,9 @@ fn main() {
             .add_gem(AnimationClientGem)
             .add_systems(FixedUpdate, step)
             .set_tick_rate(TickRate::new(60).unwrap());
+        if around != World::None {
+            app.add_gem(PhysicsGem);
+        }
         Picture::set_up(&mut app, &gpu);
         let mut scene = SceneFile::default();
         let camera = scene.add("Camera", None, vec![Part::new(CAMERA)]);
@@ -96,6 +116,15 @@ fn main() {
             scene.get_mut(id).unwrap().place = Place::at([x * 0.9, 0.0, 10.0 - z * 0.9]);
         }
         app.run_ticks(0).unwrap();
+        if around != World::None {
+            // Uneven, so that the feet have something to do.
+            for i in 0..60 {
+                let size = Vec3::new(2.0, 1.0 + (i % 3) as f32 * 0.1, 60.0);
+                let place = Transform::at(Vec3::new(i as f32 * 2.0 - 60.0, -0.5, 0.0));
+                let ground = (Collider::new(Shape::Box(size)), place);
+                app.world_mut().spawn(ground);
+            }
+        }
         show(app.world_mut(), &scene, &folder);
         let mut all = app
             .world_mut()
@@ -103,6 +132,7 @@ fn main() {
         let all: Vec<Entity> = all.iter(app.world()).collect();
         for (i, entity) in all.into_iter().enumerate() {
             let mut figure = Figure::new(Arc::clone(&plan));
+            figure.set_feet(around == World::Feet);
             figure.play(Play {
                 motion: motions.find("Punch_Cross").unwrap(),
                 joint: "DEF-upper_arm.R",
@@ -116,6 +146,10 @@ fn main() {
             app.world_mut()
                 .entity_mut(entity)
                 .insert((animator, figure, strolls));
+            if around == World::Falling {
+                let falls = Falls::new(Vec3::X * 2.0);
+                app.world_mut().entity_mut(entity).insert(falls);
+            }
         }
         app.world_mut().insert_resource(Screen::of(SIZE));
         app.world_mut()
@@ -148,6 +182,8 @@ fn main() {
             times[2].extend(bones.map(|(_, [from, to])| to - from));
         }
         let [tick, render, bones] = times.each_mut().map(|t| middle(t));
-        println!("  {count:>5}  {is_seen:>5}  {tick:>6.3}  {render:>6.3}    {bones:>8.3}");
+        println!(
+            "  {count:>5}  {is_seen:>5}  {around:>7?}  {tick:>6.3}  {render:>6.3}    {bones:>8.3}"
+        );
     }
 }

@@ -295,6 +295,9 @@ fn a_roll_carries_its_character() {
     let mut farthest = 0.0_f32;
     for _ in 0..180 {
         stage.play(1.0 / 60.0);
+        if stage.app.world().get::<Figure>(stage.who).is_none() {
+            break;
+        }
         way += stage.figure().travel();
         let mut spots = Vec::new();
         stage.figure().pose(&mut spots);
@@ -303,12 +306,15 @@ fn a_roll_carries_its_character() {
     // It looks along -Z, and the shape stays with its entity.
     assert!(way.z < -1.0 && way.x.abs() < 0.2 && way.y == 0.0, "{way}");
     assert!(farthest < 0.05, "{farthest}");
-    assert!(stage.figure().is_done());
+    // It has nothing left to do, and is one of the crowd again.
+    assert!(stage.app.world().get::<Figure>(stage.who).is_none());
 }
 
 #[test]
 fn without_layers_it_does_what_its_animator_says() {
     let mut stage = Stage::with(Figure::over(motions()));
+    // Without the gem for physics there is no ground, but it stays a figure for that.
+    assert!(stage.figure().set_feet(true));
     stage.play(0.7);
     let now = seconds(stage.app.world().resource::<TickTime>());
     let animator = stage.app.world().get::<Animator>(stage.who).unwrap();

@@ -13,6 +13,7 @@ pub const JOINT: &str = "joint";
 
 const HINGE: &str = "Hinge";
 const BALL: &str = "Ball";
+const SOCKET: &str = "Socket";
 const SLIDER: &str = "Slider";
 const FIXED: &str = "Fixed";
 const ROPE: &str = "Rope";
@@ -22,9 +23,9 @@ const PROPERTIES: &[Property] = &[
     Property::new(
         "link",
         "Kind",
-        "Hinge for doors and wheels, ball for chains, slider for drawers. A rope only holds \
+        "Hinge for doors and wheels, ball for chains, socket for shoulders, slider for drawers. A rope only holds \
          back, and a spring pulls and pushes.",
-        Holds::Choice(&[HINGE, BALL, SLIDER, FIXED, ROPE, SPRING]),
+        Holds::Choice(&[HINGE, BALL, SOCKET, SLIDER, FIXED, ROPE, SPRING]),
     ),
     Property::new(
         "to",
@@ -51,7 +52,25 @@ const PROPERTIES: &[Property] = &[
         "What it turns around or slides along, seen from the object.",
         Holds::Vector([0.0, 1.0, 0.0]),
     )
-    .only("link", &[HINGE, SLIDER]),
+    .only("link", &[HINGE, SOCKET, SLIDER]),
+    Property::number(
+        "swing",
+        "Leans",
+        "How far the axis can lean to each side.",
+        60.0,
+        (0.0, 180.0),
+        "°",
+    )
+    .only("link", &[SOCKET]),
+    Property::number(
+        "twist",
+        "Twists",
+        "How far it can turn around the axis to each side.",
+        30.0,
+        (0.0, 180.0),
+        "°",
+    )
+    .only("link", &[SOCKET]),
     Property::number(
         "turn_from",
         "Turns from",
@@ -184,6 +203,10 @@ impl Fastened {
             SLIDER => Link::Slider {
                 range: range("slide_from", "slide_to"),
                 motor: motor("slide_speed"),
+            },
+            SOCKET => Link::Socket {
+                swing: set.number("swing"),
+                twist: set.number("twist"),
             },
             FIXED => Link::Fixed,
             ROPE => Link::Rope {

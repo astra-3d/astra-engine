@@ -2,21 +2,21 @@
 title: "Act"
 description: "A movement for Animated::animate."
 kind: "struct"
-package: "ae-gem-animation-client"
-source: "gems/animation/client/src/part.rs"
+package: "ae-gem-animation"
+source: "gems/animation/shared/src/part.rs"
 generated: true
 ---
 
 # Act
 
 ```rust
-use ae_gem_animation_client::Act;
+use ae_gem_animation::Act;
 ```
 
 A movement for [`Animated::animate`](animated.md#animate).
 
 ```rust
-use ae_gem_animation_client::Act;
+use ae_gem_animation::Act;
 
 let blow = Act::once("Attack").speed(1.3).fade(0.08);
 ```

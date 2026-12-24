@@ -32,16 +32,22 @@ began, so that is all there will be to send.
 
 | Name | What it is |
 |---|---|
+| [`Act`](act.md) | A movement for [`Animated::animate`](animated.md#animate). |
 | [`Animate`](animate.md) | When movements begin and end, near the end of each tick. |
 | [`AnimationGem`](animationgem.md) | Lets entities do the movements of their models. |
 | [`Animator`](animator.md) | The movement of an entity. |
+| [`Build`](build.md) | The parts of a body that is built like that of a person. |
+| [`Falls`](falls.md) | On a character that physics moves, limb by limb. |
 | [`Figure`](figure.md) | A character with a [`Graph`](graph.md), or one that does several things at the same time. |
 | [`Gait`](gait.md) | Chooses between three movements by how fast the entity goes over the ground, and does them as fast as their feet have to be. |
 | [`Goes`](goes.md) | How fast an entity goes over the ground. |
 | [`Graph`](graph.md) | A graph as in its file, which is JSON and ends in `.agraph`. |
 | [`GraphValue`](graphvalue.md) | A number with a name. |
+| [`Happened`](happened.md) | What scripts hear when a [moment](moment.md) of a graph comes, such as a foot that comes down. |
+| [`Held`](held.md) | On an entity that is held by a joint of a character, such as a sword in a hand. |
 | [`Joint`](joint.md) | A joint of a skeleton. |
 | [`Layer`](layer.md) | States of which one is on at a time, for the body or a part of it. |
+| [`Limb`](limb.md) | An arm or a leg. |
 | [`Moment`](moment.md) | A place in a movement with a name, such as where a foot comes down. |
 | [`Motion`](motion.md) | A movement, such as a walk. |
 | [`Motions`](motions.md) | The skeleton and the movements in a file. |
@@ -57,10 +63,17 @@ began, so that is all there will be to send.
 |---|---|
 | [`Auto`](auto.md) | Values that nobody has to set. |
 | [`Does`](does.md) | The movements of a state. |
+| [`Goal`](goal.md) | Something to look at or to reach for. |
 | [`GraphError`](grapherror.md) | Why a graph could not be used. |
 | [`MotionsError`](motionserror.md) | Why movements could not be read. |
 | [`Much`](much.md) | A number, or the name of a value. |
 | [`Test`](test.md) | Something that has to be so. |
+
+## Traits
+
+| Name | What it is |
+|---|---|
+| [`Animated`](animated.md) | Movements for [`Me`](../ae-script/me.md), for objects with the part `Animation`. |
 
 ## Functions
 
@@ -79,6 +92,31 @@ The seconds of the game after the last tick.
 **Returns** `f64`
 
 ## Constants
+
+### ANIMATION
+
+```rust
+const ANIMATION: &str = "animation";
+```
+
+The key of the part that lets a model move.
+
+### FALLING
+
+```rust
+const FALLING: u32 = _;
+```
+
+The bodies of those who fall are in this layer. They do not touch each other, which keeps
+thighs from pushing hips away.
+
+### HELD
+
+```rust
+const HELD: &str = "held";
+```
+
+The key of the part that puts an object into a hand.
 
 ### MOST_MIXED
 

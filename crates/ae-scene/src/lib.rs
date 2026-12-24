@@ -38,8 +38,8 @@ mod shown;
 
 pub use builtin::{CAMERA, LIGHT, SHAPE, SUN, shape};
 pub use family::{
-    Child, Follow, Inside, Loose, Objects, despawn, entity_of, put_in, spawn, spawn_pattern,
-    with_inside,
+    Child, Follow, Inside, Loose, Objects, despawn, entity_of, follow, put_in, spawn,
+    spawn_pattern, with_inside,
 };
 #[doc(hidden)]
 pub use family::{follow as __follow, is_needed as __is_needed};

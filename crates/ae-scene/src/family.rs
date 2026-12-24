@@ -132,7 +132,8 @@ pub fn is_needed(moved: Query<(), Moved>, children: Query<(), With<Child>>) -> b
     !children.is_empty() && !moved.is_empty()
 }
 
-#[doc(hidden)]
+/// Brings children to where their parents are. This runs in [`Follow`]. What moves things after
+/// that, near the end of a tick, adds it once more behind itself.
 pub fn follow(
     mut children: Query<(Entity, &mut Child)>,
     mut places: Query<Places>,

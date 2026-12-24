@@ -128,6 +128,31 @@ Which entity an object is, for something `from` the same scene. Things that were
 
 **Returns** `Option<Entity>`
 
+### follow
+
+```rust
+fn follow(
+    children: Query<'_, '_, (Entity, &mut Child)>,
+    places: Query<'_, '_, (&'static mut Sector, &'static mut Transform)>,
+    smooth: Query<'_, '_, Has<Smooth>>,
+    loose: Query<'_, '_, (), With<Loose>>,
+    order: Local<'_, Vec<(u16, Entity)>>,
+    commands: Commands<'_, '_>,
+)
+```
+
+Brings children to where their parents are. This runs in [`Follow`](follow.md). What moves things after
+that, near the end of a tick, adds it once more behind itself.
+
+**Parameters**
+
+- `children`: [`Query<'_, '_, (Entity, &mut Child)>`](child.md)
+- `places`: [`Query<'_, '_, (&'static mut Sector, &'static mut Transform)>`](../ae-world/sector.md)
+- `smooth`: [`Query<'_, '_, Has<Smooth>>`](../ae-look/smooth.md)
+- `loose`: [`Query<'_, '_, (), With<Loose>>`](loose.md)
+- `order`: `Local<'_, Vec<(u16, Entity)>>`
+- `commands`: `Commands<'_, '_>`
+
 ### linear
 
 ```rust

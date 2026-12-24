@@ -9,6 +9,8 @@ use astra_engine::prelude::*;
 use gltf::animation::Interpolation;
 use gltf::animation::util::ReadOutputs;
 
+use crate::Build;
+
 /// How often a movement is sampled when it is read, in a second.
 pub const SAMPLES: f32 = 30.0;
 /// More would be a mistake in the file, and would need all memory.
@@ -100,6 +102,8 @@ pub struct Motions {
     pub joints: Vec<Joint>,
     /// In the order of the file.
     pub all: Vec<Motion>,
+    /// Which joint is which part of the body.
+    pub build: Build,
 }
 
 /// Why movements could not be read.
@@ -300,7 +304,13 @@ impl Motions {
             let name = name.unwrap_or_else(|| format!("Animation {}", i + 1));
             all.push(sample(name, &joints, &tracks)?);
         }
-        Ok(Self { joints, all })
+        let mut motions = Self {
+            joints,
+            all,
+            build: Build::default(),
+        };
+        motions.build = Build::of(&motions);
+        Ok(motions)
     }
 
     /// The number of a movement. Large and small letters do not matter, and neither does what
@@ -323,17 +333,33 @@ impl Motions {
         exact.or_else(|| all().position(repeats))
     }
 
-    /// The number of a joint.
+    /// The number of a joint, by its name in the file. Or by what it is, which is the same for
+    /// every [person](Build): `hips`, `upper body`, `chest`, `neck`, `head`, and with `left` or
+    /// `right` in front `shoulder`, `arm`, `forearm`, `hand`, `leg`, `shin`, `foot` and `toes`.
     pub fn joint(&self, name: &str) -> Option<usize> {
-        self.joints.iter().position(|j| j.name == name)
+        let exact = self.joints.iter().position(|j| j.name == name);
+        exact.or_else(|| self.build.joint(name))
+    }
+
+    /// The spot of one joint at a part of a movement, from 0 to 1, seen from the joint above.
+    pub fn spot(&self, motion: usize, joint: usize, part: f32) -> Spot {
+        let Some(own) = self.joints.get(joint) else {
+            return Spot::IDENTITY;
+        };
+        let Some(motion) = self.all.get(motion) else {
+            return own.rest;
+        };
+        let count = self.joints.len();
+        let steps = motion.steps(count);
+        let at = part.clamp(0.0, 1.0) * steps as f32;
+        let step = (at as usize).min(steps - 1);
+        let spot = |step: usize| motion.spots[step * count + joint];
+        spot(step).mix(spot(step + 1), at - step as f32)
     }
 
     /// A joint and all that hang on it. They follow each other in the list.
     pub fn below(&self, name: &str) -> Option<Range<usize>> {
-        let first = self.joint(name)?;
-        let rest = &self.joints[first + 1..];
-        let count = rest.iter().take_while(|j| j.parent >= Some(first));
-        Some(first..first + 1 + count.count())
+        self.joint(name).map(|joint| self.under(joint))
     }
 
     /// The spots of all joints at a part of a movement, from 0 to 1, each seen from the joint

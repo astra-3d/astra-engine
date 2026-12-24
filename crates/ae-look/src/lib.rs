@@ -15,5 +15,5 @@ mod smooth;
 mod view;
 
 pub use lamp::{PointLight, SpotLight};
-pub use smooth::{Hidden, Smooth};
+pub use smooth::{Hidden, Remember, Smooth};
 pub use view::{Camera, Sun};

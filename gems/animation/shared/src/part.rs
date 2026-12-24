@@ -5,15 +5,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use ae_gem_animation::{Animator, Figure, Gait, Goes, Graph, Motions, Plan, Play, seconds};
-use astra_engine_client::prelude::*;
-use astra_engine_client::scene::{
-    AddPart, Child, Holds, Meshes, PartKind, Property, Settings, Shown,
-};
-use astra_engine_client::script::tell;
+use astra_engine::prelude::*;
+use astra_engine::scene::{AddPart, Child, Form, Holds, PartKind, Property, Settings, Shown};
+use astra_engine::script::tell;
+
+use crate::touch::joint_spot;
+use crate::{Animator, Falls, Figure, Gait, Goal, Goes, Graph, Held, Motions, Plan, Play, seconds};
 
 /// The key of the part that lets a model move.
 pub const ANIMATION: &str = "animation";
+
+/// The key of the part that puts an object into a hand.
+pub const HELD: &str = "held";
 
 /// What a model does by itself.
 #[derive(Component, Clone, Debug, PartialEq)]
@@ -24,6 +27,8 @@ pub(crate) struct Animation {
     gait: Option<[String; 3]>,
     /// The file of a graph.
     graph: Option<String>,
+    /// The feet look for the ground.
+    feet: bool,
 }
 
 /// The movements could not be read, which was said once.
@@ -97,6 +102,13 @@ const PROPERTIES: &[Property] = &[
     )
     .only("does", &[GRAPH]),
     Property::new(
+        "feet",
+        "Feet on the ground",
+        "The feet follow steps and slopes. It needs a model with two legs.",
+        Holds::Switch(true),
+    )
+    .only("does", &[GRAPH]),
+    Property::new(
         "motion",
         "Movement",
         "Its name in the file of the model. If it is empty, it is the first one.",
@@ -147,6 +159,7 @@ fn animation(set: &Settings<'_>) -> Animation {
             set.number("speed")
         },
         gait: fits.then_some(gait),
+        feet: has_graph && set.switch("feet"),
         graph: has_graph.then(|| set.text("graph").to_owned()),
     }
 }
@@ -154,6 +167,7 @@ fn animation(set: &Settings<'_>) -> Animation {
 type Moving = (Animator, Figure, Gait, Goes, Still);
 
 pub(crate) fn add(app: &mut App) {
+    add_held(app);
     app.init_resource::<Library>();
     app.add_part(PartKind::with(
         ANIMATION,
@@ -170,6 +184,83 @@ pub(crate) fn add(app: &mut App) {
     ));
 }
 
+/// The file of the model that an entity has as its shape.
+fn model(world: &World, entity: Entity) -> Option<&Path> {
+    match world.get::<Form>(entity)? {
+        Form::Model(file) => Some(file),
+        _ => None,
+    }
+}
+
+/// On an object that is to be in a hand, until its character is awake.
+#[derive(Component, Clone, Debug)]
+pub(crate) struct Wants {
+    joint: String,
+}
+
+const HOLDING: &[Property] = &[Property::new(
+    "joint",
+    "Held by",
+    "A joint of the skeleton, by its name or by what it is: left hand, right hand, head, chest, \
+     hips and others.",
+    Holds::Text("right hand"),
+)];
+
+fn add_held(app: &mut App) {
+    app.add_part(PartKind::with(
+        HELD,
+        "Held",
+        "Goes where a hand goes, or another joint of the character that it is inside of. Put it \
+         to its place while the character stands as in its file.",
+        HOLDING,
+        |world, entity, set, _| {
+            let joint = set.text("joint").to_owned();
+            let mut entity = world.entity_mut(entity);
+            entity.remove::<Held>().insert(Wants { joint });
+        },
+        |world, entity| {
+            world.entity_mut(entity).remove::<(Held, Wants)>();
+        },
+    ));
+}
+
+/// Puts things into the hands of those who are awake.
+pub(crate) fn take(
+    waiting: Query<(Entity, &Wants, &Child), Without<Held>>,
+    parents: Query<(Option<&Animator>, Option<&Child>)>,
+    mut commands: Commands,
+) {
+    for (thing, wants, child) in &waiting {
+        let mut way = child.local();
+        let mut at = child.parent();
+        let found = loop {
+            let Ok((animator, above)) = parents.get(at) else {
+                break None;
+            };
+            if let Some(animator) = animator {
+                break Some((at, animator));
+            }
+            let Some(above) = above else { break None };
+            way = above.local() * way;
+            at = above.parent();
+        };
+        // Its character may still wake up.
+        let Some((by, animator)) = found else {
+            continue;
+        };
+        let (_, turn, place) = way.to_scale_rotation_translation();
+        let motions = animator.motions();
+        let mut thing = commands.entity(thing);
+        match Held::new(by, motions, &wants.joint, Some(place), turn) {
+            Some(held) => _ = thing.insert(held),
+            None => {
+                log::warn!("there is no joint {}", wants.joint);
+                thing.remove::<Wants>();
+            }
+        }
+    }
+}
+
 /// Gives an entity the movements of its model, if it can move and has none yet.
 fn wake(world: &mut World, entity: Entity) -> bool {
     if world.get::<Animator>(entity).is_some() {
@@ -181,8 +272,7 @@ fn wake(world: &mut World, entity: Entity) -> bool {
     let Some(wish) = world.get::<Animation>(entity).cloned() else {
         return false;
     };
-    let meshes = world.get_resource::<Meshes>();
-    let file = meshes.and_then(|m| m.file(entity)).map(Path::to_owned);
+    let file = model(world, entity).map(Path::to_owned);
     let motions = file.and_then(|file| world.resource_mut::<Library>().read(&file));
     let Some(motions) = motions else {
         world.entity_mut(entity).insert(Still);
@@ -215,7 +305,11 @@ fn wake(world: &mut World, entity: Entity) -> bool {
     let mut entity = world.entity_mut(entity);
     entity.insert(animator);
     if let Some(plan) = plan {
-        entity.insert(Figure::new(plan));
+        let mut figure = Figure::new(plan);
+        if wish.feet {
+            figure.set_feet(true);
+        }
+        entity.insert(figure);
     }
     if let Some(motions) = gait {
         entity.insert(Gait { motions });
@@ -227,8 +321,7 @@ fn wake(world: &mut World, entity: Entity) -> bool {
 fn find(world: &mut World, entity: Entity, motions: &Motions, name: &str) -> Option<usize> {
     let found = motions.find(name);
     if found.is_none() {
-        let meshes = world.get_resource::<Meshes>();
-        let file = meshes.and_then(|m| m.file(entity)).unwrap_or(Path::new(""));
+        let file = model(world, entity).unwrap_or(Path::new(""));
         let file = file.to_owned();
         if world.resource_mut::<Library>().misses(&file, name) {
             let all: Vec<&str> = motions.all.iter().map(|m| m.name.as_str()).collect();
@@ -256,7 +349,7 @@ pub(crate) fn begin(world: &mut World, asleep: &mut QueryState<Entity, Asleep>) 
 /// A movement for [`Animated::animate`].
 ///
 /// ```
-/// use ae_gem_animation_client::Act;
+/// use ae_gem_animation::Act;
 ///
 /// let blow = Act::once("Attack").speed(1.3).fade(0.08);
 /// ```
@@ -329,12 +422,12 @@ impl From<&str> for Act {
     }
 }
 
-/// What scripts hear when a [moment](ae_gem_animation::Moment) of a graph comes, such as a foot
+/// What scripts hear when a [moment](crate::Moment) of a graph comes, such as a foot
 /// that comes down. The object that moves hears it, and all that it is inside of.
 ///
 /// ```
-/// use ae_gem_animation_client::Happened;
-/// use astra_engine_client::prelude::*;
+/// use ae_gem_animation::Happened;
+/// use astra_engine::prelude::*;
 ///
 /// script! {
 ///     /// Is heard when it walks.
@@ -424,6 +517,53 @@ pub trait Animated {
     /// the world. Ask for it once in each [`fixed_update`](Script::fixed_update), and go so far:
     /// `me.walk(me.animation_travel())`.
     fn animation_travel(&self) -> Vec3;
+    /// Puts the feet on steps and slopes, or no longer. An object with a graph does this by
+    /// itself. False if the model has no two legs.
+    fn set_feet_on_ground(&mut self, is_on: bool) -> bool;
+    /// Turns its head to a place or an object, as long as that is not behind it:
+    /// `me.look_with_head(enemy)`. False if the model has no head.
+    fn look_with_head(&mut self, goal: impl Into<Goal>) -> bool;
+    /// Looks ahead again.
+    fn look_ahead(&mut self);
+    /// Reaches for a place or an object with a hand: `me.reach("right hand", door_handle)`. It
+    /// goes on until [`take_back`](Self::take_back), and follows what moves. False if the model has no
+    /// such hand.
+    fn reach(&mut self, hand: &str, goal: impl Into<Goal>) -> bool;
+    /// Takes a hand back that reached for something.
+    fn take_back(&mut self, hand: &str);
+    /// Takes an object into a hand, or onto another joint: `me.hold(sword, "right hand")`. Its
+    /// middle comes to the joint, and it is turned as the model is in its file. One that falls
+    /// or collides should be told not to first. False if there is no such joint.
+    fn hold(&mut self, thing: Entity, joint: &str) -> bool;
+    /// Lets an object go that it holds. It stays where it is.
+    fn put_down(&mut self, thing: Entity);
+    /// Falls to the ground like a real body: `me.fall(blow * 3.0)`, where the blow is a speed in
+    /// m/s that it gets in addition. It cannot walk until [`get_up`](Self::get_up). The object
+    /// comes along, also a character that the model is inside of. False if the model is not
+    /// built like a person.
+    fn fall(&mut self, kick: Vec3) -> bool;
+    /// Gets up from the ground, in some seconds. A movement that is begun at the same time, such
+    /// as one of the file that gets up, is seen more and more.
+    fn get_up(&mut self, seconds: f32);
+    /// Whether it falls, lies on the ground or gets up.
+    fn is_down(&self) -> bool;
+    /// Whether it has fallen and does not move any more.
+    fn lies_still(&self) -> bool;
+    /// Where a joint is, such as `right hand` or a name in the file.
+    fn joint_position(&self, joint: &str) -> Option<Position>;
+}
+
+/// The figure of an entity. One in a crowd becomes a hero for that.
+fn figure<'a>(me: &'a mut Me<'_>) -> Option<Mut<'a, Figure>> {
+    let entity = me.entity();
+    if !wake(me.world(), entity) {
+        return None;
+    }
+    if me.get::<Figure>().is_none() {
+        let motions = Arc::clone(me.get::<Animator>()?.motions());
+        me.insert(Figure::over(motions));
+    }
+    me.get_mut::<Figure>()
 }
 
 /// The graph of an entity, if it has one or can get it.
@@ -576,5 +716,88 @@ impl Animated for Me<'_> {
     fn animation_travel(&self) -> Vec3 {
         let way = self.get::<Figure>().map_or(Vec3::ZERO, Figure::travel);
         self.rotation() * (way * self.scale())
+    }
+
+    fn set_feet_on_ground(&mut self, is_on: bool) -> bool {
+        figure(self).is_some_and(|mut f| f.set_feet(is_on))
+    }
+
+    fn look_with_head(&mut self, goal: impl Into<Goal>) -> bool {
+        let goal = Some(goal.into());
+        figure(self).is_some_and(|mut f| f.look_at(goal))
+    }
+
+    fn look_ahead(&mut self) {
+        if let Some(mut figure) = self.get_mut::<Figure>() {
+            figure.look_at(None);
+        }
+    }
+
+    fn reach(&mut self, hand: &str, goal: impl Into<Goal>) -> bool {
+        let goal = Some(goal.into());
+        figure(self).is_some_and(|mut f| f.reach(hand, goal))
+    }
+
+    fn take_back(&mut self, hand: &str) {
+        if let Some(mut figure) = self.get_mut::<Figure>() {
+            figure.reach(hand, None);
+        }
+    }
+
+    fn hold(&mut self, thing: Entity, joint: &str) -> bool {
+        let entity = self.entity();
+        if !wake(self.world(), entity) {
+            return false;
+        }
+        let motions = self.get::<Animator>().map(|a| Arc::clone(a.motions()));
+        let held = motions.and_then(|m| Held::new(entity, &m, joint, None, Quat::IDENTITY));
+        let (Some(held), Ok(mut thing)) = (held, self.world().get_entity_mut(thing)) else {
+            return false;
+        };
+        thing.insert(held);
+        true
+    }
+
+    fn put_down(&mut self, thing: Entity) {
+        let entity = self.entity();
+        if let Ok(mut thing) = self.world().get_entity_mut(thing)
+            && thing.get::<Held>().is_some_and(|h| h.by == entity)
+        {
+            thing.remove::<(Held, Wants)>();
+        }
+    }
+
+    fn fall(&mut self, kick: Vec3) -> bool {
+        if self.get::<Falls>().is_some() {
+            return true;
+        }
+        let can = figure(self).is_some_and(|f| f.plan().motions().build.is_person());
+        if can {
+            self.insert(Falls::new(kick));
+        }
+        can
+    }
+
+    fn get_up(&mut self, seconds: f32) {
+        if let Some(mut falls) = self.get_mut::<Falls>() {
+            falls.get_up(seconds);
+        }
+    }
+
+    fn is_down(&self) -> bool {
+        let is_down = self.get::<Figure>().is_some_and(Figure::is_down);
+        is_down || self.get::<Falls>().is_some()
+    }
+
+    fn lies_still(&self) -> bool {
+        self.get::<Falls>().is_some_and(Falls::is_at_rest)
+    }
+
+    fn joint_position(&self, joint: &str) -> Option<Position> {
+        let animator = self.get::<Animator>()?;
+        let joint = animator.motions().joint(joint)?;
+        let spot = joint_spot(animator, self.get::<Figure>(), joint, now(self));
+        let way = self.rotation() * (spot.translation * self.scale());
+        Some(self.place() + way)
     }
 }

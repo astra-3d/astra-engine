@@ -43,14 +43,11 @@
 mod manual {}
 
 mod crowd;
-mod part;
 
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{RenderSet, SceneStartup};
-use astra_engine_client::script::Scripts;
 
 pub use ae_gem_animation::*;
-pub use part::{ANIMATION, Act, Animated, Happened};
 
 /// Lets characters move, and shows it. It brings [`AnimationGem`] along.
 #[derive(Clone, Copy, Debug, Default)]
@@ -70,12 +67,7 @@ impl Gem for AnimationClientGem {
 
     fn build(&self, app: &mut App) {
         AnimationGem.build(app);
-        part::add(app);
-        let begin = || part::begin.run_if(part::is_needed).before(Scripts);
         app.init_resource::<crowd::Crowd>()
-            .add_systems(FixedUpdate, begin())
-            .add_systems(Update, begin())
-            .add_systems(FixedLast, part::after.after(Animate))
             .add_systems(RenderStartup, crowd::start.after(SceneStartup))
             .add_systems(Render, crowd::enter.before(RenderSet::Prepare))
             .add_systems(

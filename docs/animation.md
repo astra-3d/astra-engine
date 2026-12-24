@@ -1,6 +1,6 @@
 # Animation: the plan
 
-Stages 1 and 2 are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
+Stages 1 to 3 are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
 
 ## What decides the design
 
@@ -29,7 +29,7 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 
 1. **Characters move** (built). Bones in the scene, skeletons and clips from glTF, crowds on the GPU, soft changes. An `Animation` part, functions for scripts, and walking and running that fit the speed so that feet do not slide.
 2. **Graphs** (built). States with conditions, blends by one or two values, layers for parts of the body, added poses, clips played over everything once (attacks, waving), events at a time in a clip, movement of the root.
-3. **The world touches the body.** Feet on uneven ground, hands at places, looking at something, things held in the hand, and bodies that fall through the physics gem and get up again.
+3. **The world touches the body** (built). Feet on uneven ground, hands at places, looking at something, things held in the hand, and bodies that fall through the physics gem and get up again.
 4. **The editor.** Graphs with a live view of what runs, a timeline for clips and events, a preview of a character.
 5. **One clip for every body.** Clips move from one skeleton to another with other proportions. Compressed clips. Fewer bones and fewer updates far away.
 6. **Choosing by itself.** Motion matching: the next pose is searched in a library of movements by where the character wants to go. Patents have to be checked first.
@@ -47,6 +47,17 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 - **Nobody has to be a hero for good.** Who only waves with an arm is one for that time.
 
 Left out for now: turns of the root (only its way is told), and graphs inside of graphs.
+
+## How the world touches a body
+
+- **Which joint is what** is found by the names that Blender, Mixamo, Unreal and VRM use, and is called a `Build`. So `right hand` means the same for every person, and nothing has to be set up.
+- **All of it comes after the graph**, on the finished pose of a hero, and on a server too. A crowd on the GPU has none of it. Whoever needs it for a moment is a hero for that time.
+- **Feet.** Each foot looks down for things that stay where they are, and so do its toes, which may already be over the next step. The hips go down only as far as the longer way needs. Going down with the lower foot, as is often done, made people climb stairs on their knees. In the air the feet are left alone.
+- **Eyes.** Chest, neck and head share the turn. It ends at 70 degrees to a side, and nobody turns to what is behind.
+- **Hands** reach with two bones by the law of cosines, which is exact and needs no steps.
+- **What is held** is moved after the pose, in the same tick, with all that is inside of it.
+- **Falling.** Eleven bodies of physics take over the pose and its speed, with hinges for knees and elbows and sockets for the rest. The limbs do not collide with each other. The object, or the character around it, comes along with the hips. When hardly anything moves any more, the limbs are slowed down more, or an arm would roll for minutes.
+- **Getting up** needs no movement in the file: the pose goes over to a crouch, and from there to what the graph says, with no foot under the ground. With a movement that gets up, begun at the same moment, it goes over to that.
 
 ## Targets
 
@@ -80,4 +91,13 @@ With all triangles for everybody, drawing 5,000 took 27.8 ms. Those who are smal
 | 1,000 outside of the picture | 0.09 | 0.08 | 0.00 |
 | 5,000 | 2.17 | 3.52 | 0.93 |
 
-The feet on the ground, which are part of the target, come with stage 3. From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.
+The same characters with physics, on ground with steps of 10 cm:
+
+| Heroes | Without feet, a tick | Feet on the ground, a tick | All of them falling, a tick |
+|---|---|---|---|
+| 100 | 0.07 | 0.10 | 1.12 |
+| 1,000 | 0.34 | 0.52 | not measured |
+
+So 100 heroes with everything take 0.18 ms with sending, and the target was 1 ms. Falling is nearly all physics: 1,100 bodies with joints.
+
+From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.

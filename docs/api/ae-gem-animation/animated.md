@@ -2,15 +2,15 @@
 title: "Animated"
 description: "Movements for Me, for objects with the part Animation."
 kind: "trait"
-package: "ae-gem-animation-client"
-source: "gems/animation/client/src/part.rs"
+package: "ae-gem-animation"
+source: "gems/animation/shared/src/part.rs"
 generated: true
 ---
 
 # Animated
 
 ```rust
-use ae_gem_animation_client::Animated;
+use ae_gem_animation::Animated;
 ```
 
 Movements for [`Me`](../ae-script/me.md), for objects with the part `Animation`. Names are those in the file of
@@ -32,6 +32,18 @@ the model, and large and small letters do not matter.
 | [`fire_animation`](#fire_animation) | Tells its graph that something happens now: `me.fire_animation("jump")`. |
 | [`animation_state`](#animation_state) | The state in which a layer of its graph is. |
 | [`animation_travel`](#animation_travel) | How far a movement that [travels](act.md#travels) has gone in the last tick, in metres in the world. |
+| [`set_feet_on_ground`](#set_feet_on_ground) | Puts the feet on steps and slopes, or no longer. |
+| [`look_with_head`](#look_with_head) | Turns its head to a place or an object, as long as that is not behind it: `me.look_with_head(enemy)`. |
+| [`look_ahead`](#look_ahead) | Looks ahead again. |
+| [`reach`](#reach) | Reaches for a place or an object with a hand: `me.reach("right hand", door_handle)`. |
+| [`take_back`](#take_back) | Takes a hand back that reached for something. |
+| [`hold`](#hold) | Takes an object into a hand, or onto another joint: `me.hold(sword, "right hand")`. |
+| [`put_down`](#put_down) | Lets an object go that it holds. |
+| [`fall`](#fall) | Falls to the ground like a real body: `me.fall(blow * 3.0)`, where the blow is a speed in m/s that it gets in addition. |
+| [`get_up`](#get_up) | Gets up from the ground, in some seconds. |
+| [`is_down`](#is_down) | Whether it falls, lies on the ground or gets up. |
+| [`lies_still`](#lies_still) | Whether it has fallen and does not move any more. |
+| [`joint_position`](#joint_position) | Where a joint is, such as `right hand` or a name in the file. |
 
 ### animate
 
@@ -193,3 +205,163 @@ the world. Ask for it once in each `fixed_update`, and go so far:
 `me.walk(me.animation_travel())`.
 
 **Returns** `Vec3`
+
+### set_feet_on_ground
+
+```rust
+fn set_feet_on_ground(&mut self, is_on: bool) -> bool
+```
+
+Puts the feet on steps and slopes, or no longer. An object with a graph does this by
+itself. False if the model has no two legs.
+
+**Parameters**
+
+- `is_on`: `bool`
+
+**Returns** `bool`
+
+### look_with_head
+
+```rust
+fn look_with_head(&mut self, goal: impl Into<Goal>) -> bool
+```
+
+Turns its head to a place or an object, as long as that is not behind it:
+`me.look_with_head(enemy)`. False if the model has no head.
+
+**Parameters**
+
+- `goal`: [`impl Into<Goal>`](goal.md)
+
+**Returns** `bool`
+
+### look_ahead
+
+```rust
+fn look_ahead(&mut self)
+```
+
+Looks ahead again.
+
+### reach
+
+```rust
+fn reach(&mut self, hand: &str, goal: impl Into<Goal>) -> bool
+```
+
+Reaches for a place or an object with a hand: `me.reach("right hand", door_handle)`. It
+goes on until [`take_back`](animated.md#take_back), and follows what moves. False if the model has no
+such hand.
+
+**Parameters**
+
+- `hand`: `&str`
+- `goal`: [`impl Into<Goal>`](goal.md)
+
+**Returns** `bool`
+
+### take_back
+
+```rust
+fn take_back(&mut self, hand: &str)
+```
+
+Takes a hand back that reached for something.
+
+**Parameters**
+
+- `hand`: `&str`
+
+### hold
+
+```rust
+fn hold(&mut self, thing: Entity, joint: &str) -> bool
+```
+
+Takes an object into a hand, or onto another joint: `me.hold(sword, "right hand")`. Its
+middle comes to the joint, and it is turned as the model is in its file. One that falls
+or collides should be told not to first. False if there is no such joint.
+
+**Parameters**
+
+- `thing`: `Entity`
+- `joint`: `&str`
+
+**Returns** `bool`
+
+### put_down
+
+```rust
+fn put_down(&mut self, thing: Entity)
+```
+
+Lets an object go that it holds. It stays where it is.
+
+**Parameters**
+
+- `thing`: `Entity`
+
+### fall
+
+```rust
+fn fall(&mut self, kick: Vec3) -> bool
+```
+
+Falls to the ground like a real body: `me.fall(blow * 3.0)`, where the blow is a speed in
+m/s that it gets in addition. It cannot walk until [`get_up`](animated.md#get_up). The object
+comes along, also a character that the model is inside of. False if the model is not
+built like a person.
+
+**Parameters**
+
+- `kick`: `Vec3`
+
+**Returns** `bool`
+
+### get_up
+
+```rust
+fn get_up(&mut self, seconds: f32)
+```
+
+Gets up from the ground, in some seconds. A movement that is begun at the same time, such
+as one of the file that gets up, is seen more and more.
+
+**Parameters**
+
+- `seconds`: `f32`
+
+### is_down
+
+```rust
+fn is_down(&self) -> bool
+```
+
+Whether it falls, lies on the ground or gets up.
+
+**Returns** `bool`
+
+### lies_still
+
+```rust
+fn lies_still(&self) -> bool
+```
+
+Whether it has fallen and does not move any more.
+
+**Returns** `bool`
+
+### joint_position
+
+```rust
+fn joint_position(&self, joint: &str) -> Option<Position>
+```
+
+Where a joint is, such as `right hand` or a name in the file.
+
+**Parameters**
+
+- `joint`: `&str`
+
+**Returns** [`Option<Position>`](../ae-world/position.md)
