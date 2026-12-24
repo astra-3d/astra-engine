@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use ae_gem_physics::Character;
 use astra_engine::prelude::*;
 
-use crate::tile::{Size, TileId};
+use crate::tile::{HOP, Size, TileId};
 use crate::watch::forget;
 use crate::{Paths, Trip};
 
@@ -106,8 +106,15 @@ impl Area {
     }
 }
 
-/// What somebody can do on the way. Without it, everything.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+/// What somebody can do on the way. Without it, everything that is marked with a [`Passage`].
+///
+/// ```
+/// use ae_gem_navigation::Traveller;
+///
+/// // Jumps over gaps of 3 m and onto things of 1.2 m, and drops down 4 m, all without marks.
+/// let nimble = Traveller { far: 3.0, high: 1.2, deep: 4.0, ..Traveller::default() };
+/// ```
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct Traveller {
     /// It takes passages for a [`How::Jump`] and a [`How::Drop`].
     pub jumps: bool,
@@ -119,6 +126,13 @@ pub struct Traveller {
     pub rides: bool,
     /// It goes around an [`Area`] that costs more. Nobody goes into a closed one.
     pub is_careful: bool,
+    /// How far it jumps where no [`Passage`] is, in metres, up to 6: over gaps, low walls and onto
+    /// things. With 0 it needs marks. It has to be able to jump.
+    pub far: f32,
+    /// How much higher the ground can be to which it jumps, or what it jumps over, in metres.
+    pub high: f32,
+    /// How deep it drops down where no passage is, in metres.
+    pub deep: f32,
 }
 
 impl Default for Traveller {
@@ -129,6 +143,9 @@ impl Default for Traveller {
             opens: true,
             rides: true,
             is_careful: true,
+            far: 0.0,
+            high: 1.0,
+            deep: 0.0,
         }
     }
 }
@@ -147,6 +164,17 @@ impl How {
 }
 
 impl Traveller {
+    /// How far, high and deep it goes by itself, in decimetres.
+    pub(crate) fn leap(self) -> [u8; 3] {
+        let round = |v: f32, most: f32| (v.clamp(0.0, most) * 10.0).round() as u8;
+        let far = round(self.far, 6.0);
+        let deep = round(self.deep, 25.0);
+        if !self.jumps || far == 0 && deep == 0 {
+            return [0; 3];
+        }
+        [far, round(self.high, 6.0), deep]
+    }
+
     pub(crate) fn bits(self) -> u8 {
         let bit = |is_on: bool, bit| if is_on { bit } else { 0 };
         bit(self.jumps, How::Jump.bit())
@@ -177,6 +205,10 @@ pub(crate) struct Link {
     pub object: Entity,
     pub how: How,
     pub is_back: bool,
+    /// Tells apart those that nobody has marked.
+    pub spot: [i64; 3],
+    /// How much higher than it has to a jump goes, in metres.
+    pub hop: f32,
     pub from: Position,
     pub to: Position,
     /// In metres, never less than it is long, as the search counts on that.
@@ -184,6 +216,12 @@ pub(crate) struct Link {
 }
 
 impl Link {
+    /// Whether both are the same way, seen from two tiles.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let key = |link: &Self| (link.passage, link.is_back, link.spot);
+        key(self) == key(other)
+    }
+
     pub fn suits(&self, size: Size) -> bool {
         size.skills & self.how.bit() != 0
     }
@@ -208,7 +246,7 @@ impl Zone {
 
     pub fn meets(&self, tile: TileId) -> bool {
         let (way, around) = (self.middle - tile.corner(), self.around());
-        let (side, more) = (tile.size.tile(), tile.size.cell());
+        let (side, more) = (tile.size.tile(), tile.size.cell() + tile.size.leaps());
         let is_in = |v: f32, half: f32| v + half > -more && v - half < side + more;
         is_in(way.x, around.x) && is_in(way.z, around.z)
     }
@@ -247,6 +285,8 @@ impl Mark {
             object: passage.object.unwrap_or(entity),
             how: passage.how,
             is_back: false,
+            spot: [0; 3],
+            hop: HOP,
             from,
             to,
             cost: far + extra + passage.cost.max(0.0),

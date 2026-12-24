@@ -75,7 +75,7 @@ pub(crate) fn forget(paths: &mut Paths, [low, high]: [Position; 2]) {
         let corner = tile.corner();
         let side = tile.size.tile();
         // A tile knows the cells around it too.
-        let more = tile.size.radius() + tile.size.cell() * 2.0;
+        let more = tile.size.radius() + tile.size.cell() * 2.0 + tile.size.leaps();
         let (from, to) = (low - corner, high - corner);
         let meets = |from: f32, to: f32| from < side + more && to > -more;
         meets(from.x, to.x) && meets(from.z, to.z)

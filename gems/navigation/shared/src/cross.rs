@@ -12,8 +12,6 @@ use crate::{Going, Paths, Trip, Way};
 const NEAR: f32 = 0.12;
 /// How far above the edge it climbs.
 const OVER: f32 = 0.06;
-/// How much higher than it has to a jump goes.
-const HOP: f32 = 0.35;
 /// How much room there is between two on a ladder, from foot to foot.
 const RUNG: f32 = 2.2;
 /// How long somebody waits for a door and for a lift, in seconds.
@@ -195,7 +193,7 @@ impl Step<'_> {
             let far = self.pass(link.from, self.speed);
             if far < NEAR && self.is_down() {
                 let way = link.to - self.feet;
-                let high = way.y.max(0.0) + HOP;
+                let high = way.y.max(0.0) + link.hop;
                 let time = (2.0 * high / self.gravity).sqrt()
                     + (2.0 * (high - way.y) / self.gravity).sqrt();
                 let level = way.with_y(0.0) / time;

@@ -65,7 +65,8 @@ Whether it is there.
 fn crossing(&self) -> Option<(How, Entity)>
 ```
 
-The passage in which it is, and how it gets through. For animations, such as climbing.
+The passage in which it is, and how it gets through. For animations, such as climbing. A
+jump that nobody has marked has `Entity::PLACEHOLDER` for it.
 
 **Returns** [`Option<(How, Entity)>`](how.md)
 

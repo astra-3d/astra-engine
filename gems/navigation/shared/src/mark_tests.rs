@@ -499,3 +499,68 @@ fn whoever_is_watched_shows_the_way() {
     let has = |text: &str| said.iter().any(|(n, t)| n == "goes" && t.starts_with(text));
     assert!(has("to a place, ") && has("jumps") && has("is there"));
 }
+
+fn nimble() -> Traveller {
+    Traveller {
+        far: 3.5,
+        high: 1.2,
+        deep: 4.5,
+        ..Traveller::default()
+    }
+}
+
+#[test]
+fn it_finds_jumps_and_drops_by_itself() {
+    // Over a gap, also where two tiles meet, and far from the middle of the world.
+    for (x, y) in [(0.0, 0.0), (5.3, 0.5), (0.0, -0.8), (-7.6, 0.0)] {
+        let mut app = app();
+        block(&mut app, [20.0, 1.0, 20.0], [x - 11.2, -0.5, 0.0]);
+        block(&mut app, [20.0, 1.0, 20.0], [x + 11.2, y - 0.5, 0.0]);
+        let to = Trip::to(at(x + 8.0, y, 2.0), 4.0);
+        let one = walker(&mut app, [x - 8.0, 0.0, 0.0], to);
+        let other = walker(&mut app, [x - 8.0, 0.0, 3.0], to);
+        app.world_mut().entity_mut(one).insert(nimble());
+        let way = arrive(&mut app, &[one], 12);
+        assert!(way.iter().all(|p| p.y > y.min(0.0) - 0.1), "it fell");
+        // Nobody else does so.
+        assert_eq!(going(&app, other), Going::NoWay);
+        let back = Trip::to(at(x - 8.0, 0.0, 0.0), 4.0);
+        app.world_mut().entity_mut(one).insert(back);
+        app.run_ticks(2).unwrap();
+        arrive(&mut app, &[one], 12);
+        assert!(feet(&app, one).y.abs() < 0.1);
+    }
+}
+
+#[test]
+fn it_jumps_down_and_over_low_walls_but_not_too_far() {
+    let mut app = app();
+    block(&mut app, [60.0, 1.0, 60.0], [0.0, -0.5, 0.0]);
+    // A roof of 4 m and one of 6 m, a low wall from one end to the other, and a high one.
+    block(&mut app, [6.0, 4.0, 6.0], [-10.0, 2.0, -15.0]);
+    block(&mut app, [6.0, 6.0, 6.0], [10.0, 3.0, -15.0]);
+    block(&mut app, [60.0, 1.0, 0.4], [0.0, 0.5, 0.0]);
+    block(&mut app, [60.0, 2.5, 0.4], [0.0, 1.25, 10.0]);
+    let go = |app: &mut App, from: [f32; 3], to: [f32; 3]| {
+        let one = walker(app, from, Trip::to(at(to[0], to[1], to[2]), 4.0));
+        app.world_mut().entity_mut(one).insert(nimble());
+        one
+    };
+    let down = go(&mut app, [-10.0, 4.0, -15.0], [-10.0, 0.0, -5.0]);
+    let over = go(&mut app, [3.0, 0.0, -4.0], [3.0, 0.0, 4.0]);
+    let deep = go(&mut app, [10.0, 6.0, -15.0], [10.0, 0.0, -5.0]);
+    let up = go(&mut app, [-20.0, 0.0, -10.0], [-10.0, 4.0, -15.0]);
+    let high = go(&mut app, [8.0, 0.0, 5.0], [8.0, 0.0, 14.0]);
+    arrive(&mut app, &[down, over], 15);
+    for one in [deep, up, high] {
+        assert_eq!(going(&app, one), Going::NoWay);
+    }
+    // A step of the right height leads up in two jumps.
+    let step = [[2.0, 1.1, 2.0], [-14.2, 0.55, -15.0]];
+    block(&mut app, step[0], step[1]);
+    block(&mut app, [2.0, 2.2, 2.0], [-14.2, 1.1, -13.0]);
+    block(&mut app, [2.0, 3.1, 2.0], [-14.2, 1.55, -11.0]);
+    let up = go(&mut app, [-20.0, 0.0, -10.0], [-14.2, 3.1, -11.0]);
+    let way = arrive(&mut app, &[up], 15);
+    assert!(way.iter().any(|p| p.y > 2.0));
+}

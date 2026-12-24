@@ -1,6 +1,9 @@
 //! A square piece of the world, cut into cells: where somebody can stand, and from where to where
 //! they can go.
 
+#[path = "leap.rs"]
+mod leap;
+
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -10,6 +13,7 @@ use astra_engine::world::SECTOR_SIZE;
 
 use crate::Paths;
 use crate::mark::{CAREFUL, Link, Zone};
+pub(crate) use leap::HOP;
 
 /// Cells along a side of a tile.
 pub(crate) const SIDE: usize = 32;
@@ -51,6 +55,9 @@ pub(crate) struct Size {
     pub layers: u32,
     /// What it can do on the way, as bits.
     pub skills: u8,
+    /// How far and how high it jumps, and how deep it drops where nobody has marked it, in
+    /// decimetres.
+    pub leap: [u8; 3],
 }
 
 impl Size {
@@ -74,6 +81,12 @@ impl Size {
 
     pub fn step(self) -> f32 {
         f32::from(self.step) / 100.0
+    }
+
+    /// How far around a tile it looks for the other end of a jump, in metres.
+    pub fn leaps(self) -> f32 {
+        let [far, _, deep] = self.leap.map(|v| f32::from(v) / 10.0);
+        far.max(if deep > 0.0 { 1.6 } else { 0.0 })
     }
 
     fn look(self) -> Look {
@@ -404,8 +417,9 @@ impl Tile {
                 }
             }
         }
+        let found = maker.leaps(id);
         let links = paths.links().filter(|link| link.suits(size));
-        Self::from_columns(&maker.columns, id, links)
+        Self::from_columns(&maker.columns, id, links.chain(&found))
     }
 
     fn from_columns<'a>(

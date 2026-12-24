@@ -71,7 +71,7 @@ impl Script for Guard {
 - Steps and slopes are as high and steep as the **Character** can walk. A door has to be a little wider than the object.
 - If something is moved, comes or goes, the ways change as soon as it lies still.
 - They go round each other, and wait where it is narrow.
-- Where to jump, climb or ride, you tell them, as below. They do not find that out by themselves.
+- Where to climb or ride, you tell them, as below. Jumps and drops they can [find by themselves](#jumps-without-marks).
 
 ## Jumps, ladders, doors and lifts
 
@@ -125,6 +125,18 @@ A player climbs with `me.climb(2.0)` from physics, said in every tick as long as
 The part **Area** is a box in which nobody likes to be, such as mud, fire or a street. With **Longer** at 3, they go up to three times as far around it. A closed one is not entered at all, and whoever is in it when it closes leaves.
 
 The part **Traveller** says what a character cannot do: dogs do not climb, and somebody who is not careful walks through mud. Without it, a character can do everything.
+
+### Jumps without marks
+
+Give a character the part **Traveller** and set how far it jumps, how high, and how deep it drops. Then it jumps over gaps and low walls, onto things and down from roofs, and nobody has to mark anything. It only does so where the whole way through the air is free, and if that is shorter than to walk around.
+
+| Setting | A nimble person |
+|---|---|
+| Jumps far | 3 m |
+| Jumps high | 1.2 m |
+| Drops | 4 m |
+
+All three count only for characters who have them, so others stay on the ground. On ledges narrower than 1 m some jumps are missed: put a **Passage** there. In a town with 400 houses this makes no difference to the time that 10,000 walkers need in a tick (9.2 ms on an Apple M4, `cargo bench -p ae-gem-navigation --bench habits`). Only when ground is measured for the first time, that takes about 0.3 ms more for each piece of 16 × 16 m.
 
 ## Things to do all the time
 

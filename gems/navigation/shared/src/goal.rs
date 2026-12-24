@@ -491,7 +491,7 @@ impl Goal {
                 continue;
             };
             for (i, _, link) in there.starts() {
-                if link.passage == door.link.passage && link.is_back == door.link.is_back {
+                if link.is_same(&door.link) {
                     self.reach(first + i as u32, far + link.cost, Some(at));
                 }
             }

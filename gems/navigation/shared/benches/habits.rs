@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use ae_gem_navigation::{Area, HabitsOne, How, NavigationGem, Passage};
+use ae_gem_navigation::{Area, HabitsOne, How, NavigationGem, Passage, Paths, Traveller};
 use ae_gem_physics::{Character, Collider, Footing, PhysicsGem, Shape};
 use astra_engine::prelude::*;
 use astra_engine::scene::{Part, SceneFile, SceneFileGem, Shown, show};
@@ -58,7 +58,7 @@ fn town(app: &mut App) {
     }
 }
 
-fn run(name: &str, count: usize, does: u32) {
+fn run(name: &str, count: usize, does: u32, finds_jumps: bool) {
     let mut app = App::new();
     app.add_gem(PhysicsGem)
         .add_gem(NavigationGem)
@@ -85,33 +85,44 @@ fn run(name: &str, count: usize, does: u32) {
         app.world_mut()
             .entity_mut(*one)
             .insert((Character::default(), place));
+        if finds_jumps {
+            let nimble = Traveller {
+                far: 3.0,
+                deep: 4.5,
+                ..Traveller::default()
+            };
+            app.world_mut().entity_mut(*one).insert(nimble);
+        }
         let mut me = Me::of(app.world_mut(), *one);
         let citizen = me.script::<Citizen>().unwrap();
         (citizen.does, citizen.home, citizen.from) = (does, home, Some(threat));
     }
-    let mut times = Vec::new();
+    let (mut times, mut begins) = (Vec::new(), Vec::new());
     for tick in 0..480_u32 {
         let start = Instant::now();
         app.run_ticks(1).unwrap();
-        if tick >= 180 {
-            times.push(start.elapsed().as_secs_f64() * 1000.0);
-        }
+        let some = if tick < 180 { &mut begins } else { &mut times };
+        some.push(start.elapsed().as_secs_f64() * 1000.0);
     }
     times.sort_by(f64::total_cmp);
     let feet = all.iter().filter_map(|e| app.world().get::<Footing>(*e));
     let walk = feet.filter(|f| f.speed().length() > 0.5).count();
     println!(
-        "{count} {name}: whole tick with physics {:.2} ms, 99 % below {:.2}; {walk} walk",
+        "{count} {name}: whole tick with physics {:.2} ms, 99 % below {:.2}; {walk} walk. \
+         In the first 3 s, with {} tiles measured, {:.0} ms in all",
         times[times.len() / 2],
         times[times.len() * 99 / 100],
+        app.world().resource::<Paths>().tiles(),
+        begins.iter().sum::<f64>(),
     );
 }
 
 fn main() {
     for count in [1000, 10_000] {
-        run("wander", count, 0);
-        run("flee", count, 1);
-        run("keep a distance", count, 2);
-        run("patrol", count, 3);
+        run("wander", count, 0, false);
+        run("flee", count, 1, false);
+        run("keep a distance", count, 2, false);
+        run("patrol", count, 3, false);
+        run("patrol and find jumps", count, 3, true);
     }
 }

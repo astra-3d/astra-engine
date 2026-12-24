@@ -238,6 +238,9 @@ What a character can do on its way. Without it, it can do everything. (`travelle
 | Opens doors | `opens` | Or it needs another way. | On or off | On |
 | Takes lifts | `rides` | And ferries. | On or off | On |
 | Careful | `careful` | Goes around areas that are avoided. Nobody goes into closed ones. | On or off | On |
+| Jumps far | `far` | Over gaps and low walls that it finds by itself. With 0 it only takes passages. | 0 to 6 m | 0 |
+| Jumps high | `high` | How high something is at most onto which or over which it jumps by itself. | 0 to 6 m | 1 |
+| Drops | `deep` | How deep it jumps down by itself. With 0 it only takes passages. | 0 to 25 m | 0 |
 
 ## Danger
 

@@ -108,6 +108,30 @@ const TRAVELLER_PROPERTIES: &[Property] = &[
         "Goes around areas that are avoided. Nobody goes into closed ones.",
         Holds::Switch(true),
     ),
+    Property::number(
+        "far",
+        "Jumps far",
+        "Over gaps and low walls that it finds by itself. With 0 it only takes passages.",
+        0.0,
+        (0.0, 6.0),
+        "m",
+    ),
+    Property::number(
+        "high",
+        "Jumps high",
+        "How high something is at most onto which or over which it jumps by itself.",
+        1.0,
+        (0.0, 6.0),
+        "m",
+    ),
+    Property::number(
+        "deep",
+        "Drops",
+        "How deep it jumps down by itself. With 0 it only takes passages.",
+        0.0,
+        (0.0, 25.0),
+        "m",
+    ),
 ];
 
 /// The door or the lift of a passage, until it is there.
@@ -246,6 +270,9 @@ pub(crate) fn add(app: &mut App) {
             opens: set.switch("opens"),
             rides: set.switch("rides"),
             is_careful: set.switch("careful"),
+            far: set.number("far"),
+            high: set.number("high"),
+            deep: set.number("deep"),
         },
     );
     app.add_part(way.outlined(arrow))

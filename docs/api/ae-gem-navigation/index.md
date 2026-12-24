@@ -68,8 +68,9 @@ thousand who hunt one player cost little more than one.
 
 ## Limits
 
-Jumps, ladders, doors and lifts are not found by themselves: a [`Passage`](passage.md) tells where they
-are. What moves all the time, like a lift, counts where it was when it last lay still. Land has
+Ladders, doors and lifts are not found by themselves: a [`Passage`](passage.md) tells where they are. Jumps
+and drops are found for those whose [`Traveller`](traveller.md) says how far they go, but on ledges and gaps
+narrower than 1 m some are missed. What moves all the time, like a lift, counts where it was when it last lay still. Land has
 a floor only where physics has loaded it.
 
 ## Network

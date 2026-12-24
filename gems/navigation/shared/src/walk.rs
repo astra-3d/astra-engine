@@ -91,6 +91,7 @@ pub(crate) fn size_of(
         slope: character.slope.clamp(0.0, 89.0) as u16,
         layers: collider.layers.meets,
         skills: skills.bits(),
+        leap: skills.leap(),
     }
 }
 

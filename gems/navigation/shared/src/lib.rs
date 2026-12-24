@@ -59,8 +59,9 @@
 //!
 //! # Limits
 //!
-//! Jumps, ladders, doors and lifts are not found by themselves: a [`Passage`] tells where they
-//! are. What moves all the time, like a lift, counts where it was when it last lay still. Land has
+//! Ladders, doors and lifts are not found by themselves: a [`Passage`] tells where they are. Jumps
+//! and drops are found for those whose [`Traveller`] says how far they go, but on ledges and gaps
+//! narrower than 1 m some are missed. What moves all the time, like a lift, counts where it was when it last lay still. Land has
 //! a floor only where physics has loaded it.
 //!
 //! # Network
@@ -220,7 +221,8 @@ impl Way {
         self.going == Going::There
     }
 
-    /// The passage in which it is, and how it gets through. For animations, such as climbing.
+    /// The passage in which it is, and how it gets through. For animations, such as climbing. A
+    /// jump that nobody has marked has [`Entity::PLACEHOLDER`] for it.
     pub fn crossing(&self) -> Option<(How, Entity)> {
         let cross = self.walk.cross.as_ref();
         cross.map(|cross| (cross.link.how, cross.link.passage))
