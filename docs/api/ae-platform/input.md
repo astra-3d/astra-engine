@@ -30,6 +30,11 @@ The keyboard, mouse and gamepads in this frame.
 | [`button_just_released`](#button_just_released) | Whether a mouse button was just let go. |
 | [`is_covered`](#is_covered) | Whether the pointer is over a button or a panel of the game, so that a click is not meant for what is behind it. |
 | [`set_covered`](#set_covered) | Says whether something of the interface is under the pointer. |
+| [`typed`](#typed) | What was typed in this frame, in this order. |
+| [`is_typing`](#is_typing) | Whether the player writes into a field of the interface. |
+| [`typing`](#typing) | Where the player writes: left, top, width and height in physical pixels. |
+| [`set_typing`](#set_typing) | Says that the player begins to write, or ends it with `None`. |
+| [`add_typed`](#add_typed) | Types something, like [`set_key`](input.md#set_key). |
 | [`view_size`](#view_size) | Width and height of what the player sees, in the same pixels as the [`pointer`](input.md#pointer). |
 | [`pointer`](#pointer) | Where the pointer is, in physical pixels from the top left, if it is in the window. |
 | [`motion`](#motion) | How far the mouse has just moved. |
@@ -53,6 +58,8 @@ fn key(&self, key: KeyCode) -> bool
 
 Whether a key is held. Keys are named by their place on a US keyboard, so controls
 such as WASD stay in place on every layout.
+
+No key is held or pressed while the player [types](input.md#is_typing).
 
 **Parameters**
 
@@ -152,6 +159,61 @@ Says whether something of the interface is under the pointer.
 **Parameters**
 
 - `covered`: `bool`
+
+### typed
+
+```rust
+fn typed(&self) -> &[Typed]
+```
+
+What was typed in this frame, in this order.
+
+**Returns** [`&[Typed]`](typed.md)
+
+### is_typing
+
+```rust
+fn is_typing(&self) -> bool
+```
+
+Whether the player writes into a field of the interface. Then no keys are for the game.
+
+**Returns** `bool`
+
+### typing
+
+```rust
+fn typing(&self) -> Option<[f32; 4]>
+```
+
+Where the player writes: left, top, width and height in physical pixels. Windows for
+choosing letters, as for Japanese, open there.
+
+**Returns** `Option<[f32; 4]>`
+
+### set_typing
+
+```rust
+fn set_typing(&mut self, area: Option<[f32; 4]>)
+```
+
+Says that the player begins to write, or ends it with `None`.
+
+**Parameters**
+
+- `area`: `Option<[f32; 4]>`
+
+### add_typed
+
+```rust
+fn add_typed(&mut self, typed: Typed)
+```
+
+Types something, like [`set_key`](input.md#set_key).
+
+**Parameters**
+
+- `typed`: [`Typed`](typed.md)
 
 ### view_size
 

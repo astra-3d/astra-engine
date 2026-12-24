@@ -19,7 +19,7 @@ mod runner;
 
 pub use gamepad::Gamepad;
 pub use gilrs::Button as GamepadButton;
-pub use input::Input;
+pub use input::{Input, Stride, Typed};
 pub use runner::{MainWindow, WindowGem};
 pub use winit;
 pub use winit::event::MouseButton;

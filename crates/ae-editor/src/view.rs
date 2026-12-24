@@ -7,10 +7,13 @@ use crate::rows;
 use crate::stage::{Running, Shot, Stage};
 use astra::layout::{Extent, SizeHint};
 use astra::render::GpuFrame;
-use astra::ui::{ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget};
+use astra::ui::{
+    ArrangeCx, Element, Event, EventCx, KeyEvent, MeasureCx, PaintCx, Propagation, Widget,
+};
 use astra::viewport::Viewport;
 use astra::widgets::TextCache;
-use astra::{Key, NamedKey, Point, PointerButton, Rect};
+use astra::{ImeEvent, Key, NamedKey, Point, PointerButton, Rect};
+use astra_engine_client::platform::{Stride, Typed};
 use astra_engine_client::prelude::{Input, KeyCode, MouseButton};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -129,14 +132,17 @@ pub fn game(document: Document) -> Element {
             draw(&stage, shot, frame);
         },
     );
+    let mut has_caret = false;
     let picture = picture.on_event(move |cx, event| {
         if document.running.get_untracked() == Running::No {
             return Propagation::Continue;
         }
         let r = cx.rect();
         let scale = wide.load(Ordering::Relaxed) as f32 / r.width().max(1.);
-        // Shortcuts are the editor's, also while a game runs.
-        if matches!(event, Event::Key(_)) && cx.modifiers().command() {
+        let mut typing = None;
+        document.stage(|s| s.input(|input| typing = input.typing()));
+        // Shortcuts are the editor's, also while a game runs, unless somebody writes in it.
+        if matches!(event, Event::Key(_)) && cx.modifiers().command() && typing.is_none() {
             return Propagation::Continue;
         }
         if matches!(event, Event::PointerDown { .. }) {
@@ -155,6 +161,14 @@ pub fn game(document: Document) -> Element {
             });
             heard
         });
+        // Windows for choosing letters open where the game has its caret.
+        if typing.is_some() || has_caret {
+            has_caret = typing.is_some();
+            cx.set_text_input(typing.map(|[x, y, wide, high]| {
+                let [x, y, wide, high] = [x, y, wide, high].map(|v| v / scale.max(1e-6));
+                Rect::from_xywh(r.x() + x, r.y() + y, wide, high)
+            }));
+        }
         if heard {
             Propagation::Stop
         } else {
@@ -200,11 +214,26 @@ fn feed(input: &mut Input, event: &Event, r: Rect, scale: f32, last: Option<Poin
         }
         Event::PointerLeave => input.set_pointer(None),
         Event::Scroll { delta, .. } => input.add_scroll([0., delta.zoom_steps()]),
-        Event::Key(k) => match key(&k.key) {
-            Some(key) if !k.repeat => input.set_key(key, k.pressed),
-            Some(_) => {}
-            None => return false,
-        },
+        Event::Key(k) => {
+            let typed = k.pressed.then(|| typed(k)).flatten();
+            let has_typed = typed.is_some();
+            if let Some(typed) = typed {
+                input.add_typed(typed);
+            }
+            match key(&k.key) {
+                Some(key) if !k.repeat => input.set_key(key, k.pressed),
+                Some(_) => {}
+                None => return has_typed && input.is_typing(),
+            }
+        }
+        Event::Ime(ime) => input.add_typed(match ime {
+            ImeEvent::Commit(text) => Typed::Text(text.clone()),
+            ImeEvent::Preedit { text, cursor } => {
+                Typed::Composing(text.clone(), cursor.map(|(_, end)| end))
+            }
+            ImeEvent::Disabled => Typed::Composing(String::new(), None),
+            ImeEvent::Enabled => return true,
+        }),
         Event::FocusOut | Event::WindowFocusLost => {
             input.release_all();
             return false;
@@ -213,6 +242,38 @@ fn feed(input: &mut Input, event: &Event, r: Rect, scale: f32, last: Option<Poin
     }
     true
 }
+/// What a pressed key means for a text of the game.
+fn typed(k: &KeyEvent) -> Option<Typed> {
+    let is_mac = cfg!(target_os = "macos");
+    let held = k.modifiers;
+    let shift = held.shift;
+    let command = held.command() && (is_mac || !held.alt);
+    match &k.key {
+        Key::Named(NamedKey::Space) => {}
+        Key::Named(named) => {
+            let is_once = matches!(named, NamedKey::Enter | NamedKey::Escape | NamedKey::Tab);
+            if is_once && k.repeat {
+                return None;
+            }
+            let stride = match (is_mac, command, held.alt) {
+                (true, true, _) => Stride::Line,
+                (true, _, true) | (false, true, _) => Stride::Word,
+                _ => Stride::Letter,
+            };
+            let key = key(&k.key)?;
+            return Some(Typed::Key { key, shift, stride });
+        }
+        Key::Character(letter) if command => {
+            let letter = letter.chars().next()?.to_ascii_lowercase();
+            return Some(Typed::Shortcut(letter, shift));
+        }
+        _ => {}
+    }
+    let text = k.text.as_ref().filter(|_| !command)?;
+    let is_text = !text.is_empty() && !text.chars().any(char::is_control);
+    is_text.then(|| Typed::Text(text.clone()))
+}
+
 /// The place of a key on a US keyboard. The window only tells which letter it types, so on
 /// other layouts some keys are elsewhere than in the finished game.
 fn key(key: &Key) -> Option<KeyCode> {

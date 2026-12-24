@@ -8,6 +8,40 @@ use winit::keyboard::KeyCode;
 
 use crate::Gamepad;
 
+/// How far a key moves or deletes in a text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stride {
+    /// One letter.
+    #[default]
+    Letter,
+    /// A word.
+    Word,
+    /// To the end of the line.
+    Line,
+}
+
+/// Something that was typed, for fields with text. Unlike keys, it depends on the layout of the
+/// keyboard, and it repeats while a key is held.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    /// Letters.
+    Text(String),
+    /// Letters that are not final yet, as when writing Japanese, and where the caret is in them.
+    Composing(String, Option<usize>),
+    /// A key without a letter, such as an arrow key.
+    Key {
+        /// Which one.
+        key: KeyCode,
+        /// Whether Shift is held, which selects.
+        shift: bool,
+        /// How far it goes with the other keys that are held.
+        stride: Stride,
+    },
+    /// A letter with Control, or with Command on a Mac, such as `'c'` to copy. The other value is
+    /// whether Shift is held.
+    Shortcut(char, bool),
+}
+
 /// The keyboard, mouse and gamepads in this frame.
 ///
 /// "Just" means since the previous frame, so read those in
@@ -25,6 +59,11 @@ pub struct Input {
     pointer: Option<[f32; 2]>,
     motion: [f32; 2],
     scroll: [f32; 2],
+    typed: Vec<Typed>,
+    typing: Option<[f32; 4]>,
+    /// Until the end of the frame in which the last text was typed, so that the Enter that sends
+    /// it does nothing else.
+    is_quiet: bool,
     /// By place. A place is empty after its gamepad was disconnected.
     pub(crate) gamepads: Vec<Option<Gamepad>>,
 }
@@ -32,13 +71,15 @@ pub struct Input {
 impl Input {
     /// Whether a key is held. Keys are named by their place on a US keyboard, so controls
     /// such as WASD stay in place on every layout.
+    ///
+    /// No key is held or pressed while the player [types](Self::is_typing).
     pub fn key(&self, key: KeyCode) -> bool {
-        self.keys.contains(&key)
+        !self.is_quiet && self.keys.contains(&key)
     }
 
     /// Whether a key was just pressed. Holding it does not repeat.
     pub fn key_just_pressed(&self, key: KeyCode) -> bool {
-        self.keys_pressed.contains(&key)
+        !self.is_quiet && self.keys_pressed.contains(&key)
     }
 
     /// Whether a key was just let go.
@@ -70,6 +111,33 @@ impl Input {
     /// Says whether something of the interface is under the pointer.
     pub fn set_covered(&mut self, covered: bool) {
         self.covered = covered;
+    }
+
+    /// What was typed in this frame, in this order.
+    pub fn typed(&self) -> &[Typed] {
+        &self.typed
+    }
+
+    /// Whether the player writes into a field of the interface. Then no keys are for the game.
+    pub fn is_typing(&self) -> bool {
+        self.typing.is_some()
+    }
+
+    /// Where the player writes: left, top, width and height in physical pixels. Windows for
+    /// choosing letters, as for Japanese, open there.
+    pub fn typing(&self) -> Option<[f32; 4]> {
+        self.typing
+    }
+
+    /// Says that the player begins to write, or ends it with `None`.
+    pub fn set_typing(&mut self, area: Option<[f32; 4]>) {
+        self.typing = area;
+        self.is_quiet |= area.is_some();
+    }
+
+    /// Types something, like [`set_key`](Self::set_key).
+    pub fn add_typed(&mut self, typed: Typed) {
+        self.typed.push(typed);
     }
 
     /// Width and height of what the player sees, in the same pixels as the
@@ -159,6 +227,8 @@ impl Input {
         self.buttons_pressed.clear();
         self.motion = [0.0; 2];
         self.scroll = [0.0; 2];
+        self.typed.clear();
+        self.is_quiet = self.typing.is_some();
         for pad in self.gamepads.iter_mut().flatten() {
             pad.end_frame();
         }
@@ -203,6 +273,21 @@ mod tests {
         input.set_button(MouseButton::Left, false);
         assert!(!input.button(MouseButton::Left));
         assert!(input.button_just_pressed(MouseButton::Left));
+    }
+
+    #[test]
+    fn keys_are_not_for_the_game_while_somebody_types() {
+        let mut input = Input::default();
+        input.set_typing(Some([0.0; 4]));
+        input.set_key(KeyCode::KeyW, true);
+        assert!(!input.key(KeyCode::KeyW) && !input.key_just_pressed(KeyCode::KeyW));
+        input.end_frame();
+        // The key that ends it is not for the game either.
+        input.set_key(KeyCode::Enter, true);
+        input.set_typing(None);
+        assert!(!input.key_just_pressed(KeyCode::Enter));
+        input.end_frame();
+        assert!(!input.key_just_pressed(KeyCode::Enter) && input.key(KeyCode::KeyW));
     }
 
     #[test]

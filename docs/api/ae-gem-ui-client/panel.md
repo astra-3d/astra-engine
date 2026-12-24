@@ -16,7 +16,7 @@ use ae_gem_ui_client::Panel;
 An area behind what is inside of it. Colours of the interface are red, green, blue and opacity
 as people write them.
 
-An entity that gets it also gets `Place`.
+An entity that gets it also gets `Place, Scrolled`.
 
 ## Fields
 
@@ -67,6 +67,12 @@ The room between them and its sides.
 `bool`
 
 Whether clicks stop at it, and do not reach the game behind.
+
+### scrolls
+
+`bool`
+
+Whether what does not fit is reached with the wheel, instead of being outside of it.
 
 ## Traits
 

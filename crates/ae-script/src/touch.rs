@@ -46,6 +46,10 @@ pub enum Signal {
     Clicked,
     /// A slider was moved to this value.
     Changed(f32),
+    /// The player wrote something else into a field.
+    Written,
+    /// The player pressed Enter in a field.
+    Entered,
 }
 
 /// What the player has done in this frame, and with which entity. Whoever draws the interface

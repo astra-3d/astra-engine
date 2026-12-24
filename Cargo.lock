@@ -304,6 +304,7 @@ dependencies = [
 name = "ae-gem-ui-client"
 version = "0.0.0"
 dependencies = [
+ "arboard",
  "astra-core",
  "astra-engine-client",
  "astra-render",

@@ -230,6 +230,7 @@ pub const MARK: Icon = duotone("\u{e0e8}", "\u{e0e9}");
 pub const ADD: Icon = duotone("\u{e3d6}", "\u{e3d7}");
 pub const PANEL_ICON: Icon = duotone("\u{e5da}", "\u{e5db}"); // app-window
 pub const LETTERS: Icon = duotone("\u{e48a}", "\u{e48b}"); // text-t
+pub const CARET: Icon = duotone("\u{e7d8}", "\u{e7d9}"); // cursor-text
 pub const POINTER: Icon = duotone("\u{e7c8}", "\u{e7c9}"); // cursor-click
 pub const LEVEL: Icon = duotone("\u{e0c4}", "\u{e0c5}"); // battery-medium
 pub const SLIDERS: Icon = duotone("\u{e434}", "\u{e435}"); // sliders-horizontal
@@ -295,6 +296,7 @@ pub fn part(key: &str) -> (Icon, Color) {
         "bar" => (LEVEL, hex(0x5CC8E8)),
         "slider" => (SLIDERS, hex(0x5CC8E8)),
         "switch" => (TOGGLE, hex(0x5CC8E8)),
+        "field" => (CARET, hex(0x5CC8E8)),
         "picture" => (IMAGE, hex(0x5CC8E8)),
         "sound" => (SOUND, hex(0xF58FB8)),
         // Types have capital letters, and only scripts are types.

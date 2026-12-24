@@ -24,6 +24,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Bar](#bar)
 - [Slider](#slider)
 - [Switch](#switch)
+- [Text field](#text field)
 - [Picture](#picture)
 
 ## Shape
@@ -186,6 +187,7 @@ An area behind other things, which puts them in order. (`panel`)
 | Gap | `gap` | The room between them. Only if Inside is In a column or In a row. | 0 to 4000 | 14 |
 | Padding | `padding` | The room between them and its sides. | 0 to 4000 | 24 |
 | Stops clicks | `stops` | Clicks on it do not reach the game behind it. | On or off | On |
+| Scrolls | `scrolls` | What does not fit is reached with the wheel. Give it a height, or it is as high as the screen allows. Only if Inside is In a column or In a row. | On or off | Off |
 
 ## Text
 
@@ -250,6 +252,21 @@ Something to turn on and off. Scripts hear about it in on_change. (`switch`)
 | Size | `size` | How large the letters are. | 0 to 4000 | 28 |
 | Color of the text | `ink` | The colour of the letters. | A colour | 1, 1, 1 |
 | Color | `color` | Its colour while it is on. | A colour | 0.16, 0.44, 0.92 |
+
+## Text field
+
+A line that the player writes. Scripts hear about it in on_write and on_enter. (`field`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Text | `text` | What is written in it. | Text |  |
+| Hint | `hint` | Shown while nothing is written. | Text | Write here |
+| Size | `size` | How large the letters are. | 0 to 4000 | 28 |
+| Color of the text | `ink` | The colour of the letters. | A colour | 1, 1, 1 |
+| Color | `color` | The colour behind them. | A colour | 0.13, 0.16, 0.2 |
+| Round | `round` | The radius of its corners. | 0 to 4000 | 12 |
+| Letters | `most` | How many there is room for. 0 is without an end. | 0 to 10000 | 0 |
+| Off | `off` | Nothing can be written for now. | On or off | Off |
 
 ## Picture
 

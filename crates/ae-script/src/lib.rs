@@ -120,6 +120,13 @@ pub trait Script: Fields {
     /// When the player moves a slider, which is this object or anywhere inside of it.
     fn on_change(&mut self, me: &mut Me<'_>, slider: Entity, value: f32) {}
 
+    /// Whenever the player writes something else into a field, which is this object or anywhere
+    /// inside of it. The gem of the interface gives the text with `me.other(field).written()`.
+    fn on_write(&mut self, me: &mut Me<'_>, field: Entity) {}
+
+    /// When the player presses Enter in a field, which ends writing.
+    fn on_enter(&mut self, me: &mut Me<'_>, field: Entity) {}
+
     /// When the object or this script on it goes, and when the game stops in the editor.
     fn on_destroy(&mut self, me: &mut Me<'_>) {}
 }

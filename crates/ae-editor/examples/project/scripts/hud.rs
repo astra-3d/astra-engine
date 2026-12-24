@@ -12,6 +12,9 @@ script! {
         all: usize,
         seconds: f32,
         is_over: bool,
+        /// Of this game in the list of times.
+        place: usize,
+        times: Vec<(String, f32)>,
     }
 }
 
@@ -40,11 +43,15 @@ impl Hud {
                 .everywhere()
                 .mix(Mix::Interface),
         );
-        let best: Option<f32> = me.saved("hunt best");
+        let best = self.times.first().map(|(_, seconds)| *seconds);
         let is_best = best.is_none_or(|best| self.seconds < best);
-        if is_best {
-            me.save("hunt best", &self.seconds);
+        self.place = self.times.partition_point(|(_, s)| *s <= self.seconds);
+        let name: String = me.saved("name").unwrap_or_else(|| "You".into());
+        if let Some(field) = me.child("Name") {
+            me.other(field).write(name.as_str());
         }
+        self.times.insert(self.place, (name, self.seconds));
+        self.list(me);
         write(me, "Time", format!("{:.1} seconds", self.seconds));
         write(
             me,
@@ -56,6 +63,20 @@ impl Hud {
         );
         me.set_game_speed(0.0);
         open(me, "End", "Again");
+    }
+
+    /// Shows and keeps the times.
+    fn list(&self, me: &mut Me) {
+        me.save("hunt times", &self.times);
+        let line = |(i, (name, seconds)): (usize, &(String, f32))| {
+            format!("{}.  {seconds:.1}  {name}", i + 1)
+        };
+        let lines: Vec<_> = self.times.iter().enumerate().map(line).collect();
+        write(me, "Times", lines.join("\n"));
+        if let Some(list) = me.child("List") {
+            let part = self.place as f32 / (self.times.len().max(2) - 1) as f32;
+            me.other(list).scroll_to(part);
+        }
     }
 
     fn pause(&mut self, me: &mut Me, pause: bool) {
@@ -90,7 +111,8 @@ impl Script for Hud {
         me.listen(Self::count);
         me.listen(Self::win);
         self.tell(me);
-        if let Some(best) = me.saved::<f32>("hunt best") {
+        self.times = me.saved("hunt times").unwrap_or_default();
+        if let Some((_, best)) = self.times.first() {
             write(me, "Best", format!("Best {best:.1}"));
         }
         let music = me.saved("music").unwrap_or(0.6);
@@ -121,6 +143,16 @@ impl Script for Hud {
             "Begin again" | "Again" => me.restart_scene(),
             "Quit" => me.quit(),
             _ => {}
+        }
+    }
+
+    /// The name for the list.
+    fn on_write(&mut self, me: &mut Me, field: Entity) {
+        let name = me.other(field).written().to_owned();
+        me.save("name", &name);
+        if let Some(own) = self.times.get_mut(self.place) {
+            own.0 = name;
+            self.list(me);
         }
     }
 

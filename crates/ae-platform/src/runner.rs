@@ -7,15 +7,17 @@ use ae_app::{App, AppExit, Gem, GemInfo, gem_info};
 use ae_core::log;
 use ae_ecs::prelude::*;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, Ime, KeyEvent, MouseScrollDelta, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::PhysicalKey;
+use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-use crate::Input;
 use crate::gamepad::Gamepads;
 use crate::pace::Pace;
+use crate::{Input, Stride, Typed};
 
 /// Opens the main window, collects [`Input`], and runs frames.
 ///
@@ -91,6 +93,9 @@ struct Handler<'a> {
     options: WindowGem,
     gamepads: Gamepads,
     has_focus: bool,
+    modifiers: ModifiersState,
+    /// Where the window was told that somebody writes.
+    typing: Option<[f32; 4]>,
     before: Option<Instant>,
     pace: Pace,
     frames_left: u64,
@@ -118,6 +123,8 @@ fn run(app: &mut App, options: WindowGem) -> AppExit {
         options,
         gamepads: Gamepads::new(),
         has_focus: true,
+        modifiers: ModifiersState::empty(),
+        typing: None,
         before: None,
         pace: Pace::default(),
         frames_left,
@@ -152,7 +159,19 @@ impl Handler<'_> {
         let now = Instant::now();
         let elapsed = self.before.replace(now).map_or(Duration::ZERO, |b| now - b);
         let exit = self.app.frame(self.pace.step(elapsed));
+        let typing = self.input().typing();
         self.input().end_frame();
+        if typing != self.typing {
+            let window = &self.app.world().resource::<MainWindow>().window;
+            if typing.is_some() != self.typing.is_some() {
+                window.set_ime_allowed(typing.is_some());
+            }
+            if let Some([x, y, width, height]) = typing {
+                let corner = PhysicalPosition::new(x, y);
+                window.set_ime_cursor_area(corner, PhysicalSize::new(width, height));
+            }
+            self.typing = typing;
+        }
         if let Some(exit) = exit {
             return self.end(event_loop, exit);
         }
@@ -210,6 +229,21 @@ impl ApplicationHandler for Handler<'_> {
                     self.input()
                         .set_key(key, event.state == ElementState::Pressed);
                 }
+                if event.state == ElementState::Pressed
+                    && let Some(typed) = typed(&event, self.modifiers)
+                {
+                    self.input().add_typed(typed);
+                }
+            }
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            WindowEvent::Ime(ime) => {
+                let typed = match ime {
+                    Ime::Commit(text) => Typed::Text(text),
+                    Ime::Preedit(text, at) => Typed::Composing(text, at.map(|(_, end)| end)),
+                    Ime::Disabled => Typed::Composing(String::new(), None),
+                    Ime::Enabled => return,
+                };
+                self.input().add_typed(typed);
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 self.input()
@@ -249,4 +283,41 @@ impl ApplicationHandler for Handler<'_> {
             self.frame(event_loop);
         }
     }
+}
+
+/// What a pressed key means for a text.
+fn typed(event: &KeyEvent, held: ModifiersState) -> Option<Typed> {
+    let is_mac = cfg!(target_os = "macos");
+    let shift = held.shift_key();
+    let command = if is_mac {
+        held.super_key()
+    } else {
+        held.control_key() && !held.alt_key()
+    };
+    if let Key::Named(_) = event.logical_key
+        && let PhysicalKey::Code(key) = event.physical_key
+        && !matches!(event.logical_key, Key::Named(NamedKey::Space))
+    {
+        let stride = match (is_mac, command, held.alt_key()) {
+            (true, true, _) => Stride::Line,
+            (true, _, true) | (false, true, _) => Stride::Word,
+            _ => Stride::Letter,
+        };
+        // Holding these does nothing more.
+        let is_once = matches!(
+            event.logical_key,
+            Key::Named(NamedKey::Enter | NamedKey::Escape | NamedKey::Tab)
+        );
+        return (!is_once || !event.repeat).then_some(Typed::Key { key, shift, stride });
+    }
+    if command {
+        let Key::Character(letter) = &event.logical_key else {
+            return None;
+        };
+        let letter = letter.chars().next()?.to_ascii_lowercase();
+        return Some(Typed::Shortcut(letter, shift));
+    }
+    let text = event.text.as_ref()?;
+    let is_text = !text.is_empty() && !text.chars().any(char::is_control);
+    is_text.then(|| Typed::Text(text.to_string()))
 }

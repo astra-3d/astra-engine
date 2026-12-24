@@ -25,6 +25,7 @@ Then the editor has a menu **Object → Interface**. Everything in it is an obje
 | **Bar** | How much there is of something, such as health | Slider without a handle |
 | **Slider** | A number that the player sets | Slider |
 | **Switch** | Something to turn on and off | Toggle |
+| **Text field** | A line that the player writes, such as a name | Input Field |
 | **Picture** | A PNG or JPEG file | Image |
 
 You see it in the Game view, and in the Scene view as long as something of it is selected. [Parts](parts.md) has every setting.
@@ -36,6 +37,10 @@ You see it in the Game view, and in the Scene view as long as something of it is
 A width or height of 0 is as large as what is inside. **Fills** takes all the room that there is, so buttons in a column all get the same width with **Fills: The width**.
 
 An object inside of a panel is put into its column or row, in the order of the hierarchy.
+
+## Lists that scroll
+
+Turn on **Scrolls** in a panel, and what does not fit is reached with the wheel, by pulling the thumb at its side, or with the arrow keys. **List that scrolls** in the menu makes one. Give it a height, or it is as high as the screen allows. `me.scroll_to(1.0)` goes to the end, such as for a new line in a chat.
 
 ## Menus that open later
 
@@ -80,6 +85,39 @@ impl Script for PauseMenu {
 ```
 
 `on_change(&mut self, me, slider, value)` is the same for sliders and switches, which give 1 for on and 0 for off.
+
+## Writing
+
+`on_write` is called whenever the player writes something else into a field, and `on_enter` when they press Enter, which ends writing:
+
+```rust
+use ae_gem_ui_client::Interface;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Asks for a name. It is on a panel with a field inside of it.
+    pub struct AskName {}
+}
+
+impl Script for AskName {
+    fn start(&mut self, me: &mut Me) {
+        // The player can write at once, without a click.
+        if let Some(field) = me.child("Name") {
+            me.other(field).focus();
+        }
+    }
+
+    fn on_enter(&mut self, me: &mut Me, field: Entity) {
+        let name = me.other(field).written().to_owned();
+        me.save("name", &name);
+        me.hide();
+    }
+}
+```
+
+Selecting, copying, undoing and writing Japanese or Chinese work as in other programs. While somebody writes, no key is held or pressed for the game, so nobody runs away while writing a W. Escape ends it without `on_enter`. A field has one line and shows what is written, so it is not for passwords.
+
+## Clicks and the game
 
 A click on a button or a panel does not reach the game: `me.button_pressed` and `me.pointed` know nothing of it.
 

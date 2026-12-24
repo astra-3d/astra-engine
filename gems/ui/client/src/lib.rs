@@ -39,8 +39,8 @@
 //!
 //! # Limits
 //!
-//! There is no field to type into, and nothing scrolls. What is over a thing is also seen through
-//! walls.
+//! A [`Field`] has one line and does not hide what is written, so it is not for passwords. What is
+//! over a thing is also seen through walls.
 //!
 //! # Network
 //!
@@ -52,6 +52,7 @@
 mod manual {}
 
 mod draw;
+mod field;
 mod interface;
 mod layout;
 mod parts;
@@ -66,8 +67,8 @@ pub use draw::INTERFACE_PASS;
 pub use interface::Interface;
 pub use layout::Shaped;
 pub use parts::{
-    BAR, BUTTON, Bar, Button, Inside, PANEL, PICTURE, PLACE, Panel, Picture, Place, SLIDER, SWITCH,
-    Slider, Switch, TEXT, Text,
+    BAR, BUTTON, Bar, Button, FIELD, Field, Inside, PANEL, PICTURE, PLACE, Panel, Picture, Place,
+    SLIDER, SWITCH, Scrolled, Slider, Switch, TEXT, Text,
 };
 
 /// How many things of the interface the last picture has.
@@ -92,6 +93,7 @@ impl Gem for UiClientGem {
             .init_resource::<layout::Fonts>()
             .init_resource::<touch::Touched>()
             .init_resource::<draw::Drawing>()
+            .init_resource::<field::Writing>()
             .init_resource::<Signals>()
             .init_resource::<Screen>()
             .init_resource::<Input>()

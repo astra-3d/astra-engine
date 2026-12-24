@@ -12,7 +12,9 @@ use astra_engine_client::render::{Hidden, Screen};
 use astra_engine_client::scene::{Child, Inside as Children, Order};
 use astra_text::{FontSystem, LayoutOptions, TextLayout};
 
-use crate::parts::{Bar, Button, Inside, Panel, Picture, Place, Slider, Switch, Text};
+use crate::parts::{
+    Bar, Button, Field, Inside, Panel, Picture, Place, Scrolled, Slider, Switch, Text,
+};
 
 /// How many points a screen is high, or a little wider ones for its width.
 const HEIGHT: f32 = 1080.0;
@@ -79,7 +81,7 @@ impl Fonts {
         name
     }
 
-    fn shape(
+    pub fn shape(
         &mut self,
         text: &str,
         (size, is_bold, align): (f32, bool, f32),
@@ -122,6 +124,7 @@ pub(crate) struct Look {
     pub bar: Option<&'static Bar>,
     pub slider: Option<&'static Slider>,
     pub switch: Option<&'static Switch>,
+    pub field: Option<&'static Field>,
     pub picture: Option<&'static Picture>,
     children: Option<&'static Children>,
 }
@@ -151,6 +154,20 @@ pub(crate) struct Node {
     /// Where the next child goes, and what those get that take all room.
     next: f32,
     share: f32,
+    /// Whether it scrolls, how far it is scrolled, and how much of it does not fit.
+    pub scrolls: bool,
+    pub by: f32,
+    pub rest: f32,
+    part: Option<f32>,
+    /// The nearest one around it that scrolls.
+    pub outer: Option<usize>,
+}
+
+impl Node {
+    /// Along which side its children follow each other.
+    pub fn flow(&self) -> usize {
+        self.flow.unwrap_or(1)
+    }
 }
 
 /// Where everything was in the last picture.
@@ -184,7 +201,12 @@ type RootData = (
 
 type Seen<'a> = (&'a Camera, &'a Sector, &'a Transform, Option<&'a Smooth>);
 
-type SaysOther = Or<(Changed<Text>, Changed<Button>, Changed<Switch>)>;
+type SaysOther = Or<(
+    Changed<Text>,
+    Changed<Button>,
+    Changed<Switch>,
+    Changed<Field>,
+)>;
 
 /// Forgets how texts were drawn that say something else now.
 pub(crate) fn forget(mut texts: Query<&mut Shaped, SaysOther>) {
@@ -231,6 +253,7 @@ pub(crate) fn lay_out(
     looks: Query<Look, Without<Hidden>>,
     orders: Query<&Order>,
     mut shaped: Query<&mut Shaped>,
+    mut scrolled: Query<&mut Scrolled>,
     mut fonts: ResMut<Fonts>,
     mut laid: ResMut<Laid>,
 ) {
@@ -302,6 +325,21 @@ pub(crate) fn lay_out(
         };
         let width = (node.place.size[0] > 0.0).then_some(node.place.size[0]);
         node.content = content(&look, node.entity, width, &mut shaped, &mut fonts);
+        if node.scrolls
+            && let Ok(mut scrolled) = scrolled.get_mut(node.entity)
+        {
+            // It glides there, as a wheel goes in large steps.
+            let elapsed = time.real.as_secs_f32();
+            let left = scrolled.goal - scrolled.by;
+            if elapsed == 0.0 || left.abs() < 0.5 {
+                scrolled.by = scrolled.goal;
+            } else {
+                scrolled.by += left * (1.0 - (-24.0 * elapsed).exp());
+            }
+            // Whole pixels, so that letters stay sharp.
+            node.by = (scrolled.by * laid.scale).round() / laid.scale;
+            node.part = scrolled.part;
+        }
     }
     measure(nodes, 0);
     arrange(nodes, 0, area, &laid.roots);
@@ -319,6 +357,17 @@ pub(crate) fn lay_out(
     }
     measure(nodes, 1);
     arrange(nodes, 1, area, &laid.roots);
+    for node in nodes.iter().filter(|n| n.scrolls) {
+        let Ok(mut scrolled) = scrolled.get_mut(node.entity) else {
+            continue;
+        };
+        if let Some(part) = scrolled.part.take() {
+            scrolled.goal = part * node.rest;
+            scrolled.by = scrolled.goal;
+        }
+        scrolled.goal = scrolled.goal.clamp(0.0, node.rest);
+        scrolled.by = scrolled.by.clamp(0.0, node.rest);
+    }
 }
 
 fn point_distance(eye: &(Sector, Transform), (sector, at): (Sector, Vec3)) -> f32 {
@@ -337,6 +386,10 @@ fn gather(
     let Ok(look) = looks.get(entity) else { return };
     let index = nodes.len();
     let panel = look.panel;
+    let outer = parent.and_then(|p| match nodes[p].scrolls {
+        true => Some(p),
+        false => nodes[p].outer,
+    });
     nodes.push(Node {
         entity,
         corner: [0.0; 2],
@@ -358,6 +411,11 @@ fn gather(
         wish: [0.0; 2],
         next: 0.0,
         share: 0.0,
+        scrolls: panel.is_some_and(|p| p.scrolls && p.inside != Inside::Freely),
+        by: 0.0,
+        rest: 0.0,
+        part: None,
+        outer,
     });
     let Some(children) = look.children else {
         return;
@@ -411,6 +469,15 @@ fn content(
         let gap = if x > 0.0 { switch.size * 0.6 } else { 0.0 };
         return [wide + gap + x, y.max(high)];
     }
+    if let Some(field) = look.field {
+        let text = if field.text.is_empty() {
+            &field.hint
+        } else {
+            &field.text
+        };
+        shape(text, (field.size, false, 0.0), None, None);
+        return [360.0, field.size * 1.9];
+    }
     if let Some(picture) = look.picture {
         let size = picture.image.as_ref().map_or([128; 2], |(_, size)| *size);
         return size.map(|side| side as f32);
@@ -444,6 +511,9 @@ fn measure(nodes: &mut [Node], axis: usize) {
         };
         let wish = if own > 0.0 {
             own
+        } else if node.scrolls && node.flow == Some(axis) && node.place.fills[axis] {
+            // It takes the room that there is, and not what all of it needs.
+            2.0 * node.padding
         } else {
             node.content[axis].max(inside)
         };
@@ -476,6 +546,12 @@ fn arrange(nodes: &mut [Node], axis: usize, area: [f32; 2], roots: &[Root]) {
         let node = nodes[i];
         let (at, offset) = (node.place.at[axis], node.place.offset[axis]);
         let wish = node.wish[axis];
+        let is_free = node.scrolls && node.flow == Some(axis) && node.place.size[axis] <= 0.0;
+        // What scrolls is never larger than its room.
+        let within = |room: f32| {
+            let most = (room - 2.0 * offset.abs()).max(0.0);
+            if is_free { wish.min(most) } else { wish }
+        };
         // The room that it is in: where it begins, how long it is.
         let (corner, size) = match node.parent {
             None => {
@@ -484,6 +560,7 @@ fn arrange(nodes: &mut [Node], axis: usize, area: [f32; 2], roots: &[Root]) {
                 if let Some(point) = root.and_then(|r| r.over) {
                     (point[axis] - wish / 2.0 + offset, wish)
                 } else {
+                    let wish = within(area[axis]);
                     settle(0.0, area[axis], (at, offset), wish, node.place.fills[axis])
                 }
             }
@@ -501,7 +578,13 @@ fn arrange(nodes: &mut [Node], axis: usize, area: [f32; 2], roots: &[Root]) {
                     above.next += size + above.gap;
                     (corner, size)
                 } else {
-                    settle(start, room, (at, offset), wish, node.place.fills[axis])
+                    settle(
+                        start,
+                        room,
+                        (at, offset),
+                        within(room),
+                        node.place.fills[axis],
+                    )
                 }
             }
         };
@@ -513,6 +596,12 @@ fn arrange(nodes: &mut [Node], axis: usize, area: [f32; 2], roots: &[Root]) {
             let free = size - 2.0 * node.padding - gaps - node.sum[axis];
             node.next = corner + node.padding;
             node.share = free.max(0.0) / f32::from(node.fillers.max(1));
+            if node.scrolls {
+                node.rest = (-free).max(0.0);
+                let by = node.part.map_or(node.by, |part| part * node.rest);
+                node.by = by.clamp(0.0, node.rest);
+                node.next -= node.by;
+            }
         }
     }
 }

@@ -31,3 +31,10 @@ the gamepads and `GamepadButton`.
 | [`Input`](input.md) | The keyboard, mouse and gamepads in this frame. |
 | [`MainWindow`](mainwindow.md) | The main window. |
 | [`WindowGem`](windowgem.md) | Opens the main window, collects [`Input`](input.md), and runs frames. |
+
+## Enums
+
+| Name | What it is |
+|---|---|
+| [`Stride`](stride.md) | How far a key moves or deletes in a text. |
+| [`Typed`](typed.md) | Something that was typed, for fields with text. |

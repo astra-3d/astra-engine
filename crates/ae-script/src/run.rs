@@ -314,6 +314,12 @@ fn answer<S: Script>(world: &mut World, mut all: Local<Vec<(Entity, Entity, Sign
             Signal::Changed(value) => call::<S>(world, entity, false, "on_change", |script, me| {
                 script.on_change(me, source, value);
             }),
+            Signal::Written => call::<S>(world, entity, false, "on_write", |script, me| {
+                script.on_write(me, source);
+            }),
+            Signal::Entered => call::<S>(world, entity, false, "on_enter", |script, me| {
+                script.on_enter(me, source);
+            }),
         };
     }
 }

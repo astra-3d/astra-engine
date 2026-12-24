@@ -26,6 +26,8 @@ pub const BAR: &str = "bar";
 pub const SLIDER: &str = "slider";
 /// The key of the part that the player turns on and off.
 pub const SWITCH: &str = "switch";
+/// The key of the part into which the player writes.
+pub const FIELD: &str = "field";
 /// The key of the part that shows a picture.
 pub const PICTURE: &str = "picture";
 
@@ -79,7 +81,7 @@ pub enum Inside {
 /// An area behind what is inside of it. Colours of the interface are red, green, blue and opacity
 /// as people write them.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
-#[require(Place)]
+#[require(Place, Scrolled)]
 pub struct Panel {
     /// Its colour.
     pub color: [f32; 4],
@@ -97,6 +99,19 @@ pub struct Panel {
     pub padding: f32,
     /// Whether clicks stop at it, and do not reach the game behind.
     pub stops_clicks: bool,
+    /// Whether what does not fit is reached with the wheel, instead of being outside of it.
+    pub scrolls: bool,
+}
+
+/// How far a [`Panel`] that scrolls is scrolled, in points.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Scrolled {
+    /// How far it is now.
+    pub by: f32,
+    /// Where it is going.
+    pub goal: f32,
+    /// A place between 0, the beginning, and 1, the end, for the next picture.
+    pub part: Option<f32>,
 }
 
 /// A text.
@@ -184,6 +199,30 @@ pub struct Switch {
     pub ink: [f32; 4],
     /// Its colour while it is on.
     pub color: [f32; 4],
+}
+
+/// A line of text that the player writes, such as a name. Scripts are told with
+/// [`on_write`](astra_engine_client::script::Script::on_write) and
+/// [`on_enter`](astra_engine_client::script::Script::on_enter).
+#[derive(Component, Clone, Debug, PartialEq)]
+#[require(Place, Shaped)]
+pub struct Field {
+    /// What is written in it.
+    pub text: String,
+    /// Shown while nothing is written.
+    pub hint: String,
+    /// How large the letters are.
+    pub size: f32,
+    /// The colour of the letters.
+    pub ink: [f32; 4],
+    /// The colour behind them.
+    pub color: [f32; 4],
+    /// The radius of its corners.
+    pub round: f32,
+    /// How many letters there is room for. 0 is without an end.
+    pub most: u32,
+    /// Whether nothing can be written for now.
+    pub is_off: bool,
 }
 
 /// A picture from a file.
@@ -326,6 +365,14 @@ const PANEL_PROPERTIES: &[Property] = &[
         "Clicks on it do not reach the game behind it.",
         Holds::Switch(true),
     ),
+    Property::new(
+        "scrolls",
+        "Scrolls",
+        "What does not fit is reached with the wheel. Give it a height, or it is as high as the \
+         screen allows.",
+        Holds::Switch(false),
+    )
+    .only("inside", &["In a column", "In a row"]),
 ];
 
 const TEXT_PROPERTIES: &[Property] = &[
@@ -456,6 +503,45 @@ const SWITCH_PROPERTIES: &[Property] = &[
     ),
 ];
 
+const FIELD_PROPERTIES: &[Property] = &[
+    Property::new("text", "Text", "What is written in it.", Holds::Text("")),
+    Property::new(
+        "hint",
+        "Hint",
+        "Shown while nothing is written.",
+        Holds::Text("Write here"),
+    ),
+    points("size", "Size", "How large the letters are.", 28.0),
+    Property::new(
+        "ink",
+        "Color of the text",
+        "The colour of the letters.",
+        Holds::Color(WHITE),
+    ),
+    Property::new(
+        "color",
+        "Color",
+        "The colour behind them.",
+        Holds::Color([0.13, 0.16, 0.2]),
+    ),
+    points("round", "Round", "The radius of its corners.", 12.0),
+    Property::new(
+        "most",
+        "Letters",
+        "How many there is room for. 0 is without an end.",
+        Holds::Whole {
+            default: 0,
+            range: (0, 10_000),
+        },
+    ),
+    Property::new(
+        "off",
+        "Off",
+        "Nothing can be written for now.",
+        Holds::Switch(false),
+    ),
+];
+
 const PICTURE_PROPERTIES: &[Property] = &[
     Property::new(
         "file",
@@ -508,6 +594,7 @@ fn panel(set: &Settings<'_>) -> Panel {
         gap: set.number("gap"),
         padding: set.number("padding"),
         stops_clicks: set.switch("stops"),
+        scrolls: set.switch("scrolls") && set.choice("inside") != "Freely",
     }
 }
 
@@ -602,7 +689,7 @@ pub(crate) fn add(app: &mut App) {
                 world.entity_mut(entity).remove::<(Place, Begun)>();
             },
         )
-        .along_with(&[PANEL, TEXT, BUTTON, BAR, SLIDER, SWITCH, PICTURE]),
+        .along_with(&[PANEL, TEXT, BUTTON, BAR, SLIDER, SWITCH, FIELD, PICTURE]),
         PartKind::new(
             PANEL,
             "Panel",
@@ -667,6 +754,22 @@ pub(crate) fn add(app: &mut App) {
                 color: rgba(set.color("color"), 1.0),
             },
         ),
+        PartKind::new(
+            FIELD,
+            "Text field",
+            "A line that the player writes. Scripts hear about it in on_write and on_enter.",
+            FIELD_PROPERTIES,
+            |set| Field {
+                text: set.text("text").into(),
+                hint: set.text("hint").into(),
+                size: set.number("size"),
+                ink: rgba(set.color("ink"), 1.0),
+                color: rgba(set.color("color"), 1.0),
+                round: set.number("round"),
+                most: u32::try_from(set.whole("most")).unwrap_or(0),
+                is_off: set.switch("off"),
+            },
+        ),
         PartKind::with(
             PICTURE,
             "Picture",
@@ -692,13 +795,18 @@ pub(crate) fn add(app: &mut App) {
     let on = |part: Part| vec![part, Part::new(PLACE)];
     let middle = Part::new(PLACE).with("at", words("Middle"));
     let name = Part::new(TEXT).with("size", Value::Number(24.0));
+    let list = Part::new(PANEL).with("scrolls", Value::Switch(true));
+    let list_place = middle.clone().with("height", Value::Number(400.0));
+    let list_place = list_place.with("width", Value::Number(480.0));
     let offers = [
         ("Text", on(Part::new(TEXT))),
         ("Button", on(Part::new(BUTTON))),
         ("Panel", vec![Part::new(PANEL), middle]),
+        ("List that scrolls", vec![list, list_place]),
         ("Bar", on(Part::new(BAR))),
         ("Slider", on(Part::new(SLIDER))),
         ("Switch", on(Part::new(SWITCH))),
+        ("Text field", on(Part::new(FIELD))),
         ("Picture", on(Part::new(PICTURE))),
         ("Name over a thing", vec![name, over]),
     ];

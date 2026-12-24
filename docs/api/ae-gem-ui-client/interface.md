@@ -19,12 +19,15 @@ The interface for [`Me`](../ae-script/me.md). What does not fit an object does n
 
 | Name | What it does |
 |---|---|
-| [`write`](#write) | Changes what a text, a button or a switch says: `me.write(format!("Score: {score}"))`. |
+| [`write`](#write) | Changes what a text, a button, a switch or a field says: `me.write(format!("Score: {score}"))`. |
 | [`written`](#written) | What it says. |
 | [`value`](#value) | How much a bar shows, or what a slider is set to. |
 | [`set_value`](#set_value) | Changes how much a bar shows, or what a slider or a switch is set to. |
-| [`set_enabled`](#set_enabled) | Lets a button be clicked, or not. |
+| [`set_enabled`](#set_enabled) | Lets a button be clicked, or a field be written into, or not. |
 | [`focus`](#focus) | Lets the player go on from this button, slider or switch with the arrow keys and Enter, or with a gamepad. |
+| [`has_focus`](#has_focus) | Whether it has the focus, so that the player writes into it or the keys choose it. |
+| [`unfocus`](#unfocus) | Takes the focus away again. |
+| [`scroll_to`](#scroll_to) | Scrolls a panel: 0 is its beginning, and 1 its end. |
 
 ### write
 
@@ -32,7 +35,7 @@ The interface for [`Me`](../ae-script/me.md). What does not fit an object does n
 fn write(&mut self, text: impl Into<String>)
 ```
 
-Changes what a text, a button or a switch says: `me.write(format!("Score: {score}"))`.
+Changes what a text, a button, a switch or a field says: `me.write(format!("Score: {score}"))`.
 Doing it in each frame costs nothing as long as it says the same.
 
 **Parameters**
@@ -78,7 +81,7 @@ as only the player does that.
 fn set_enabled(&mut self, enabled: bool)
 ```
 
-Lets a button be clicked, or not. It is pale while it is off.
+Lets a button be clicked, or a field be written into, or not. It is pale while it is off.
 
 **Parameters**
 
@@ -92,3 +95,37 @@ fn focus(&mut self)
 
 Lets the player go on from this button, slider or switch with the arrow keys and Enter, or
 with a gamepad. Do it when a menu opens. A click ends it.
+
+Into a field, the player can write at once. As long as that goes on, no keys are for the
+game.
+
+### has_focus
+
+```rust
+fn has_focus(&mut self) -> bool
+```
+
+Whether it has the focus, so that the player writes into it or the keys choose it.
+
+**Returns** `bool`
+
+### unfocus
+
+```rust
+fn unfocus(&mut self)
+```
+
+Takes the focus away again.
+
+### scroll_to
+
+```rust
+fn scroll_to(&mut self, part: f32)
+```
+
+Scrolls a panel: 0 is its beginning, and 1 its end. For a list to which something was just
+added, that is the end with it.
+
+**Parameters**
+
+- `part`: `f32`

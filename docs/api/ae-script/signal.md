@@ -27,6 +27,14 @@ A slider was moved to this value.
 
 - `f32`
 
+### Written
+
+The player wrote something else into a field.
+
+### Entered
+
+The player pressed Enter in a field.
+
 ## Traits
 
 `Clone`, `Copy`, `Debug`, `PartialEq`

@@ -5,8 +5,9 @@ use astra_engine_client::prelude::*;
 use astra_engine_client::scene::{self, Value};
 use astra_engine_client::script::{Signal, Signals};
 
+use crate::field;
 use crate::layout::Laid;
-use crate::parts::{SLIDER, SWITCH, Slider, Switch};
+use crate::parts::{SLIDER, SWITCH, Scrolled, Slider, Switch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum What {
@@ -15,6 +16,16 @@ pub(crate) enum What {
     Button,
     Slider,
     Switch,
+    Field,
+    /// What shows how far a panel is scrolled.
+    Thumb,
+}
+
+impl What {
+    /// Whether the keys can choose it.
+    fn has_keys(self) -> bool {
+        !matches!(self, Self::Panel | Self::Thumb)
+    }
 }
 
 /// Something that the pointer can be on.
@@ -24,7 +35,27 @@ pub(crate) struct Hit {
     /// In points.
     pub area: Rect,
     pub what: What,
+    /// The part of the screen in which it is seen, if it is in something that scrolls.
+    pub view: Option<Rect>,
+    pub scroller: Option<Entity>,
 }
+
+/// A panel that scrolls.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Scroller {
+    pub entity: Entity,
+    /// What is seen of it.
+    pub view: Rect,
+    pub axis: usize,
+    /// How much of it does not fit.
+    pub rest: f32,
+    /// Where its thumb is at the beginning, and how far it can go.
+    pub start: f32,
+    pub way: f32,
+}
+
+/// How far one line of the wheel goes, in points.
+const LINE: f32 = 60.0;
 
 /// Where the player is with the pointer or the keys.
 #[derive(Resource, Default)]
@@ -37,6 +68,39 @@ pub(crate) struct Touched {
     pub held: Option<(Entity, What)>,
     /// Chosen with the keys.
     pub focus: Option<Entity>,
+    /// The focus to which was scrolled last.
+    shown: Option<Entity>,
+    /// Those that scroll, the inner ones before what is around them.
+    pub scrollers: Vec<Scroller>,
+    /// Where the pointer has taken hold of a thumb.
+    grab: f32,
+}
+
+impl Touched {
+    /// The nearest one in a direction. What is to the side counts as further away.
+    pub fn nearest(&self, now: Hit, [x, y]: [f32; 2]) -> Option<Entity> {
+        let from = now.area.center();
+        let far = |h: &Hit| {
+            let to = h.area.center();
+            let way = [to.x - from.x, to.y - from.y];
+            let ahead = way[0] * x + way[1] * y;
+            let aside = (way[0] * y).abs() + (way[1] * x).abs();
+            (ahead > 1.0).then_some(ahead + 3.0 * aside)
+        };
+        let others = self.hits.iter().filter(|h| h.what.has_keys());
+        let found = others.filter_map(|h| Some((far(h)?, h.entity)));
+        let found = found.min_by(|a, b| a.0.total_cmp(&b.0));
+        found.map(|(_, entity)| entity)
+    }
+
+    /// The next one in the order of the scene, or the one before.
+    pub fn along(&self, now: Entity, is_back: bool) -> Option<Entity> {
+        let all = || self.hits.iter().filter(|h| h.what.has_keys());
+        let at = all().position(|h| h.entity == now)?;
+        let count = all().count();
+        let next = if is_back { at + count - 1 } else { at + 1 };
+        all().nth(next % count).map(|h| h.entity)
+    }
 }
 
 enum Act {
@@ -55,7 +119,9 @@ pub(crate) fn touch(world: &mut World) {
             if world.resource::<Input>().is_covered() {
                 world.resource_mut::<Input>().set_covered(false);
             }
-            (touched.near, touched.focus) = (None, None);
+            (touched.near, touched.focus, touched.shown) = (None, None, None);
+            let written = field::write(world, touched);
+            world.resource_mut::<Signals>().0.extend(written);
             return;
         }
         for act in listen(world, touched) {
@@ -79,6 +145,9 @@ pub(crate) fn touch(world: &mut World) {
             };
             world.resource_mut::<Signals>().0.push(signal);
         }
+        let written = field::write(world, touched);
+        world.resource_mut::<Signals>().0.extend(written);
+        scroll(world, touched);
     });
 }
 
@@ -94,7 +163,7 @@ fn listen(world: &mut World, touched: &mut Touched) -> Vec<Act> {
             .hits
             .iter()
             .rev()
-            .find(|h| h.area.contains(p))
+            .find(|h| h.area.contains(p) && h.view.is_none_or(|v| v.contains(p)))
             .copied()
     };
     let hit = pointer.and_then(under);
@@ -103,7 +172,10 @@ fn listen(world: &mut World, touched: &mut Touched) -> Vec<Act> {
     let mut is_covered = hit.is_some() || touched.held.is_some();
     if input.button_just_pressed(MouseButton::Left) {
         touched.held = useful.map(|h| (h.entity, h.what));
-        touched.focus = None;
+        let field = useful.filter(|h| h.what == What::Field);
+        touched.focus = field.map(|h| h.entity);
+        // What the pointer is on is seen already.
+        touched.shown = touched.focus;
     }
     if let (Some((entity, What::Slider)), Some(p)) = (touched.held, pointer)
         && let Some(hit) = touched.hits.iter().find(|h| h.entity == entity)
@@ -124,11 +196,11 @@ fn listen(world: &mut World, touched: &mut Touched) -> Vec<Act> {
         match what {
             What::Button => acts.push(Act::Click(entity)),
             What::Switch => acts.push(Act::Flip(entity)),
-            What::Slider | What::Panel => {}
+            _ => {}
         }
     }
     let focused = touched.focus.and_then(|entity| {
-        let is_it = |h: &&Hit| h.entity == entity && h.what != What::Panel;
+        let is_it = |h: &&Hit| h.entity == entity && h.what.has_keys();
         touched.hits.iter().find(is_it).copied()
     });
     touched.focus = focused.map(|h| h.entity);
@@ -156,7 +228,7 @@ fn keys(world: &World, touched: &mut Touched, now: Hit, acts: &mut Vec<Act>) {
         match now.what {
             What::Button => acts.push(Act::Click(now.entity)),
             What::Switch => acts.push(Act::Flip(now.entity)),
-            What::Slider | What::Panel => {}
+            _ => {}
         }
         return;
     }
@@ -182,20 +254,83 @@ fn keys(world: &World, touched: &mut Touched, now: Hit, acts: &mut Vec<Act>) {
             acts.push(Act::Slide(now.entity, slider.value + step * x));
             continue;
         }
-        // The nearest in that direction. What is to the side counts as further away.
-        let from = now.area.center();
-        let far = |h: &Hit| {
-            let to = h.area.center();
-            let way = [to.x - from.x, to.y - from.y];
-            let ahead = way[0] * x + way[1] * y;
-            let aside = (way[0] * y).abs() + (way[1] * x).abs();
-            (ahead > 1.0).then_some(ahead + 3.0 * aside)
-        };
-        let others = touched.hits.iter().filter(|h| h.what != What::Panel);
-        let found = others.filter_map(|h| Some((far(h)?, h.entity)));
-        if let Some((_, entity)) = found.min_by(|a, b| a.0.total_cmp(&b.0)) {
+        if let Some(entity) = touched.nearest(now, [x, y]) {
             touched.focus = Some(entity);
         }
+    }
+}
+
+/// The wheel, the thumb beside a list, and the way to what the keys have chosen.
+fn scroll(world: &mut World, touched: &mut Touched) {
+    let scale = world.resource::<Laid>().scale.max(1e-6);
+    let input = world.resource::<Input>();
+    let [x, y] = input.scroll();
+    let is_new = input.button_just_pressed(MouseButton::Left);
+    let pointer = input.pointer();
+    let pointer = pointer.map(|[x, y]| Point::new(x / scale, y / scale));
+    if (x != 0.0 || y != 0.0) && input.is_covered() {
+        // The camera of the game does not move too.
+        world.resource_mut::<Input>().add_scroll([-x, -y]);
+        let by = |s: &Scroller| if s.axis == 0 && x != 0.0 { x } else { y };
+        let mut under = touched.scrollers.iter();
+        let is_it = |s: &&Scroller| {
+            let now = world.get::<Scrolled>(s.entity).map_or(0.0, |s| s.goal);
+            let can = if by(s) > 0.0 { now > 0.0 } else { now < s.rest };
+            can && pointer.is_some_and(|p| s.view.contains(p))
+        };
+        if let Some(scroller) = under.find(is_it)
+            && let Some(mut own) = world.get_mut::<Scrolled>(scroller.entity)
+        {
+            own.goal = (own.goal - by(scroller) * LINE).clamp(0.0, scroller.rest);
+        }
+    }
+    if let (Some((entity, What::Thumb)), Some(p)) = (touched.held, pointer)
+        && let Some(scroller) = touched.scrollers.iter().find(|s| s.entity == entity)
+        && let Some(mut own) = world.get_mut::<Scrolled>(entity)
+    {
+        let at = [p.x, p.y][scroller.axis] - scroller.start;
+        if is_new {
+            touched.grab = at - own.by / scroller.rest.max(1e-6) * scroller.way;
+        }
+        let part = (at - touched.grab) / scroller.way.max(1e-6);
+        own.goal = part.clamp(0.0, 1.0) * scroller.rest;
+        own.by = own.goal;
+    }
+    if touched.focus == touched.shown {
+        return;
+    }
+    touched.shown = touched.focus;
+    let Some(hit) = touched
+        .hits
+        .iter()
+        .find(|h| Some(h.entity) == touched.focus)
+    else {
+        // Not in a picture yet, as when a menu has just opened.
+        touched.shown = None;
+        return;
+    };
+    let scroller = touched
+        .scrollers
+        .iter()
+        .find(|s| Some(s.entity) == hit.scroller);
+    if let Some(scroller) = scroller
+        && let Some(mut own) = world.get_mut::<Scrolled>(scroller.entity)
+    {
+        const EDGE: f32 = 24.0;
+        let side = |r: Rect| match scroller.axis {
+            0 => (r.min.x, r.max.x),
+            _ => (r.min.y, r.max.y),
+        };
+        let ((from, to), (first, last)) = (side(hit.area), side(scroller.view));
+        // The picture shows where it is now, and it may be on its way already.
+        let goal = if from - EDGE < first {
+            own.by + from - EDGE - first
+        } else if to + EDGE > last {
+            own.by + to + EDGE - last
+        } else {
+            return;
+        };
+        own.goal = goal.clamp(0.0, scroller.rest);
     }
 }
 

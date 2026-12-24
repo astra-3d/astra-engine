@@ -3,8 +3,10 @@
 use std::path::Path;
 
 use ae_gem_ui_client::{
-    BAR, BUTTON, Interface, PANEL, PICTURE, PLACE, SLIDER, SWITCH, Slider, TEXT, UiClientGem,
+    BAR, BUTTON, FIELD, Field, Interface, PANEL, PICTURE, PLACE, SLIDER, SWITCH, Scrolled, Slider,
+    TEXT, UiClientGem,
 };
+use astra_engine_client::platform::{Stride, Typed};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{Picture, SceneGem, Screen};
 use astra_engine_client::scene::{
@@ -284,4 +286,182 @@ fn an_editor_can_leave_it_out() {
     });
     assert_ne!(with, without);
     assert!(without.at(480, 270)[0] < 20);
+}
+
+script! {
+    /// Notes what is written into its fields.
+    struct Form {}
+}
+impl Script for Form {
+    fn update(&mut self, me: &mut Me) {
+        if me.key_pressed(KeyCode::F1)
+            && let Some(row) = me.child("Row 0")
+        {
+            me.other(row).focus();
+        }
+    }
+    fn on_write(&mut self, me: &mut Me, field: Entity) {
+        let text = me.other(field).written().to_owned();
+        me.world().resource_mut::<Heard>().0.push((text, 0.0));
+    }
+    fn on_enter(&mut self, me: &mut Me, field: Entity) {
+        let text = me.other(field).written().to_owned();
+        me.world().resource_mut::<Heard>().0.push((text, 1.0));
+    }
+    fn on_click(&mut self, me: &mut Me, button: Entity) {
+        let name = me.other(button).name().to_owned();
+        me.world().resource_mut::<Heard>().0.push((name, -1.0));
+    }
+}
+
+/// A form with two fields, and a list with fifty buttons beside it.
+fn form() -> Game {
+    let mut file = SceneFile::default();
+    file.add("Camera", None, vec![Part::new(CAMERA)]);
+    let place = at("Left").with("x", Value::Number(80.0));
+    let panel = vec![place, Part::new(PANEL), Part::new("Form")];
+    let panel = file.add("Form", None, panel);
+    let place = || Part::new(PLACE).with("width", Value::Number(500.0));
+    let field = || Part::new(FIELD).with("hint", words("Your name"));
+    let first = field().with("most", Value::Number(12.0));
+    file.add("Name", Some(panel), vec![place(), first]);
+    file.add("Town", Some(panel), vec![place(), field()]);
+    let place = at("Right").with("x", Value::Number(80.0));
+    let place = place.with("width", Value::Number(500.0));
+    let place = place.with("height", Value::Number(600.0));
+    let list = Part::new(PANEL).with("scrolls", Value::Switch(true));
+    let list = file.add("List", None, vec![place, list, Part::new("Form")]);
+    for i in 0..50 {
+        file.add(&format!("Row {i}"), Some(list), button(&format!("Row {i}")));
+    }
+    let mut app = App::new();
+    app.add_gem(SceneFileGem::default())
+        .add_gem(SceneGem)
+        .add_gem(UiClientGem)
+        .add_script::<Form>()
+        .init_resource::<Heard>();
+    let gpu = Gpu::headless().expect("a GPU, or a software one");
+    Picture::set_up(&mut app, &gpu);
+    app.run_ticks(0).unwrap();
+    show(app.world_mut(), &file, Path::new(""));
+    app.world_mut().run_schedule(Update);
+    Game { app }
+}
+
+impl Game {
+    fn types(&mut self, typed: Typed) {
+        self.frame(|input| input.add_typed(typed));
+        Picture::take(&mut self.app, SIZE);
+    }
+    fn press(&mut self, key: KeyCode, shift: bool, stride: Stride) {
+        self.types(Typed::Key { key, shift, stride });
+    }
+    fn input(&self) -> &Input {
+        self.app.world().resource()
+    }
+    fn written(&self, name: &str) -> String {
+        let field = self.app.world().get::<Field>(self.entity(name));
+        field.unwrap().text.clone()
+    }
+}
+
+#[test]
+fn a_name_can_be_written() {
+    let mut game = form();
+    let empty = game.picture("form.png");
+    // The upper one of the two.
+    game.click(120.0, 250.0);
+    assert!(game.input().is_typing());
+    for text in ["Ç", "a", "y"] {
+        game.types(Typed::Text(text.into()));
+    }
+    let own = ["Ç", "Ça", "Çay"].map(|t| (t.to_owned(), 0.0));
+    assert_eq!(game.heard(), own);
+    // Keys are not for the game meanwhile.
+    game.frame(|input| {
+        input.set_key(KeyCode::KeyW, true);
+        assert!(!input.key(KeyCode::KeyW));
+    });
+    game.press(KeyCode::Backspace, false, Stride::Letter);
+    game.types(Typed::Text(" bahçesi ve daha fazlası".into()));
+    assert_eq!(game.written("Name"), "Ça bahçesi v", "twelve letters");
+    game.press(KeyCode::ArrowLeft, true, Stride::Word);
+    let full = game.picture("form_written.png");
+    assert_ne!(empty, full);
+    game.types(Typed::Shortcut('z', false));
+    assert_eq!(game.written("Name"), "Ça");
+    // Letters that are not final are seen, but nobody hears about them.
+    game.heard();
+    game.types(Typed::Composing("に".into(), Some(3)));
+    assert!(game.heard().is_empty() && game.written("Name") == "Ça");
+    game.types(Typed::Text("日".into()));
+    assert_eq!(game.written("Name"), "Ça日");
+    game.heard();
+    game.press(KeyCode::Tab, false, Stride::Letter);
+    game.types(Typed::Text("Rize".into()));
+    assert_eq!(game.written("Town"), "Rize");
+    game.press(KeyCode::Enter, false, Stride::Letter);
+    let heard = [("Rize".to_owned(), 0.0), ("Rize".to_owned(), 1.0)];
+    assert_eq!(game.heard(), heard);
+    assert!(!game.input().is_typing());
+    game.types(Typed::Text("nobody".into()));
+    assert_eq!(game.written("Town"), "Rize");
+}
+
+#[test]
+fn a_long_list_scrolls() {
+    let mut game = form();
+    let first = game.picture("list.png");
+    let list = game.entity("List");
+    let by = |game: &Game| game.app.world().get::<Scrolled>(list).unwrap().by;
+    let click = |game: &mut Game| {
+        // One of the two is not between two rows.
+        let mut heard = vec![];
+        for y in [250.0, 260.0] {
+            if heard.is_empty() {
+                game.click(760.0, y);
+                heard = game.heard();
+            }
+        }
+        let row = heard[0].0.strip_prefix("Row ").unwrap();
+        row.parse::<i32>().unwrap()
+    };
+    let before = click(&mut game);
+    game.frame(|input| input.add_scroll([0.0, -10.0]));
+    assert_eq!(game.input().scroll(), [0.0; 2]);
+    let second = game.picture("list_scrolled.png");
+    assert_ne!(first, second);
+    assert_eq!(by(&game), 600.0);
+    let after = click(&mut game);
+    assert!(after > before + 5, "{before} {after}");
+    // Below the list is nothing to click on, although rows would be there.
+    game.click(760.0, 450.0);
+    assert!(game.heard().is_empty());
+    // With the thumb to the end, also beside it.
+    let x = 960.0 - 40.0 - 4.0;
+    let thumb = (125..420).step_by(4).find(|y| {
+        game.frame(|input| {
+            input.set_pointer(Some([x, *y as f32]));
+            input.set_button(MouseButton::Left, true);
+        });
+        game.frame(|input| input.set_pointer(Some([700.0, 530.0])));
+        game.frame(|input| input.set_button(MouseButton::Left, false));
+        Picture::take(&mut game.app, SIZE);
+        by(&game) > 1000.0
+    });
+    assert!(thumb.is_some());
+    assert!(click(&mut game) > 40);
+    game.heard();
+    // The keys bring what they choose into sight.
+    game.key(KeyCode::F1);
+    // It is chosen after the interface was asked in that frame.
+    game.frame(|_| {});
+    game.picture("list_focus.png");
+    assert_eq!(by(&game), 0.0);
+    for _ in 0..9 {
+        game.key(KeyCode::ArrowDown);
+    }
+    assert!(by(&game) > 100.0);
+    game.key(KeyCode::Enter);
+    assert_eq!(game.heard(), [("Row 9".to_owned(), -1.0)]);
 }

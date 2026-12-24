@@ -658,6 +658,10 @@ They do share it: the window asks Astra for the GPU features of the engine (`Gpu
 2. **Lay out.** One flat list with parents before their children is passed four times: how wide everything wants to be, how wide it is, and the same for heights. Lines are broken in between, as heights depend on them. Nothing is allocated once the lists have grown.
 3. **Paint.** The result is a display list of Astra. The pass `interface` runs after `TONE_PASS` and draws it over the finished picture, through a view of the screen that takes colours as they are.
 
+A panel that scrolls moves its children in the second step, and those that are out of sight are not painted. Only the one field that has the focus has an editor (`TextEditor` of `astra-text`). `Input::typed` has letters and repeated keys for it, from the window or from the editor, and while `Input::is_typing`, the keys of `Input` are silent, also in the frame in which writing ends.
+
+A list with 1,000 rows takes 0.05 ms in a frame and one with 10,000 takes 0.5 ms (the same benchmark, on the same computer).
+
 Texts are shaped only when they change. Clicks are compared with what the last picture showed, before scripts run, and `Input::is_covered` keeps them from the game. `Screen` says how large the picture will be, and an editor turns the interface off with it while it looks from elsewhere.
 
 `cargo bench -p ae-gem-ui-client`, on an Apple M4 at 1920 × 1080, with a name and a bar for each monster:

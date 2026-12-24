@@ -210,7 +210,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
 | `persistence` | Durable world state, journal, migrations | M6 |
 | `worldgen` | Creating sectors at run time from a project's generator | M6 |
-| `ui` | Game interface as parts of scenes, drawn with Astra: texts, buttons, panels, bars, sliders, switches and pictures, on the screen or over things. No text fields and no scrolling yet | built |
+| `ui` | Game interface as parts of scenes, drawn with Astra: texts, buttons, panels, bars, sliders, switches, text fields, pictures and lists that scroll, on the screen or over things | built |
 | `audio` | Sounds at places, music, groups with their own volume. Only the loudest voices are mixed. No echo and no walls yet | built |
 | `vfx` | Particles, trails and lightning from Astra VFX. Decals later | M7 |
 | `physics` | Rigid bodies and collision through Rapier. Characters that walk, and joints. Land is solid with `ae-gem-terrain` | started before M5 |
@@ -652,6 +652,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | The interface of a game is made of objects with parts, and not of Astra's widgets | It is built in the editor like everything else, and thousands of names over things are possible. Astra draws and sets the text: `Renderer::render_over` in `astra-render` keeps the picture below |
 | 2026-12-24 | Proposed | `kira` 0.12 mixes sounds, inside of the `audio` gem only. Which voices are heard, from where and how loud is our own code | Thousands of things make sounds, and a mixer has room for some dozens. Its decoder `symphonia` is under MPL-2.0: games may use it freely, and only changes of its own files have to be published. Linux needs `libasound2-dev` to build |
 | 2026-12-24 | Proposed | `image` 0.25 with PNG and JPEG reads pictures for the interface | It was in the build already, for models |
+| 2026-12-24 | Proposed | `arboard` 3.7 for copying and pasting in text fields of a game, inside of the `ui` gem | Astra has the same one, so the editor does not get larger |
 | 2026-12-24 | Proposed | Scripts keep values in one JSON file with a version, replaced as a whole | A crash leaves the old file or the new one. A file that cannot be read is put aside and never overwritten |
 
 ## Open items

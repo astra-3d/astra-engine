@@ -48,8 +48,8 @@ ae-gem-ui-client` measures thousands of names with health bars.
 
 ## Limits
 
-There is no field to type into, and nothing scrolls. What is over a thing is also seen through
-walls.
+A [`Field`](field.md) has one line and does not hide what is written, so it is not for passwords. What is
+over a thing is also seen through walls.
 
 ## Network
 
@@ -61,9 +61,11 @@ Nothing here is sent. An interface belongs to one player, and shows what the oth
 |---|---|
 | [`Bar`](bar.md) | How much there is of something, such as health. |
 | [`Button`](button.md) | Something to click on. |
+| [`Field`](field.md) | A line of text that the player writes, such as a name. |
 | [`Panel`](panel.md) | An area behind what is inside of it. |
 | [`Picture`](picture.md) | A picture from a file. |
 | [`Place`](place.md) | Where something of the interface is, and how large. |
+| [`Scrolled`](scrolled.md) | How far a [`Panel`](panel.md) that scrolls is scrolled, in points. |
 | [`Shaped`](shaped.md) | A text as it is drawn. |
 | [`Slider`](slider.md) | A number that the player sets. |
 | [`Switch`](switch.md) | Something that the player turns on and off. |
@@ -115,6 +117,14 @@ const BUTTON: &str = "button";
 ```
 
 The key of the part that can be clicked.
+
+### FIELD
+
+```rust
+const FIELD: &str = "field";
+```
+
+The key of the part into which the player writes.
 
 ### INTERFACE_PASS
 

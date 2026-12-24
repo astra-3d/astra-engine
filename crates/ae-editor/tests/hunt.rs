@@ -119,6 +119,7 @@ fn the_gate_opens_once_all_coins_are_found() {
     assert_eq!(app.world().resource::<GameSpeed>().0, 0.0);
     assert!(says(&app, "Time").ends_with(" seconds"));
     assert_eq!(says(&app, "Record"), "That is the best so far!");
+    assert!(says(&app, "Times").ends_with("  You"));
 }
 
 #[test]

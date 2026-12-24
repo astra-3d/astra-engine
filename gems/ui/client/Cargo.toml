@@ -18,6 +18,8 @@ astra-engine-client.workspace = true
 astra-core = { git = "https://github.com/astra-3d/astra-gui" }
 astra-render = { git = "https://github.com/astra-3d/astra-gui" }
 astra-text = { git = "https://github.com/astra-3d/astra-gui" }
+# For copying and pasting, as Astra has it.
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 
 [[bench]]

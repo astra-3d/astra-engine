@@ -2154,6 +2154,127 @@
       ]
     },
     {
+      "id": 59,
+      "name": "Name",
+      "parent": 54,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "field",
+          "settings": {
+            "hint": "Your name",
+            "most": 20
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "fills": "The width"
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "name": "List",
+      "parent": 54,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "panel",
+          "settings": {
+            "scrolls": true,
+            "padding": 16,
+            "round": 12,
+            "color": [
+              0.02,
+              0.03,
+              0.04
+            ],
+            "opacity": 0.6
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "fills": "The width",
+            "height": 190
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "name": "Times",
+      "parent": 60,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "1.  0.0  You",
+            "size": 26,
+            "bold": false,
+            "shadow": false
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "fills": "The width"
+          }
+        }
+      ]
+    },
+    {
       "id": 58,
       "name": "Again",
       "parent": 54,

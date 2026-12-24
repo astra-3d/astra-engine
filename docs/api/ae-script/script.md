@@ -32,6 +32,8 @@ kind comes first is not promised.
 | [`on_trigger_exit`](#on_trigger_exit) | When it is out again. |
 | [`on_click`](#on_click) | When a button is clicked, which is this object or anywhere inside of it. |
 | [`on_change`](#on_change) | When the player moves a slider, which is this object or anywhere inside of it. |
+| [`on_write`](#on_write) | Whenever the player writes something else into a field, which is this object or anywhere inside of it. |
+| [`on_enter`](#on_enter) | When the player presses Enter in a field, which ends writing. |
 | [`on_destroy`](#on_destroy) | When the object or this script on it goes, and when the game stops in the editor. |
 
 ### start
@@ -164,6 +166,33 @@ When the player moves a slider, which is this object or anywhere inside of it.
 - `me`: [`&mut Me<'_>`](me.md)
 - `slider`: `Entity`
 - `value`: `f32`
+
+### on_write
+
+```rust
+fn on_write(&mut self, me: &mut Me<'_>, field: Entity)
+```
+
+Whenever the player writes something else into a field, which is this object or anywhere
+inside of it. The gem of the interface gives the text with `me.other(field).written()`.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `field`: `Entity`
+
+### on_enter
+
+```rust
+fn on_enter(&mut self, me: &mut Me<'_>, field: Entity)
+```
+
+When the player presses Enter in a field, which ends writing.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `field`: `Entity`
 
 ### on_destroy
 
