@@ -6,7 +6,7 @@ use crate::dock::{Dock, Layout, Pane};
 use crate::eye::Eye;
 use crate::files::Keeper;
 use crate::project::Files;
-use crate::stage::{Running, Stage};
+use crate::stage::{Running, Stage, guard};
 use astra::reactive::{Signal, batch, effect, signal, untrack};
 use astra::{Point, Rect};
 use astra_engine_client::math::{Affine3A, Quat};
@@ -539,6 +539,7 @@ impl Document {
         let mut scene = (*before).clone();
         let result = change(&mut scene);
         if scene != *before {
+            self.look_after(&before, &mut scene);
             self.history.update(|h| {
                 if !goes_on {
                     if h.past.len() == STEPS {
@@ -551,6 +552,38 @@ impl Document {
             self.put(Rc::new(scene));
         }
         result
+    }
+    /// Lets scripts correct what somebody has just changed.
+    fn look_after(self, before: &SceneFile, scene: &mut SceneFile) {
+        let kinds = self.kinds();
+        let mut all = vec![];
+        for object in scene.objects() {
+            let old = before.get(object.id);
+            if old.is_some_and(|o| o.parts == object.parts) {
+                continue;
+            }
+            let is_new = |part: &&Part| old.and_then(|o| o.part(&part.kind)) != Some(*part);
+            let changed = object.parts.iter().filter(is_new);
+            let changed: Vec<String> = changed.map(|p| p.kind.clone()).collect();
+            let pattern = untrack(|| self.pattern_of(object));
+            let full = pattern
+                .as_ref()
+                .map_or_else(|| object.clone(), |p| object.over(p));
+            match guard(|| kinds.look_after(full, &changed)) {
+                Ok(changes) if changes.is_empty() => {}
+                Ok(changes) => all.push((object.id, pattern, changes)),
+                Err(e) => crate::log::say(crate::log::Level::ERROR, "editor", e),
+            }
+        }
+        for (id, pattern, changes) in all {
+            for change in changes {
+                let object = scene.get_mut(id);
+                let part = object.and_then(|o| o.own_part(&change.part, pattern.as_ref()));
+                if let Some(part) = part {
+                    part.settings.insert(change.key, change.value);
+                }
+            }
+        }
     }
     fn put(self, scene: Rc<SceneFile>) {
         batch(|| {

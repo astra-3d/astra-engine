@@ -123,6 +123,53 @@ impl Script for Chest {
 
 Groups can have lists in them, and lists groups.
 
+## Settings that look after themselves
+
+A range keeps one number within its limits. For everything else there is `on_edit`. The editor calls it when somebody changes a setting of the script, or puts the script on an object. No game has to run:
+
+```rust
+use astra_engine_client::prelude::*;
+
+choices! {
+    /// How the light feels.
+    pub enum Mood {
+        Warm,
+        Cold,
+    }
+}
+
+script! {
+    /// A light with a mood.
+    pub struct Lantern {
+        mood: Mood = Mood::Warm,
+        /// How strong it is at least.
+        least: f32 = 3.0,
+        /// How strong it is at most.
+        most: f32 = 5.0,
+    }
+}
+
+impl Script for Lantern {
+    fn on_edit(&mut self, object: &mut Edited) {
+        // Never the wrong way around.
+        self.most = self.most.max(self.least);
+        // And the light shows the mood at once.
+        let color = match self.mood {
+            Mood::Warm => Hue::hex(0xFFD28C),
+            Mood::Cold => Hue::hex(0x9CCBFF),
+        };
+        object.set("light", "color", color);
+    }
+}
+```
+
+- What it sets is in the inspector and is saved with the scene. One undo takes it back together with your change.
+- `object` is the object itself: `has("light")` says whether it has a part, `setting` reads one of its settings, and `set` changes it. The keys are in [Parts](parts.md). Other objects are out of reach.
+- Only settings are kept, and no fields without a value.
+- It is not called when a scene is opened, when somebody changes another part of the object, or in the game. `me.set` in a running game calls `on_settings_changed`.
+
+The lantern in `scenes/toys.ascene` of the example project works like this.
+
 ## Times
 
 All of them are optional.
@@ -141,9 +188,12 @@ All of them are optional.
 | `on_mouse_enter`, `on_mouse_over`, `on_mouse_exit` | The pointer comes over it, stays, or goes away. It needs a collider, as for the next ones |
 | `on_mouse_down`, `on_mouse_drag`, `on_mouse_up` | The left button is pressed over it, held, and let go anywhere |
 | `on_mouse_click` | The button is pressed and let go over it |
+| `on_mouse_right_click`, `on_mouse_middle_click` | The same with the other buttons |
+| `on_mouse_scroll` | The wheel turns over it, or a touchpad scrolls. More than 0 is away from the player |
 | `on_visible` | Its shape comes into the picture or leaves it |
 | `on_children_changed`, `on_parent_changed` | Something comes into it or goes, or it goes into something else |
 | `on_settings_changed` | Somebody changes its settings while it runs |
+| `on_edit` | Somebody changes its settings in the editor, [also while no game runs](#settings-that-look-after-themselves) |
 | `on_focus` | The player goes to another window or comes back |
 | `on_pause` | The editor holds the game, or it goes on |
 | `on_quit` | The game ends, before the first script goes |
@@ -167,7 +217,7 @@ Most names are the same, only written in another way: `OnCollisionStay` is `on_c
 | `StartCoroutine` | `me.over` for what takes a while, `me.after` for what comes later |
 | `print` | `me.print("text")` |
 | `Reset` | The values in `script!` are the defaults |
-| `OnValidate` | `on_settings_changed`, while the game runs. Ranges are kept by themselves |
+| `OnValidate` | [`on_edit`](#settings-that-look-after-themselves) in the editor, and `on_settings_changed` in the running game. Ranges are kept by themselves |
 | `OnMouseUpAsButton` | `on_mouse_click` |
 | `OnControllerColliderHit` | `on_bump` |
 | `OnBecameVisible`, `OnBecameInvisible` | `on_visible` with true or false |
@@ -424,7 +474,7 @@ impl Script for Balloon {
 
 For another object, say which script: `me.other(guard).set_running::<Guard>(false)`. It happens once the script that asks has done what it does now. The script that rests hears it with `on_disable`, and with `on_enable` when it goes on. A script that rests is not saved as resting in the scene.
 
-`scenes/toys.ascene` of the example project has all of this: click a toy to hold it, pull the crate with the mouse, and walk against the wall. Select the crate before you press Play to see how far it can go.
+`scenes/toys.ascene` of the example project has all of this: click a toy to hold it, turn the wheel over it to change its size, click it with the right button to undo that, pull the crate with the mouse, and walk against the wall. Select the crate before you press Play to see how far it can go.
 
 ## What the player does
 

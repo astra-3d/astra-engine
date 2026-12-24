@@ -413,6 +413,56 @@
       ]
     },
     {
+      "id": 13,
+      "name": "Lantern",
+      "place": {
+        "position": [
+          1.2,
+          0.35,
+          -4.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.5,
+          0.7,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              1.0,
+              0.8235294,
+              0.5490196
+            ],
+            "roughness": 0.4
+          }
+        },
+        {
+          "kind": "light",
+          "settings": {
+            "strength": 4.0,
+            "range": 8.0,
+            "color": [
+              1.0,
+              0.8235294,
+              0.5490196
+            ]
+          }
+        },
+        {
+          "kind": "Lantern"
+        }
+      ]
+    },
+    {
       "id": 11,
       "name": "Texts",
       "place": {
@@ -459,7 +509,7 @@
         {
           "kind": "text",
           "settings": {
-            "text": "Click a toy to hold it   Pull the crate   Arrow keys to walk",
+            "text": "Click a toy to hold it, scroll to size it, right click to undo that   Pull the crate   Arrow keys to walk",
             "size": 24,
             "bold": false,
             "opacity": 0.8

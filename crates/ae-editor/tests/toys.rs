@@ -104,6 +104,18 @@ fn a_toy_glows_and_is_held_by_a_click() {
         assert_eq!(turned > 0.1, runs, "{turned}");
         assert!(me(&mut app, "Toy 1").is_running::<Spin>());
     }
+    let first = me(&mut app, "Toy 2").scale();
+    let mut input = app.world_mut().resource_mut::<Input>();
+    input.add_scroll([0.0, 2.0]);
+    play(&mut app, 1);
+    let size = me(&mut app, "Toy 2").scale() / first;
+    assert!((size.x - 1.21).abs() < 1e-3, "{size}");
+    for is_down in [true, false] {
+        let mut input = app.world_mut().resource_mut::<Input>();
+        input.set_button(MouseButton::Right, is_down);
+        play(&mut app, 1);
+    }
+    assert_eq!(me(&mut app, "Toy 2").scale(), first);
     point(&mut app, Vec3::new(0.0, 0.0, 8.0));
     assert_eq!(color(&mut app, "Toy 2"), before);
 }

@@ -9,7 +9,7 @@ use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_world::glam::Vec3;
 
-use crate::{ObjectId, Part, Value};
+use crate::{Object, ObjectId, Part, Value};
 
 /// What a property holds, with its default.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,6 +137,7 @@ impl Property {
 }
 
 type Build = dyn Fn(&mut World, Entity, &Settings<'_>, &Path) + Send + Sync;
+type Edit = dyn Fn(&mut Draft) + Send + Sync;
 type Outline = dyn Fn(&World, Entity) -> Vec<Vec<Vec3>> + Send + Sync;
 type Remove = dyn Fn(&mut World, Entity) + Send + Sync;
 
@@ -158,6 +159,7 @@ pub struct PartKind {
     outline: Option<Arc<Outline>>,
     build: Arc<Build>,
     remove: Arc<Remove>,
+    edit: Option<Arc<Edit>>,
 }
 
 impl fmt::Debug for PartKind {
@@ -225,6 +227,7 @@ impl PartKind {
             outline: None,
             build: Arc::new(build),
             remove: Arc::new(remove),
+            edit: None,
         }
     }
 
@@ -232,6 +235,13 @@ impl PartKind {
     #[must_use]
     pub fn written_in(mut self, file: &'static str) -> Self {
         self.source = Some(file);
+        self
+    }
+
+    /// Runs when somebody changes its settings in the editor, and may change more of the object.
+    #[must_use]
+    pub fn looked_after(mut self, edit: impl Fn(&mut Draft) + Send + Sync + 'static) -> Self {
+        self.edit = Some(Arc::new(edit));
         self
     }
 
@@ -309,6 +319,11 @@ impl<'a> Settings<'a> {
             Values::Named(all) => all.get(key),
             Values::One(value) => Some(value),
         }
+    }
+
+    /// What a property holds.
+    pub fn holds(&self, key: &str) -> Option<Holds> {
+        self.find(key).map(|(holds, _)| holds)
     }
 
     /// What something is set to, or its default. Nothing if there is no such property.
@@ -438,6 +453,55 @@ impl<'a> Settings<'a> {
     }
 }
 
+/// Something that is set by itself, because of what somebody has changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    /// The part.
+    pub part: String,
+    /// The property.
+    pub key: String,
+    /// What it is now.
+    pub value: Value,
+}
+
+/// An object that somebody edits, for [`PartKind::looked_after`].
+#[derive(Debug)]
+pub struct Draft {
+    object: Object,
+    kinds: PartKinds,
+    changes: Vec<Change>,
+}
+
+impl Draft {
+    /// The object as it is now.
+    pub fn object(&self) -> &Object {
+        &self.object
+    }
+
+    /// What one of its parts is set to.
+    pub fn read(&self, part: &str) -> Option<Settings<'_>> {
+        Some(self.kinds.get(part)?.read(self.object.part(part)?))
+    }
+
+    /// Sets one of its parts. Says whether there is such a setting.
+    pub fn set(&mut self, part: &str, key: &str, value: Value) -> bool {
+        let known = self.kinds.get(part).and_then(|k| k.property(key));
+        let own = self.object.parts.iter_mut().find(|p| p.kind == part);
+        let (Some(_), Some(own), true) = (known, own, value.is_finite()) else {
+            return false;
+        };
+        if own.settings.get(key) != Some(&value) {
+            own.settings.insert(key.into(), value.clone());
+            self.changes.push(Change {
+                part: part.into(),
+                key: key.into(),
+                value,
+            });
+        }
+        true
+    }
+}
+
 /// All kinds of parts that a project has.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct PartKinds(Vec<PartKind>, Vec<Offer>);
@@ -473,6 +537,22 @@ impl PartKinds {
     /// What the editor offers besides the objects that it knows itself.
     pub fn offers(&self) -> &[Offer] {
         &self.1
+    }
+
+    /// What else to set after somebody has changed some parts of an object, as those parts
+    /// [wish](PartKind::looked_after). A link has to be [over](Object::over) its pattern.
+    pub fn look_after(&self, object: Object, changed: &[String]) -> Vec<Change> {
+        let mut draft = Draft {
+            object,
+            kinds: self.clone(),
+            changes: vec![],
+        };
+        for kind in changed {
+            if let Some(edit) = self.get(kind).and_then(|k| k.edit.as_ref()) {
+                edit(&mut draft);
+            }
+        }
+        draft.changes
     }
 
     /// The kind with a key.

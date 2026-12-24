@@ -30,6 +30,7 @@ The key under which each of [`list`](settings.md#list) has its value.
 
 | Name | What it does |
 |---|---|
+| [`holds`](#holds) | What a property holds. |
 | [`value`](#value) | What something is set to, or its default. |
 | [`list`](#list) | The items of a list. |
 | [`group`](#group) | What is in a group. |
@@ -42,6 +43,20 @@ The key under which each of [`list`](settings.md#list) has its value.
 | [`text`](#text) | A text or the path of a file. |
 | [`object`](#object) | Another object of the scene. |
 | [`is_used`](#is_used) | Whether a property is of use with the other settings. |
+
+### holds
+
+```rust
+fn holds(&self, key: &str) -> Option<Holds>
+```
+
+What a property holds.
+
+**Parameters**
+
+- `key`: `&str`
+
+**Returns** [`Option<Holds>`](holds.md)
 
 ### value
 

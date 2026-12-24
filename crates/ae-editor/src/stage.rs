@@ -90,7 +90,7 @@ const MEASURE: Duration = Duration::from_millis(500);
 const FINER: u32 = 300;
 
 /// Runs something of the project, whose mistakes must not end the editor.
-fn guard<R>(run: impl FnOnce() -> R) -> Result<R, String> {
+pub(crate) fn guard<R>(run: impl FnOnce() -> R) -> Result<R, String> {
     catch_unwind(AssertUnwindSafe(run)).map_err(|e| {
         let text = e.downcast_ref::<String>().map(String::as_str);
         let text = text.or_else(|| e.downcast_ref::<&str>().copied());

@@ -44,7 +44,9 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 | Name | What it is |
 |---|---|
 | [`Branch`](branch.md) | An object of [`SceneFile::tree`](scenefile.md#tree). |
+| [`Change`](change.md) | Something that is set by itself, because of what somebody has changed. |
 | [`Child`](child.md) | Moves along with another entity. |
+| [`Draft`](draft.md) | An object that somebody edits, for [`PartKind::looked_after`](partkind.md#looked_after). |
 | [`Filled`](filled.md) | A scene in which every link to a pattern has become the objects of that pattern. |
 | [`Follow`](follow.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which children move to where their parents have gone. |
 | [`FromScene`](fromscene.md) | The object of the scene file that an entity is. |

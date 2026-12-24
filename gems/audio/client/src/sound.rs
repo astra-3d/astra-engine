@@ -172,6 +172,10 @@ impl Field for SoundPath {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.text(key).into())
     }
+
+    fn value(&self) -> Value {
+        Value::Text(self.0.clone())
+    }
 }
 
 /// Something that makes a sound, such as a fire, a radio or an engine. The sound ends with it.

@@ -22,7 +22,9 @@ struct Fails;
 fn game() -> App {
     let mut app = App::new();
     app.add_part(PartKind::new("fails", "Fails", "Fails.", &[], |_| Fails));
-    app.add_script::<Counter>().add_script::<Chest>();
+    app.add_script::<Counter>()
+        .add_script::<Chest>()
+        .add_script::<Careful>();
     app.add_systems(FixedUpdate, |broken: Query<&Fails>| {
         assert!(broken.is_empty(), "this game is broken");
     });
@@ -368,6 +370,88 @@ fn a_script_is_set_up_and_played() {
         assert_eq!(d.stage(|s| s.sketch(1.5)).len(), 1);
         d.stop();
         assert!(ENDED.load(Ordering::Relaxed));
+    });
+}
+
+choices! {
+    enum Mood {
+        Calm,
+        VeryAngry,
+    }
+}
+group! {
+    struct Pair {
+        first: f32 = 1.0,
+        name: String = "a".into(),
+    }
+}
+script! {
+    /// Looks after its settings.
+    struct Careful {
+        least: i32 = 1,
+        most: i32 = 2,
+        mood: Mood = Mood::Calm,
+        ways: Vec<Vec3> = vec![Vec3::X],
+        pair: Pair = Pair::default(),
+        other: Target = Target::NONE,
+        times: u32,
+    }
+}
+impl Script for Careful {
+    fn on_edit(&mut self, object: &mut Edited<'_>) {
+        assert!(self.least < 100, "far too much");
+        self.times += 1;
+        if self.least > self.most {
+            self.most = self.least;
+            self.mood = Mood::VeryAngry;
+            self.ways.push(Vec3::Y);
+            self.pair.first = 5.0;
+            let was: Hue = object.setting("shape", "color").unwrap();
+            assert_ne!(was, Hue::hex(0xFF0000));
+            assert!(object.set("shape", "color", Hue::hex(0xFF0000)));
+            assert!(!object.has("nothing") && !object.set("nothing", "color", 1.0));
+            assert_eq!(object.name(), "Box");
+        }
+    }
+}
+
+#[test]
+fn a_script_corrects_what_it_is_set_to() {
+    with(|h| {
+        let (d, id) = (h.document, h.id("Box"));
+        d.select(vec![id]);
+        d.change(|s| s.get_mut(id).unwrap().parts.push(Part::new("Careful")));
+        let part = |kind: &str| d.now().get(id).unwrap().part(kind).unwrap().clone();
+        // Nothing to correct, so nothing is written down.
+        assert!(part("Careful").settings.is_empty());
+        let before = d.now();
+        let set = |least: f32| {
+            d.set_part("least", "Careful", |p| {
+                p.settings.insert("least".into(), Value::Number(least));
+            });
+        };
+        set(7.0);
+        let now = part("Careful").settings;
+        assert_eq!(now["most"], Value::Number(7.0));
+        assert_eq!(now["mood"], Value::Text("Very Angry".into()));
+        let list = [Vec3::X, Vec3::Y].map(|v| Value::Vector(v.to_array()));
+        assert_eq!(now["ways"], Value::List { list: list.into() });
+        let Value::Group { group } = &now["pair"] else {
+            panic!("a group")
+        };
+        assert_eq!(group["first"], Value::Number(5.0));
+        assert_eq!(now.len(), 5, "only what is new: {now:?}");
+        let red = Value::Vector([1.0, 0.0, 0.0]);
+        assert_eq!(part("shape").settings["color"], red);
+        // A script that fails takes nothing away.
+        d.settle();
+        set(200.0);
+        assert_eq!(part("Careful").settings["least"], Value::Number(200.0));
+        assert_eq!(part("Careful").settings["most"], Value::Number(7.0));
+        // All of it is one step.
+        d.undo();
+        d.undo();
+        assert_eq!(*d.now(), *before);
     });
 }
 

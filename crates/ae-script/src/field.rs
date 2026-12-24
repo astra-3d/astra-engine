@@ -21,6 +21,10 @@ pub trait Fields: Default + Send + Sync + 'static {
     /// Takes over what is set in the editor. Other fields stay as they are.
     #[doc(hidden)]
     fn read(&mut self, from: &Settings<'_>);
+
+    /// Adds the same fields as settings.
+    #[doc(hidden)]
+    fn write(&self, to: &mut Vec<(&'static str, Value)>);
 }
 
 /// A type that a field in the editor can have: [`f32`], [`i32`], [`u32`], [`bool`],
@@ -40,6 +44,10 @@ pub trait Field: Sized {
 
     #[doc(hidden)]
     fn read(from: &Settings<'_>, key: &str) -> Self;
+
+    /// The setting that is read as this.
+    #[doc(hidden)]
+    fn value(&self) -> Value;
 }
 
 /// Without a range, numbers go as far as they stay exact enough to be set by hand.
@@ -67,6 +75,10 @@ impl Field for f32 {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.number(key)
     }
+
+    fn value(&self) -> Value {
+        Value::Number(*self)
+    }
 }
 
 fn whole(default: i32, (a, b): (i32, i32)) -> Holds {
@@ -92,6 +104,10 @@ impl Field for i32 {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.whole(key)
     }
+
+    fn value(&self) -> Value {
+        Value::Number(*self as f32)
+    }
 }
 
 impl Field for u32 {
@@ -110,6 +126,10 @@ impl Field for u32 {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.whole(key).max(0) as u32
     }
+
+    fn value(&self) -> Value {
+        Value::Number(*self as f32)
+    }
 }
 
 impl Field for bool {
@@ -125,6 +145,10 @@ impl Field for bool {
 
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.switch(key)
+    }
+
+    fn value(&self) -> Value {
+        Value::Switch(*self)
     }
 }
 
@@ -143,6 +167,10 @@ impl Field for String {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.text(key).into()
     }
+
+    fn value(&self) -> Value {
+        Value::Text(self.clone())
+    }
 }
 
 impl Field for Vec3 {
@@ -158,6 +186,10 @@ impl Field for Vec3 {
 
     fn read(from: &Settings<'_>, key: &str) -> Self {
         from.vector(key).into()
+    }
+
+    fn value(&self) -> Value {
+        Value::Vector(self.to_array())
     }
 }
 
@@ -196,6 +228,10 @@ impl Field for Hue {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.color(key))
     }
+
+    fn value(&self) -> Value {
+        (*self).into()
+    }
 }
 
 impl From<Hue> for Value {
@@ -228,6 +264,10 @@ impl Field for ScenePath {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.text(key).into())
     }
+
+    fn value(&self) -> Value {
+        Value::Text(self.0.clone())
+    }
 }
 
 /// An object with a file of its own, which is chosen in the editor, for
@@ -253,6 +293,10 @@ impl Field for Pattern {
 
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.text(key).into())
+    }
+
+    fn value(&self) -> Value {
+        Value::Text(self.0.clone())
     }
 }
 
@@ -287,6 +331,10 @@ impl Field for ModelPath {
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.text(key).into())
     }
+
+    fn value(&self) -> Value {
+        Value::Text(self.0.clone())
+    }
 }
 
 /// Any number of the same. A range and a unit are those of each of them.
@@ -312,11 +360,25 @@ impl<T: Field + Default> Field for Vec<T> {
         let items = from.list(key);
         items.map(|item| T::read(&item, Settings::ITEM)).collect()
     }
+
+    fn value(&self) -> Value {
+        Value::List {
+            list: self.iter().map(T::value).collect(),
+        }
+    }
 }
 
 #[doc(hidden)]
 pub fn group(list: List) -> Holds {
     Holds::Group(list.0.leak())
+}
+
+#[doc(hidden)]
+pub fn grouped<const N: usize>(all: [(&str, Value); N]) -> Value {
+    let all = all.into_iter().map(|(key, value)| (key.into(), value));
+    Value::Group {
+        group: all.collect(),
+    }
 }
 
 /// Another object of the scene, which is chosen in the editor. Unlike a name, it stays right
@@ -342,6 +404,13 @@ impl Field for Target {
 
     fn read(from: &Settings<'_>, key: &str) -> Self {
         Self(from.object(key))
+    }
+
+    fn value(&self) -> Value {
+        match self.0 {
+            Some(object) => Value::Object { object },
+            None => Holds::Object.default_value(),
+        }
     }
 }
 

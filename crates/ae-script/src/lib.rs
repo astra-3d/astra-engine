@@ -59,6 +59,7 @@ mod choice;
 mod controls;
 mod crowd;
 mod dice;
+mod edit;
 mod event;
 mod field;
 mod me;
@@ -78,6 +79,7 @@ mod touch;
 use ae_ecs::prelude::Entity;
 pub use controls::{Control, Controls, Press, Stick};
 pub use crowd::One;
+pub use edit::Edited;
 pub use event::Pointed;
 pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
 pub use me::{Me, pointer_ray};
@@ -176,7 +178,7 @@ pub trait Script: Fields {
     fn on_joint_break(&mut self, me: &mut Me<'_>) {}
 
     /// When the pointer of the mouse comes over it, or over something inside of it. This and the
-    /// six below need a gem that knows where things are, such as physics, and a collider. The
+    /// nine below need a gem that knows where things are, such as physics, and a collider. The
     /// interface of a game is in front of everything.
     fn on_mouse_enter(&mut self, me: &mut Me<'_>) {
         me.mark_unused();
@@ -212,6 +214,22 @@ pub trait Script: Fields {
         me.mark_unused();
     }
 
+    /// When the right button is pressed and let go over it.
+    fn on_mouse_right_click(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When the middle button, or the wheel, is pressed and let go over it.
+    fn on_mouse_middle_click(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// When the wheel turns, or a touchpad scrolls, while the pointer is over it. `lines` is how
+    /// far, and more than 0 away from the player.
+    fn on_mouse_scroll(&mut self, me: &mut Me<'_>, lines: f32) {
+        me.mark_unused();
+    }
+
     /// When its own shape comes into the picture or leaves it. Something behind a wall counts as
     /// in the picture. Never on a server.
     fn on_visible(&mut self, me: &mut Me<'_>, is_visible: bool) {
@@ -227,6 +245,31 @@ pub trait Script: Fields {
     fn on_parent_changed(&mut self, me: &mut Me<'_>) {
         me.mark_unused();
     }
+
+    /// When somebody changes its settings in the editor, or puts it on an object there. No game
+    /// has to run, and [`Me`] is not there. It can correct its own settings and set the other
+    /// parts of the same object. That is kept in the scene and undone together with the change.
+    ///
+    /// ```
+    /// use ae_script::{Edited, Script, script};
+    ///
+    /// script! {
+    ///     /// Waits for a while that is never the same.
+    ///     pub struct Waits {
+    ///         least: f32 = 1.0,
+    ///         most: f32 = 2.0,
+    ///     }
+    /// }
+    ///
+    /// impl Script for Waits {
+    ///     fn on_edit(&mut self, _: &mut Edited<'_>) {
+    ///         self.most = self.most.max(self.least);
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// Only settings are kept, and no other fields. A game never calls it.
+    fn on_edit(&mut self, object: &mut Edited<'_>) {}
 
     /// When somebody changes its settings while it runs, in the editor or with
     /// [`Me::set`]. For what it has made of them.
@@ -315,6 +358,11 @@ macro_rules! script {
             fn read(&mut self, from: &$crate::__Settings<'_>) {
                 $( $crate::__field!(@read self, from, $field, $type $(, $value)?); )*
             }
+
+            #[allow(unused_variables)]
+            fn write(&self, all: &mut ::std::vec::Vec<(&'static str, $crate::__Value)>) {
+                $( $crate::__field!(@write self, all, $field, $type $(, $value)?); )*
+            }
         }
     };
 }
@@ -400,6 +448,13 @@ macro_rules! group {
                     ), )*
                 }
             }
+
+            fn value(&self) -> $crate::__Value {
+                $crate::__grouped([$( (
+                    ::core::stringify!($field),
+                    <$type as $crate::Field>::value(&self.$field),
+                ), )*])
+            }
         }
     };
 }
@@ -431,13 +486,22 @@ macro_rules! __field {
     (@read $self:ident, $from:ident, $field:ident, $type:ty, $value:expr) => {
         $self.$field = <$type as $crate::Field>::read($from, ::core::stringify!($field));
     };
+    (@write $self:ident, $all:ident, $field:ident, $type:ty) => {};
+    (@write $self:ident, $all:ident, $field:ident, $type:ty, $value:expr) => {
+        $all.push((
+            ::core::stringify!($field),
+            <$type as $crate::Field>::value(&$self.$field),
+        ));
+    };
 }
 
 #[doc(hidden)]
-pub use ae_scene::{Holds as __Holds, Settings as __Settings};
+pub use ae_scene::{Holds as __Holds, Settings as __Settings, Value as __Value};
 #[doc(hidden)]
-pub use choice::{chosen as __chosen, holds as __holds, is_choice as __is_choice};
+pub use choice::{
+    choice as __choice, chosen as __chosen, holds as __holds, is_choice as __is_choice,
+};
 #[doc(hidden)]
 pub use field::List as __List;
 #[doc(hidden)]
-pub use field::group as __group;
+pub use field::{group as __group, grouped as __grouped};

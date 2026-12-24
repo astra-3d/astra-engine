@@ -32,6 +32,8 @@ pub mod hero;
 pub mod horde;
 #[path = "hud.rs"]
 pub mod hud;
+#[path = "lantern.rs"]
+pub mod lantern;
 #[path = "lookout.rs"]
 pub mod lookout;
 #[path = "monster.rs"]
@@ -66,6 +68,7 @@ pub fn add(app: &mut App) {
     app.add_script::<hero::Hero>();
     app.add_script::<horde::Horde>();
     app.add_script::<hud::Hud>();
+    app.add_script::<lantern::Lantern>();
     app.add_script::<lookout::Lookout>();
     app.add_script::<monster::Monster>();
     app.add_script::<siege::Siege>();

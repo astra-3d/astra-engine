@@ -75,6 +75,7 @@ patching has to be started again.
 | [`Collision`](collision.md) | What an object has met. |
 | [`Control`](control.md) | Something that the player can do, and what it is done with. |
 | [`Controls`](controls.md) | The controls of the game, and those that the player has chosen instead. |
+| [`Edited`](edited.md) | The object whose script is set up in the editor, for [`Script::on_edit`](script.md#on_edit). |
 | [`Hue`](hue.md) | A colour that is chosen in the editor: red, green and blue from 0 to 1, as people write them. |
 | [`Late`](late.md) | The part of [`Update`](../ae-app/update.md) for scripts that need to see where everything is in this frame, such as cameras. |
 | [`Me`](me.md) | The object that a script is on, and through it the whole world. |

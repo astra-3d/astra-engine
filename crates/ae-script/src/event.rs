@@ -23,6 +23,9 @@ pub(crate) enum Event {
     MouseDrag,
     MouseUp,
     MouseClick,
+    MouseRightClick,
+    MouseMiddleClick,
+    MouseScroll(f32),
     Visible(bool),
     Focus(bool),
     Pause(bool),
@@ -46,6 +49,9 @@ impl Event {
             Self::MouseDrag => "on_mouse_drag",
             Self::MouseUp => "on_mouse_up",
             Self::MouseClick => "on_mouse_click",
+            Self::MouseRightClick => "on_mouse_right_click",
+            Self::MouseMiddleClick => "on_mouse_middle_click",
+            Self::MouseScroll(_) => "on_mouse_scroll",
             Self::Visible(_) => "on_visible",
             Self::Focus(_) => "on_focus",
             Self::Pause(_) => "on_pause",
@@ -79,6 +85,9 @@ impl Event {
             Self::TriggerStay(_) => 14,
             Self::Bump(_) => 15,
             Self::Sketch => 16,
+            Self::MouseRightClick => 17,
+            Self::MouseMiddleClick => 18,
+            Self::MouseScroll(_) => 19,
         }
     }
 }
@@ -119,6 +128,9 @@ fn send<S: Script>(world: &mut World, entity: Entity, event: Event) {
         Event::MouseDrag => s.on_mouse_drag(me),
         Event::MouseUp => s.on_mouse_up(me),
         Event::MouseClick => s.on_mouse_click(me),
+        Event::MouseRightClick => s.on_mouse_right_click(me),
+        Event::MouseMiddleClick => s.on_mouse_middle_click(me),
+        Event::MouseScroll(lines) => s.on_mouse_scroll(me, lines),
         Event::Visible(is) => s.on_visible(me, is),
         Event::Focus(has) => s.on_focus(me, has),
         Event::Pause(is) => s.on_pause(me, is),
@@ -188,6 +200,8 @@ pub(crate) struct Mouse {
     over: Vec<Entity>,
     /// Where the button went down.
     held: Vec<Entity>,
+    /// The same for the right and the middle one.
+    others: [Vec<Entity>; 2],
     lacks_focus: bool,
 }
 
@@ -250,6 +264,24 @@ pub(crate) fn gather(
         let clicked = mouse.held.iter().filter(|e| over.contains(e));
         tell(&clicked.copied().collect::<Vec<_>>(), Event::MouseClick);
         mouse.held.clear();
+    }
+    let others = [
+        (MouseButton::Right, Event::MouseRightClick),
+        (MouseButton::Middle, Event::MouseMiddleClick),
+    ];
+    for ((button, event), held) in others.into_iter().zip(&mut mouse.others) {
+        if input.button_just_pressed(button) && !input.is_covered() {
+            held.clone_from(&over);
+        }
+        if !input.button(button) {
+            held.retain(|e| over.contains(e));
+            tell(held, event);
+            held.clear();
+        }
+    }
+    let lines = input.scroll()[1];
+    if lines != 0.0 && !input.is_covered() {
+        tell(&over, Event::MouseScroll(lines));
     }
     mouse.over = over;
     world.resource_mut::<Events>().0 = events;
@@ -443,6 +475,15 @@ mod tests {
         fn on_mouse_click(&mut self, me: &mut Me<'_>) {
             say(me, "click");
         }
+        fn on_mouse_right_click(&mut self, me: &mut Me<'_>) {
+            say(me, "right");
+        }
+        fn on_mouse_middle_click(&mut self, me: &mut Me<'_>) {
+            say(me, "middle");
+        }
+        fn on_mouse_scroll(&mut self, me: &mut Me<'_>, lines: f32) {
+            say(me, &format!("scroll {lines}"));
+        }
         fn on_visible(&mut self, me: &mut Me<'_>, is_visible: bool) {
             say(me, if is_visible { "seen" } else { "unseen" });
         }
@@ -542,6 +583,32 @@ mod tests {
         press(&mut app, true);
         press(&mut app, false);
         assert_eq!(frame(&mut app), ["C down", "C up", "C click"]);
+        // The other buttons only click, and only where they were pressed.
+        for (button, text) in [
+            (MouseButton::Right, "right"),
+            (MouseButton::Middle, "middle"),
+        ] {
+            let press = |app: &mut App, on| {
+                let mut input = app.world_mut().resource_mut::<Input>();
+                input.set_button(button, on);
+            };
+            press(&mut app, true);
+            assert!(frame(&mut app).is_empty());
+            press(&mut app, false);
+            assert_eq!(frame(&mut app), [format!("C {text}")]);
+            press(&mut app, true);
+            frame(&mut app);
+            point(&mut app, None);
+            frame(&mut app);
+            press(&mut app, false);
+            assert!(frame(&mut app).is_empty());
+            point(&mut app, Some(c));
+            frame(&mut app);
+        }
+        let mut input = app.world_mut().resource_mut::<Input>();
+        input.add_scroll([1.0, -2.0]);
+        assert_eq!(frame(&mut app), ["C scroll -2"]);
+        assert!(frame(&mut app).is_empty());
         // Something of the interface is in front.
         app.world_mut().resource_mut::<Input>().set_covered(true);
         press(&mut app, true);

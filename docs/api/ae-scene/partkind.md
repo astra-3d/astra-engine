@@ -60,6 +60,7 @@ Objects that get a part with one of these keys get this one too.
 | [`new`](#new) | A part that becomes one component, or a bundle of them. |
 | [`with`](#with) | A part that does more than adding a component. |
 | [`written_in`](#written_in) | Says that it is a script, and in which file it is written. |
+| [`looked_after`](#looked_after) | Runs when somebody changes its settings in the editor, and may change more of the object. |
 | [`along_with`](#along_with) | Lets the editor add it together with any of these other parts. |
 | [`outlined`](#outlined) | Shows in the editor what cannot be seen: lines from point to point around a selected object. |
 | [`outline`](#outline) | The lines around an entity with this part. |
@@ -144,6 +145,20 @@ Says that it is a script, and in which file it is written.
 **Parameters**
 
 - `file`: `&'static str`
+
+**Returns** `Self`
+
+### looked_after
+
+```rust
+fn looked_after(self, edit: impl Fn(&mut Draft) + Send + Sync + 'static) -> Self
+```
+
+Runs when somebody changes its settings in the editor, and may change more of the object.
+
+**Parameters**
+
+- `edit`: [`impl Fn(&mut Draft) + Send + Sync + 'static`](draft.md)
 
 **Returns** `Self`
 

@@ -46,9 +46,13 @@ kind comes first is not promised.
 | [`on_mouse_drag`](#on_mouse_drag) | Every frame while the button that was pressed over it is held, wherever the pointer is. |
 | [`on_mouse_up`](#on_mouse_up) | When the button that was pressed over it is let go, wherever the pointer is. |
 | [`on_mouse_click`](#on_mouse_click) | When the button is let go over it, after it was pressed over it. |
+| [`on_mouse_right_click`](#on_mouse_right_click) | When the right button is pressed and let go over it. |
+| [`on_mouse_middle_click`](#on_mouse_middle_click) | When the middle button, or the wheel, is pressed and let go over it. |
+| [`on_mouse_scroll`](#on_mouse_scroll) | When the wheel turns, or a touchpad scrolls, while the pointer is over it. |
 | [`on_visible`](#on_visible) | When its own shape comes into the picture or leaves it. |
 | [`on_children_changed`](#on_children_changed) | When something comes into it or leaves it, directly and not deeper. |
 | [`on_parent_changed`](#on_parent_changed) | When it was put into something else, or taken out. |
+| [`on_edit`](#on_edit) | When somebody changes its settings in the editor, or puts it on an object there. |
 | [`on_settings_changed`](#on_settings_changed) | When somebody changes its settings while it runs, in the editor or with [`Me::set`](me.md#set). |
 | [`on_focus`](#on_focus) | When the player goes to another window or comes back. |
 | [`on_pause`](#on_pause) | When the whole game is held from outside, as with the pause of the editor, or goes on. |
@@ -289,7 +293,7 @@ fn on_mouse_enter(&mut self, me: &mut Me<'_>)
 ```
 
 When the pointer of the mouse comes over it, or over something inside of it. This and the
-six below need a gem that knows where things are, such as physics, and a collider. The
+nine below need a gem that knows where things are, such as physics, and a collider. The
 interface of a game is in front of everything.
 
 **Parameters**
@@ -368,6 +372,44 @@ When the button is let go over it, after it was pressed over it.
 
 - `me`: [`&mut Me<'_>`](me.md)
 
+### on_mouse_right_click
+
+```rust
+fn on_mouse_right_click(&mut self, me: &mut Me<'_>)
+```
+
+When the right button is pressed and let go over it.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_middle_click
+
+```rust
+fn on_mouse_middle_click(&mut self, me: &mut Me<'_>)
+```
+
+When the middle button, or the wheel, is pressed and let go over it.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_scroll
+
+```rust
+fn on_mouse_scroll(&mut self, me: &mut Me<'_>, lines: f32)
+```
+
+When the wheel turns, or a touchpad scrolls, while the pointer is over it. `lines` is how
+far, and more than 0 away from the player.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `lines`: `f32`
+
 ### on_visible
 
 ```rust
@@ -405,6 +447,40 @@ When it was put into something else, or taken out.
 **Parameters**
 
 - `me`: [`&mut Me<'_>`](me.md)
+
+### on_edit
+
+```rust
+fn on_edit(&mut self, object: &mut Edited<'_>)
+```
+
+When somebody changes its settings in the editor, or puts it on an object there. No game
+has to run, and [`Me`](me.md) is not there. It can correct its own settings and set the other
+parts of the same object. That is kept in the scene and undone together with the change.
+
+```rust
+use ae_script::{Edited, Script, script};
+
+script! {
+    /// Waits for a while that is never the same.
+    pub struct Waits {
+        least: f32 = 1.0,
+        most: f32 = 2.0,
+    }
+}
+
+impl Script for Waits {
+    fn on_edit(&mut self, _: &mut Edited<'_>) {
+        self.most = self.most.max(self.least);
+    }
+}
+```
+
+Only settings are kept, and no other fields. A game never calls it.
+
+**Parameters**
+
+- `object`: [`&mut Edited<'_>`](edited.md)
 
 ### on_settings_changed
 

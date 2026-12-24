@@ -1,6 +1,6 @@
 //! Fields with a few things to choose from.
 
-use ae_scene::{Holds, Settings};
+use ae_scene::{Holds, Settings, Value};
 
 use crate::field::words;
 
@@ -77,6 +77,10 @@ macro_rules! choices {
             fn read(from: &$crate::__Settings<'_>, key: &str) -> Self {
                 Self::ALL[$crate::__chosen(Self::NAMES, from, key)]
             }
+
+            fn value(&self) -> $crate::__Value {
+                $crate::__choice(Self::NAMES[*self as usize])
+            }
         }
     };
 }
@@ -92,6 +96,11 @@ pub fn holds(names: &[&str], default: usize) -> Holds {
         all.push(words(name, true).leak());
     }
     Holds::Choice(all.leak())
+}
+
+#[doc(hidden)]
+pub fn choice(name: &str) -> Value {
+    Value::Text(words(name, true))
 }
 
 #[doc(hidden)]

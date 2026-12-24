@@ -21,6 +21,7 @@ All kinds of parts that a project has.
 |---|---|
 | [`add`](#add) | Adds a kind, or puts it in the place of the one with the same key. |
 | [`offers`](#offers) | What the editor offers besides the objects that it knows itself. |
+| [`look_after`](#look_after) | What else to set after somebody has changed some parts of an object, as those parts [wish](partkind.md#looked_after). |
 | [`get`](#get) | The kind with a key. |
 | [`company`](#company) | Those that [go along with](partkind.md#along_with) a part. |
 | [`iter`](#iter) | All kinds, in the order in which they were added. |
@@ -46,6 +47,22 @@ fn offers(&self) -> &[Offer]
 What the editor offers besides the objects that it knows itself.
 
 **Returns** [`&[Offer]`](offer.md)
+
+### look_after
+
+```rust
+fn look_after(&self, object: Object, changed: &[String]) -> Vec<Change>
+```
+
+What else to set after somebody has changed some parts of an object, as those parts
+[wish](partkind.md#looked_after). A link has to be [over](object.md#over) its pattern.
+
+**Parameters**
+
+- `object`: [`Object`](object.md)
+- `changed`: `&[String]`
+
+**Returns** [`Vec<Change>`](change.md)
 
 ### get
 

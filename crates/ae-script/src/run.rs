@@ -492,6 +492,7 @@ fn kind<S: Script>() -> PartKind {
         };
         PartKind::with(S::NAME, name, about, list.0.leak(), build, finish::<S>)
             .written_in(S::SOURCE)
+            .looked_after(crate::edit::edit::<S>)
     };
     kinds.entry(TypeId::of::<S>()).or_insert_with(make).clone()
 }

@@ -45,7 +45,7 @@ pub use family::{
 pub use family::{follow as __follow, is_needed as __is_needed};
 pub use file::{Branch, Object, ObjectId, Part, Place, SceneError, SceneFile, Value};
 pub use form::Form;
-pub use kind::{AddPart, Holds, Offer, PartKind, PartKinds, Property, Settings};
+pub use kind::{AddPart, Change, Draft, Holds, Offer, PartKind, PartKinds, Property, Settings};
 pub use pattern::{Filled, Patterns};
 pub use shown::{
     FromScene, Order, SceneFileGem, Shown, add_part, open, part, set, show, take_part,
