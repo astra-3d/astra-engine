@@ -29,6 +29,7 @@
 //! and frame. A shear, as from turning inside of a stretched parent, is left out.
 
 mod builtin;
+mod coming;
 mod family;
 mod file;
 mod form;
@@ -38,9 +39,10 @@ mod shown;
 mod tags;
 
 pub use builtin::{CAMERA, LIGHT, SHAPE, SUN, TAGS, shape};
+pub use coming::{Ahead, Arrive, helpers, load, loaded, take_loaded};
 pub use family::{
-    Child, Follow, Inside, Loose, Objects, Regrouped, create, despawn, entity_of, follow, put_in,
-    spawn, spawn_pattern, with_inside,
+    Added, Child, Follow, Inside, Kept, Loose, Objects, Regrouped, add_scene, create, despawn,
+    entity_of, follow, keep, put_in, spawn, spawn_pattern, with_inside,
 };
 #[doc(hidden)]
 pub use family::{follow as __follow, is_needed as __is_needed};
@@ -49,7 +51,7 @@ pub use form::Form;
 pub use kind::{AddPart, Change, Draft, Holds, Offer, PartKind, PartKinds, Property, Settings};
 pub use pattern::{Filled, Patterns};
 pub use shown::{
-    FromScene, Order, SceneFileGem, Shown, add_part, open, part, set, show, take_part,
+    FromScene, Opened, Order, SceneFileGem, Shown, add_part, open, part, set, show, take_part,
 };
 pub use tags::{Tagged, Tags};
 

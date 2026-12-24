@@ -69,6 +69,9 @@ mod me;
 mod message;
 mod note;
 mod run;
+mod scenes;
+#[cfg(test)]
+mod scenes_tests;
 mod sketch;
 mod state;
 #[cfg(test)]
@@ -92,6 +95,7 @@ pub use me::{Me, pointer_ray};
 pub use message::tell;
 pub use note::{Notes, note};
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, Waits, end, sketch_still};
+pub use scenes::SceneOpened;
 pub use sketch::{Sketch, SketchLine, sketch};
 pub use state::{State, Stateful, StatefulOne, States};
 pub use steps::Steps;

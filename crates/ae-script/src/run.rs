@@ -3,7 +3,7 @@
 use std::any::{TypeId, type_name};
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ae_app::{App, FixedUpdate, GameSpeed, Leave, Resume, Suspend, Update};
 use ae_core::log;
@@ -12,7 +12,7 @@ use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_input::Input;
 use ae_look::Smooth;
-use ae_scene::{AddPart, Follow, Part, PartKind, Regrouped, SceneFile, Shown};
+use ae_scene::{AddPart, Follow, Opened, Part, PartKind, Regrouped, SceneFile, Shown};
 use ae_world::{Sector, Transform};
 
 use crate::controls::{self, Controls};
@@ -25,7 +25,7 @@ use crate::steps;
 use crate::store::Saves;
 use crate::timer::{self, Timers};
 use crate::touch::upwards;
-use crate::{Me, Meeting, Meetings, Script, Signal, Signals};
+use crate::{Me, Meeting, Meetings, SceneOpened, Script, Signal, Signals};
 
 /// A script on an entity.
 #[derive(Component)]
@@ -172,12 +172,24 @@ fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
     let Some(next) = world.resource_mut::<NextScene>().0.take() else {
         return;
     };
-    let file = {
-        let shown = world.get_resource_or_init::<Shown>();
-        match &next {
-            Next::Again => Ok(shown.source().clone()),
-            Next::Other(path) => SceneFile::read(shown.folder().join(path)),
-        }
+    if let Next::Other(path) = &next
+        && ae_scene::loaded(world, path).is_some_and(|part| part < 1.0)
+    {
+        // It opens as soon as it is there.
+        world.resource_mut::<NextScene>().0 = Some(next);
+        return;
+    }
+    let file = match &next {
+        Next::Again => Ok(Arc::new(
+            world.get_resource_or_init::<Shown>().source().clone(),
+        )),
+        Next::Other(path) => match ae_scene::take_loaded(world, path) {
+            Some(file) => Ok(file),
+            None => {
+                let shown = world.get_resource_or_init::<Shown>();
+                SceneFile::read(shown.folder().join(path)).map(Arc::new)
+            }
+        },
     };
     match file {
         Ok(file) => {
@@ -185,6 +197,12 @@ fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
             // What was paused with the old scene would not begin at all.
             world.insert_resource(GameSpeed::default());
             ae_scene::open(world, &file);
+            let mut opened = world.get_resource_or_init::<Opened>();
+            if let Next::Other(path) = next {
+                opened.0 = path;
+            }
+            let path = opened.0.clone();
+            message::tell(world, None, SceneOpened(path));
         }
         Err(error) => {
             let path = if let Next::Other(path) = &next {

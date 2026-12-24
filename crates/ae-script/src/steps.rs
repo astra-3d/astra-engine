@@ -15,7 +15,6 @@ use ae_app::{FrameTime, TickTime};
 use ae_core::log;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
-use ae_ecs::tasks::{AsyncComputeTaskPool, TaskPool, TaskPoolBuilder};
 
 use crate::message;
 use crate::run::{Wish, Wishes, birth};
@@ -310,6 +309,43 @@ impl<S: Script> Steps<S> {
         open(&heard).take()
     }
 
+    /// Reads another scene of the project while the game goes on, as [`Me::load_scene`], and waits
+    /// until it is there. False if it cannot be used.
+    ///
+    /// ```
+    /// use ae_script::{Me, ScenePath, Script, Steps, script};
+    ///
+    /// script! {
+    ///     /// Goes to the next level without a pause.
+    ///     pub struct Exit {
+    ///         next: ScenePath = ScenePath::NONE,
+    ///     }
+    /// }
+    ///
+    /// impl Script for Exit {
+    ///     fn start(&mut self, me: &mut Me) {
+    ///         let next = self.next.0.clone();
+    ///         me.steps(|it: Steps<Self>| async move {
+    ///             if it.load_scene(&next).await {
+    ///                 it.act(move |_, me| me.open_scene(&next)).await;
+    ///             }
+    ///         });
+    ///     }
+    /// }
+    /// ```
+    pub async fn load_scene(&self, path: &str) -> bool {
+        let of = path.to_owned();
+        self.act(move |_, me| me.load_scene(&of)).await;
+        loop {
+            let of = path.to_owned();
+            match self.act(move |_, me| me.scene_loaded(&of)).await {
+                None => return false,
+                Some(part) if part >= 1.0 => return true,
+                Some(_) => self.pause(Some(Time::NextTick), true).await,
+            }
+        }
+    }
+
     /// Lets another thread calculate something that takes long, such as a map, while the game
     /// goes on, and gives what comes out. It cannot see the world: give it what it needs.
     pub async fn work<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> T {
@@ -319,7 +355,7 @@ impl<S: Script> Steps<S> {
             let result = catch_unwind(AssertUnwindSafe(work));
             *open(&into) = Some(result);
         };
-        helpers().spawn(job).detach();
+        ae_scene::helpers().spawn(job).detach();
         loop {
             self.pause(Some(Time::NextTick), true).await;
             let done = open(&done).take();
@@ -331,17 +367,6 @@ impl<S: Script> Steps<S> {
             }
         }
     }
-}
-
-/// Threads for what takes long. Not those of the ticks, which must not wait for it.
-fn helpers() -> &'static TaskPool {
-    AsyncComputeTaskPool::get_or_init(|| {
-        let cores = std::thread::available_parallelism().map_or(2, usize::from);
-        TaskPoolBuilder::new()
-            .num_threads((cores / 2).max(1))
-            .thread_name("ae-work".into())
-            .build()
-    })
 }
 
 /// Goes on with a block until it waits again or is at its end.

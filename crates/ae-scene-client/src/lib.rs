@@ -52,7 +52,8 @@ impl Gem for SceneFileGem {
         // A shape of the project's own counts more.
         let kinds = app.world().get_resource::<ae_scene::PartKinds>();
         if kinds.is_none_or(|k| k.get(ae_scene::SHAPE).is_none()) {
-            app.add_part(ae_scene::shape(pool::dress, pool::undress));
+            let shape = ae_scene::shape(pool::dress, pool::undress);
+            app.add_part(shape.read_ahead(pool::needs));
         }
         self.0.build(app);
     }

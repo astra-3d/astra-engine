@@ -217,6 +217,7 @@ Most names are the same, only written in another way: `OnCollisionStay` is `on_c
 | `StartCoroutine` | [`me.steps`](#one-thing-after-the-other), or only `me.over` for what takes a while and `me.after` for what comes later |
 | `WaitForSeconds`, `WaitForSecondsRealtime`, `WaitUntil`, `yield return null` | `it.wait`, `it.wait_real`, `it.until`, `it.next_frame` in such steps |
 | `print` | `me.print("text")` |
+| `SceneManager.LoadSceneAsync`, `DontDestroyOnLoad`, `LoadSceneMode.Additive` | `load_scene`, `keep`, `add_scene`: [From scene to scene](#from-scene-to-scene) |
 | `tag`, `CompareTag`, `FindGameObjectsWithTag` | The part **Tags**, `has_tag`, `tagged`: [Finding others](#finding-others) |
 | `GetComponent<Other>().Method()` | `me.other(object).ask(..)`, see [Scripts that talk to each other](#scripts-that-talk-to-each-other) |
 | `GetComponentInParent`, `GetComponentsInChildren` | `bearer::<Other>()`, `all_inside::<Other>()` |
@@ -543,7 +544,7 @@ impl Script for Buyer {
 | Turning parts off | `turn_off("light")`, `turn_on("light")`. A script that is turned off this way goes and begins anew. To keep what it knows, [let it rest](#letting-a-script-rest) |
 | Moving | `move_towards`, `turn_towards`, `look_at`, `distance_to` |
 | Chance | `random_in(1.0..=2.0)`, `random_whole(1..=6)`, `chance(0.3)`, `pick(&list)` |
-| The game | `set_game_speed(0.0)` to pause, `open_scene("scenes/cave.ascene")`, `restart_scene`, `quit` |
+| The game | `set_game_speed(0.0)` to pause, [`open_scene("scenes/cave.ascene")`, `restart_scene`](#from-scene-to-scene), `quit` |
 
 `scenes/hunt.ascene` of the example project is a small game that uses most of this: find five coins, and do not get caught.
 
@@ -707,6 +708,79 @@ fn is_best(me: &mut Me, points: u32) -> bool {
 Numbers, texts and lists can be kept, and types of your own that have `Serialize` and `Deserialize` of the crate `serde`. `me.forget("best")` takes it away.
 
 All values are in one file, `save.json`, in the folder that the system has for data of programs, under the name of the program. It is written in the background, at most once in a second, and once more at the end. In the editor it is `.astra/save.json` in the project, so playing there does not change what the finished game has kept. For a file of your own, use `app.insert_resource(Saves::at("path"))`.
+
+## From scene to scene
+
+`me.open_scene("scenes/cave.ascene")` shows another scene, and `me.restart_scene()` begins this one again. For large scenes, read them first while the game goes on. This door does it, and shows how far it is:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Leads to another scene.
+    pub struct Exit {
+        /// Where it goes.
+        next: ScenePath = ScenePath::NONE,
+    }
+}
+
+impl Script for Exit {
+    fn on_trigger_enter(&mut self, me: &mut Me, _: Entity) {
+        let next = self.next.0.clone();
+        me.steps(|it: Steps<Self>| async move {
+            if it.load_scene(&next).await {
+                it.act(move |_, me| me.open_scene(&next)).await;
+            }
+        });
+    }
+
+    fn update(&mut self, me: &mut Me) {
+        // A number from 0 to 1, for a bar.
+        if let Some(part) = me.scene_loaded(&self.next.0) {
+            me.print(format!("{:.0} %", part * 100.0));
+        }
+    }
+}
+```
+
+Without steps, `me.load_scene(path)` begins to read, and `me.open_scene(path)` then opens it as soon as it is there.
+
+### What stays
+
+When another scene opens, everything of the old one goes. `me.keep()` lets an object stay, with all that is inside of it, such as the hero or music:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// The hero, who goes through all scenes.
+    pub struct Hero {
+        coins: u32,
+    }
+}
+
+impl Script for Hero {
+    fn start(&mut self, me: &mut Me) {
+        if !me.keep() {
+            // One is here already, and this one goes.
+            return;
+        }
+        me.listen(|_: &mut Self, me, _: &SceneOpened| {
+            // Every scene has something with the tag "entrance".
+            if let Some(entrance) = me.tagged("entrance").first() {
+                let there = me.other(*entrance).position();
+                me.set_position(there);
+            }
+        });
+    }
+}
+```
+
+If the hero stands in the first scene and somebody comes back there, there would be two. So of each name only the first one is kept: `keep` destroys the other, and says `false`.
+
+### Several scenes at once
+
+`me.add_scene("scenes/cellar.ascene", place)` puts a scene into the one that is there, with its middle at that place. It gives an object that stands for all of it: `me.other(cellar).destroy()` takes it away again. Read it with `load_scene` before, and nobody notices. In this way a large world can come and go in pieces around the player. The cameras and the sun of an added scene are left out.
 
 ## Many objects
 
