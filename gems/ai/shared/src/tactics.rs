@@ -1,9 +1,10 @@
 //! Where to stand in a fight: behind cover, with a clear shot, around somebody, or in formation.
 
 use ae_gem_navigation::{Destination, Going, Habits, HabitsOne, Nearby, Trip, Way};
-use ae_gem_physics::{Look, Physics};
+use ae_gem_physics::{Character, Footing, Look, Physics, Walk};
 use astra_engine::prelude::*;
 
+use crate::danger::Dangers;
 use crate::plans::Does;
 use crate::sense::{Memory, Senses};
 use crate::squad::{Attack, Formation, Rank, Ring, Squad, Squads};
@@ -20,6 +21,10 @@ const RETHINK: f32 = 0.6;
 const ROOM: f32 = 1.6;
 /// From its middle to a shoulder, with a little more, in metres.
 const SHOULDER: f32 = 0.45;
+/// How high the eyes of an enemy are above their middle, in metres.
+const EYES: f32 = 0.7;
+/// From this near to low cover, in metres, it crouches.
+const DUCK: f32 = 1.5;
 /// How many places somebody looks at who searches.
 const LOOKS: usize = 6;
 
@@ -27,6 +32,10 @@ const LOOKS: usize = 6;
 enum Why {
     Cover,
     Shot,
+    /// Hidden when it crouches, and with a clear shot when it stands.
+    Over,
+    /// Out of reach of a danger, or behind something.
+    Safe,
 }
 
 /// The place that somebody has chosen in a fight.
@@ -39,6 +48,10 @@ pub(crate) struct Post {
     rest: f32,
     /// It still waits for the ground to be measured.
     is_unknown: bool,
+    /// It is only hidden there if it crouches.
+    is_low: bool,
+    /// A script wants this in this tick, and wants to crouch.
+    ducks: bool,
 }
 
 impl Post {
@@ -151,6 +164,15 @@ fn heights(me: &impl Fights) -> (f32, f32) {
     (middle, middle + eyes)
 }
 
+/// How high its head is while it crouches. Nothing for whoever cannot.
+fn crouched(me: &impl Fights) -> Option<f32> {
+    let world = me.see();
+    let part = world.get::<Character>(me.who())?.crouch;
+    let [low, high] = world.get_resource::<Physics>()?.bounds(me.who())?;
+    let less = world.get::<Footing>(me.who()).map_or(0.0, Footing::low);
+    (part < 1.0).then(|| ((high - low).y + less) * part)
+}
+
 /// Whether nothing still is between two places.
 fn is_clear(physics: &Physics, from: Position, to: Position) -> bool {
     let look = Look {
@@ -172,15 +194,51 @@ fn is_good(me: &impl Fights, why: Why, place: Position, enemy: Position) -> bool
     let side = (place - enemy).cross(Vec3::Y).normalize_or_zero() * SHOULDER;
     let [left, right] = [up(eyes) + -side, up(eyes) + side];
     let is_open = |at: Position, enemy: Position| is_clear(physics, enemy, at);
-    match why {
-        Why::Cover => {
-            let from = enemy + Vec3::Y * 0.7;
-            [left, right, up(middle)]
-                .iter()
-                .all(|at| !is_open(*at, from))
-        }
-        Why::Shot => is_open(left, enemy) && is_open(right, enemy),
+    if !matches!(why, Why::Safe)
+        && let Some(dangers) = me.see().get_resource::<Dangers>()
+        && dangers.reaches(place, None)
+    {
+        return false;
     }
+    let from = enemy + Vec3::Y * EYES;
+    let is_hidden = |head: f32| {
+        let up = Vec3::Y * (head - eyes);
+        !is_open(left + up, from)
+            && !is_open(right + up, from)
+            && !is_open(place + Vec3::Y * middle.min(head * 0.6), from)
+    };
+    match why {
+        // Whoever is not hidden when they crouch is not hidden when they stand.
+        Why::Cover => is_hidden(crouched(me).unwrap_or(eyes)),
+        Why::Shot => is_open(left, enemy) && is_open(right, enemy),
+        Why::Over => {
+            crouched(me).is_some_and(is_hidden) && is_open(left, enemy) && is_open(right, enemy)
+        }
+        // From all of them, or it would run from one into the next.
+        Why::Safe => {
+            let dangers = me.see().get_resource::<Dangers>();
+            dangers.is_none_or(|all| {
+                all.0.iter().all(|t| {
+                    let is_far = (t.place - place).length() > t.reach + 0.5;
+                    is_far || !is_open(up(middle), t.place + Vec3::Y * 0.2)
+                })
+            })
+        }
+    }
+}
+
+/// Whether it has to crouch at a place to be hidden from an enemy.
+fn is_low(me: &impl Fights, place: Position, enemy: Position) -> bool {
+    let Some(physics) = me.see().get_resource::<Physics>() else {
+        return false;
+    };
+    let (_, eyes) = heights(me);
+    let side = (place - enemy).cross(Vec3::Y).normalize_or_zero() * SHOULDER;
+    let head = place + Vec3::Y * eyes;
+    let from = enemy + Vec3::Y * EYES;
+    [side, -side]
+        .iter()
+        .any(|side| is_clear(physics, from, head + *side))
 }
 
 /// Where the others of its squad are or go.
@@ -272,6 +330,8 @@ fn take(me: &mut impl Fights, why: Why, who: Entity, range: [f32; 2], speed: f32
             place: None,
             rest: 0.0,
             is_unknown: true,
+            is_low: false,
+            ducks: false,
         });
     post.rest -= me.passed();
     let going = post.place.map(|place| way_to(me, place));
@@ -295,10 +355,14 @@ fn take(me: &mut impl Fights, why: Why, who: Entity, range: [f32; 2], speed: f32
                 None => (post.rest, post.is_unknown) = (0.1, true),
             }
         }
+        post.is_low = matches!(why, Why::Cover | Why::Over)
+            && post.place.is_some_and(|place| is_low(me, place, enemy));
     }
     let does = match post.place {
         Some(place) => {
             me.go(Trip::to(place, speed));
+            let far = (place - me.at()).with_y(0.0).length();
+            post.ducks = post.is_low && far < DUCK;
             if way_to(me, place) == Some(Going::There) {
                 Does::Done
             } else {
@@ -310,6 +374,44 @@ fn take(me: &mut impl Fights, why: Why, who: Entity, range: [f32; 2], speed: f32
     };
     me.keep(post);
     does
+}
+
+/// Goes behind low cover from which it can shoot, and rises when it may.
+fn fight(me: &mut impl Fights, who: Entity, range: [f32; 2], speed: f32, rises: bool) -> Does {
+    let does = take(me, Why::Over, who, range, speed);
+    if rises
+        && does == Does::Done
+        && let Some(post) = own::<Post>(me)
+    {
+        me.keep(Post {
+            ducks: false,
+            ..post
+        });
+    }
+    does
+}
+
+/// Gets away from the danger that it has noticed. Tells from what it runs if there is no place.
+fn dodge(me: &mut impl Fights, speed: f32) -> Result<Does, (Entity, f32)> {
+    let world = me.see();
+    let fear = world.get::<Memory>(me.who()).and_then(|m| m.fear);
+    let dangers = world.get_resource::<Dangers>();
+    let Some(threat) = fear.and_then(|who| dangers?.of(who).copied()) else {
+        return Ok(Does::Done);
+    };
+    match take(me, Why::Safe, threat.who, [0.0, f32::MAX], speed) {
+        Does::Failed => Err((threat.who, threat.reach)),
+        does => Ok(does),
+    }
+}
+
+/// Lets those crouch whose cover is low.
+pub(crate) fn duck(mut all: Query<(&mut Post, &mut Walk)>) {
+    all.par_iter_mut().for_each(|(mut post, mut walk)| {
+        if std::mem::take(&mut post.bypass_change_detection().ducks) {
+            walk.bypass_change_detection().crouch();
+        }
+    });
 }
 
 fn may_attack(me: &mut impl Fights, who: Entity, most: u32) -> bool {
@@ -544,9 +646,23 @@ pub trait Tactics {
     /// Whether it is its turn to attack somebody, so that not all of a squad do so at once. At
     /// most so many may. After 3 s others get their turn. Without a squad it always may.
     fn may_attack(&mut self, who: Entity, most: u32) -> bool;
-    /// Goes behind something that hides it from somebody. Done as long as it is there, and failed
-    /// if there is nothing within 14 m.
+    /// Goes behind something that hides it from somebody, and crouches there if it is low. Done as
+    /// long as it is there, and failed if there is nothing within 14 m.
     fn take_cover(&mut self, from: Entity, speed: f32) -> Does;
+    /// Goes behind something low, between two distances from somebody, where it is hidden as long
+    /// as it crouches, and can shoot when it stands. It crouches there, and stands up as long as
+    /// `rises` is true. Done as long as it is there, and failed if there is no such place.
+    fn fight_from_cover(
+        &mut self,
+        who: Entity,
+        near: f32,
+        far: f32,
+        speed: f32,
+        rises: bool,
+    ) -> Does;
+    /// Runs away from the [`danger`](crate::Aware::danger) that it has noticed: behind something,
+    /// or as far as it takes. Done as soon as it is safe.
+    fn dodge(&mut self, speed: f32) -> Does;
     /// Goes to the nearest place between two distances from which nothing is between it and
     /// somebody. Done as long as it is there.
     fn take_shot(&mut self, at: Entity, near: f32, far: f32, speed: f32) -> Does;
@@ -569,6 +685,17 @@ pub trait TacticsOne {
     fn may_attack(&mut self, who: Entity, most: u32) -> bool;
     /// Goes behind something, as [`Tactics::take_cover`].
     fn take_cover(&mut self, from: Entity, speed: f32) -> Does;
+    /// Shoots over low cover, as [`Tactics::fight_from_cover`].
+    fn fight_from_cover(
+        &mut self,
+        who: Entity,
+        near: f32,
+        far: f32,
+        speed: f32,
+        rises: bool,
+    ) -> Does;
+    /// Runs away from danger, as [`Tactics::dodge`].
+    fn dodge(&mut self, speed: f32) -> Does;
     /// Goes where it can shoot from, as [`Tactics::take_shot`].
     fn take_shot(&mut self, at: Entity, near: f32, far: f32, speed: f32) -> Does;
     /// Goes around somebody, as [`Tactics::surround`].
@@ -580,7 +707,7 @@ pub trait TacticsOne {
 }
 
 macro_rules! tactics {
-    ($name:ident, $who:ident) => {
+    ($name:ident, $who:ident, $habits:ident) => {
         impl $name for $who<'_> {
             fn mates(&self) -> Vec<Entity> {
                 let world = self.peek();
@@ -597,6 +724,25 @@ macro_rules! tactics {
 
             fn take_cover(&mut self, from: Entity, speed: f32) -> Does {
                 take(self, Why::Cover, from, [2.0, f32::MAX], speed)
+            }
+
+            fn fight_from_cover(
+                &mut self,
+                who: Entity,
+                near: f32,
+                far: f32,
+                speed: f32,
+                rises: bool,
+            ) -> Does {
+                fight(self, who, [near, far], speed, rises)
+            }
+
+            fn dodge(&mut self, speed: f32) -> Does {
+                dodge(self, speed).unwrap_or_else(|(who, far)| {
+                    // Nothing near is safe, so it only runs.
+                    $habits::flee(self, who, far + 1.0, speed);
+                    Does::Busy
+                })
             }
 
             fn take_shot(&mut self, at: Entity, near: f32, far: f32, speed: f32) -> Does {
@@ -618,5 +764,5 @@ macro_rules! tactics {
     };
 }
 
-tactics!(Tactics, Me);
-tactics!(TacticsOne, One);
+tactics!(Tactics, Me, Habits);
+tactics!(TacticsOne, One, HabitsOne);

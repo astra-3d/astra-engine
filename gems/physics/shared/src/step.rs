@@ -284,6 +284,7 @@ impl Physics {
             handle,
             scale,
             part_of: part.map(|p| p.body),
+            tall: None,
         };
         self.colliders.insert(entity, entry);
         self.stirred = STIR;

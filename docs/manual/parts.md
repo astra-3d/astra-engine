@@ -22,6 +22,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Passage](#passage)
 - [Area](#area)
 - [Traveller](#traveller)
+- [Danger](#danger)
 - [Side](#side)
 - [Squad](#squad)
 - [Senses](#senses)
@@ -149,6 +150,7 @@ Walks like a person, over steps and slopes. It needs a script that says where to
 | Gravity | `gravity` | 1 to fall as usual, and less to jump further. | 0 to 10 | 1 |
 | Strength | `strength` | How hard it pushes what is in its way. | 0 to 1000000 N | 400 |
 | Grace | `grace` | For how long a jump still works after a ledge, or is kept before landing. | 0 to 1 s | 0.1 |
+| Crouches | `crouch` | How high it is while it crouches: 0.6 is a bit more than half of its height. | 0.1 to 1 | 0.6 |
 
 ## Collider
 
@@ -225,6 +227,15 @@ What a character can do on its way. Without it, it can do everything. (`travelle
 | Opens doors | `opens` | Or it needs another way. | On or off | On |
 | Takes lifts | `rides` | And ferries. | On or off | On |
 | Careful | `careful` | Goes around areas that are avoided. Nobody goes into closed ones. | On or off | On |
+
+## Danger
+
+Characters that see it run away from it, and nobody takes cover near it. (`danger`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Reaches | `reach` | How far around it nobody wants to be. | 0 to 1000 m | 5 |
+| Lasts | `seconds` | How long it is dangerous, or 0 for always. | 0 to 3600 s | 0 |
 
 ## Side
 

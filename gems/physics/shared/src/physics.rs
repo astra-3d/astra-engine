@@ -104,6 +104,8 @@ pub(crate) struct ColliderEntry {
     pub scale: Vec3,
     /// The body that it wants to belong to.
     pub part_of: Option<Entity>,
+    /// The shape and place of a character that crouches, as they are when it stands.
+    pub tall: Option<(r::SharedShape, r::Pose)>,
 }
 
 /// Everything that is simulated in this application.

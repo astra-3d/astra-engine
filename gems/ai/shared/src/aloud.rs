@@ -5,6 +5,7 @@ use astra_engine::ecs::name::Name;
 use astra_engine::prelude::*;
 use astra_engine::script::{Notes, note, sketch};
 
+use crate::danger::Dangers;
 use crate::sense::{How, Known, Memory, Senses};
 use crate::squad::{Attack, Rank, Ring, Squad, Squads};
 use crate::tactics::Post;
@@ -93,6 +94,26 @@ fn tell(world: &World, who: Entity) {
             }
             draw(lines, color);
         }
+    }
+    let fear = world.get::<Memory>(who).and_then(|memory| memory.fear);
+    let threat = fear.and_then(|fear| world.resource::<Dangers>().of(fear).copied());
+    if let Some(threat) = threat {
+        let left = if threat.left.is_finite() {
+            format!(", {:.1} s left", threat.left)
+        } else {
+            String::new()
+        };
+        note(
+            world,
+            who,
+            "fears",
+            format!("{}{left}", name_of(world, threat.who)),
+        );
+        let place = |i: u8| {
+            let (sin, cos) = (f32::from(i) / 32.0 * std::f32::consts::TAU).sin_cos();
+            threat.place + Vec3::new(cos, 0.0, sin) * threat.reach
+        };
+        draw((0..32).map(|i| [place(i), place(i + 1)]).collect(), ALARM);
     }
     if let Some(squad) = world.get::<Squad>(who) {
         let all = world.resource::<Squads>().members(squad);

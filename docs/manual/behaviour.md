@@ -270,13 +270,34 @@ impl Script for Soldier {
 |---|---|
 | `me.may_attack(who, 2)` | Whether it is its turn. At most two of a squad attack at the same time, and after 3 s others may |
 | `me.take_cover(who, speed)` | Goes behind something that hides it, each of a squad somewhere else |
+| `me.fight_from_cover(who, near, far, speed, rises)` | Goes behind something low, crouches there, and stands up to shoot as long as `rises` is true |
+| `me.dodge(speed)` | Runs away from the danger that it has noticed, behind something or far enough |
 | `me.take_shot(who, near, far, speed)` | Goes to the nearest place from which it can shoot, between two distances |
 | `me.surround(who, radius, speed)` | Around somebody, with the same room between all who do it |
 | `me.follow(who, formation, gap, speed)` | Behind a leader as a `Wedge`, `Column`, `Line` or `Circle` |
 | `me.search(place, radius, speed)` | First to the place, and then behind the things around it. Done after six places |
 | `me.mates()` | The others of its squad |
 
-Most of them answer with `Does`, so they fit into a plan: `run("hide", |guard, me| me.take_cover(foe, 4.5))`. They go by what the character knows, and not by where the enemy really is. Cover hides somebody who stands. Low walls behind which one has to crouch do not count.
+Most of them answer with `Does`, so they fit into a plan: `run("hide", |guard, me| me.take_cover(foe, 4.5))`. They go by what the character knows, and not by where the enemy really is. Behind low cover they crouch by themselves. `me.crouch()` does the same without cover: say it in every tick, and it stands up once there is room above it. The part **Character** sets how low that is.
+
+### Danger
+
+An object with the part **Danger** is something to run away from, such as a fire. A script makes one with `me.be_dangerous(5.0, 3.0)`, for a grenade that goes off after 3 s. Whoever sees it knows of it, and `me.danger()` tells what it is and how much time is left. Put this at the top of a plan:
+
+```rust
+use ae_gem_ai::plan::*;
+use ae_gem_ai::{Aware, Tactics};
+use astra_engine_client::prelude::*;
+
+fn runs_from_danger<S: Script>() -> Plan<S> {
+    all([
+        when(|_: &mut S, me: &mut Me| me.danger().is_some()),
+        run("takes cover from it", |_: &mut S, me: &mut Me| me.dodge(6.0)),
+    ])
+}
+```
+
+A wall between it and the danger is enough. Nobody chooses cover or a place to shoot from where it is dangerous. The part hurts nobody by itself: that is up to your script.
 
 In a crowd, use `TacticsOne`. Measured on an Apple M4, a whole tick with physics takes 10.0 ms for 10,000 in squads of eight who shoot and hide among houses, and 1.4 ms for 1,000 (`cargo bench -p ae-gem-ai --bench tactics`).
 

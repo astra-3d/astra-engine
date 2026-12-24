@@ -24,6 +24,7 @@ Nothing replicates or persists. The server decides, and clients see what charact
 | [`AiGem`](aigem.md) | Lets characters notice each other and decide what to do. |
 | [`Choice`](choice.md) | One of the plans of [`best`](index.md#best). |
 | [`Choice`](choice.md) | One of the plans of [`best`](index.md#best). |
+| [`Danger`](danger.md) | Makes everything around an entity dangerous. |
 | [`Forgotten`](forgotten.md) | Said to the scripts of somebody who has forgotten an enemy that it was sure of. |
 | [`Known`](known.md) | What somebody knows about another one. |
 | [`Memory`](memory.md) | What somebody with [`Senses`](senses.md) knows about others. |
@@ -38,6 +39,7 @@ Nothing replicates or persists. The server decides, and clients see what charact
 | [`Senses`](senses.md) | What somebody can see and hear. |
 | [`Side`](side.md) | On whose side somebody is. |
 | [`Squad`](squad.md) | A group that works together: whoever has the same name in it. |
+| [`Threat`](threat.md) | A [`Danger`](danger.md) at its place. |
 
 ## Enums
 
@@ -558,6 +560,14 @@ while the pieces after it go on.
 **Returns** [`Plan<S>`](plan.md)
 
 ## Constants
+
+### DANGER
+
+```rust
+const DANGER: &str = "danger";
+```
+
+The key of the part that others run away from.
 
 ### SENSES
 

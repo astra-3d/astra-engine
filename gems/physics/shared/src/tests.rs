@@ -1069,3 +1069,40 @@ fn a_person_walks_through_a_building_of_triangles() {
         );
     }
 }
+
+#[test]
+fn a_person_crouches_under_something_low_and_stands_up_behind_it() {
+    let mut app = app();
+    floor(&mut app);
+    // 1.3 m above the floor.
+    block(&mut app, Vec3::new(2.0, 1.0, 4.0), at(3.0, 1.8, 0.0));
+    let one = person(&mut app, at(0.0, 0.92, 0.0), Vec3::X * 2.0);
+    app.run_ticks(90).unwrap();
+    assert!(place(&app, one).x < 1.8, "it is too tall");
+    let crouch = |app: &mut App, ticks: u32| {
+        for _ in 0..ticks {
+            app.world_mut().get_mut::<Walk>(one).unwrap().crouch();
+            app.run_ticks(1).unwrap();
+        }
+    };
+    crouch(&mut app, 60);
+    let [low, high] = physics(&app).bounds(one).unwrap();
+    assert!(((high - low).y - 1.08).abs() < 0.02, "{}", (high - low).y);
+    assert!((footing(&app, one).low() - 0.72).abs() < 0.02);
+    // Its feet and its place have not moved.
+    assert!(
+        (place(&app, one).y - 0.91).abs() < 0.03,
+        "{}",
+        place(&app, one)
+    );
+    let under = place(&app, one).x;
+    assert!(under > 2.0 && under < 4.0, "{under}");
+    // It cannot stand up there, and does so behind it.
+    app.run_ticks(3).unwrap();
+    assert!(footing(&app, one).low() > 0.5);
+    app.run_ticks(90).unwrap();
+    assert_eq!(footing(&app, one).low(), 0.0);
+    let [low, high] = physics(&app).bounds(one).unwrap();
+    assert!(((high - low).y - 1.8).abs() < 0.02);
+    assert!(place(&app, one).x > 4.2);
+}

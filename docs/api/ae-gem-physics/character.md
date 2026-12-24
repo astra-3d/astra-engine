@@ -69,6 +69,12 @@ How hard it pushes free bodies that are in its way, in newtons.
 For how long it can still jump after a ledge, and how long before landing it can ask for
 the next jump, in seconds. Without it, people think that keys do not work.
 
+### crouch
+
+`f32`
+
+How high it is while it crouches, as a part of its height: 0.6 for a person.
+
 ## Traits
 
 `Clone`, `Component`, `Copy`, `Debug`, `Default`, `PartialEq`

@@ -135,6 +135,14 @@ const CHARACTER_PROPERTIES: &[Property] = &[
         (0.0, 1.0),
         "s",
     ),
+    Property::number(
+        "crouch",
+        "Crouches",
+        "How high it is while it crouches: 0.6 is a bit more than half of its height.",
+        0.6,
+        (0.1, 1.0),
+        "",
+    ),
 ];
 
 const LIKE_SHAPE: &str = "Like the shape";
@@ -382,6 +390,7 @@ pub(crate) fn add(app: &mut App) {
                 gravity: set.number("gravity"),
                 strength: set.number("strength"),
                 grace: set.number("grace"),
+                crouch: set.number("crouch"),
             });
         },
         |world, entity| {

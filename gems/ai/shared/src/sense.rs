@@ -3,11 +3,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ae_gem_physics::{Look, Physics};
+use ae_gem_physics::{Footing, Look, Physics};
 use astra_engine::ecs::entity::Entities;
 use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
 use astra_engine::prelude::*;
 use astra_engine::script::tell;
+
+use crate::danger::Dangers;
 
 /// How often somebody looks around, in seconds.
 const LOOK: f32 = 0.1;
@@ -139,6 +141,8 @@ impl Known {
 #[derive(Component, Clone, Debug, Default)]
 pub struct Memory {
     known: Vec<Known>,
+    /// The danger that it has noticed.
+    pub(crate) fear: Option<Entity>,
 }
 
 impl Memory {
@@ -296,6 +300,7 @@ type Minds = (
     Ref<'static, Senses>,
     &'static mut Memory,
     Option<&'static Side>,
+    Option<&'static Footing>,
     &'static Sector,
     &'static Transform,
 );
@@ -380,6 +385,7 @@ pub(crate) fn sense(
     entities: &Entities,
     time: Res<TickTime>,
     news: Res<News>,
+    dangers: Res<Dangers>,
     mut teams: Local<Teams>,
 ) {
     let delta = time.delta.as_secs_f32();
@@ -401,9 +407,8 @@ pub(crate) fn sense(
     let turns = (LOOK / delta).round().max(1.0) as u64;
     let step = turns as f32 * delta;
     ComputeTaskPool::get_or_init(TaskPool::default);
-    minds
-        .par_iter_mut()
-        .for_each(|(own, senses, mut memory, side, sector, transform)| {
+    minds.par_iter_mut().for_each(
+        |(own, senses, mut memory, side, footing, sector, transform)| {
             // Physics learns only at the end of this tick about walls that came with it.
             if senses.is_added() {
                 return;
@@ -412,7 +417,7 @@ pub(crate) fn sense(
             let looks = Looks {
                 physics,
                 own,
-                eye: middle + Vec3::Y * senses.eyes,
+                eye: middle + Vec3::Y * (senses.eyes - footing.map_or(0.0, Footing::low)),
             };
             let side = side.map(|s| s.id);
             for (noise, whose) in &loud {
@@ -436,6 +441,14 @@ pub(crate) fn sense(
             }
             if u64::from(own.index_u32()) % turns != time.tick % turns {
                 return;
+            }
+            if !dangers.0.is_empty() || memory.fear.is_some() {
+                let fear = dangers.noticed(memory.fear, middle, |threat| {
+                    let near = threat.reach.min(4.0);
+                    (threat.place - middle).length() < near
+                        || looks.is_clear(threat.place, threat.who)
+                });
+                memory.fear = fear;
             }
             let mut few = Few {
                 all: [None; CLOSELY],
@@ -512,7 +525,8 @@ pub(crate) fn sense(
                 }
                 stays
             });
-        });
+        },
+    );
 }
 
 /// Tells the scripts whom they have noticed.

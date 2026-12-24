@@ -51,6 +51,8 @@ impl Script for Watchman {
 | [`sees`](#sees) | Whether it sees somebody at this moment and knows who that is. |
 | [`known`](#known) | What it knows about somebody. |
 | [`all_known`](#all_known) | Everybody it knows something about. |
+| [`danger`](#danger) | The nearest [`Danger`](danger.md) that it has noticed and has to get away from, until it is over. |
+| [`be_dangerous`](#be_dangerous) | Makes everything up to some metres around it dangerous for some seconds, so that others run away. |
 | [`notice`](#notice) | Notices somebody at once, such as whoever has hit it. |
 | [`give_up`](#give_up) | Forgets somebody, such as when nobody is where they were seen last. |
 | [`make_noise`](#make_noise) | Makes a noise at its place that others hear this far away, in metres. |
@@ -113,6 +115,30 @@ fn all_known(&self) -> Vec<Known>
 Everybody it knows something about.
 
 **Returns** [`Vec<Known>`](known.md)
+
+### danger
+
+```rust
+fn danger(&self) -> Option<Threat>
+```
+
+The nearest [`Danger`](danger.md) that it has noticed and has to get away from, until it is over.
+
+**Returns** [`Option<Threat>`](threat.md)
+
+### be_dangerous
+
+```rust
+fn be_dangerous(&mut self, reach: f32, seconds: f32)
+```
+
+Makes everything up to some metres around it dangerous for some seconds, so that others
+run away.
+
+**Parameters**
+
+- `reach`: `f32`
+- `seconds`: `f32`
 
 ### notice
 

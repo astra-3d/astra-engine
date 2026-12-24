@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use ae_gem_physics::{Character, Collider, Physics, Walk};
+use ae_gem_physics::{Character, Collider, Footing, Physics, Walk};
 use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
 use astra_engine::prelude::*;
 
@@ -75,7 +75,7 @@ impl Walker {
 }
 
 /// For which size of walkers the ground has to be measured. `around` is that of the box around
-/// it.
+/// it when it stands.
 pub(crate) fn size_of(
     around: Vec3,
     character: &Character,
@@ -106,6 +106,7 @@ type Walking = (
     &'static mut Walk,
     &'static Character,
     &'static Collider,
+    &'static Footing,
     Option<&'static Traveller>,
     &'static Sector,
     &'static Transform,
@@ -129,7 +130,7 @@ pub(crate) fn think(
     let seen = &*paths;
     let needs = Mutex::new(Vec::new());
     walkers.par_iter_mut().for_each(
-        |(entity, trip, mut way, mut walk, character, collider, skills, sector, transform)| {
+        |(entity, trip, mut way, mut walk, character, collider, footing, skills, sector, transform)| {
             let way = way.bypass_change_detection();
             let old = way.walk.trip.map(|old| old.to);
             let is_new = old != Some(trip.to);
@@ -178,7 +179,8 @@ pub(crate) fn think(
                 way.walk.wait = 0;
                 return;
             };
-            let around = high - low;
+            // It finds the same ways while it crouches.
+            let around = high - low + Vec3::Y * footing.low();
             way.walk.radius = around.x.max(around.z) * 0.5;
             way.walk.leg = (place - low).y;
             let skills = skills.copied().unwrap_or_default();

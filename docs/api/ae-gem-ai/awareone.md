@@ -23,6 +23,8 @@ The same for [`One`](../ae-script/one.md) of a crowd.
 | [`suspicion`](#suspicion) | What it has noticed without being sure, as [`Aware::suspicion`](aware.md#suspicion). |
 | [`sees`](#sees) | Whether it sees somebody at this moment and knows who that is. |
 | [`known`](#known) | What it knows about somebody. |
+| [`danger`](#danger) | The nearest [`Danger`](danger.md) that it has to get away from, as [`Aware::danger`](aware.md#danger). |
+| [`be_dangerous`](#be_dangerous) | Makes everything around it dangerous, after all of the crowd have run. |
 | [`notice`](#notice) | Notices somebody, after all of the crowd have run. |
 | [`give_up`](#give_up) | Forgets somebody, after all of the crowd have run. |
 | [`make_noise`](#make_noise) | Makes a noise, after all of the crowd have run. |
@@ -74,6 +76,29 @@ What it knows about somebody.
 - `who`: `Entity`
 
 **Returns** [`Option<Known>`](known.md)
+
+### danger
+
+```rust
+fn danger(&self) -> Option<Threat>
+```
+
+The nearest [`Danger`](danger.md) that it has to get away from, as [`Aware::danger`](aware.md#danger).
+
+**Returns** [`Option<Threat>`](threat.md)
+
+### be_dangerous
+
+```rust
+fn be_dangerous(&mut self, reach: f32, seconds: f32)
+```
+
+Makes everything around it dangerous, after all of the crowd have run.
+
+**Parameters**
+
+- `reach`: `f32`
+- `seconds`: `f32`
 
 ### notice
 

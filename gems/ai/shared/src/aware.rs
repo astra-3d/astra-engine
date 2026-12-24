@@ -2,6 +2,7 @@
 
 use astra_engine::prelude::*;
 
+use crate::danger::{Danger, Dangers, Threat};
 use crate::sense::{How, Known, Memory, Noise, Noises, Senses};
 
 /// Noticing others, for [`Me`]. Most of it needs the part **Senses** on the object.
@@ -44,6 +45,11 @@ pub trait Aware {
     fn known(&self, who: Entity) -> Option<Known>;
     /// Everybody it knows something about.
     fn all_known(&self) -> Vec<Known>;
+    /// The nearest [`Danger`] that it has noticed and has to get away from, until it is over.
+    fn danger(&self) -> Option<Threat>;
+    /// Makes everything up to some metres around it dangerous for some seconds, so that others
+    /// run away.
+    fn be_dangerous(&mut self, reach: f32, seconds: f32);
     /// Notices somebody at once, such as whoever has hit it.
     fn notice(&mut self, who: Entity);
     /// Forgets somebody, such as when nobody is where they were seen last.
@@ -63,6 +69,10 @@ pub trait AwareOne {
     fn sees(&self, who: Entity) -> bool;
     /// What it knows about somebody.
     fn known(&self, who: Entity) -> Option<Known>;
+    /// The nearest [`Danger`] that it has to get away from, as [`Aware::danger`].
+    fn danger(&self) -> Option<Threat>;
+    /// Makes everything around it dangerous, after all of the crowd have run.
+    fn be_dangerous(&mut self, reach: f32, seconds: f32);
     /// Notices somebody, after all of the crowd have run.
     fn notice(&mut self, who: Entity);
     /// Forgets somebody, after all of the crowd have run.
@@ -88,6 +98,11 @@ macro_rules! asks {
         fn known(&self, who: Entity) -> Option<Known> {
             self.get::<Memory>()?.of(who).copied()
         }
+
+        fn danger(&self) -> Option<Threat> {
+            let who = self.get::<Memory>()?.fear?;
+            self.peek().get_resource::<Dangers>()?.of(who).copied()
+        }
     };
 }
 
@@ -96,6 +111,10 @@ impl Aware for Me<'_> {
 
     fn all_known(&self) -> Vec<Known> {
         self.get::<Memory>().map_or(vec![], |m| m.all().to_vec())
+    }
+
+    fn be_dangerous(&mut self, reach: f32, seconds: f32) {
+        self.insert(Danger::lasting(reach, seconds));
     }
 
     fn notice(&mut self, who: Entity) {
@@ -136,6 +155,10 @@ impl Aware for Me<'_> {
 
 impl AwareOne for One<'_> {
     asks!();
+
+    fn be_dangerous(&mut self, reach: f32, seconds: f32) {
+        self.later(move |me| me.be_dangerous(reach, seconds));
+    }
 
     fn notice(&mut self, who: Entity) {
         self.later(move |me| me.notice(who));

@@ -30,6 +30,8 @@ macro_rules! obey {
                 }
                 "surround" => $me.surround(who, 3.0, 4.0),
                 "cover" => $me.take_cover(who, 4.0),
+                "over" => $me.fight_from_cover(who, 3.0, 14.0, 4.0, $self.may),
+                "dodge" => $me.dodge(5.0),
                 "shot" => $me.take_shot(who, 4.0, 12.0, 4.0),
                 "wedge" => $me.follow(who, Formation::Wedge, 1.5, 3.0),
                 "column" => $me.follow(who, Formation::Column, 1.5, 3.0),
@@ -334,4 +336,74 @@ fn whoever_is_watched_tells_what_they_know() {
     assert!(["attacks somebody", "waits for its turn"].contains(&of("role").as_str()));
     assert!(!world.resource::<Sketch>().lines().is_empty());
     assert!(world.resource::<Notes>().of(game.all[1]).is_empty());
+}
+
+#[test]
+fn it_crouches_behind_low_cover_and_rises_to_shoot() {
+    use ae_gem_physics::Footing;
+    for (crowd, order) in [
+        (false, "cover"),
+        (true, "cover"),
+        (false, "over"),
+        (true, "over"),
+    ] {
+        let mut game = Game::new(crowd, order, &[[0.0, 9.0]], [0.0, 0.0]);
+        game.block([4.0, 1.2, 0.6], [0.0, 0.6, 6.0]);
+        game.run(4.0);
+        let one = game.all[0];
+        game.all_do("Done");
+        let low = |game: &Game| game.app.world().get::<Footing>(one).unwrap().low();
+        assert!(low(&game) > 0.6, "{order} {crowd}: {}", game.at(one));
+        // A wall that is high enough is as good, and nobody crouches there.
+        if order == "cover" {
+            let mut game = Game::new(crowd, order, &[[0.0, 9.0]], [0.0, 0.0]);
+            game.block([4.0, 2.5, 0.6], [0.0, 1.25, 6.0]);
+            game.run(4.0);
+            game.all_do("Done");
+            assert_eq!(low(&game), 0.0);
+            continue;
+        }
+        let mut me = Me::of(game.app.world_mut(), one);
+        me.script::<Soldier>().unwrap().may = true;
+        game.run(0.3);
+        assert_eq!(low(&game), 0.0);
+        assert!(game.sees(one, game.foe));
+    }
+}
+
+#[test]
+fn who_sees_a_danger_runs_from_it_or_behind_something() {
+    for (crowd, has_wall) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut game = Game::new(crowd, "dodge", &[[0.0, 2.0], [1.5, -2.0]], [30.0, 30.0]);
+        if has_wall {
+            game.block([4.0, 2.5, 0.5], [0.0, 1.25, 4.0]);
+        }
+        for one in game.all.clone() {
+            let mut one = game.app.world_mut().entity_mut(one);
+            one.insert(Senses::default());
+        }
+        game.run(1.0);
+        let before = game.at(game.all[0]);
+        assert!((before - Vec3::new(0.0, 0.0, 2.0)).length() < 0.1);
+        let bomb = Transform::at(Vec3::new(0.0, 0.1, 0.0));
+        let bomb = (Danger::lasting(6.0, 2.5), bomb);
+        let bomb = game.app.world_mut().spawn(bomb).id();
+        game.run(2.2);
+        for (i, one) in game.all.clone().iter().enumerate() {
+            let far = game.at(*one).length();
+            let is_behind = has_wall && i == 0;
+            assert!(is_behind || far > 5.9, "{i} {crowd} {has_wall}: {far}");
+            if is_behind {
+                assert!(game.at(*one).z > 4.3 && far < 7.0, "{}", game.at(*one));
+            }
+            let me = Me::of(game.app.world_mut(), *one);
+            assert_eq!(me.danger().unwrap().who, bomb);
+        }
+        // Then it is over.
+        game.run(0.6);
+        assert!(game.app.world().get::<Danger>(bomb).is_none());
+        let me = Me::of(game.app.world_mut(), game.all[0]);
+        assert!(me.danger().is_none());
+        game.all_do("Done");
+    }
 }

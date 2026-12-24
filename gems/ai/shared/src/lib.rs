@@ -10,6 +10,7 @@
 
 mod aloud;
 mod aware;
+mod danger;
 mod parts;
 #[cfg(test)]
 mod plan_tests;
@@ -23,12 +24,13 @@ mod tactics_tests;
 mod tests;
 
 use ae_gem_navigation::NavigationGem;
-use ae_gem_physics::PhysicsGem;
+use ae_gem_physics::{PhysicsGem, Simulate};
 use astra_engine::prelude::*;
 use astra_engine::script::Scripts;
 
 pub use aware::{Aware, AwareOne};
-pub use parts::{SENSES, SIDE, SQUAD};
+pub use danger::{Danger, Threat};
+pub use parts::{DANGER, SENSES, SIDE, SQUAD};
 pub use plans::{Does, plan, plan_one, rise};
 pub use sense::{Forgotten, How, Known, Memory, Noise, Noises, Noticed, Senses, Side};
 pub use squad::{Formation, Squad};
@@ -56,12 +58,14 @@ impl Gem for AiGem {
         parts::add(app);
         app.init_resource::<Noises>()
             .init_resource::<sense::News>()
+            .init_resource::<danger::Dangers>()
             .init_resource::<plans::Plans>()
             .init_resource::<squad::Squads>()
             .configure_sets(FixedUpdate, Sense.before(Scripts))
             .add_systems(
                 FixedUpdate,
                 (
+                    danger::gather,
                     sense::sense,
                     squad::gather,
                     squad::share,
@@ -71,6 +75,7 @@ impl Gem for AiGem {
                     .chain()
                     .in_set(Sense),
             )
+            .add_systems(FixedUpdate, tactics::duck.after(Scripts).before(Simulate))
             .add_systems(FixedUpdate, aloud::think_aloud.after(Scripts));
     }
 }

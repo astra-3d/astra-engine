@@ -22,6 +22,8 @@ The same as [`Tactics`](tactics.md), for [`One`](../ae-script/one.md) of a crowd
 | [`mates`](#mates) | The others of its [`Squad`](squad.md). |
 | [`may_attack`](#may_attack) | Whether it is its turn, as [`Tactics::may_attack`](tactics.md#may_attack). |
 | [`take_cover`](#take_cover) | Goes behind something, as [`Tactics::take_cover`](tactics.md#take_cover). |
+| [`fight_from_cover`](#fight_from_cover) | Shoots over low cover, as [`Tactics::fight_from_cover`](tactics.md#fight_from_cover). |
+| [`dodge`](#dodge) | Runs away from danger, as [`Tactics::dodge`](tactics.md#dodge). |
 | [`take_shot`](#take_shot) | Goes where it can shoot from, as [`Tactics::take_shot`](tactics.md#take_shot). |
 | [`surround`](#surround) | Goes around somebody, as [`Tactics::surround`](tactics.md#surround). |
 | [`follow`](#follow) | Walks in a formation, as [`Tactics::follow`](tactics.md#follow). |
@@ -63,6 +65,45 @@ Goes behind something, as [`Tactics::take_cover`](tactics.md#take_cover).
 **Parameters**
 
 - `from`: `Entity`
+- `speed`: `f32`
+
+**Returns** [`Does`](does.md)
+
+### fight_from_cover
+
+```rust
+fn fight_from_cover(
+    &mut self,
+    who: Entity,
+    near: f32,
+    far: f32,
+    speed: f32,
+    rises: bool,
+) -> Does
+```
+
+Shoots over low cover, as [`Tactics::fight_from_cover`](tactics.md#fight_from_cover).
+
+**Parameters**
+
+- `who`: `Entity`
+- `near`: `f32`
+- `far`: `f32`
+- `speed`: `f32`
+- `rises`: `bool`
+
+**Returns** [`Does`](does.md)
+
+### dodge
+
+```rust
+fn dodge(&mut self, speed: f32) -> Does
+```
+
+Runs away from danger, as [`Tactics::dodge`](tactics.md#dodge).
+
+**Parameters**
+
 - `speed`: `f32`
 
 **Returns** [`Does`](does.md)

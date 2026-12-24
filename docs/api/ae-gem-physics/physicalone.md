@@ -24,6 +24,7 @@ What of [`Physical`](physical.md) there is for [`One`](../ae-script/one.md) of a
 | [`go`](#go) | Lets a [`Character`](character.md) walk, in m/s along the axes of the world. |
 | [`jump`](#jump) | Lets a [`Character`](character.md) jump this high, in metres. |
 | [`climb`](#climb) | Lets a [`Character`](character.md) climb for one tick, as [`Physical::climb`](physical.md#climb) does. |
+| [`crouch`](#crouch) | Lets a [`Character`](character.md) crouch for one tick, as [`Physical::crouch`](physical.md#crouch) does. |
 | [`fling`](#fling) | Throws a [`Character`](character.md), as [`Physical::fling`](physical.md#fling) does. |
 | [`ray`](#ray) | The first thing on a way from its place, without itself, up to a distance. |
 | [`is_on_ground`](#is_on_ground) | Whether it stands on something that is not too steep. |
@@ -86,6 +87,14 @@ Lets a [`Character`](character.md) climb for one tick, as [`Physical::climb`](ph
 **Parameters**
 
 - `speed`: `f32`
+
+### crouch
+
+```rust
+fn crouch(&mut self)
+```
+
+Lets a [`Character`](character.md) crouch for one tick, as [`Physical::crouch`](physical.md#crouch) does.
 
 ### fling
 

@@ -48,7 +48,9 @@ impl Script for Soldier {
 |---|---|
 | [`mates`](#mates) | The others of its [`Squad`](squad.md). |
 | [`may_attack`](#may_attack) | Whether it is its turn to attack somebody, so that not all of a squad do so at once. |
-| [`take_cover`](#take_cover) | Goes behind something that hides it from somebody. |
+| [`take_cover`](#take_cover) | Goes behind something that hides it from somebody, and crouches there if it is low. |
+| [`fight_from_cover`](#fight_from_cover) | Goes behind something low, between two distances from somebody, where it is hidden as long as it crouches, and can shoot when it stands. |
+| [`dodge`](#dodge) | Runs away from the [`danger`](aware.md#danger) that it has noticed: behind something, or as far as it takes. |
 | [`take_shot`](#take_shot) | Goes to the nearest place between two distances from which nothing is between it and somebody. |
 | [`surround`](#surround) | Goes around somebody together with all of its squad who do the same, with the same room between them. |
 | [`follow`](#follow) | Walks with somebody in a formation, with some metres between two. |
@@ -86,12 +88,54 @@ most so many may. After 3 s others get their turn. Without a squad it always may
 fn take_cover(&mut self, from: Entity, speed: f32) -> Does
 ```
 
-Goes behind something that hides it from somebody. Done as long as it is there, and failed
-if there is nothing within 14 m.
+Goes behind something that hides it from somebody, and crouches there if it is low. Done as
+long as it is there, and failed if there is nothing within 14 m.
 
 **Parameters**
 
 - `from`: `Entity`
+- `speed`: `f32`
+
+**Returns** [`Does`](does.md)
+
+### fight_from_cover
+
+```rust
+fn fight_from_cover(
+    &mut self,
+    who: Entity,
+    near: f32,
+    far: f32,
+    speed: f32,
+    rises: bool,
+) -> Does
+```
+
+Goes behind something low, between two distances from somebody, where it is hidden as long
+as it crouches, and can shoot when it stands. It crouches there, and stands up as long as
+`rises` is true. Done as long as it is there, and failed if there is no such place.
+
+**Parameters**
+
+- `who`: `Entity`
+- `near`: `f32`
+- `far`: `f32`
+- `speed`: `f32`
+- `rises`: `bool`
+
+**Returns** [`Does`](does.md)
+
+### dodge
+
+```rust
+fn dodge(&mut self, speed: f32) -> Does
+```
+
+Runs away from the [`danger`](aware.md#danger) that it has noticed: behind something,
+or as far as it takes. Done as soon as it is safe.
+
+**Parameters**
+
 - `speed`: `f32`
 
 **Returns** [`Does`](does.md)

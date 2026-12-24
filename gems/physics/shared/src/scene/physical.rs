@@ -30,6 +30,9 @@ pub trait Physical {
     /// Lets a [`Character`](crate::Character) climb for one tick, in m/s, or down if it is less
     /// than 0. Say it in every tick, as long as it holds on to the ladder.
     fn climb(&mut self, speed: f32);
+    /// Lets a [`Character`](crate::Character) make itself small for one tick. Say it in every
+    /// tick, as long as it crouches. It stands up once there is room above it.
+    fn crouch(&mut self);
     /// Throws a [`Character`](crate::Character) with a speed in m/s along the axes of the world,
     /// such as by a hit or a trampoline.
     fn fling(&mut self, velocity: Vec3);
@@ -102,6 +105,12 @@ impl Physical for Me<'_> {
     fn climb(&mut self, speed: f32) {
         if let Some(mut walk) = self.get_mut::<Walk>() {
             walk.climb(speed);
+        }
+    }
+
+    fn crouch(&mut self) {
+        if let Some(mut walk) = self.get_mut::<Walk>() {
+            walk.crouch();
         }
     }
 
@@ -184,6 +193,8 @@ pub trait PhysicalOne {
     fn jump(&mut self, height: f32);
     /// Lets a [`Character`](crate::Character) climb for one tick, as [`Physical::climb`] does.
     fn climb(&mut self, speed: f32);
+    /// Lets a [`Character`](crate::Character) crouch for one tick, as [`Physical::crouch`] does.
+    fn crouch(&mut self);
     /// Throws a [`Character`](crate::Character), as [`Physical::fling`] does.
     fn fling(&mut self, velocity: Vec3);
     /// The first thing on a way from its place, without itself, up to a distance.
@@ -223,6 +234,11 @@ impl PhysicalOne for One<'_> {
     fn climb(&mut self, speed: f32) {
         // It can also say where to go in the same tick.
         self.later(move |me| me.climb(speed));
+    }
+
+    fn crouch(&mut self) {
+        // It can also say where to go in the same tick.
+        self.later(|me| me.crouch());
     }
 
     fn fling(&mut self, velocity: Vec3) {

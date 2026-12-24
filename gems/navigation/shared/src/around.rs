@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::PoisonError;
 
-use ae_gem_physics::{Character, Collider, Physics};
+use ae_gem_physics::{Character, Collider, Footing, Physics};
 use astra_engine::prelude::*;
 
 use crate::goal::{Found, Spot};
@@ -42,7 +42,8 @@ impl Paths {
         let [low, high] = world.get_resource::<Physics>()?.bounds(who)?;
         let collider = world.get::<Collider>(who)?;
         let skills = world.get::<Traveller>(who).copied().unwrap_or_default();
-        let size = size_of(high - low, character, collider, skills);
+        let lower = world.get::<Footing>(who).map_or(0.0, Footing::low);
+        let size = size_of(high - low + Vec3::Y * lower, character, collider, skills);
         let feet = low + (high - low).with_y(0.0) * 0.5;
         self.flood(size, feet, reach.clamp(0.0, MOST))
     }

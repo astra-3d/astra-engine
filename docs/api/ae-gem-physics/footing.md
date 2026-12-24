@@ -19,10 +19,21 @@ How a [`Character`](character.md) stands. Only for reading.
 
 | Name | What it does |
 |---|---|
+| [`low`](#low) | How much lower than usual its head is, in metres: 0 as long as it does not crouch. |
 | [`ground`](#ground) | What it stands on. |
 | [`normal`](#normal) | The way out of the ground, or zero in the air. |
 | [`bump`](#bump) | What it walked against in the last tick, where that was, the way out of it, and how fast it was. |
 | [`speed`](#speed) | Its speed over the ground, without that of a lift or a ship on which it stands. |
+
+### low
+
+```rust
+fn low(&self) -> f32
+```
+
+How much lower than usual its head is, in metres: 0 as long as it does not crouch.
+
+**Returns** `f32`
 
 ### ground
 

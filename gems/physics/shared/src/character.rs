@@ -50,6 +50,8 @@ pub struct Character {
     /// For how long it can still jump after a ledge, and how long before landing it can ask for
     /// the next jump, in seconds. Without it, people think that keys do not work.
     pub grace: f32,
+    /// How high it is while it crouches, as a part of its height: 0.6 for a person.
+    pub crouch: f32,
 }
 
 impl Default for Character {
@@ -62,6 +64,7 @@ impl Default for Character {
             gravity: 1.0,
             strength: 400.0,
             grace: 0.1,
+            crouch: 0.6,
         }
     }
 }
@@ -85,6 +88,8 @@ pub struct Walk {
     climbs: Option<f32>,
     /// Other characters are not in its way in this tick.
     slips: bool,
+    /// It makes itself small in this tick.
+    ducks: bool,
     /// The speed with which it is thrown.
     flung: Option<Vec3>,
 }
@@ -118,6 +123,12 @@ impl Walk {
         self.slips = true;
     }
 
+    /// Makes itself small for one tick, as low as [`Character::crouch`] says. Its feet stay where
+    /// they are. Say it in every tick, or it stands up as soon as there is room above it.
+    pub fn crouch(&mut self) {
+        self.ducks = true;
+    }
+
     /// Is thrown with a speed in m/s, from the ground or in the air, such as by a hit or a
     /// trampoline. From there on it flies as usual.
     pub fn fling(&mut self, velocity: Vec3) {
@@ -142,9 +153,18 @@ pub struct Footing {
     /// What it walks against: a collider, where, the way out of it, and how fast.
     bump: Option<(Entity, Position, Vec3, f32)>,
     moves: Option<Vec3>,
+    /// How much lower than usual its head is.
+    low: f32,
+    /// It makes itself small, or stands up again.
+    changes: bool,
 }
 
 impl Footing {
+    /// How much lower than usual its head is, in metres: 0 as long as it does not crouch.
+    pub fn low(&self) -> f32 {
+        self.low
+    }
+
     /// What it stands on. Nothing in the air and on ground that is too steep.
     pub fn ground(&self) -> Option<Entity> {
         self.ground.map(|(entity, _)| entity)
@@ -594,6 +614,58 @@ impl Physics {
         })
     }
 
+    /// Whether there is room above somebody who crouches.
+    fn can_rise(
+        &self,
+        others: &Query<'_, '_, (), With<Character>>,
+        body: r::RigidBodyHandle,
+        collider: &r::Collider,
+        low: f32,
+    ) -> bool {
+        let around = collider.compute_aabb();
+        let half = around.half_extents();
+        let radius = (half.x.max(half.z) - 0.02).max(1e-3);
+        // Only from its head on, as it has the room below already.
+        let from = around.center().with_y(around.maxs.y - radius - 0.02);
+        let above = r::Capsule::new(Vec3::ZERO, Vec3::Y * low, radius);
+        let filter = r::QueryFilter::new()
+            .groups(collider.collision_groups())
+            .exclude_sensors()
+            .exclude_rigid_body(body);
+        let pose = r::Pose::from_translation(from);
+        let mut found = self.world.intersect_shape(pose, &above, filter);
+        !found.any(|(_, c)| !others.contains(entity_of(c.user_data)))
+    }
+
+    /// Makes somebody small, or as tall as before. Tells how much lower the head is now.
+    fn resize(&mut self, entity: Entity, part: f32) -> f32 {
+        let Some(entry) = self.colliders.get_mut(&entity) else {
+            return 0.0;
+        };
+        let Some(collider) = self.world.colliders.get_mut(entry.handle) else {
+            return 0.0;
+        };
+        self.stirred = STIR;
+        if let Some((shape, form)) = entry.tall.take() {
+            collider.set_shape(shape);
+            collider.set_position_wrt_parent(form);
+            return 0.0;
+        }
+        let form = collider.position_wrt_parent().copied().unwrap_or_default();
+        let around = collider.shape().compute_aabb(&form);
+        let half = around.half_extents();
+        let radius = half.x.max(half.z);
+        let new = (half.y * part.clamp(0.1, 1.0)).max(radius);
+        if new >= half.y - 1e-3 {
+            return 0.0;
+        }
+        entry.tall = Some((collider.shared_shape().clone(), form));
+        collider.set_shape(r::SharedShape::capsule_y((new - radius).max(1e-3), radius));
+        let middle = around.center() - Vec3::Y * (half.y - new);
+        collider.set_position_wrt_parent(r::Pose::from_translation(middle));
+        (half.y - new) * 2.0
+    }
+
     /// One tick of one character. Everything else stands still.
     fn stride(
         &self,
@@ -605,6 +677,8 @@ impl Physics {
         footing.moves = None;
         footing.shoves = [None; 2];
         footing.bump = None;
+        footing.changes = false;
+        let ducks = std::mem::take(&mut walk.ducks);
         let (Some(body), Some(own)) = (self.bodies.get(&entity), self.colliders.get(&entity))
         else {
             return;
@@ -623,6 +697,10 @@ impl Physics {
             footing.moves = Some(start);
             return;
         }
+        footing.changes = match &own.tall {
+            None => ducks && character.crouch < 1.0,
+            Some(_) => !ducks && self.can_rise(others, body.handle, collider, footing.low),
+        };
         let wish = walk.velocity.with_y(0.0);
         let wish = if wish.is_finite() { wish } else { Vec3::ZERO };
         walk.asks = (walk.asks.min(character.grace.max(delta)) - delta).max(-1.0);
@@ -872,7 +950,11 @@ pub(crate) fn walk(
 
     let physics = &mut *physics;
     let gravity = physics.gravity.y;
-    for (entity, _, _, footing, mut sector, mut transform) in &mut all {
+    for (entity, character, _, mut footing, mut sector, mut transform) in &mut all {
+        if footing.changes {
+            let low = physics.resize(entity, character.crouch);
+            footing.low = low;
+        }
         for (body, at, push) in footing.shoves.iter().flatten() {
             if let Some(body) = physics.world.bodies.get_mut(*body) {
                 body.apply_impulse_at_point(*push, *at, true);

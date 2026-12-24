@@ -31,6 +31,7 @@ Metres in a second along the axes of the world. Its height does not matter.
 | [`jump`](#jump) | Jumps this high, in metres, as soon as it stands on something. |
 | [`climb`](#climb) | Holds on to something for one tick, such as a ladder, and climbs at a speed in m/s, or down if it is less than 0. |
 | [`slip`](#slip) | Gets past other characters for one tick as if they were not there, such as in a narrow door. |
+| [`crouch`](#crouch) | Makes itself small for one tick, as low as [`Character::crouch`](character.md#crouch) says. |
 | [`fling`](#fling) | Is thrown with a speed in m/s, from the ground or in the air, such as by a hit or a trampoline. |
 
 ### to
@@ -82,6 +83,15 @@ fn slip(&mut self)
 
 Gets past other characters for one tick as if they were not there, such as in a narrow
 door. Once nobody says it any more, they move apart.
+
+### crouch
+
+```rust
+fn crouch(&mut self)
+```
+
+Makes itself small for one tick, as low as [`Character::crouch`](character.md#crouch) says. Its feet stay where
+they are. Say it in every tick, or it stands up as soon as there is room above it.
 
 ### fling
 

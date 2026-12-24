@@ -3,7 +3,7 @@
 use astra_engine::prelude::*;
 use astra_engine::scene::{AddPart, Holds, PartKind, Property};
 
-use crate::{Senses, Side, Squad};
+use crate::{Danger, Senses, Side, Squad};
 
 /// The key of the part that says on whose side an object is.
 pub const SIDE: &str = "side";
@@ -11,6 +11,27 @@ pub const SIDE: &str = "side";
 pub const SENSES: &str = "senses";
 /// The key of the part that says with whom an object works together.
 pub const SQUAD: &str = "squad";
+/// The key of the part that others run away from.
+pub const DANGER: &str = "danger";
+
+const DANGER_PROPERTIES: &[Property] = &[
+    Property::number(
+        "reach",
+        "Reaches",
+        "How far around it nobody wants to be.",
+        5.0,
+        (0.0, 1000.0),
+        "m",
+    ),
+    Property::number(
+        "seconds",
+        "Lasts",
+        "How long it is dangerous, or 0 for always.",
+        0.0,
+        (0.0, 3600.0),
+        "s",
+    ),
+];
 
 const SIDE_PROPERTIES: &[Property] = &[
     Property::new(
@@ -165,7 +186,18 @@ pub(crate) fn add(app: &mut App) {
             squad
         },
     );
-    app.add_part(side)
+    let danger = PartKind::new(
+        DANGER,
+        "Danger",
+        "Characters that see it run away from it, and nobody takes cover near it.",
+        DANGER_PROPERTIES,
+        |set| match set.number("seconds") {
+            0.0 => Danger::new(set.number("reach")),
+            seconds => Danger::lasting(set.number("reach"), seconds),
+        },
+    );
+    app.add_part(danger)
+        .add_part(side)
         .add_part(squad)
         .add_part(senses.outlined(outline));
 }
