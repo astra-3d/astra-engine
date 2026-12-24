@@ -2,24 +2,29 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use ae_gem_physics::{Collider, Physics, Walk};
+use ae_gem_physics::{Character, Collider, Physics, Walk};
 use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
 use astra_engine::prelude::*;
 
+use crate::cross::Cross;
 use crate::goal::{Ask, Found, Goal, Spot};
-use crate::tile::{NONE, Size, Tile, TileId};
-use crate::{Destination, GoalKey, Going, Paths, Trip, Walkable, Way};
+use crate::tile::{LINK, NONE, Size, Tile, TileId};
+use crate::{Destination, GoalKey, Going, Paths, Traveller, Trip, Walkable, Way};
 
 /// How often a walker looks where to go, in ticks.
 const LOOK: u32 = 12;
 /// How often it looks again where there was no way.
-const AGAIN: u32 = 60;
+pub(crate) const AGAIN: u32 = 60;
 /// Whoever has arrived goes back if they were pushed this far, in metres.
 const PUSHED: f32 = 1.5;
+/// From this near, in metres, it begins with a passage.
+const BEGIN: f32 = 1.2;
 /// How many cells ahead it looks along the arrows.
 const AHEAD: usize = 32;
 /// How many cells it sees straight ahead.
 const SIGHT: usize = 96;
+/// How many cells it looks around for a way out of an area that is closed.
+const OUT: i32 = 24;
 /// How many gates each core looks at in a tick. More have to wait for the next one.
 const GATES: usize = 1500;
 /// Goals that nobody needed for this many ticks are forgotten.
@@ -36,7 +41,7 @@ pub(crate) struct Walker {
     /// Where it goes straight now.
     pub ahead: Option<Position>,
     /// Ticks until it looks again.
-    wait: u32,
+    pub wait: u32,
     pub radius: f32,
     pub size: Option<Size>,
     /// From its place down to its feet.
@@ -55,6 +60,36 @@ pub(crate) struct Walker {
     pub is_left: bool,
     /// The side on which it goes round others: -1 or 1.
     pub side: f32,
+    /// The passage in which it is.
+    pub cross: Option<Cross>,
+}
+
+impl Walker {
+    /// Finds out in the next tick where to go from here.
+    pub fn look_again(&mut self) {
+        (self.wait, self.ahead, self.key) = (0, None, None);
+        (self.hurry, self.tries) = (0.0, 0);
+    }
+}
+
+/// For which size of walkers the ground has to be measured. `around` is that of the box around
+/// it.
+pub(crate) fn size_of(
+    around: Vec3,
+    character: &Character,
+    collider: &Collider,
+    skills: Traveller,
+) -> Size {
+    let radius = around.x.max(around.z) * 0.5;
+    let round = |v: f32, to: f32| ((v / to).ceil() * to).clamp(0.0, 6e4) as u16;
+    Size {
+        radius: round(radius * 100.0 - 0.1, 2.0),
+        height: round(around.y * 100.0 - 0.1, 10.0),
+        step: (character.step.clamp(0.0, 100.0) * 100.0) as u16,
+        slope: character.slope.clamp(0.0, 89.0) as u16,
+        layers: collider.layers.meets,
+        skills: skills.bits(),
+    }
 }
 
 enum Need {
@@ -67,8 +102,9 @@ type Walking = (
     &'static Trip,
     &'static mut Way,
     &'static mut Walk,
-    &'static ae_gem_physics::Character,
+    &'static Character,
     &'static Collider,
+    Option<&'static Traveller>,
     &'static Sector,
     &'static Transform,
 );
@@ -91,15 +127,27 @@ pub(crate) fn think(
     let seen = &*paths;
     let needs = Mutex::new(Vec::new());
     walkers.par_iter_mut().for_each(
-        |(entity, trip, mut way, mut walk, character, collider, sector, transform)| {
+        |(entity, trip, mut way, mut walk, character, collider, skills, sector, transform)| {
             let way = way.bypass_change_detection();
             let is_new = way.walk.trip.is_none_or(|old| old.to != trip.to);
             if is_new {
-                let size = way.walk.size;
+                // Nobody lets go of a ladder because they have to go somewhere else.
+                let (size, cross) = (way.walk.size, way.walk.cross);
+                let (radius, leg) = (way.walk.radius, way.walk.leg);
                 *way = Way::default();
-                way.walk.size = size;
+                way.walk = Walker {
+                    size,
+                    cross,
+                    radius,
+                    leg,
+                    ..Walker::default()
+                };
             }
             way.walk.trip = Some(*trip);
+            if way.walk.cross.is_some() {
+                way.going = Going::Walking;
+                return;
+            }
             let place = Position {
                 sector: *sector,
                 local: transform.translation,
@@ -122,14 +170,8 @@ pub(crate) fn think(
             let around = high - low;
             way.walk.radius = around.x.max(around.z) * 0.5;
             way.walk.leg = (place - low).y;
-            let round = |v: f32, to: f32| ((v / to).ceil() * to).clamp(0.0, 6e4) as u16;
-            let size = Size {
-                radius: round(way.walk.radius * 100.0 - 0.1, 2.0),
-                height: round(around.y * 100.0 - 0.1, 10.0),
-                step: (character.step.clamp(0.0, 100.0) * 100.0) as u16,
-                slope: character.slope.clamp(0.0, 89.0) as u16,
-                layers: collider.layers.meets,
-            };
+            let skills = skills.copied().unwrap_or_default();
+            let size = size_of(around, character, collider, skills);
             way.walk.size = Some(size);
             way.walk.touch = 0.0;
             let goal = match trip.to {
@@ -255,6 +297,13 @@ fn look(
         }
         Found::Nothing => {
             // It falls, or stands where nobody can. It keeps on as before.
+            if paths.zones().any(|z| !z.cost.is_finite() && z.holds(feet))
+                && let Found::Spot(spot) = tiles.find(size, feet, OUT, 1.0)
+            {
+                // It has to leave a place that is closed.
+                way.going = Going::Walking;
+                way.walk.ahead = tiles.place(spot);
+            }
             return;
         }
     };
@@ -303,10 +352,17 @@ fn look(
     way.left = field.far[usize::from(spot.floor)];
     let mut points = [spot; AHEAD];
     let mut count = 0;
+    let mut passage = None;
     let (mut at, mut field, mut piece) = (spot, field, piece);
     while count < AHEAD {
         let arrow = field.ways[usize::from(at.floor)];
         if arrow == NONE {
+            break;
+        }
+        if arrow >= LINK {
+            let tile = tiles.get(at.tile);
+            let start = tile.and_then(|t| t.starts().nth(usize::from(arrow - LINK)));
+            passage = start.map(|(_, _, link)| (*link, at));
             break;
         }
         let next = match tiles.next(at, usize::from(arrow)) {
@@ -342,6 +398,17 @@ fn look(
         at = next;
     }
     way.going = Going::Walking;
+    if let Some((link, start)) = passage {
+        let near = BEGIN.max(size.cell() * 1.5);
+        let place = tiles.place(start);
+        let is_near = place.is_some_and(|place| {
+            (place - feet).with_y(0.0).length() < near && tiles.is_clear(spot, place, SIGHT)
+        });
+        if count == 0 || is_near {
+            way.walk.cross = Some(Cross::new(link));
+            return;
+        }
+    }
     if count == 0 {
         // It is where the search ends, which is as near as one gets.
         way.walk.ahead = Some(goal);
@@ -388,16 +455,21 @@ pub(crate) fn search(mut paths: ResMut<Paths>, physics: Res<Physics>) {
         });
         missing.extend(found.into_iter().flatten());
     }
+    let asked = paths
+        .asked
+        .get_mut()
+        .unwrap_or_else(PoisonError::into_inner);
+    missing.append(asked);
     for tile in missing {
         paths.want(tile);
     }
     if !paths.wanted.is_empty() {
         let count = paths.wanted.len().min(pool.thread_num().max(1));
         let some: Vec<TileId> = paths.wanted.drain(..count).collect();
-        let physics = &*physics;
+        let (physics, seen) = (&*physics, &*paths);
         let made = pool.scope(|scope| {
             for tile in some {
-                scope.spawn(async move { (tile, Tile::make(physics, tile)) });
+                scope.spawn(async move { (tile, Tile::make(physics, seen, tile)) });
             }
         });
         for (tile, made) in made {

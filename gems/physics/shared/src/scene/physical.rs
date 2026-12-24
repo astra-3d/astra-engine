@@ -27,6 +27,12 @@ pub trait Physical {
     /// Lets a [`Character`](crate::Character) jump this high, in metres, as soon as it stands on
     /// something.
     fn jump(&mut self, height: f32);
+    /// Lets a [`Character`](crate::Character) climb for one tick, in m/s, or down if it is less
+    /// than 0. Say it in every tick, as long as it holds on to the ladder.
+    fn climb(&mut self, speed: f32);
+    /// Throws a [`Character`](crate::Character) with a speed in m/s along the axes of the world,
+    /// such as by a hit or a trampoline.
+    fn fling(&mut self, velocity: Vec3);
     /// Whether it stands on something that is not too steep.
     fn is_on_ground(&self) -> bool;
     /// Whether a [`Joint`] still holds it. One that breaks is gone.
@@ -90,6 +96,18 @@ impl Physical for Me<'_> {
     fn jump(&mut self, height: f32) {
         if let Some(mut walk) = self.get_mut::<Walk>() {
             walk.jump(height);
+        }
+    }
+
+    fn climb(&mut self, speed: f32) {
+        if let Some(mut walk) = self.get_mut::<Walk>() {
+            walk.climb(speed);
+        }
+    }
+
+    fn fling(&mut self, velocity: Vec3) {
+        if let Some(mut walk) = self.get_mut::<Walk>() {
+            walk.fling(velocity);
         }
     }
 
@@ -162,6 +180,12 @@ pub trait PhysicalOne {
     fn set_velocity(&mut self, velocity: Vec3);
     /// Lets a [`Character`](crate::Character) walk, in m/s along the axes of the world.
     fn go(&mut self, velocity: Vec3);
+    /// Lets a [`Character`](crate::Character) jump this high, in metres.
+    fn jump(&mut self, height: f32);
+    /// Lets a [`Character`](crate::Character) climb for one tick, as [`Physical::climb`] does.
+    fn climb(&mut self, speed: f32);
+    /// Throws a [`Character`](crate::Character), as [`Physical::fling`] does.
+    fn fling(&mut self, velocity: Vec3);
     /// The first thing on a way from its place, without itself, up to a distance.
     fn ray(&self, way: Vec3, reach: f32) -> Option<Hit>;
     /// Whether it stands on something that is not too steep. For characters.
@@ -189,6 +213,21 @@ impl PhysicalOne for One<'_> {
             walk.velocity = velocity;
             self.put(walk);
         }
+    }
+
+    fn jump(&mut self, height: f32) {
+        // It can also say where to go in the same tick.
+        self.later(move |me| me.jump(height));
+    }
+
+    fn climb(&mut self, speed: f32) {
+        // It can also say where to go in the same tick.
+        self.later(move |me| me.climb(speed));
+    }
+
+    fn fling(&mut self, velocity: Vec3) {
+        // It can also say where to go in the same tick.
+        self.later(move |me| me.fling(velocity));
     }
 
     fn ray(&self, way: Vec3, reach: f32) -> Option<Hit> {

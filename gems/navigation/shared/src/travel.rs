@@ -20,7 +20,7 @@ pub trait Travels {
     fn going(&self) -> Option<Going>;
 }
 
-fn send(me: &mut Me<'_>, trip: Trip) {
+pub(crate) fn send(me: &mut Me<'_>, trip: Trip) {
     match me.get_mut::<Trip>() {
         // Many scripts say it again in every tick.
         Some(mut now) => _ = now.set_if_neq(trip),
@@ -34,11 +34,15 @@ pub trait TravelsOne {
     fn go_to(&mut self, place: Vec3, speed: f32);
     /// Walks after another object, as [`Travels::go_after`] does.
     fn go_after(&mut self, other: Entity, speed: f32);
+    /// Stops, and forgets where it wanted to go.
+    fn stop_going(&mut self);
+    /// Whether it is where it was sent.
+    fn has_arrived(&self) -> bool;
     /// How it goes on. Nothing if it was not sent anywhere.
     fn going(&self) -> Option<Going>;
 }
 
-fn send_one(me: &mut One<'_>, trip: Trip) {
+pub(crate) fn send_one(me: &mut One<'_>, trip: Trip) {
     // Many scripts say it again in every tick.
     if me.get::<Trip>() != Some(&trip) {
         me.put(trip);
@@ -59,6 +63,16 @@ impl TravelsOne for One<'_> {
 
     fn go_after(&mut self, other: Entity, speed: f32) {
         send_one(self, Trip::after(other, speed));
+    }
+
+    fn stop_going(&mut self) {
+        if self.get::<Trip>().is_some() {
+            self.later(|me| Travels::stop_going(me));
+        }
+    }
+
+    fn has_arrived(&self) -> bool {
+        TravelsOne::going(self) == Some(Going::There)
     }
 
     fn going(&self) -> Option<Going> {

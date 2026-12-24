@@ -27,6 +27,8 @@ Physics for [`Me`](../ae-script/me.md). What needs a body does nothing on an obj
 | [`kick`](#kick) | Pushes it once, like a hit: a body of 1 kg is 1 m/s faster after 1. |
 | [`go`](#go) | Lets a [`Character`](character.md) walk, in m/s along the axes of the world. |
 | [`jump`](#jump) | Lets a [`Character`](character.md) jump this high, in metres, as soon as it stands on something. |
+| [`climb`](#climb) | Lets a [`Character`](character.md) climb for one tick, in m/s, or down if it is less than 0. |
+| [`fling`](#fling) | Throws a [`Character`](character.md) with a speed in m/s along the axes of the world, such as by a hit or a trampoline. |
 | [`is_on_ground`](#is_on_ground) | Whether it stands on something that is not too steep. |
 | [`is_held`](#is_held) | Whether a [`Joint`](joint.md) still holds it. |
 | [`let_go`](#let_go) | Lets go of what its [`Joint`](joint.md) holds. |
@@ -130,6 +132,32 @@ something.
 **Parameters**
 
 - `height`: `f32`
+
+### climb
+
+```rust
+fn climb(&mut self, speed: f32)
+```
+
+Lets a [`Character`](character.md) climb for one tick, in m/s, or down if it is less
+than 0. Say it in every tick, as long as it holds on to the ladder.
+
+**Parameters**
+
+- `speed`: `f32`
+
+### fling
+
+```rust
+fn fling(&mut self, velocity: Vec3)
+```
+
+Throws a [`Character`](character.md) with a speed in m/s along the axes of the world,
+such as by a hit or a trampoline.
+
+**Parameters**
+
+- `velocity`: `Vec3`
 
 ### is_on_ground
 

@@ -603,6 +603,49 @@ fn a_jump_is_as_high_as_asked_for() {
 }
 
 #[test]
+fn a_person_climbs_as_long_as_it_holds_on() {
+    let mut app = app();
+    floor(&mut app);
+    let climbs = person(&mut app, at(0.0, 0.95, 0.0), Vec3::ZERO);
+    app.run_ticks(20).unwrap();
+    let ground = place(&app, climbs).y;
+    let go = |app: &mut App, ticks: u32, speed: f32| {
+        for _ in 0..ticks {
+            app.world_mut()
+                .get_mut::<Walk>(climbs)
+                .unwrap()
+                .climb(speed);
+            app.run_ticks(1).unwrap();
+        }
+        place(app, climbs).y - ground
+    };
+    assert!((go(&mut app, 60, 2.0) - 2.0).abs() < 0.05);
+    assert!((go(&mut app, 60, 0.0) - 2.0).abs() < 0.05);
+    assert!((go(&mut app, 30, -1.0) - 1.5).abs() < 0.05);
+    // It lets go.
+    app.run_ticks(60).unwrap();
+    assert!((place(&app, climbs).y - ground).abs() < 1e-3);
+}
+
+#[test]
+fn a_person_is_thrown_exactly() {
+    let mut app = app();
+    floor(&mut app);
+    let flies = person(&mut app, at(0.0, 0.95, 0.0), Vec3::ZERO);
+    app.run_ticks(20).unwrap();
+    let gravity = app.world().resource::<Physics>().gravity.y;
+    // Half a second up and half a second down.
+    let speed = Vec3::new(4.0, -gravity * 0.5, 0.0);
+    app.world_mut().get_mut::<Walk>(flies).unwrap().fling(speed);
+    app.run_ticks(30).unwrap();
+    let way = place(&app, flies);
+    assert!((way.x - 2.0).abs() < 0.1, "{way}");
+    assert!((way.y - 0.95 + gravity * 0.125).abs() < 0.1, "{way}");
+    app.run_ticks(60).unwrap();
+    assert!((place(&app, flies).x - 4.0).abs() < 0.3);
+}
+
+#[test]
 fn a_person_goes_along_with_a_lift() {
     let mut app = app();
     let shape = Shape::Box(Vec3::new(4.0, 0.2, 4.0));

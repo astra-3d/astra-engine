@@ -170,6 +170,7 @@ dependencies = [
 name = "ae-editor"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-ai",
  "ae-gem-animation-client",
  "ae-gem-animation-editor",
  "ae-gem-audio-client",

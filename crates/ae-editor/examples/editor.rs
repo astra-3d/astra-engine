@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 
 use ae_editor::{Project, Shown};
+use ae_gem_ai::AiGem;
 use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
 use ae_gem_navigation::NavigationGem;
@@ -27,6 +28,7 @@ fn game(audio: AudioClientGem) -> App {
     app.add_gem(StrategicCameraGem)
         .add_gem(PhysicsGem)
         .add_gem(NavigationGem)
+        .add_gem(AiGem)
         .add_gem(UiClientGem)
         .add_gem(AnimationClientGem)
         .add_gem(audio)

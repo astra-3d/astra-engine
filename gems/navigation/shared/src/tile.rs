@@ -8,6 +8,9 @@ use ae_gem_physics::{Look, Physics};
 use astra_engine::prelude::*;
 use astra_engine::world::SECTOR_SIZE;
 
+use crate::Paths;
+use crate::mark::{CAREFUL, Link, Zone};
+
 /// Cells along a side of a tile.
 pub(crate) const SIDE: usize = 32;
 /// With one more on each side, to know what the cells at the edge lead to.
@@ -18,6 +21,8 @@ const LAYERS: usize = 6;
 const GATE: usize = 8;
 /// Nothing is higher or lower than this, in metres.
 const HIGH: f32 = 8192.0;
+/// Ways from here on are passages: the first, the second and so on of a tile.
+pub(crate) const LINK: u8 = 8;
 /// No floor, or no way.
 pub(crate) const NONE: u8 = u8::MAX;
 /// What it costs more to walk along a wall, so that nobody scrapes it without need.
@@ -44,6 +49,8 @@ pub(crate) struct Size {
     /// In degrees.
     pub slope: u16,
     pub layers: u32,
+    /// What it can do on the way, as bits.
+    pub skills: u8,
 }
 
 impl Size {
@@ -75,6 +82,19 @@ impl Size {
             only_still: true,
             ..Look::default()
         }
+    }
+
+    /// The tiles in which an end of a passage may have its floor. It can be at an edge.
+    pub fn ends(self, place: Position) -> Vec<TileId> {
+        let mut found = Vec::with_capacity(4);
+        for [x, z] in &WAYS[4..] {
+            let aside = Vec3::new(*x as f32, 0.0, *z as f32) * self.cell() * 1.6;
+            let (id, _) = self.at(place + aside);
+            if !found.contains(&id) {
+                found.push(id);
+            }
+        }
+        found
     }
 
     /// The tile and the cell in it at a place.
@@ -138,6 +158,8 @@ pub(crate) struct Floor {
     pub links: [u8; 8],
     /// Which of the pieces that hang together within the tile it is in.
     pub piece: u16,
+    /// How much longer a metre here seems.
+    pub cost: f32,
     /// Next to something.
     pub is_tight: bool,
     /// There is no room in the middle of its cell.
@@ -147,12 +169,22 @@ pub(crate) struct Floor {
 /// Cells beside each other through which one gets to the next tile.
 #[derive(Debug)]
 pub(crate) struct Gate {
-    /// The way out.
+    /// The way out, or [`usize::MAX`] for an end of a passage.
     pub way: usize,
+    /// The passage that begins or ends here.
+    pub link: Option<Door>,
     pub floors: Vec<u16>,
     /// The one that stands for all.
     pub middle: u16,
     pub piece: u16,
+}
+
+/// An end of a passage.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Door {
+    pub link: Link,
+    /// The way goes in here, and not out.
+    pub is_start: bool,
 }
 
 #[derive(Debug, Default)]
@@ -169,6 +201,7 @@ pub(crate) struct Tile {
 #[derive(Clone, Copy)]
 struct Raw {
     at: Vec3,
+    cost: f32,
     links: [u8; 8],
     is_moved: bool,
 }
@@ -178,6 +211,7 @@ struct Maker<'a> {
     look: Look,
     size: Size,
     corner: Position,
+    zones: Vec<&'a Zone>,
     columns: Vec<Vec<Raw>>,
 }
 
@@ -224,13 +258,17 @@ impl Maker<'_> {
                 continue;
             }
             let at = middle.with_y(ground);
-            let new = |at, is_moved| Raw {
-                at,
-                links: [NONE; 8],
-                is_moved,
+            let new = |at, is_moved| {
+                let cost = self.cost(at);
+                cost.is_finite().then_some(Raw {
+                    at,
+                    cost,
+                    links: [NONE; 8],
+                    is_moved,
+                })
             };
             if self.has_room(at, normal.y) {
-                found.push(new(at, false));
+                found.extend(new(at, false));
                 continue;
             }
             // Beside a wall or in a door there may be room a little further.
@@ -241,9 +279,18 @@ impl Maker<'_> {
                 let at = (at + way).with_y(y);
                 (normal.y >= steep && self.has_room(at, normal.y)).then_some(at)
             });
-            found.extend(aside.map(|at| new(at, true)));
+            found.extend(aside.and_then(|at| new(at, true)));
         }
         found
+    }
+
+    /// How much longer a metre seems at a place, or endless where nobody may go.
+    fn cost(&self, at: Vec3) -> f32 {
+        let feet = self.corner + at;
+        let costs = self.zones.iter().filter(|z| z.holds(feet)).map(|z| z.cost);
+        let is_careful = self.size.skills & CAREFUL != 0;
+        let costs = costs.filter(|cost| is_careful || !cost.is_finite());
+        costs.fold(1.0, f32::max)
     }
 
     /// The layer to which a way across leads from a floor.
@@ -314,7 +361,7 @@ pub(crate) struct Field {
 }
 
 impl Tile {
-    pub fn make(physics: &Physics, id: TileId) -> Self {
+    pub fn make(physics: &Physics, paths: &Paths, id: TileId) -> Self {
         let size = id.size;
         let cell = size.cell();
         let mut maker = Maker {
@@ -322,6 +369,7 @@ impl Tile {
             look: size.look(),
             size,
             corner: id.corner(),
+            zones: paths.zones().filter(|zone| zone.meets(id)).collect(),
             columns: Vec::with_capacity(WIDE * WIDE),
         };
         for i in 0..WIDE * WIDE {
@@ -356,10 +404,16 @@ impl Tile {
                 }
             }
         }
-        Self::from_columns(&maker.columns, cell)
+        let links = paths.links().filter(|link| link.suits(size));
+        Self::from_columns(&maker.columns, id, links)
     }
 
-    fn from_columns(columns: &[Vec<Raw>], cell: f32) -> Self {
+    fn from_columns<'a>(
+        columns: &[Vec<Raw>],
+        id: TileId,
+        links: impl Iterator<Item = &'a Link>,
+    ) -> Self {
+        let cell = id.size.cell();
         let mut tile = Self::default();
         for z in 0..SIDE {
             for x in 0..SIDE {
@@ -367,6 +421,7 @@ impl Tile {
                 let raw = &columns[(z + 1) * WIDE + x + 1];
                 tile.floors.extend(raw.iter().map(|raw| Floor {
                     at: raw.at,
+                    cost: raw.cost,
                     cell: [x as u8, z as u8],
                     links: raw.links,
                     piece: u16::MAX,
@@ -379,6 +434,10 @@ impl Tile {
         tile.find_pieces();
         for way in 0..4 {
             tile.find_gates(way);
+        }
+        for link in links {
+            tile.add_link(id, link, true);
+            tile.add_link(id, link, false);
         }
         let count = tile.gates.len();
         tile.far = vec![f32::INFINITY; count * count];
@@ -441,12 +500,51 @@ impl Tile {
                 let middle = floors[floors.len() / 2];
                 self.gates.push(Gate {
                     way,
+                    link: None,
                     middle,
                     piece: self.floors[usize::from(start)].piece,
                     floors,
                 });
             }
         }
+    }
+
+    /// Adds an end of a passage, if there is a floor for it.
+    fn add_link(&mut self, id: TileId, link: &Link, is_start: bool) {
+        let place = if is_start { link.from } else { link.to };
+        if !id.size.ends(place).contains(&id) {
+            return;
+        }
+        let place = place - id.corner();
+        let reach = id.size.cell() * 1.6;
+        let near = self.floors.iter().enumerate().filter_map(|(i, floor)| {
+            let way = floor.at - place;
+            let is_near = way.with_y(0.0).length() < reach && way.y.abs() < 1.0;
+            is_near.then_some((way.length_squared(), i as u16))
+        });
+        let Some((_, floor)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) else {
+            return;
+        };
+        self.gates.push(Gate {
+            way: usize::MAX,
+            link: Some(Door {
+                link: *link,
+                is_start,
+            }),
+            floors: vec![floor],
+            middle: floor,
+            piece: self.floors[usize::from(floor)].piece,
+        });
+    }
+
+    /// The passages that begin here, each with its floor. Their ways are [`LINK`] and above.
+    pub fn starts(&self) -> impl Iterator<Item = (usize, &Gate, &Link)> {
+        let gates = self.gates.iter().enumerate();
+        let starts = gates.filter_map(|(i, gate)| {
+            let door = gate.link.as_ref().filter(|door| door.is_start)?;
+            Some((i, gate, &door.link))
+        });
+        starts.take(usize::from(NONE - LINK))
     }
 
     pub fn floors_at(&self, [x, z]: [i32; 2]) -> std::ops::Range<u16> {
@@ -462,7 +560,7 @@ impl Tile {
     }
 
     /// The floor beside one, within the tile.
-    fn next(&self, from: u16, way: usize) -> Option<u16> {
+    pub fn next(&self, from: u16, way: usize) -> Option<u16> {
         let floor = self.floor(from);
         let layer = floor.links[way];
         if layer == NONE {
@@ -521,7 +619,7 @@ impl Tile {
                     cell
                 } else {
                     cell * std::f32::consts::SQRT_2
-                };
+                } * self.floors[i].cost;
                 let tight = if self.floors[i].is_tight { TIGHT } else { 1.0 };
                 let new = far + step * tight;
                 if new < field.far[i] {

@@ -68,8 +68,9 @@ thousand who hunt one player cost little more than one.
 
 ## Limits
 
-Nobody jumps or lets themselves fall on the way. What moves all the time, like a lift, counts
-where it was when it last lay still. Land has a floor only where physics has loaded it.
+Jumps, ladders, doors and lifts are not found by themselves: a [`Passage`](passage.md) tells where they
+are. What moves all the time, like a lift, counts where it was when it last lay still. Land has
+a floor only where physics has loaded it.
 
 ## Network
 
@@ -79,10 +80,15 @@ Nothing replicates or persists. The server finds the ways, and clients see chara
 
 | Name | What it is |
 |---|---|
+| [`Area`](area.md) | A box in which one goes less gladly, or not at all: mud, fire, a street, a camp of enemies. |
 | [`Navigate`](navigate.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which ways are found. |
 | [`NavigationGem`](navigationgem.md) | Lets every [`Character`](../ae-gem-physics/character.md) with a [`Trip`](trip.md) find its way. |
+| [`Nearby`](nearby.md) | A place that somebody can walk to. |
+| [`Passage`](passage.md) | A way that is not simply walked. |
 | [`Paths`](paths.md) | What is known about the ground and the ways on it. |
+| [`Traveller`](traveller.md) | What somebody can do on the way. |
 | [`Trip`](trip.md) | Sends a [`Character`](../ae-gem-physics/character.md) somewhere. |
+| [`Wanted`](wanted.md) | Said to a door or a lift by somebody who comes, once in a second as long as it waits. |
 | [`Way`](way.md) | Where somebody with a [`Trip`](trip.md) is on the way. |
 
 ## Enums
@@ -91,10 +97,39 @@ Nothing replicates or persists. The server finds the ways, and clients see chara
 |---|---|
 | [`Destination`](destination.md) | Where a [`Trip`](trip.md) leads. |
 | [`Going`](going.md) | How a [`Trip`](trip.md) goes on. |
+| [`How`](how.md) | How one gets through a [`Passage`](passage.md). |
 
 ## Traits
 
 | Name | What it is |
 |---|---|
+| [`Habits`](habits.md) | What characters do on and on, for [`Me`](../ae-script/me.md). |
+| [`HabitsOne`](habitsone.md) | The same as [`Habits`](habits.md), for [`One`](../ae-script/one.md) of a crowd. |
 | [`Travels`](travels.md) | Finding ways, for [`Me`](../ae-script/me.md). |
 | [`TravelsOne`](travelsone.md) | What of [`Travels`](travels.md) there is for [`One`](../ae-script/one.md) of a crowd. |
+
+## Constants
+
+### AREA
+
+```rust
+const AREA: &str = "area";
+```
+
+The key of the part for a box in which one goes less gladly, or not at all.
+
+### PASSAGE
+
+```rust
+const PASSAGE: &str = "passage";
+```
+
+The key of the part for a way that is not simply walked.
+
+### TRAVELLER
+
+```rust
+const TRAVELLER: &str = "traveller";
+```
+
+The key of the part that tells what a character can do on its way.

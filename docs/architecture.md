@@ -583,7 +583,13 @@ Measured with `cargo bench -p ae-gem-navigation` on an M4 on 2026-12-24, in tick
 
 With physics, 10,000 take 9.9 ms. The work of new questions is spread over ticks: without that, one tick took 111 ms when 10,000 asked at once. Now they wait instead: 5 s after such a start, their mean speed was 2.0 of 3.5 m/s.
 
-What is missing: jumping and falling on the way, lifts, ways across land that physics has not loaded, water, and formations.
+- **Passages** (`mark.rs`, `cross.rs`). A jump, a ladder, a door or a lift is a gate at each of its ends, so the search knows it like any other and costs nothing where there is none. Arrows from 8 on lead into a passage, and then `cross.rs` leads the walker. A jump is thrown with the exact speed that reaches the other side. Whoever has their turn slips past the others (`Walk::slip`), and only the nearest one goes to a ladder: with 20 in both directions, those who waited at its foot kept the others from coming down.
+- **Areas.** Each floor has a cost for a metre, and closed ones are left out. The shortest straight line counts only as long as it does not lead into something worse. What a `Traveller` cannot do is part of its size, so those who climb and those who do not have tiles of their own.
+- **Around** (`around.rs`). All places that somebody can walk to within some metres, with how far that is. Fleeing, wandering and keeping a distance (`habit.rs`) choose among them.
+
+With habits (`cargo bench -p ae-gem-navigation --bench habits`, the same machine, whole ticks with physics, median and 99th percentile), 10,000 take 9.7 and 18.7 ms on patrol, 9.1 and 24.6 ms when they wander, 11.8 ms when they keep a distance, and 13.5 and 18.7 ms when all flee. Other work ran on the machine at the time.
+
+What is missing: ways across land that physics has not loaded, water, and jumps that are found without a passage.
 
 ## Strategic camera
 

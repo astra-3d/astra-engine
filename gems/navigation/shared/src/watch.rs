@@ -70,7 +70,7 @@ pub(crate) fn watch(
     }
 }
 
-fn forget(paths: &mut Paths, [low, high]: [Position; 2]) {
+pub(crate) fn forget(paths: &mut Paths, [low, high]: [Position; 2]) {
     paths.forget(|tile| {
         let corner = tile.corner();
         let side = tile.size.tile();

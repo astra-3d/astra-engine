@@ -19,6 +19,11 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Character](#character)
 - [Collider](#collider)
 - [Joint](#joint)
+- [Passage](#passage)
+- [Area](#area)
+- [Traveller](#traveller)
+- [Side](#side)
+- [Senses](#senses)
 - [Place on the screen](#place on the screen)
 - [Panel](#panel)
 - [Text](#text)
@@ -183,6 +188,64 @@ Holds its body, or the one that it is inside of, to another object. (`joint`)
 | Damping | `damping` | How quickly it stops to swing. Only if Kind is Spring. | 0 to 1000000 | 5 |
 | Collide | `collides` | The two still collide with each other. Things without a body always do. | On or off | Off |
 | Breaks at | `strength` | How hard something has to pull to break it. 0 for never. | 0 to 1000000000 N | 0 |
+
+## Passage
+
+A way that characters take with a jump, on a ladder, through a door or with a lift. (`passage`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| How | `how` | Jump over a gap, drop from an edge, climb a ladder, go through a door, or take a lift. | Jump, Drop, Climb, Door, Lift | Jump |
+| To | `to` | Where it ends, seen from the object. Both ends are on the ground, where one can stand. | Three numbers | 0, 0, -2 |
+| Door or lift | `object` | The object that opens or comes. Its script is told who waits. Only if How is Door or Lift. | An object | None |
+| Both ways | `both` | One can go back too. Only if How is Jump or Climb or Door or Lift. | On or off | On |
+| Open | `open` | Turn it off for something that is locked, so that they find another way. | On or off | On |
+| Longer | `cost` | How much longer it seems than it is. With more, other ways are taken first. | 0 to 100000 m | 0 |
+
+## Area
+
+A box around which characters go if they can, such as mud, fire or a street. (`area`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Size | `size` | The feet have to be in it. | Three numbers | 4, 2, 4 |
+| Is | `who` | Slow or dangerous, so that they go around it if that is not too far, or closed. | Avoided, Closed | Avoided |
+| Longer | `cost` | With 3, they go up to three times as far around it. Only if Is is Avoided. | 1 to 1000 × | 3 |
+
+## Traveller
+
+What a character can do on its way. Without it, it can do everything. (`traveller`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Jumps | `jumps` | Over gaps and from edges. | On or off | On |
+| Climbs | `climbs` | On ladders. | On or off | On |
+| Opens doors | `opens` | Or it needs another way. | On or off | On |
+| Takes lifts | `rides` | And ferries. | On or off | On |
+| Careful | `careful` | Goes around areas that are avoided. Nobody goes into closed ones. | On or off | On |
+
+## Side
+
+Says who are its friends. Those with senses notice whoever is on another side. (`side`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Side | `name` | Whoever has the same word here is a friend, and all others are enemies. | Text | Monsters |
+| Visible | `visible` | How well others see it: 1 as usual, less for somebody who hides, and 0 never. | 0 to 1 | 1 |
+
+## Senses
+
+Lets it see, hear and remember others. Scripts ask what it knows. (`senses`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Sees | `sight` | How far it sees. Walls are in the way. | 0 to 1000 m | 20 |
+| Angle | `angle` | How wide it sees, from the left to the right. | 0 to 360 ° | 110 |
+| Feels | `near` | Whoever comes this near is noticed at once, from behind too. | 0 to 100 m | 1.5 |
+| Eyes | `eyes` | How high its eyes are above its middle. | -100 to 100 m | 0.7 |
+| Doubts | `doubt` | How long it looks until it is sure. Far away it takes up to three times as long. | 0 to 60 s | 0.4 |
+| Hears | `hearing` | 1 as usual, 0 for nothing. | 0 to 10 | 1 |
+| Remembers | `memory` | For how long it knows where somebody was whom it no longer sees. | 0 to 3600 s | 10 |
 
 ## Place on the screen
 

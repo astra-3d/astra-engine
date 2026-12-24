@@ -188,7 +188,7 @@ pub(crate) fn steer(
     let crowd = &*crowd;
     let step = |(entity, trip, mut way, mut walk, footing, sector, transform): <Walking as astra_engine::ecs::query::QueryData>::Item<'_, '_>| {
         let way = way.bypass_change_detection();
-        if way.going != Going::Walking {
+        if way.going != Going::Walking || way.walk.cross.is_some() {
             return;
         }
         let (Some(ahead), Some(goal)) = (way.walk.ahead, way.walk.goal) else {

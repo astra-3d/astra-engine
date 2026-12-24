@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use astra_engine::prelude::*;
 
-use crate::tile::{Field, NONE, SIDE, Size, Tile, TileId, WAYS};
+use crate::tile::{Door, Field, LINK, NONE, SIDE, Size, Tile, TileId, WAYS};
 
 /// Ways that are this much longer than the best one so far are not looked at, in metres.
 const SLACK: f32 = 4.0;
@@ -134,6 +134,9 @@ impl Tiles {
         let (mut next_x, every_x) = meets(a.x, way.x, at[0]);
         let (mut next_z, every_z) = meets(a.z, way.z, at[1]);
         let mut spot = from;
+        let cost = self
+            .get(from.tile)
+            .map_or(1.0, |t| t.floor(from.floor).cost);
         while at != goal {
             let is_x = if at[0] == goal[0] {
                 false
@@ -152,10 +155,11 @@ impl Tiles {
                 return false;
             };
             spot = next;
-            let is_moved = self
-                .get(spot.tile)
-                .is_none_or(|t| t.floor(spot.floor).is_moved);
-            if is_moved && at != goal {
+            let Some(floor) = self.get(spot.tile).map(|t| t.floor(spot.floor)) else {
+                return false;
+            };
+            // Into something worse, only the arrows know the best way.
+            if (floor.is_moved && at != goal) || floor.cost > cost {
                 return false;
             }
         }
@@ -408,6 +412,9 @@ impl Goal {
             return false;
         };
         let own = &tile.gates[usize::from(gate)];
+        if let Some(door) = own.link {
+            return self.close_link(tiles, at, tile, &door, missing);
+        }
         let next_id = id.beside(WAYS[own.way][0], WAYS[own.way][1]);
         let Some(next) = tiles.get(next_id) else {
             missing.push(next_id);
@@ -423,20 +430,69 @@ impl Goal {
         self.open.pop();
         self.nodes[at as usize].is_closed = true;
         self.closed += 1;
-        if let Some(first) = self.nodes_of(tiles, id) {
-            for (i, other) in tile.gates.iter().enumerate() {
-                let way = tile.between(usize::from(gate), i);
-                if other.piece == own.piece && way.is_finite() {
-                    self.reach(first + i as u32, far + way, None);
-                }
-            }
-        }
+        self.spread(tiles, tile, at);
         if let Some(first) = self.nodes_of(tiles, next_id) {
             for (i, other) in next.gates.iter().enumerate() {
                 if other.way == own.way ^ 2 && meets(tile, id, own.way, &own.floors, next, other) {
                     let there = self.nodes[first as usize + i].at;
-                    let way = there.distance(place);
+                    let way = there.distance(place) * tile.floor(own.middle).cost;
                     self.reach(first + i as u32, far + way, Some(at));
+                }
+            }
+        }
+        true
+    }
+
+    /// From a gate to all others in its tile.
+    fn spread(&mut self, tiles: &Tiles, tile: &Tile, at: u32) {
+        let Node {
+            tile: id,
+            gate,
+            far,
+            ..
+        } = self.nodes[at as usize];
+        let piece = tile.gates[usize::from(gate)].piece;
+        if let Some(first) = self.nodes_of(tiles, id) {
+            for (i, other) in tile.gates.iter().enumerate() {
+                let way = tile.between(usize::from(gate), i);
+                if other.piece == piece && way.is_finite() {
+                    self.reach(first + i as u32, far + way, None);
+                }
+            }
+        }
+    }
+
+    /// Goes on from an end of a passage. From where it leads out, that is to where it begins.
+    fn close_link(
+        &mut self,
+        tiles: &Tiles,
+        at: u32,
+        tile: &Tile,
+        door: &Door,
+        missing: &mut Vec<TileId>,
+    ) -> bool {
+        let ends = if door.is_start {
+            vec![]
+        } else {
+            self.size.ends(door.link.from)
+        };
+        let before = missing.len();
+        missing.extend(ends.iter().filter(|id| tiles.get(**id).is_none()));
+        if missing.len() > before {
+            return false;
+        }
+        self.open.pop();
+        self.nodes[at as usize].is_closed = true;
+        self.closed += 1;
+        self.spread(tiles, tile, at);
+        let far = self.nodes[at as usize].far;
+        for id in ends {
+            let (Some(there), Some(first)) = (tiles.get(id), self.nodes_of(tiles, id)) else {
+                continue;
+            };
+            for (i, _, link) in there.starts() {
+                if link.passage == door.link.passage && link.is_back == door.link.is_back {
+                    self.reach(first + i as u32, far + link.cost, Some(at));
                 }
             }
         }
@@ -456,7 +512,17 @@ impl Goal {
             .first
             .get(&id)
             .map_or(self.nodes.len(), |i| *i as usize);
+        for (way, (i, gate, link)) in tile.starts().enumerate() {
+            let crosses = self.nodes.get(first + i).and_then(|node| node.crosses);
+            if let Some(next) = crosses {
+                let far = self.nodes[next as usize].far + link.cost;
+                seeds.push((gate.middle, far, LINK + way as u8));
+            }
+        }
         for (gate, node) in tile.gates.iter().zip(&self.nodes[first..]) {
+            if gate.link.is_some() {
+                continue;
+            }
             let Some(next) = node.crosses.map(|i| &self.nodes[i as usize]) else {
                 continue;
             };
@@ -464,7 +530,8 @@ impl Goal {
             let other = &there.gates[usize::from(next.gate)];
             for floor in &gate.floors {
                 if meets(tile, id, gate.way, &[*floor], there, other) {
-                    let way = (corner + tile.floor(*floor).at).distance(next.at);
+                    let floor_at = tile.floor(*floor);
+                    let way = (corner + floor_at.at).distance(next.at) * floor_at.cost;
                     seeds.push((*floor, next.far + way, gate.way as u8));
                 }
             }

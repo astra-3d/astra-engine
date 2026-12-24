@@ -59,14 +59,22 @@
 //!
 //! # Limits
 //!
-//! Nobody jumps or lets themselves fall on the way. What moves all the time, like a lift, counts
-//! where it was when it last lay still. Land has a floor only where physics has loaded it.
+//! Jumps, ladders, doors and lifts are not found by themselves: a [`Passage`] tells where they
+//! are. What moves all the time, like a lift, counts where it was when it last lay still. Land has
+//! a floor only where physics has loaded it.
 //!
 //! # Network
 //!
 //! Nothing replicates or persists. The server finds the ways, and clients see characters move.
 
+mod around;
+mod cross;
 mod goal;
+mod habit;
+mod mark;
+#[cfg(test)]
+mod mark_tests;
+mod parts;
 mod steer;
 #[cfg(test)]
 mod tests;
@@ -76,13 +84,17 @@ mod walk;
 mod watch;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ae_gem_physics::{Character, PhysicsGem, Simulate};
 use astra_engine::prelude::*;
 use astra_engine::script::Scripts;
 
+pub use around::Nearby;
 use goal::{Goal, Tiles};
+pub use habit::{Habits, HabitsOne};
+pub use mark::{Area, How, Passage, Traveller, Wanted};
+pub use parts::{AREA, PASSAGE, TRAVELLER};
 use tile::{Size, TileId};
 pub use travel::{Travels, TravelsOne};
 
@@ -105,11 +117,22 @@ impl Gem for NavigationGem {
     }
 
     fn build(&self, app: &mut App) {
+        parts::add(app);
         app.init_resource::<Paths>()
             .configure_sets(FixedUpdate, Navigate.after(Scripts).before(Simulate))
             .add_systems(
                 FixedUpdate,
-                (watch::watch, walk::think, walk::search, steer::steer)
+                (
+                    parts::connect,
+                    watch::watch,
+                    mark::mark,
+                    mark::relearn,
+                    walk::think,
+                    walk::search,
+                    steer::steer,
+                    cross::cross,
+                    cross::call,
+                )
                     .chain()
                     .in_set(Navigate),
             );
@@ -195,6 +218,12 @@ impl Way {
         self.going == Going::There
     }
 
+    /// The passage in which it is, and how it gets through. For animations, such as climbing.
+    pub fn crossing(&self) -> Option<(How, Entity)> {
+        let cross = self.walk.cross.as_ref();
+        cross.map(|cross| (cross.link.how, cross.link.passage))
+    }
+
     /// About how far it still has to walk, in metres.
     pub fn left(&self) -> f32 {
         self.left
@@ -211,6 +240,12 @@ pub struct Paths {
     /// Tiles that somebody waits for, the first ones first.
     wanted: Vec<TileId>,
     is_wanted: HashSet<TileId>,
+    /// Tiles for which somebody asked who could only look.
+    asked: Mutex<Vec<TileId>>,
+    /// Passages and areas.
+    marks: HashMap<(Entity, bool), mark::Mark>,
+    /// What doors and lifts are told after this tick.
+    calls: Vec<(Entity, Wanted)>,
     tick: u64,
 }
 

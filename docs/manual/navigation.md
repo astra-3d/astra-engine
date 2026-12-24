@@ -71,7 +71,93 @@ impl Script for Guard {
 - Steps and slopes are as high and steep as the **Character** can walk. A door has to be a little wider than the object.
 - If something is moved, comes or goes, the ways change as soon as it lies still.
 - They go round each other, and wait where it is narrow.
-- Nobody jumps, or lets themselves fall from a ledge. Lifts are no way up.
+- Where to jump, climb or ride, you tell them, as below. They do not find that out by themselves.
+
+## Jumps, ladders, doors and lifts
+
+Put the part **Passage** on an empty object where the way begins, on the ground, and set where it ends. The editor draws the way. Both ends have to be where one can stand, so the end of a ladder is on the roof and not at its edge.
+
+| How | |
+|---|---|
+| Jump | Over a gap, or up to something. It jumps exactly as far as it has to |
+| Drop | Over an edge and down. Nobody comes back this way |
+| Climb | Up or down a ladder. Those who come the other way wait beside it |
+| Door | Waits until nothing is in the way any more, and tells the door that somebody is there |
+| Lift | Waits for the lift, gets on, and gets off at the other end. A ferry works too |
+
+A door or a lift is an object of its own, which you choose in the part. Its script hears `Wanted`:
+
+```rust
+use ae_gem_navigation::Wanted;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// A lift that comes to whoever waits for it.
+    pub struct Lift {
+        /// How fast it goes.
+        speed: f32 = 2.0,
+        to: f32,
+    }
+}
+
+impl Script for Lift {
+    fn start(&mut self, me: &mut Me) {
+        self.to = me.position().y;
+        me.listen(|lift: &mut Self, _, wanted: &Wanted| {
+            // Its floor is 0.1 m above its middle.
+            lift.to = (wanted.place - Position::default()).y - 0.1;
+        });
+    }
+
+    fn fixed_update(&mut self, me: &mut Me) {
+        let place = me.position().with_y(self.to);
+        me.move_towards(place, self.speed * me.delta());
+    }
+}
+```
+
+If something is locked, turn off **Open** in its passage, and they look for another way. `way.crossing()` of the component `Way` tells an animation that somebody climbs.
+
+A player climbs with `me.climb(2.0)` from physics, said in every tick as long as they hold on. `me.fling(speed)` throws a character, by a hit or a trampoline.
+
+## Where not to go
+
+The part **Area** is a box in which nobody likes to be, such as mud, fire or a street. With **Longer** at 3, they go up to three times as far around it. A closed one is not entered at all, and whoever is in it when it closes leaves.
+
+The part **Traveller** says what a character cannot do: dogs do not climb, and somebody who is not careful walks through mud. Without it, a character can do everything.
+
+## Things to do all the time
+
+These are said in every `fixed_update`, or `crowd_update` for thousands, as long as they should go on:
+
+```rust
+use ae_gem_navigation::Habits;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Walks its rounds, but runs when a monster is near.
+    pub struct Farmer {
+        rounds: Vec<Vec3> = vec![],
+    }
+}
+
+impl Script for Farmer {
+    fn fixed_update(&mut self, me: &mut Me) {
+        let monster = me.find("Monster");
+        if monster.is_none_or(|monster| me.flee(monster, 15.0, 5.0)) {
+            me.patrol(&self.rounds, 1.5, 2.0);
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `me.patrol(&places, speed, rest)` | From one place to the next, with some seconds at each. It begins at the nearest |
+| `me.wander(middle, radius, speed)` | Strolls about near a place |
+| `me.flee(who, far, speed)` | Runs away, and out of corners. True once it is far enough |
+| `me.keep_distance(who, near, far, speed)` | Follows and backs away, such as to shoot. True while it is between the two |
+| `me.nearby(reach)` | All places to which it can walk, with how far that is, to choose one yourself |
 
 ## How much is possible
 
@@ -84,3 +170,5 @@ Everybody who goes to the same place shares the search for it. Measured on an Ap
 | 10,000 | 2.3 ms | 2.6 ms |
 
 If 10,000 ask for places of their own in the same moment, it takes some seconds until the last one knows its way, so that no tick gets long. This is the time for finding ways. That for characters is on the page about [physics](physics.md#how-much-is-possible).
+
+With habits, a whole tick with physics takes 9 to 10 ms for 10,000 who patrol or wander, 12 ms if all keep a distance, and 13.5 ms if all of them flee at once (`cargo bench -p ae-gem-navigation --bench habits`).

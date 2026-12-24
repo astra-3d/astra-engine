@@ -4,8 +4,10 @@
 use std::fmt::Write;
 use std::path::Path;
 
+use ae_gem_ai::AiGem;
 use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
+use ae_gem_navigation::NavigationGem;
 use ae_gem_physics::PhysicsGem;
 use ae_gem_ui_client::UiClientGem;
 use astra_engine_client::prelude::*;
@@ -79,6 +81,8 @@ fn the_manual_has_all_parts() {
     let mut app = App::new();
     app.add_gem(SceneFileGem::default())
         .add_gem(PhysicsGem)
+        .add_gem(NavigationGem)
+        .add_gem(AiGem)
         .add_gem(UiClientGem)
         .add_gem(AnimationClientGem)
         .add_gem(AudioClientGem::silent());

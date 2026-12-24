@@ -17,6 +17,24 @@ What is known about the ground and the ways on it.
 
 ## Functions
 
+### around
+
+```rust
+fn around(&self, world: &World, who: Entity, reach: f32) -> Option<Vec<Nearby>>
+```
+
+All places up to some metres away that somebody can walk to, the nearest first, about
+one for each half metre. Passages do not count. Nothing for whoever has no character or
+does not stand, and as long as the ground is not known yet, which takes some ticks.
+
+**Parameters**
+
+- `world`: `&World`
+- `who`: `Entity`
+- `reach`: `f32`
+
+**Returns** [`Option<Vec<Nearby>>`](nearby.md)
+
 ### tiles
 
 ```rust

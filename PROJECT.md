@@ -206,7 +206,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
 | `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 5 of 8 built |
-| `navigation` | Path finding on tiles, and avoidance, for characters of `physics`. Open water and group movement later | started before M5 |
+| `navigation` | Path finding on tiles with jumps, ladders, doors and lifts, areas, avoidance, patrol and flight, for characters of `physics`. Open water later | started before M5 |
 | `ai` | Sight, hearing and memory of characters, and plans that decide what they do, for `physics` and `navigation` | in work |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
 | `persistence` | Durable world state, journal, migrations | M6 |

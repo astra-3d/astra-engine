@@ -81,6 +81,12 @@ pub struct Walk {
     jump: f32,
     /// How long it still wants to jump.
     asks: f32,
+    /// How fast it climbs in this tick.
+    climbs: Option<f32>,
+    /// Other characters are not in its way in this tick.
+    slips: bool,
+    /// The speed with which it is thrown.
+    flung: Option<Vec3>,
 }
 
 impl Walk {
@@ -97,6 +103,25 @@ impl Walk {
     pub fn jump(&mut self, height: f32) {
         self.jump = height.max(0.0);
         self.asks = f32::INFINITY;
+    }
+
+    /// Holds on to something for one tick, such as a ladder, and climbs at a speed in m/s, or down
+    /// if it is less than 0. Say it in every tick, or it falls. Other characters are not in its
+    /// way, as it could not go round them.
+    pub fn climb(&mut self, speed: f32) {
+        self.climbs = speed.is_finite().then_some(speed);
+    }
+
+    /// Gets past other characters for one tick as if they were not there, such as in a narrow
+    /// door. Once nobody says it any more, they move apart.
+    pub fn slip(&mut self) {
+        self.slips = true;
+    }
+
+    /// Is thrown with a speed in m/s, from the ground or in the air, such as by a hit or a
+    /// trampoline. From there on it flies as usual.
+    pub fn fling(&mut self, velocity: Vec3) {
+        self.flung = velocity.is_finite().then_some(velocity);
     }
 }
 
@@ -250,6 +275,8 @@ struct Feet<'a> {
     /// From its place down to its lowest point.
     leg: f32,
     step: f32,
+    /// Then others are not in its way.
+    slips: bool,
 }
 
 impl<'a> Feet<'a> {
@@ -280,7 +307,9 @@ impl<'a> Feet<'a> {
         let middle = around.center();
         for (handle, other) in world.intersect_aabb_conservative(around, self.filter) {
             if others.contains(entity_of(other.user_data)) {
-                if let Some(free) = self.posts.get_mut(posts) {
+                if !self.slips
+                    && let Some(free) = self.posts.get_mut(posts)
+                {
                     *free = Some(Post::new(handle, &other.compute_aabb()));
                     posts += 1;
                 }
@@ -598,6 +627,9 @@ impl Physics {
         let wish = if wish.is_finite() { wish } else { Vec3::ZERO };
         walk.asks = (walk.asks.min(character.grace.max(delta)) - delta).max(-1.0);
         let asks = walk.asks > -delta * 0.5;
+        let (climbs, flung) = (walk.climbs.take(), walk.flung.take());
+        let slips = std::mem::take(&mut walk.slips) || climbs.is_some();
+        let is_led = climbs.is_some() || flung.is_some();
 
         let ground = footing.ground.map(|(_, handle)| handle);
         let ground = ground.filter(|g| self.world.colliders.contains(*g));
@@ -605,7 +637,7 @@ impl Physics {
         let is_still = wish == Vec3::ZERO && footing.speed == Vec3::ZERO && carried == Vec3::ZERO;
         footing.rests = footing.rests.wrapping_add(1);
         let is_turn = (footing.rests + entity.index_u32()).is_multiple_of(REST);
-        if ground.is_some() && is_still && !asks && footing.rests > REST && !is_turn {
+        if ground.is_some() && is_still && !asks && !is_led && footing.rests > REST && !is_turn {
             return;
         }
         if !is_still {
@@ -641,10 +673,12 @@ impl Physics {
             leg: -around.mins.y,
             form,
             step: character.step.max(0.0),
+            slips,
         };
-        let fast = footing.speed.length().max(wish.length()) + carried.length();
+        let thrown = flung.map_or(0.0, Vec3::length) + climbs.map_or(0.0, f32::abs);
+        let fast = footing.speed.length().max(wish.length()).max(thrown) + carried.length();
         let reach = (fast + 1.0) * delta + 0.1;
-        let up = reach + feet.step + footing.speed.y.abs().max(walk.jump) * delta;
+        let up = reach + feet.step + footing.speed.y.abs().max(walk.jump).max(thrown) * delta;
         feet.gather(others, start, Vec3::new(reach, up, reach));
         let mut at = start;
         feet.escape(&mut at);
@@ -672,6 +706,19 @@ impl Physics {
             speed.y = speed.y.max(0.0) + rise;
             walk.asks = -1.0;
             footing.falls = character.grace + delta;
+            is_down = false;
+        }
+        if let Some(thrown) = flung {
+            leaves(&mut speed, footing);
+            speed = thrown - Vec3::Y * (gravity * delta * 0.5);
+            footing.falls = character.grace + delta;
+            is_down = false;
+        }
+        if climbs.is_some() {
+            footing.carried = Vec3::ZERO;
+            // From a ladder one can jump.
+            footing.falls = 0.0;
+            speed = wish;
             is_down = false;
         }
         let level = speed.with_y(0.0);
@@ -735,7 +782,8 @@ impl Physics {
                 leaves(&mut speed, footing);
             }
         } else {
-            speed = level.with_y((speed.y + gravity * delta).max(-FASTEST));
+            let falls = (speed.y + gravity * delta).max(-FASTEST);
+            speed = level.with_y(climbs.unwrap_or(falls));
             let mut is_met = false;
             feet.slide(&mut at, speed * delta, false, |bump| {
                 is_met = true;
@@ -772,7 +820,7 @@ impl Physics {
             footing.normal = Vec3::ZERO;
         }
         // Its ground, and all else, was still where it is before this tick.
-        if carried != Vec3::ZERO && !jumps {
+        if carried != Vec3::ZERO && !jumps && !is_led {
             feet.without = ground;
             feet.slide(&mut at, carried * delta, false, |_| {});
         }

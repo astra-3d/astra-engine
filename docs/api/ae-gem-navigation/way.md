@@ -22,6 +22,7 @@ Where somebody with a [`Trip`](trip.md) is on the way. Only for reading.
 | [`going`](#going) | How the trip goes on. |
 | [`is_for`](#is_for) | Whether it already tells about this trip, and not about the one before. |
 | [`has_arrived`](#has_arrived) | Whether it is there. |
+| [`crossing`](#crossing) | The passage in which it is, and how it gets through. |
 | [`left`](#left) | About how far it still has to walk, in metres. |
 
 ### going
@@ -57,6 +58,16 @@ fn has_arrived(&self) -> bool
 Whether it is there.
 
 **Returns** `bool`
+
+### crossing
+
+```rust
+fn crossing(&self) -> Option<(How, Entity)>
+```
+
+The passage in which it is, and how it gets through. For animations, such as climbing.
+
+**Returns** [`Option<(How, Entity)>`](how.md)
 
 ### left
 
