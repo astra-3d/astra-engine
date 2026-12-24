@@ -14,8 +14,10 @@ const GAP: f64 = 0.1;
 /// times, they would tremble. So each frame gets the usual length, which is the median of the
 /// last ones, and a small part of what is missing from the real time. Over many frames both
 /// clocks stay together.
+///
+/// The window of a game has one. It is public for other programs that show a running game.
 #[derive(Debug, Default)]
-pub(crate) struct Pace {
+pub struct Pace {
     last: [f64; KNOWN],
     count: usize,
     /// Real time that has not been given to a frame yet. Less than 0 if too much was given.
@@ -24,7 +26,7 @@ pub(crate) struct Pace {
 
 impl Pace {
     /// The time step for a frame that starts this long after the one before it.
-    pub(crate) fn step(&mut self, elapsed: Duration) -> Duration {
+    pub fn step(&mut self, elapsed: Duration) -> Duration {
         let elapsed = elapsed.as_secs_f64();
         if elapsed > GAP {
             // The window was hidden or something was loaded.

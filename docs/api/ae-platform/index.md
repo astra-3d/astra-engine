@@ -30,6 +30,7 @@ the gamepads and `GamepadButton`.
 | [`Gamepad`](gamepad.md) | A gamepad that is connected. |
 | [`Input`](input.md) | The keyboard, mouse and gamepads in this frame. |
 | [`MainWindow`](mainwindow.md) | The main window. |
+| [`Pace`](pace.md) | Turns the times between the starts of frames into the times between their pictures. |
 | [`WindowGem`](windowgem.md) | Opens the main window, collects [`Input`](input.md), and runs frames. |
 
 ## Enums

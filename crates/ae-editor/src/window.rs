@@ -15,6 +15,7 @@ use astra::reactive::{Signal, untrack};
 use astra::ui::{ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget};
 use astra::widgets::TextCache;
 use astra::{Key, NamedKey, Rect, WindowAction};
+use astra_engine_client::platform::Pace;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -59,6 +60,7 @@ pub fn root(document: Document, relay: Option<Relay>) -> Element {
     let window = Window {
         document,
         time: None,
+        pace: Pace::default(),
         beats: 0,
         written: untrack(|| document.layout.kept()),
         relay,
@@ -81,6 +83,8 @@ struct Window {
     document: Document,
     /// When the game went on last.
     time: Option<Duration>,
+    /// The clock alone would make things tremble.
+    pace: Pace,
     beats: u32,
     /// The layout as it is on the disk.
     written: dock::Kept,
@@ -231,8 +235,14 @@ impl Widget for Window {
             }
             Event::AnimationFrame { elapsed } => {
                 if document.running.get_untracked() == Running::Yes {
-                    let before = self.time.replace(*elapsed).unwrap_or(*elapsed);
-                    document.advance(Some(elapsed.saturating_sub(before)));
+                    let step = match self.time.replace(*elapsed) {
+                        Some(before) => self.pace.step(elapsed.saturating_sub(before)),
+                        None => {
+                            self.pace = Pace::default();
+                            Duration::ZERO
+                        }
+                    };
+                    document.advance(Some(step));
                     cx.request_animation();
                 } else {
                     self.time = None;
