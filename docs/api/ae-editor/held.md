@@ -42,6 +42,14 @@ The pointer is pressed there, or goes on. A stroke stays on the object where it 
 
 ## What it has
 
+| Name | What it does |
+|---|---|
+| [`rest`](#rest) | The pointer is released, so the stroke is over. |
+| [`is_for_ground`](#is_for_ground) | It only touches ground that is not a mesh, such as land, and goes through things on it. |
+| [`goes_on`](#goes_on) | It goes on touching the place under the pointer while that is pressed and rests, as spray does. |
+| [`resize`](#resize) | The keys `[` and `]` make it smaller and larger. |
+| [`step`](#step) | Takes its last work back, or does it again. |
+
 ### rest
 
 ```rust
@@ -49,6 +57,27 @@ fn rest(&self)
 ```
 
 The pointer is released, so the stroke is over.
+
+### is_for_ground
+
+```rust
+fn is_for_ground(&self) -> bool
+```
+
+It only touches ground that is not a mesh, such as land, and goes through things on it.
+
+**Returns** `bool`
+
+### goes_on
+
+```rust
+fn goes_on(&self) -> bool
+```
+
+It goes on touching the place under the pointer while that is pressed and rests, as spray
+does. It is asked about 25 times in a second.
+
+**Returns** `bool`
 
 ### resize
 

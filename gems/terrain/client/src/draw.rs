@@ -3,7 +3,7 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 
-use ae_gem_terrain::{PAGE_QUADS, Relief, Scale};
+use ae_gem_terrain::{PAGE_QUADS, Relief};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, KIND_WGSL, Kind, LIGHT_WGSL, LIGHTS_WGSL,
@@ -13,7 +13,7 @@ use astra_engine_client::render::{
 
 use crate::select::{Patch, select};
 use crate::stream::{Pool, Terrain, eye};
-use crate::{LandMaterial, TerrainGem};
+use crate::{LandMaterial, Settings};
 
 /// More are never needed: the test in `select.rs` finds fewer in all directions together.
 const MAX_PATCHES: usize = 2_000;
@@ -48,7 +48,6 @@ pub struct Drawing {
     index_count: u32,
     list: Vec<Patch>,
     values: Uniform,
-    scale: Scale,
     layout: wgpu::BindGroupLayout,
     /// What it needs to be drawn with a material.
     looks: Looks,
@@ -71,7 +70,7 @@ impl Drawing {
         shade: &SunShade,
         lights: &LocalLights,
         pool: &Pool,
-        settings: &TerrainGem,
+        colors: &[[f32; 3]; 8],
     ) -> Self {
         use wgpu::BufferUsages as Usage;
         let buffer = |label, size: usize, usage| {
@@ -132,7 +131,6 @@ impl Drawing {
             layout: &layout,
             entries: &entries,
         });
-        let scale = settings.land.scale();
         Self {
             layout,
             looks: Looks::default(),
@@ -155,23 +153,24 @@ impl Drawing {
             with_lamps,
             list: Vec::with_capacity(MAX_PATCHES),
             values: Uniform {
-                colors: settings.colors.map(|[r, g, b]| [r, g, b, 0.0]),
-                floor: scale.floor,
-                step: scale.step,
+                colors: colors.map(|[r, g, b]| [r, g, b, 0.0]),
+                floor: 0.0,
+                step: 0.0,
                 above: 0.0,
                 wet_level: 0.0,
                 wet_reach: 0.0,
                 material: 0,
                 padding: [0.0; 2],
             },
-            scale,
         }
     }
 
     /// Chooses what is drawn, and sends it to the GPU.
     fn prepare(&mut self, world: &World, gpu: &Gpu, view: &View) {
         let terrain = world.resource::<Terrain>();
-        let eye = eye(view, world.resource::<Relief>(), self.scale.empty);
+        let scale = terrain.scale();
+        (self.values.floor, self.values.step) = (scale.floor, scale.step);
+        let eye = eye(view, world.resource::<Relief>(), scale.empty);
         select(eye, Some(view), &|id| terrain.page(id), &mut self.list);
         self.list.truncate(MAX_PATCHES);
         self.values.above = eye.above;
@@ -215,7 +214,9 @@ fn size_of_view() -> usize {
     view.uniform().len()
 }
 
-pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
+pub fn add_pass(graph: &mut RenderGraph) {
+    // Made once there is some land.
+    let drawing: Mutex<Option<Drawing>> = Mutex::new(None);
     let color = graph
         .find(COLOR_TEXTURE)
         .expect("the scene has a color texture");
@@ -232,7 +233,16 @@ pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
                 let Some(view) = View::of_frame(world, cx.size) else {
                     return;
                 };
+                let Some(pool) = world.resource::<Terrain>().shown_pool() else {
+                    return;
+                };
                 let mut drawing = drawing.lock().expect("no panic while held");
+                let drawing = drawing.get_or_insert_with(|| {
+                    let shade = world.resource::<SunShade>();
+                    let lights = world.resource::<LocalLights>();
+                    let colors = &world.resource::<Settings>().0.colors;
+                    Drawing::new(cx.gpu, shade, lights, pool, colors)
+                });
                 drawing.prepare(world, cx.gpu, &view);
                 let (color, depth) = (cx.view(color).clone(), cx.view(depth).clone());
                 let timing = cx.timing();

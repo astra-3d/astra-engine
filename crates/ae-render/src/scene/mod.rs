@@ -9,6 +9,7 @@ mod detail;
 mod draw;
 mod kinds;
 mod model;
+mod others;
 mod pick;
 mod pose;
 mod regolith;
@@ -40,6 +41,7 @@ pub use draw::{
 };
 pub use kinds::{KIND_WGSL, Kind, KindId, Kinds, MAX_KINDS, SURFACE_WGSL};
 pub use model::{Model, ModelError};
+pub use others::{CastGround, Grounds, Unfinished};
 pub use pick::{Hit, Picker};
 pub use pose::{Bone, Posed, Rig, Skin};
 pub use regolith::{REGOLITH_PASS, RegolithStats, Shows};

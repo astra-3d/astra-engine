@@ -32,6 +32,9 @@ ae-gem-material-editor.workspace = true
 ae-gem-navigation.workspace = true
 ae-gem-physics.workspace = true
 ae-gem-strategic-camera-client.workspace = true
+ae-gem-terrain-client = { workspace = true, features = ["material", "physics"] }
+ae-gem-terrain = { workspace = true, features = ["physics"] }
+ae-gem-terrain-editor.workspace = true
 ae-gem-ui-client.workspace = true
 ae-gem-vfx-client.workspace = true
 # To run the scripts of the example as a server does.

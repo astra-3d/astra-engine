@@ -26,7 +26,7 @@ const KINDS: [(&str, u32); 4] = [
 
 /// The panel with the brush, for [`Project::panel`](ae_editor::Project::panel).
 pub fn paint() -> Panel {
-    Panel::new("Paint", icons::BRUSH, body).mode()
+    Panel::new("Paint", icons::BRUSH, body).mode_of(PAINT)
 }
 
 /// What a stroke has changed: all paint before and after it. Blocks that are the same are shared.

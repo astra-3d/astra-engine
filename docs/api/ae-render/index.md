@@ -28,6 +28,7 @@ that add passes to the graph.
 | [`Bone`](bone.md) | A bone of a model, seen from its shape. |
 | [`Frame`](frame.md) | A picture to draw into, to be handed back with [`Frame::present`](frame.md#present). |
 | [`Gpu`](gpu.md) | The GPU instance, adapter, device and queue. |
+| [`Grounds`](grounds.md) | Ground that is not made of meshes, such as terrain. |
 | [`Hit`](hit.md) | An entity that a ray meets. |
 | [`Image`](image.md) | A picture for a surface, row by row from the top. |
 | [`InstanceId`](instanceid.md) | An instance of a [`Scene`](scene.md). |
@@ -67,6 +68,7 @@ that add passes to the graph.
 | [`TargetId`](targetid.md) | A texture as the graph sees it, before one is created. |
 | [`TextureDescription`](texturedescription.md) | A texture that lives for one frame, at the size of the screen. |
 | [`TextureId`](textureid.md) | A texture of a [`Scene`](scene.md). |
+| [`Unfinished`](unfinished.md) | Who still loads something for the picture. |
 | [`Veils`](veils.md) | What see-through surfaces are drawn with. |
 | [`Vertex`](vertex.md) | A corner of a triangle. |
 | [`View`](view.md) | What a camera sees. |
@@ -271,3 +273,13 @@ const VEILS_WGSL: [Wgsl; 2] = _;
 `veil_left_at(pixel, depth) -> f32` tells how much light from some depth gets through see-through
 surfaces. For passes after [`SEE_THROUGH_PASS`](index.md#see_through_pass) that draw something that stands between them,
 such as sparks. It needs the bind group [`Veils::group`](veils.md#group).
+
+## Type aliases
+
+### CastGround
+
+```rust
+type CastGround = fn(&World, Position, Vec3, f32) -> Option<Hit>;
+```
+
+Says what a ray meets first, at most so many metres away.

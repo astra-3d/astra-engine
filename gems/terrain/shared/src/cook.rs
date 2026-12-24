@@ -1,5 +1,6 @@
 //! From any land to files.
 
+use std::collections::HashMap;
 use std::io::Result;
 use std::path::Path;
 use std::sync::Mutex;
@@ -8,7 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use astra_engine::prelude::*;
 use astra_engine::world::SECTOR_SIZE;
 
-use crate::page::{HEIGHT_SIDE, SECTOR_LEVEL, WEIGHT_SIDE};
+use crate::files::block_of;
+use crate::page::{HEIGHT_SIDE, WEIGHT_SIDE, slope_normal};
 use crate::{LAYERS, LEVELS, Land, PAGE_QUADS, Page, PageId, SPACING, Scale};
 
 /// A rectangle of sectors.
@@ -46,13 +48,19 @@ pub trait Ground {
 
 /// Land that can be cooked. Several threads ask at the same time.
 pub trait Source: Sync {
-    /// What it gives for a sector.
+    /// What it gives for a square.
     type Ground<'a>: Ground
     where
         Self: 'a;
 
-    /// Gets the land of a square, and a few metres around it. `corner` is its corner with the
-    /// lowest x and z, and `side` the length of its sides.
+    /// How far apart the places are that it really knows, in metres. Finer land is not written, but
+    /// made when somebody comes near.
+    fn spacing(&self) -> f32 {
+        SPACING
+    }
+
+    /// Gets the land of a square, and around it as far as [`spacing`](Self::spacing) or a few
+    /// metres. `corner` is its corner with the lowest x and z, and `side` the length of its sides.
     ///
     /// # Errors
     ///
@@ -77,32 +85,41 @@ pub fn cook<S: Source>(
     let empty = scale.number(scale.empty);
     let first = PageId::of_sector(area.first);
 
-    for_each(area.sectors(), |sector| {
-        let sector = PageId::of_sector(sector);
-        let side = f64::from(SECTOR_SIZE);
-        let corner = [sector.x - first.x, sector.z - first.z].map(|n| n as f64 * side);
-        let ground = source.ground(corner, side)?;
-        let count = 1 << SECTOR_LEVEL;
-        for (x, z) in (0..count).flat_map(|z| (0..count).map(move |x| (x, z))) {
-            let id = PageId {
-                level: 0,
-                x: sector.x * count + x,
-                z: sector.z * count + z,
-            };
-            let size = f64::from(id.size());
-            let corner = [corner[0] + x as f64 * size, corner[1] + z as f64 * size];
-            land.write(id, &sample(&ground, corner, scale))?;
+    let finest = level_for(source.spacing());
+    for level in finest..LEVELS {
+        let mut blocks: HashMap<PageId, Vec<PageId>> = HashMap::new();
+        for id in land.level(level) {
+            blocks.entry(block_of(id)).or_default().push(id);
         }
-        Ok(())
-    })?;
-    for level in 1..LEVELS {
-        for_each(land.level(level), |id| {
-            let page = Page::above(id, empty, |below| land.find(below))?;
-            land.write(id, &page)
+        // Neighbours follow each other, as they need the same parts of the source.
+        let mut blocks: Vec<_> = blocks.into_iter().collect();
+        blocks.sort_unstable_by_key(|(block, _)| (block.z, block.x));
+        for_each(blocks.into_iter(), |(_, ids)| {
+            let one = |id: PageId| -> Result<(PageId, Page)> {
+                if level > finest {
+                    let page = Page::above(id, empty, |below| land.find(below))?;
+                    return Ok((id, page));
+                }
+                let side = f64::from(id.size());
+                let count =
+                    |v: i64, first: i64| v as f64 * side - first as f64 * f64::from(SECTOR_SIZE);
+                let corner = [count(id.x, first.x), count(id.z, first.z)];
+                let ground = source.ground(corner, side)?;
+                Ok((id, sample(&ground, corner, scale, level)))
+            };
+            let pages: Vec<_> = ids.into_iter().map(one).collect::<Result<_>>()?;
+            land.write(pages.iter().map(|(id, page)| (*id, page)))
         })?;
     }
     land.write_index()?;
     Ok(land)
+}
+
+/// The finest level that is worth writing, for places so many metres apart.
+pub(crate) fn level_for(spacing: f32) -> u8 {
+    let level = (spacing / SPACING).log2().floor();
+    // Nothing at all is as good as level 0.
+    level.max(0.0).min(f32::from(LEVELS - 1)) as u8
 }
 
 /// Makes a folder, or takes one that is empty.
@@ -143,9 +160,9 @@ fn for_each<T: Send>(
     })
 }
 
-/// A page of level 0.
-fn sample(ground: &impl Ground, [x0, z0]: [f64; 2], scale: Scale) -> Page {
-    let spacing = f64::from(SPACING);
+/// A page of a level.
+fn sample(ground: &impl Ground, [x0, z0]: [f64; 2], scale: Scale, level: u8) -> Page {
+    let spacing = f64::from(SPACING) * f64::from(1_u32 << level);
     let mut page = Page::flat(0);
     // One more height on each side, for the slopes at the edges.
     let side = HEIGHT_SIDE + 2;
@@ -156,12 +173,10 @@ fn sample(ground: &impl Ground, [x0, z0]: [f64; 2], scale: Scale) -> Page {
     for z in 0..HEIGHT_SIDE {
         for x in 0..HEIGHT_SIDE {
             let at = |dx: usize, dz: usize| heights[(z + dz) * side + x + dx];
-            let slope = |low: f32, high: f32| (low - high) / (2.0 * SPACING);
-            let up = Vec3::new(slope(at(0, 1), at(2, 1)), 1.0, slope(at(1, 0), at(1, 2)));
-            let up = up.normalize_or(Vec3::Y) * 127.0;
+            let slope = |low: f32, high: f32| (low - high) / (2.0 * spacing as f32);
             let i = z * HEIGHT_SIDE + x;
             page.heights[i] = scale.number(at(1, 1));
-            page.normals[i] = [up.x.round() as i8, up.z.round() as i8];
+            page.normals[i] = slope_normal(slope(at(0, 1), at(2, 1)), slope(at(1, 0), at(1, 2)));
         }
     }
     let spacing = spacing * (PAGE_QUADS / (WEIGHT_SIDE - 1)) as f64;

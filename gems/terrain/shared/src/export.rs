@@ -242,7 +242,7 @@ fn between(place: f64, samples: usize) -> (usize, f32) {
 }
 
 /// A smooth curve through the middle two of four samples.
-fn curve([a, b, c, d]: [f32; 4], t: f32) -> f32 {
+pub(crate) fn curve([a, b, c, d]: [f32; 4], t: f32) -> f32 {
     let cubic = 3.0 * (b - c) + d - a;
     let square = 2.0 * a - 5.0 * b + 4.0 * c - d;
     b + 0.5 * t * (c - a + t * (square + t * cubic))

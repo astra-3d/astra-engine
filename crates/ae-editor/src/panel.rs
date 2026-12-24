@@ -40,6 +40,8 @@ pub struct Panel {
     pub(crate) icon: Icon,
     pub(crate) opens: &'static [&'static str],
     pub(crate) home: Home,
+    /// The kind of part that its mode is for, if it is for one.
+    pub(crate) part: Option<&'static str>,
     pub(crate) body: Body,
 }
 
@@ -56,6 +58,7 @@ impl Panel {
             icon,
             opens: &[],
             home: Home::Dock,
+            part: None,
             body: Arc::new(body),
         }
     }
@@ -74,6 +77,14 @@ impl Panel {
     pub fn mode(mut self) -> Self {
         self.home = Home::Mode;
         self
+    }
+
+    /// The panel is a [`mode`](Self::mode) for a kind of part, such as paint. Its button is not
+    /// above the scene, but beside the name of that part in the inspector.
+    #[must_use]
+    pub fn mode_of(mut self, part: &'static str) -> Self {
+        self.part = Some(part);
+        self.mode()
     }
 
     /// Files with these endings open in the panel, instead of in a program for code. The panel

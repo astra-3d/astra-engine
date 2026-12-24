@@ -181,6 +181,9 @@ dependencies = [
  "ae-gem-navigation",
  "ae-gem-physics",
  "ae-gem-strategic-camera-client",
+ "ae-gem-terrain",
+ "ae-gem-terrain-client",
+ "ae-gem-terrain-editor",
  "ae-gem-ui-client",
  "ae-gem-vfx-client",
  "astra",
@@ -397,10 +400,12 @@ dependencies = [
  "ae-gem-physics",
  "astra-engine",
  "bytemuck",
+ "flate2",
  "png",
  "serde",
  "serde_json",
  "tempfile",
+ "tiff",
 ]
 
 [[package]]
@@ -414,6 +419,17 @@ dependencies = [
  "ae-gem-terrain",
  "astra-engine-client",
  "bytemuck",
+ "tempfile",
+]
+
+[[package]]
+name = "ae-gem-terrain-editor"
+version = "0.0.0"
+dependencies = [
+ "ae-editor",
+ "ae-gem-terrain",
+ "ae-gem-terrain-client",
+ "astra-engine-client",
  "tempfile",
 ]
 
@@ -4241,6 +4257,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "quick-error"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
+
+[[package]]
 name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5374,6 +5396,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tiff"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63feaf3343d35b6ca4d50483f94843803b0f51634937cc2ec519fc32232bc52"
+dependencies = [
+ "flate2",
+ "half",
+ "quick-error",
+ "weezl",
+]
+
+[[package]]
 name = "time"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6014,6 +6048,12 @@ dependencies = [
  "js-sys",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "weezl"
+version = "0.1.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "wgpu"

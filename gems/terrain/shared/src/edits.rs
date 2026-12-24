@@ -1,10 +1,10 @@
 //! What was changed about land, on top of its files.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::File;
-use std::io::{ErrorKind, Result, Write};
+use std::io::Result;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use crate::files::block_of;
 use crate::{Area, Land, Page, PageId, Scale};
 
 /// All copies of a [`Land`] have the same ones.
@@ -69,6 +69,11 @@ impl Land {
             .collect()
     }
 
+    /// A page, if it was changed not long ago.
+    pub fn changed(&self, page: PageId) -> Option<Arc<Page>> {
+        self.edits().get(page).cloned()
+    }
+
     /// Puts pages in place of those that are there. All of them are seen at once.
     pub(crate) fn put(&self, pages: impl IntoIterator<Item = (PageId, Arc<Page>)>) {
         let mut edits = self.edits_mut();
@@ -92,33 +97,19 @@ impl Land {
     ///
     /// If a file cannot be written. What is not written stays unsaved.
     pub fn save(&self) -> Result<()> {
-        let mut files: BTreeMap<_, Vec<(u64, PageId, Arc<Page>)>> = BTreeMap::new();
+        let mut files: BTreeMap<_, Vec<(PageId, Arc<Page>)>> = BTreeMap::new();
         let version = {
             let edits = self.edits();
             for id in &edits.unsaved {
-                let (path, place) = self.place(*id);
                 let page = Arc::clone(&edits.pages[id].page);
-                files.entry(path).or_default().push((place, *id, page));
+                files.entry(block_of(*id)).or_default().push((*id, page));
             }
             edits.version
         };
-        for (path, pages) in files {
-            let mut bytes = match std::fs::read(&path) {
-                Ok(bytes) => bytes,
-                Err(e) if e.kind() == ErrorKind::NotFound => self.level_file(pages[0].1),
-                Err(e) => return Err(e),
-            };
-            for (place, _, page) in &pages {
-                Self::put_into(&mut bytes, *place, page);
-            }
-            let new = path.with_extension("new");
-            let mut file = File::create(&new)?;
-            file.write_all(&bytes)?;
-            file.sync_data()?;
-            drop(file);
-            std::fs::rename(&new, &path)?;
+        for pages in files.into_values() {
+            self.write(pages.iter().map(|(id, page)| (*id, &**page)))?;
             let mut edits = self.edits_mut();
-            for (_, id, page) in &pages {
+            for (id, page) in &pages {
                 // It may have changed again meanwhile.
                 if Arc::ptr_eq(&edits.pages[id].page, page) {
                     edits.unsaved.remove(id);

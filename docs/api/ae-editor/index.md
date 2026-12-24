@@ -814,6 +814,14 @@ const HIGH: f32 = 34.0;
 
 How high a row is.
 
+### HOLE
+
+```rust
+const HOLE: Icon = _;
+```
+
+A circle of dashes, for a hole.
+
 ### LABEL
 
 ```rust
@@ -829,6 +837,14 @@ const LEVEL: Icon = _;
 ```
 
 A gauge.
+
+### LEVEL_GROUND
+
+```rust
+const LEVEL_GROUND: Icon = _;
+```
+
+Two level lines, for even ground.
 
 ### LIST
 
@@ -870,6 +886,14 @@ const MORE: Icon = _;
 
 Three dots.
 
+### MOUNTAINS
+
+```rust
+const MOUNTAINS: Icon = _;
+```
+
+Mountains, for land.
+
 ### MOVE
 
 ```rust
@@ -885,6 +909,14 @@ const NEW: Icon = _;
 ```
 
 A new sheet.
+
+### NOISE
+
+```rust
+const NOISE: Icon = _;
+```
+
+A line without order.
 
 ### OPEN
 
@@ -941,6 +973,22 @@ const PLUS: Icon = _;
 ```
 
 A plus.
+
+### RAIN
+
+```rust
+const RAIN: Icon = _;
+```
+
+A cloud with rain.
+
+### RAMP
+
+```rust
+const RAMP: Icon = _;
+```
+
+A triangle, for a way that goes up.
 
 ### REDO
 
@@ -1014,6 +1062,22 @@ const SETTINGS: Icon = _;
 
 Sliders.
 
+### SHOVEL
+
+```rust
+const SHOVEL: Icon = _;
+```
+
+A shovel.
+
+### SLIDE
+
+```rust
+const SLIDE: Icon = _;
+```
+
+An arrow that goes down.
+
 ### SLIDERS
 
 ```rust
@@ -1029,6 +1093,14 @@ const SOUND: Icon = _;
 ```
 
 A sound.
+
+### STAIRS
+
+```rust
+const STAIRS: Icon = _;
+```
+
+Stairs.
 
 ### STEP
 
@@ -1101,6 +1173,14 @@ const WARNING: Icon = _;
 ```
 
 A triangle with a mark.
+
+### WAVES
+
+```rust
+const WAVES: Icon = _;
+```
+
+Waves, for something that gets even.
 
 ### WIRE
 

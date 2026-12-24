@@ -535,6 +535,20 @@ impl Layout {
         let own = own.iter().filter(|p| p.home == home);
         own.map(|p| Pane::Own(p.name)).collect()
     }
+    /// The modes with a button above the scene.
+    pub fn modes(self) -> Vec<Pane> {
+        let own = self.own.get_untracked();
+        let own = own
+            .iter()
+            .filter(|p| p.home == Home::Mode && p.part.is_none());
+        own.map(|p| Pane::Own(p.name)).collect()
+    }
+    /// The mode for a kind of part.
+    pub fn mode_of(self, part: &str) -> Option<Pane> {
+        let own = self.own.get_untracked();
+        let own = own.iter().find(|p| p.part == Some(part));
+        own.map(|p| Pane::Own(p.name))
+    }
     fn home(self, name: &str) -> Option<Home> {
         let own = self.own.get_untracked();
         own.iter().find(|p| p.name == name).map(|p| p.home)

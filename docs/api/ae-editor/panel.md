@@ -22,6 +22,7 @@ A panel of the window that is not the editor's own, see [`Project::panel`](proje
 | [`new`](#new) | A panel with a name that no other one has. |
 | [`own_screen`](#own_screen) | The panel fills the window, below a tab for each file that is open in it. |
 | [`mode`](#mode) | The panel is a mode of the scene, such as painting. |
+| [`mode_of`](#mode_of) | The panel is a [`mode`](panel.md#mode) for a kind of part, such as paint. |
 | [`opens`](#opens) | Files with these endings open in the panel, instead of in a program for code. |
 
 ### new
@@ -64,6 +65,21 @@ fn mode(self) -> Self
 
 The panel is a mode of the scene, such as painting. It has a button above the scene, and is
 seen beside it only while the mode is on. See [`Desk::is_on`](desk.md#is_on).
+
+**Returns** `Self`
+
+### mode_of
+
+```rust
+fn mode_of(self, part: &'static str) -> Self
+```
+
+The panel is a [`mode`](panel.md#mode) for a kind of part, such as paint. Its button is not
+above the scene, but beside the name of that part in the inspector.
+
+**Parameters**
+
+- `part`: `&'static str`
 
 **Returns** `Self`
 

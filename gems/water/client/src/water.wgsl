@@ -592,7 +592,7 @@ fn seen_from_above(in: VertexOut) -> vec4f {
         body = mix(body, behind.light, behind.through);
     }
     // Crests that the sun is behind.
-    let through = pow(max(dot(sun, -to_eye), 0.0), 4.0) * pow(0.5 - 0.5 * dot(sun, normal), 3.0);
+    let through = pow(max(dot(sun, -to_eye), 0.0), 4.0) * pow(max(0.5 - 0.5 * dot(sun, normal), 0.0), 3.0);
     let crest = saturate(in.shown.z * water.high) * through * 6.0;
     body += water.crest * sunlight * crest;
     // The front of a wave that breaks mirrors little of the sky, but the wave is thin, and the

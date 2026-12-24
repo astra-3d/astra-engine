@@ -6,7 +6,6 @@ use crate::build::State;
 use crate::dock::{self, DockView, Pane};
 use crate::document::{Document, Tool};
 use crate::look;
-use crate::panel::Home;
 use crate::parts::changing;
 use crate::relay::{self, Order};
 use crate::stage::Running;
@@ -38,7 +37,7 @@ fn sketches(document: Document) -> Element {
 fn modes(document: Document) -> Vec<Element> {
     let layout = document.layout;
     let sight = document.sight;
-    let own = layout.own(Home::Mode);
+    let own = layout.modes();
     if own.is_empty() {
         return vec![];
     }

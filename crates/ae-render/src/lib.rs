@@ -28,12 +28,12 @@ pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDes
 pub use lights::{LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL};
 pub use picture::Picture;
 pub use scene::{
-    Bone, COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, Detail, Hit, Image, ImageError,
-    ImageKind, InstanceId, Instances, KIND_WGSL, Kind, KindId, Kinds, LIGHT_WGSL, MAX_KINDS,
-    Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, Model, ModelError, OPAQUE_PASS,
-    Picker, Posed, Primitive, REGOLITH_PASS, RegolithStats, Rig, SCENE_WGSL, SEE_THROUGH_PASS,
-    SURFACE_WGSL, Scene, SceneBuffers, SceneGem, SceneStartup, SceneTime, Shows, Skin, TextureId,
-    VEILS_WGSL, Veils, Vertex, WaitsForKinds,
+    Bone, COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, CastGround, DEPTH_TEXTURE, Detail, Grounds, Hit,
+    Image, ImageError, ImageKind, InstanceId, Instances, KIND_WGSL, Kind, KindId, Kinds,
+    LIGHT_WGSL, MAX_KINDS, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, Model,
+    ModelError, OPAQUE_PASS, Picker, Posed, Primitive, REGOLITH_PASS, RegolithStats, Rig,
+    SCENE_WGSL, SEE_THROUGH_PASS, SURFACE_WGSL, Scene, SceneBuffers, SceneGem, SceneStartup,
+    SceneTime, Shows, Skin, TextureId, Unfinished, VEILS_WGSL, Veils, Vertex, WaitsForKinds,
 };
 pub use schedule::{RenderSet, RenderStartup, Screen, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};

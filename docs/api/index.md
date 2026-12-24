@@ -52,6 +52,7 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 | [ae-gem-strategic-camera-client](ae-gem-strategic-camera-client/index.md) | A gem with a camera that looks down on the world, as in strategy games. |
 | [ae-gem-terrain](ae-gem-terrain/index.md) | A gem with land made of heights: its files, its import from Astra Terrain, and questions about it. |
 | [ae-gem-terrain-client](ae-gem-terrain-client/index.md) | Draws the land of ae-gem-terrain, and loads it around the camera. |
+| [ae-gem-terrain-editor](ae-gem-terrain-editor/index.md) | The mode of the editor for land: making it, shaping it, and painting its layers. |
 | [ae-gem-ui-client](ae-gem-ui-client/index.md) | The interface of a game: texts, buttons, bars and menus, over the picture and over things. |
 | [ae-gem-vfx](ae-gem-vfx/index.md) | Live Astra VFX effects in Astra Engine. |
 | [ae-gem-vfx-client](ae-gem-vfx-client/index.md) | Live Astra VFX effects in Astra Engine. |

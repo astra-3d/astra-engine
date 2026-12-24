@@ -289,6 +289,7 @@ impl Widget for Head {
 
 fn divider(name: &'static str) -> Element {
     Element::new(Band {
+        buttons: 0,
         kind: String::new(),
         name: name.into(),
         about: "Where it is, relative to what it is in",
@@ -325,6 +326,18 @@ fn band(
         document.settle();
         document.set_part("off", &switched, |p| p.off = off);
         document.settle();
+    });
+    let layout = document.layout;
+    let mode = layout.mode_of(&key).map(|pane| {
+        let sight = document.sight;
+        let is_on = move || (layout.icon(pane), sight.mode.get() == Some(pane.name()));
+        changing(is_on, pane.name(), move |_| {
+            if untrack(|| sight.mode.get()) == Some(pane.name()) {
+                sight.leave();
+            } else {
+                layout.show(pane);
+            }
+        })
     });
     let source = kind.and_then(|k| k.source);
     let more = {
@@ -373,6 +386,7 @@ fn band(
         })
     };
     let band = Band {
+        buttons: 2 + u8::from(mode.is_some()),
         icon: look::part(&key),
         name: kind.map_or_else(|| key.clone(), |k| k.name.into()),
         about: kind.map_or("The project has no such part", |k| k.about),
@@ -383,9 +397,11 @@ fn band(
         icons: Default::default(),
     };
     let about = band.about;
-    Tooltip::new(about).with(Element::new(band).children([switch, more]))
+    Tooltip::new(about).with(Element::new(band).children(mode.into_iter().chain([switch, more])))
 }
 struct Band {
+    /// How many buttons it has.
+    buttons: u8,
     kind: String,
     name: String,
     about: &'static str,
@@ -437,7 +453,7 @@ impl Widget for Band {
         let color = if is_off { look::WIRE } else { color };
         icon.paint(cx, glyph, Point::new(r.x() + 32., y), 17., color);
         let ink = if is_off { look::LABEL } else { look::TITLE };
-        let room = [r.x() + 48., r.max.x - 66.];
+        let room = [r.x() + 48., r.max.x - 12. - 27. * f32::from(self.buttons)];
         crate::rows::line(cx, &mut self.text, &self.name, room, y, ink);
         if cx.shows_focus() {
             let ring = Border::new(1.5, look::SELECTED);

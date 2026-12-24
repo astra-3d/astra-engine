@@ -44,10 +44,10 @@ How many pages are loaded now.
 fn received_pages(&self) -> u64
 ```
 
-How many pages have been loaded since the start.
+How many pages have been loaded since the land was opened.
 
 **Returns** `u64`
 
 ## Traits
 
-`Component`, `Resource`
+`Component`, `Default`, `Resource`

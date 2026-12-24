@@ -14,8 +14,11 @@ workspace = true
 [features]
 # Lets things fall and walk on land.
 physics = ["ae-gem-terrain/physics"]
+# Lets the part of a scene name a material.
+material = ["dep:ae-gem-material-client"]
 
 [dependencies]
+ae-gem-material-client = { workspace = true, optional = true }
 ae-gem-terrain.workspace = true
 astra-engine-client.workspace = true
 bytemuck = { version = "1.25.2", features = ["derive"] }

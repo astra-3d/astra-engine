@@ -27,9 +27,9 @@ for far ones there is [`Relief::cast`](relief.md#cast).
 
 ### land
 
-[`Land`](land.md)
+[`Option<Land>`](land.md)
 
-The land.
+The land. Without one, it is that of the scene, from its part [`LAND`](index.md#land).
 
 ### friction
 
@@ -55,4 +55,4 @@ Land with ordinary friction.
 
 ## Traits
 
-`Clone`, `Debug`, `Gem`
+`Clone`, `Debug`, `Default`, `Gem`

@@ -730,6 +730,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Required | Work in the scene is done in modes, and graphs open in screens of their own, as in Unreal | The user found the panels confusing. Brushes are only seen while their mode is on (`Panel::mode`), and a file has a tab beside the scene (`Panel::own_screen`) |
 | 2026-12-25 | Required | Terrain gets a mode of its own, import from common files, tiles, and sizes up to that of a planet | The user asked for it. The stages are in `docs/terrain.md` |
 | 2026-12-25 | Proposed | Land without files is level, and changes lie over the files until they are saved | 512 × 512 km are made in 51 ms and take 4.6 MB with one hill (`gems/terrain/shared/tests/sculpt.rs`). A touch of a brush of 100 m takes 0.4 to 1.3 ms, and one of 1 km 11 to 131 ms (`cargo bench -p ae-gem-terrain --bench sculpt`, Apple M4) |
+| 2026-12-25 | Required | Everything that we start may use 4 GB of memory together | The user had to restart the computer. Heavy commands go through one queue that measures and ends them at 3.2 GB |
+| 2026-12-25 | Proposed | Pages of land that nobody knows more about are not written, but made from coarser ones | A source with 30 m needs no files at 2 m. Edges depend only on what both pages have, so they meet (`gems/terrain/shared/tests/finer.rs`): 16 km² take less than 0.4 MB, and 34 MB if all pages were written in full |
+| 2026-12-25 | Proposed | `flate2` and `tiff` in `ae-gem-terrain` | Pages are packed without loss, and elevation data of the real world comes as GeoTIFF, which is too large a format to read by ourselves. `png` brings `flate2` along already |
+| 2026-12-25 | Required | Paint is not a mode above the scene any more | The user asked for it. Its button is beside the part "Paint" in the inspector |
 
 ## Open items
 
