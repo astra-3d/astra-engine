@@ -81,6 +81,132 @@ impl Script for Guard {
 - For thousands, write `StatefulOne` in place of `Stateful`, with `&mut One`, and call `run_states` in `crowd_update`.
 - If the object is destroyed, `leave` is not called.
 
+## Behaviours that are drawn
+
+A behaviour can also be a file of the project, which ends in `.abehaviour`. It says in which states somebody can be, what they do there, and which ways lead from one to another. The part **Behaviour** of an object says which file it follows. This is for characters, and as good for doors, quests and the rounds of a match. No code is needed.
+
+This guard walks about, goes after whoever it notices, and goes home when it is hurt:
+
+```json
+{
+  "values": [{ "name": "life", "first": 10, "low": 0 }],
+  "states": [
+    { "name": "Calm", "does": [{ "do": "wander", "radius": 8 }] },
+    { "name": "Fight" },
+    { "name": "Hunt", "inside": "Fight", "does": [{ "do": "go to", "to": "enemy", "speed": 4 }] },
+    { "name": "Strike", "inside": "Fight", "does": [
+      { "do": "ask a script", "what": "strike" },
+      { "do": "wait", "seconds": 0.8 }
+    ] },
+    { "name": "Go home", "does": [{ "do": "go to", "to": "home", "speed": 5 }] }
+  ],
+  "ways": [
+    { "from": ["Calm"], "to": "Fight", "when": [{ "on": "enemy" }] },
+    { "from": ["Fight"], "to": "Go home", "when": [{ "below": ["life", 3] }] },
+    { "from": ["Fight"], "to": "Calm", "when": [{ "off": "enemy" }] },
+    { "from": ["Hunt"], "to": "Strike", "when": [{ "below": ["enemy distance", 1.5] }] },
+    { "from": ["Strike"], "to": "Hunt" }
+  ]
+}
+```
+
+**States** can be inside of others, up to six deep. Somebody who is in `Hunt` is in `Fight` too, and both do their tasks. `begins` says which of the inner states comes first: the `first` in the file, the `best`, a `random` one, or the `last` one in which it was.
+
+**Tasks** (`does`) come one after the other. With `with_next`, a task goes on together with the one after it, and ends with it. With `again`, the state begins again with its first task. If a task cannot be done, the state has `failed`.
+
+**Ways** lead to another state when all of their conditions (`when`) are true. The first one in the file that can be gone is taken. A way without conditions is gone when the state has done everything. A way without `from` begins in every state, and one with `back` leads to where it was before.
+
+**Values** are what it remembers: numbers, or with `"holds": "target"` an object or a place. They can go up or down by themselves (`drifts`, for each second) and have a lowest and a highest number. `whose` says who shares them: nobody, the `squad`, or the whole `world`. An object can have other values than the file, which the part "Behaviour" lists.
+
+| Condition | True when |
+|---|---|
+| `{ "above": ["life", 3] }`, `{ "below": ["life", 3] }` | A number is above or below another. That may be a value too |
+| `{ "on": "enemy" }`, `{ "off": "enemy" }` | There is such a thing, or a number is not 0 |
+| `{ "fired": "hurt" }` | Something has just happened |
+| `{ "any": [..] }`, `{ "all": [..] }`, `{ "none": [..] }` | One, all, or none of these are true |
+
+Besides its own values, a behaviour can ask for `seconds` (in this state), `over`, `done`, `failed`, `home` (where it began), `who` (who was behind the last event), and for what the gems know: `enemy`, `enemy seen`, `enemy distance`, `enemy unseen`, `noise`, `suspect`, `danger`, `its turn`, `mates`, `arrived`, `speed`, `chance` and `me`.
+
+These events come by themselves: `touched` and `left` when something touches the object or enters it, and `wanted` for doors and lifts for which somebody waits.
+
+### Choosing by scores
+
+With `"begins": "best"`, the state that matters most is chosen, and chosen again when another one matters clearly more. A `score` goes from 0 to 1 while a value goes `from` one number `to` another. Several scores are multiplied:
+
+```json
+{
+  "values": [{ "name": "hunger", "drifts": 0.01, "high": 1 }],
+  "begins": "best",
+  "states": [
+    { "name": "Eat", "score": [{ "of": "hunger", "from": 0.3, "to": 1 }],
+      "does": [{ "do": "wait", "seconds": 3 }, { "do": "set", "value": "hunger", "to": 0 }] },
+    { "name": "Stroll", "score": [{ "of": 0.2 }], "does": [{ "do": "wander" }] }
+  ]
+}
+```
+
+### Together with scripts
+
+Scripts change values, tell what happens, and do what the task "ask a script" wants:
+
+```rust
+use ae_gem_ai::Does;
+use ae_gem_ai::mind::{Asked, Entered, Minds};
+use astra_engine_client::prelude::*;
+
+/// Something hurts.
+pub struct Damage(pub f32);
+
+script! {
+    /// The body of a guard. What it wants is in its behaviour.
+    pub struct Body {}
+}
+
+impl Script for Body {
+    fn start(&mut self, me: &mut Me) {
+        me.listen(|_: &mut Self, me, damage: &Damage| {
+            me.add_value("life", -damage.0);
+            me.fire("hurt");
+        });
+        me.listen(|_: &mut Self, me, asked: &Asked| {
+            if asked.is("strike") {
+                log::info!("{} strikes", me.name());
+                asked.answer(me, Does::Done);
+            }
+        });
+        me.listen(|_: &mut Self, me, entered: &Entered| {
+            if entered.is("Go home") {
+                log::info!("{} has had enough", me.name());
+            }
+        });
+    }
+}
+```
+
+`me.state()`, `me.is_in_state("Fight")` and `me.go_to_state("Calm")` are there too. In a crowd, use `MindsOne`.
+
+A project can add tasks and values of its own. They get a name, and settings that a designer can change:
+
+```rust
+use ae_gem_ai::Does;
+use ae_gem_ai::mind::{AddMind, Fact, Setting, TaskKind};
+use astra_engine_client::prelude::*;
+
+const RISE: &[Setting] =
+    &[Setting::number("high", "High", "How far it goes up.", 1.0, (0.0, 50.0), "m")];
+
+let mut app = App::new();
+app.add_task(TaskKind::new("rise", "Floats up.", RISE, |me, job| {
+    me.walk(Vec3::Y * me.delta());
+    if job.seconds() >= job.number("high") { Does::Done } else { Does::Busy }
+}));
+app.add_fact(Fact::number("height", "How high it is, in metres.", |me| me.position().y));
+```
+
+`TaskKind::new` is for tasks that thousands do at the same time, on all cores. `TaskKind::alone` gets `Me` and can change everything, one after the other.
+
+Measured on an Apple M4: 10,000 creatures that feel, choose by scores and walk take 0.6 ms in a tick, as much as with a plan in code. 10,000 doors that wait take 0.24 ms.
+
 ## Noticing others
 
 The gem for that is called `AiGem`. It needs those for physics and for finding a way:

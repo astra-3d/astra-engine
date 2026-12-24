@@ -2,7 +2,7 @@
 //!
 //! Give somebody [`Senses`] and a [`Side`], and [`Memory`] fills with what they see and hear of
 //! others. Scripts ask with [`Aware`], or [`AwareOne`] in a crowd. With a [`plan`] they decide what
-//! to do. A [`Squad`] works together, and [`Tactics`] finds cover and good places to stand. A
+//! to do, or they follow a file with states, see [`mind`]. A [`Squad`] works together, and [`Tactics`] finds cover and good places to stand. A
 //! [`Director`] decides how many enemies there are, by how the players are doing.
 //!
 //! # Network
@@ -15,6 +15,7 @@ mod danger;
 mod director;
 #[cfg(test)]
 mod director_tests;
+pub mod mind;
 mod parts;
 #[cfg(test)]
 mod plan_tests;
@@ -83,7 +84,9 @@ impl Gem for AiGem {
                     .in_set(Sense),
             )
             .add_systems(FixedUpdate, tactics::duck.after(Scripts).before(Simulate))
-            .add_systems(FixedUpdate, aloud::think_aloud.after(Scripts));
+            .add_systems(FixedUpdate, aloud::think_aloud.after(Scripts))
+            .add_systems(FixedUpdate, mind::think_aloud.after(Scripts));
+        mind::add(app);
     }
 }
 

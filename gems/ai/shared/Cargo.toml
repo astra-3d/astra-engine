@@ -15,6 +15,8 @@ workspace = true
 ae-gem-physics.workspace = true
 ae-gem-navigation.workspace = true
 astra-engine.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [dev-dependencies]
 astra-engine-client.workspace = true
@@ -37,4 +39,8 @@ harness = false
 
 [[bench]]
 name = "director"
+harness = false
+
+[[bench]]
+name = "behaviours"
 harness = false

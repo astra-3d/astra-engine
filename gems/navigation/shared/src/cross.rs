@@ -4,7 +4,7 @@ use ae_gem_physics::{Character, Footing, Look, Physics, Walk};
 use astra_engine::prelude::*;
 use astra_engine::script::tell;
 
-use crate::mark::{How, Link, Wanted};
+use crate::mark::{Calls, How, Link, Wanted};
 use crate::walk::{AGAIN, stop};
 use crate::{Going, Paths, Trip, Way};
 
@@ -500,11 +500,12 @@ pub(crate) fn cross(
 
 /// Tells doors and lifts who waits for them.
 pub(crate) fn call(world: &mut World) {
-    if world.resource::<Paths>().calls.is_empty() {
+    let calls = std::mem::take(&mut world.resource_mut::<Paths>().calls);
+    if calls.is_empty() && world.resource::<Calls>().0.is_empty() {
         return;
     }
-    let calls = std::mem::take(&mut world.resource_mut::<Paths>().calls);
-    for (object, wanted) in calls {
-        tell(world, Some(object), wanted);
+    for (object, wanted) in &calls {
+        tell(world, Some(*object), *wanted);
     }
+    world.resource_mut::<Calls>().0 = calls;
 }

@@ -198,6 +198,10 @@ pub struct Wanted {
     pub place: Position,
 }
 
+/// Which doors and lifts are [`Wanted`] in this tick, for systems. Scripts are told.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Calls(pub Vec<(Entity, Wanted)>);
+
 /// One way through a passage.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Link {

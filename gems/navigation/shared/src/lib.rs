@@ -95,7 +95,7 @@ use astra_engine::script::Scripts;
 pub use around::Nearby;
 use goal::{Goal, Tiles};
 pub use habit::{Habits, HabitsOne};
-pub use mark::{Area, How, Passage, Traveller, Wanted};
+pub use mark::{Area, Calls, How, Passage, Traveller, Wanted};
 pub use parts::{AREA, PASSAGE, TRAVELLER};
 use tile::{Size, TileId};
 pub use travel::{Travels, TravelsOne};
@@ -121,6 +121,7 @@ impl Gem for NavigationGem {
     fn build(&self, app: &mut App) {
         parts::add(app);
         app.init_resource::<Paths>()
+            .init_resource::<Calls>()
             .configure_sets(FixedUpdate, Navigate.after(Scripts).before(Simulate))
             .add_systems(
                 FixedUpdate,
