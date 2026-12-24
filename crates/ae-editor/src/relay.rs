@@ -206,6 +206,9 @@ pub struct State {
     tool: u8,
     /// World, snap, grid and signs.
     switches: [bool; 4],
+    /// What the picture shows, and whether there are numbers over it.
+    #[serde(default)]
+    shows: (u8, bool),
     pub plays: bool,
     window: Option<Window>,
 }
@@ -237,6 +240,13 @@ impl State {
             eye: [eye.yaw, eye.pitch, eye.distance, x, y, z],
             tool: TOOLS.iter().position(|t| *t == tool).unwrap_or(0) as u8,
             switches: [sight.world, sight.snap, sight.grid, sight.signs].map(|s| s.get_untracked()),
+            shows: (
+                crate::view::SHOWS
+                    .iter()
+                    .position(|(s, ..)| *s == sight.shows.get_untracked())
+                    .unwrap_or(0) as u8,
+                sight.numbers.get_untracked(),
+            ),
             plays,
             window: place.map(|p| Window {
                 corner: p.corner,
@@ -282,6 +292,11 @@ impl State {
         for (switch, on) in switches.into_iter().zip(self.switches) {
             switch.set(on);
         }
+        let (shows, numbers) = self.shows;
+        if let Some((shows, ..)) = crate::view::SHOWS.get(usize::from(shows)) {
+            sight.shows.set(*shows);
+        }
+        sight.numbers.set(numbers);
     }
 
     /// Has the next editor started with this.

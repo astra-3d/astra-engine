@@ -41,6 +41,21 @@ What you set at one of them in the inspector is only its own, and stays when the
 
 Files of objects can be inside of each other: a street with ten lanterns has ten links to the file of the lantern. Settings that point to objects outside of the file are left out when it is made.
 
+## What the picture shows
+
+The half-filled circle on top of the scene opens a menu. It is in **View**, **Show** too.
+
+| Choice | What you see |
+|---|---|
+| Light | The scene as in the game |
+| Triangles | Each triangle in a colour of its own |
+| Cells | Groups of up to 128 triangles that are drawn together |
+| Detail | Red has all triangles of the file, blue has few |
+| Moving | Orange is where corners are on their way to another one |
+| Statistics | Numbers over the scene and the game: how long the graphics card needs, how many triangles there are and how many are drawn, and memory |
+
+All but Light and Statistics are about models whose **LOD** is Seamless. Everything else is grey then. The scene `rocks` of the example project has 198 rocks of 109,114 triangles each to try it with.
+
 ## Keys
 
 On Windows and Linux, `⌘` is `Ctrl`.

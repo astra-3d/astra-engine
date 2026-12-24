@@ -6,13 +6,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ae_world::glam::{Affine3A, Mat3, Mat4, Vec3};
 use gltf::image::Format;
 use gltf::mesh::Mode;
 
+use super::cells::{Cells, PARTS};
 use super::detail::{self, Detail, Level};
 use super::{
     Bone, Image, ImageError, ImageKind, Material, MaterialId, Mesh, MeshError, MeshId, Primitive,
@@ -35,6 +36,7 @@ pub struct Model {
     rig: Rig,
     own: Own,
     detail: Detail,
+    kept: Option<PathBuf>,
 }
 
 /// The versions with fewer triangles that come with a file.
@@ -165,6 +167,16 @@ impl Model {
     #[must_use]
     pub fn with_detail(self, detail: Detail) -> Self {
         Self { detail, ..self }
+    }
+
+    /// Keeps what [`Detail::Seamless`] has made ready in this file, and takes it from there the
+    /// next time. It is written again if the model has changed.
+    #[must_use]
+    pub fn kept_in(self, file: impl Into<PathBuf>) -> Self {
+        Self {
+            kept: Some(file.into()),
+            ..self
+        }
     }
 
     /// How many versions with fewer triangles came with the file.
@@ -662,6 +674,18 @@ impl Scene {
         }
         let (mut skins, own) = (model.skins, model.own);
         let has_own = !own.levels.is_empty();
+        if model.detail == Detail::Seamless
+            && model.rig.bones.is_empty()
+            && mesh.primitives.len() <= PARTS
+        {
+            self.check(&mesh).map_err(ModelError::Mesh)?;
+            let parts = self.parts(&mesh);
+            let cells = match &model.kept {
+                Some(file) => Cells::kept(file, &mesh.vertices, &parts),
+                None => Cells::new(&mesh.vertices, &parts),
+            };
+            return self.add_cells(&mesh, cells).map_err(ModelError::Mesh);
+        }
         let levels = match model.detail {
             Detail::Auto | Detail::Own if has_own => {
                 self.check(&mesh).map_err(ModelError::Mesh)?;
@@ -675,7 +699,7 @@ impl Scene {
                 mesh.primitives.extend(more);
                 levels
             }
-            Detail::Auto | Detail::Made => self.fewer(&mesh, &skins),
+            Detail::Auto | Detail::Made | Detail::Seamless => self.fewer(&mesh, &skins),
             Detail::Own | Detail::Full => Vec::new(),
         };
         let id = self

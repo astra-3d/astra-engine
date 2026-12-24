@@ -10,7 +10,9 @@ use astra_engine_client::ecs::query::QueryState;
 use astra_engine_client::ecs::system::SystemState;
 use astra_engine_client::math::Affine3A;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{self, Hidden, Picture, SceneGem, Screen, wgpu};
+use astra_engine_client::render::{
+    self, Hidden, Picture, SceneGem, Screen, SeamlessStats, Shows, wgpu,
+};
 use astra_engine_client::scene::{
     FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem, Shown,
     Value, linear,
@@ -19,7 +21,7 @@ use astra_engine_client::script::{Controls, Saves};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Whether the game runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +40,19 @@ pub struct Shot {
     pub selected: Vec<ObjectId>,
     /// Goes up with every change of the world.
     pub shown: u32,
+    pub shows: Shows,
+    /// Goes up when the same is drawn once more, only finer.
+    pub settles: u32,
+    /// Whether it is measured.
+    pub numbers: bool,
+}
+
+/// What the last picture has cost.
+#[derive(Clone, Debug, Default)]
+pub struct Counts {
+    /// When each pass began and ended on the GPU, in milliseconds.
+    pub passes: Vec<(&'static str, [f64; 2])>,
+    pub seamless: SeamlessStats,
 }
 
 type Make = Arc<dyn Fn() -> App + Send + Sync>;
@@ -51,6 +66,9 @@ pub struct Stage {
     /// The scene is a single object without a sun of its own, so it gets some light.
     is_pattern: bool,
     uploads: Uploads,
+    /// The last picture of the scene, and how often the same was asked for since.
+    last: Option<Shot>,
+    again: u32,
     /// Why there is no picture.
     trouble: Option<String>,
     /// Why the editor shows the scene without what the project has.
@@ -62,7 +80,14 @@ struct Engine {
     /// What it draws with, once a window has given it something.
     gpu: Option<Gpu>,
     screen: Option<wgpu::Texture>,
+    /// When it was measured last. Never, if it was not asked for yet.
+    measured: Option<Instant>,
+    passes: Vec<(&'static str, [f64; 2])>,
 }
+/// Measuring waits for the GPU, so it is not done in each frame.
+const MEASURE: Duration = Duration::from_millis(500);
+/// How many pictures of the same it takes at most until it is as fine as it can be.
+const FINER: u32 = 300;
 
 /// Runs something of the project, whose mistakes must not end the editor.
 fn guard<R>(run: impl FnOnce() -> R) -> Result<R, String> {
@@ -92,6 +117,8 @@ impl Engine {
                 app,
                 gpu: None,
                 screen: None,
+                measured: None,
+                passes: vec![],
             })
         })?
     }
@@ -119,8 +146,13 @@ impl Engine {
         frame: GpuFrame<'_>,
         eye: Option<Eye>,
         has_overlay: bool,
+        has_numbers: bool,
     ) -> Result<(), String> {
         let gpu = self.gpu.clone().ok_or("there is no GPU")?;
+        if has_numbers && self.measured.is_none() {
+            let world = self.app.world_mut();
+            world.resource_mut::<RenderGraph>().time_passes(&gpu);
+        }
         let size = [frame.target.width, frame.target.height];
         let fits = |t: &&wgpu::Texture| [t.width(), t.height()] == size;
         let screen = self.screen.as_ref().filter(fits).cloned();
@@ -176,6 +208,11 @@ impl Engine {
         );
         // At once, as the next picture uses the same texture and buffers.
         gpu.queue.submit([encoder.finish()]);
+        let is_old = |at: &Instant| at.elapsed() >= MEASURE;
+        if has_numbers && self.measured.as_ref().is_none_or(is_old) {
+            self.measured = Some(Instant::now());
+            self.passes = world.resource::<RenderGraph>().times(&gpu);
+        }
         if let (Some(entity), Some((seen, smooth))) = (camera, before) {
             let mut entity = world.entity_mut(entity);
             entity.insert(seen);
@@ -216,6 +253,8 @@ impl Stage {
             play: None,
             is_pattern: false,
             uploads: Uploads::default(),
+            last: None,
+            again: 0,
             trouble: None,
             broken,
         }
@@ -363,6 +402,26 @@ impl Stage {
         let engine = self.play.as_mut().unwrap_or(&mut self.edit);
         engine.first_camera().is_some()
     }
+    /// What the last picture of the scene or of the game has cost.
+    pub fn counts(&self, is_game: bool) -> Counts {
+        let engine = self.play.as_ref().filter(|_| is_game);
+        let engine = engine.unwrap_or(&self.edit);
+        let seamless = engine.app.world().get_resource::<SeamlessStats>();
+        Counts {
+            passes: engine.passes.clone(),
+            seamless: seamless.copied().unwrap_or_default(),
+        }
+    }
+    /// Whether the same picture of the scene would be finer, or its numbers newer, if it was
+    /// drawn again. Seamless models adapt from one picture to the next. Each time it is asked
+    /// counts, so this ends even if the scene is behind another panel and is not drawn at all.
+    pub fn is_settling(&mut self) -> bool {
+        let counts = self.counts(false).seamless;
+        let is_new = self.again < 8 || (!counts.is_settled && self.again < FINER);
+        let goes_on = self.last.is_some() && counts.mesh_bytes > 0 && is_new;
+        self.again += u32::from(goes_on);
+        goes_on
+    }
     pub fn trouble(&self) -> Option<&str> {
         self.trouble.as_deref()
     }
@@ -378,6 +437,16 @@ impl Stage {
         self.trouble = drawn.err();
     }
     fn try_draw(&mut self, shot: &Shot, frame: GpuFrame<'_>) -> Result<(), String> {
+        if shot.eye.is_some() {
+            let same = Some(Shot {
+                settles: 0,
+                ..shot.clone()
+            });
+            if self.last != same {
+                self.again = 0;
+            }
+            self.last = same;
+        }
         let own = frame.gpu;
         let is_new = |e: &Engine| e.gpu.as_ref().is_none_or(|g| g.device != own.device);
         let is_lost = |e: &Engine| e.gpu.as_ref().is_some_and(|g| g.device != own.device);
@@ -427,7 +496,8 @@ impl Stage {
             (None, Some(play)) => play,
             _ => &mut self.edit,
         };
-        guard(|| engine.draw(frame, shot.eye, has_overlay))?
+        engine.app.insert_resource(shot.shows);
+        guard(|| engine.draw(frame, shot.eye, has_overlay, shot.numbers))?
     }
 
     /// Shows those parts of the interface that a game begins without only while they, or something

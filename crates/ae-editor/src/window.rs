@@ -13,9 +13,10 @@ use crate::{console, files, gems, hierarchy, inspector, log, project, view};
 use astra::layout::{Extent, SizeHint};
 use astra::reactive::{Signal, untrack};
 use astra::ui::{ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget};
-use astra::widgets::TextCache;
+use astra::widgets::{Dropdown, TextCache};
 use astra::{Key, NamedKey, Rect, WindowAction};
 use astra_engine_client::platform::Pace;
+use astra_engine_client::render::Shows;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -53,7 +54,15 @@ pub fn root(document: Document, relay: Option<Relay>) -> Element {
                     "Icons",
                     move |_| sight.signs.update(|v| *v = !*v),
                 );
-                vec![signs, grid, fit]
+                let views = changing(
+                    move || {
+                        let is_other = sight.shows.get() != Shows::Light;
+                        (look::VIEWS, is_other || sight.numbers.get())
+                    },
+                    "What the picture shows",
+                    move |cx| Dropdown::new(untrack(|| bars::views(document))).open(cx),
+                );
+                vec![views, signs, grid, fit]
             }
             _ => vec![],
         },
@@ -190,7 +199,9 @@ impl Window {
         }
         document.log_round.set_if_changed(log::round());
         self.beats = self.beats.wrapping_add(1);
-        if document.running.get_untracked() == Running::Yes && self.beats.is_multiple_of(2) {
+        let changes = document.running.get_untracked() == Running::Yes
+            || document.sight.numbers.get_untracked();
+        if changes && self.beats.is_multiple_of(2) {
             document.pulse.update(|p| *p = p.wrapping_add(1));
         }
         let kept = untrack(|| document.layout.kept());
@@ -233,6 +244,9 @@ impl Widget for Window {
         let k = match event {
             Event::Timer(_) => {
                 self.look();
+                if document.refine() {
+                    cx.request_animation();
+                }
                 self.relay(cx);
                 cx.start_timer(LOOK);
                 return Propagation::Stop;
@@ -250,6 +264,9 @@ impl Widget for Window {
                     cx.request_animation();
                 } else {
                     self.time = None;
+                    if document.refine() {
+                        cx.request_animation();
+                    }
                 }
                 return Propagation::Stop;
             }

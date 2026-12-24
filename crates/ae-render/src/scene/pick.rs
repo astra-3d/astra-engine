@@ -68,6 +68,12 @@ impl Scene {
 
     /// The nearest triangle of a mesh that a ray meets.
     fn meet(&self, mesh: u32, start: Vec3, ray: Vec3, reach: f32) -> Option<f32> {
+        if let Some(triangles) = self.seamless.triangles(mesh, start, ray) {
+            let places = triangles.map(|t| t.map(|i| self.seamless.position(i)));
+            return places
+                .filter_map(|t| meet(t, start, ray, reach))
+                .min_by(f32::total_cmp);
+        }
         let mesh = &self.meshes[mesh as usize];
         let buckets = &self.buckets[mesh.first_bucket as usize..][..mesh.bucket_count as usize];
         let triangles = buckets.iter().flat_map(|bucket| {
@@ -75,23 +81,28 @@ impl Scene {
             self.indices[range].as_chunks::<3>().0
         });
         let hits = triangles.filter_map(|triangle| {
-            let [a, b, c] = triangle.map(|i| Vec3::from(self.vertices[i as usize].position));
-            let (ab, ac) = (b - a, c - a);
-            let across = ray.cross(ac);
-            let facing = ab.dot(across);
-            if facing <= 0.0 {
-                return None;
-            }
-            let way = start - a;
-            let u = way.dot(across);
-            let over = way.cross(ab);
-            let v = ray.dot(over);
-            let distance = ac.dot(over) / facing;
-            let is_inside = u >= 0.0 && v >= 0.0 && u + v <= facing;
-            (is_inside && (0.0..=reach).contains(&distance)).then_some(distance)
+            let places = triangle.map(|i| Vec3::from(self.vertices[i as usize].position));
+            meet(places, start, ray, reach)
         });
         hits.min_by(f32::total_cmp)
     }
+}
+
+/// How far along a ray a triangle is.
+fn meet([a, b, c]: [Vec3; 3], start: Vec3, ray: Vec3, reach: f32) -> Option<f32> {
+    let (ab, ac) = (b - a, c - a);
+    let across = ray.cross(ac);
+    let facing = ab.dot(across);
+    if facing <= 0.0 {
+        return None;
+    }
+    let way = start - a;
+    let u = way.dot(across);
+    let over = way.cross(ab);
+    let v = ray.dot(over);
+    let distance = ac.dot(over) / facing;
+    let is_inside = u >= 0.0 && v >= 0.0 && u + v <= facing;
+    (is_inside && (0.0..=reach).contains(&distance)).then_some(distance)
 }
 
 fn matrix(instance: &InstanceRecord) -> Affine3A {

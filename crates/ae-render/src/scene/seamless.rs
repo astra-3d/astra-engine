@@ -1,0 +1,711 @@
+//! Seamless meshes: the cells of all of them, and how the GPU draws them.
+//!
+//! In each frame compute shaders go down the trees of cells of all visible instances, put the
+//! corners of the chosen cells in place and list the triangles that cover a pixel. One draw
+//! shows them all.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use ae_core::log;
+use ae_ecs::prelude::*;
+use ae_world::glam::Vec3;
+use bytemuck::{Pod, Zeroable};
+
+use super::SCENE_WGSL;
+use super::buffers::{Growing, entry};
+use super::cells::{CellRecord, Cells, CornerRecord};
+use crate::{Gpu, SHADE_WGSL, wgsl};
+
+/// The name of the pass that chooses the cells of seamless meshes and puts their corners in
+/// place.
+pub const SEAMLESS_PASS: &str = "seamless";
+
+/// How many pixels a surface may be off.
+const PIXELS: f32 = 0.5;
+
+/// What the picture shows. Everything but [`Light`](Self::Light) is for finding out how seamless
+/// meshes are drawn; others are grey then.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Shows {
+    /// How the scene looks.
+    #[default]
+    Light,
+    /// Each triangle in a colour of its own.
+    Triangles,
+    /// Each cell in a colour of its own.
+    Cells,
+    /// How coarse each cell is: red has all triangles, blue has few.
+    Detail,
+    /// Orange where corners are on their way to another one.
+    Moving,
+}
+
+/// What was drawn of seamless meshes in one of the last frames.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct SeamlessStats {
+    /// Instances in the view.
+    pub instances: u32,
+    /// The triangles that these have in their files.
+    pub whole: u64,
+    /// Cells that were looked at.
+    pub tested: u32,
+    /// Cells that were drawn.
+    pub cells: u32,
+    /// The triangles in these cells.
+    pub listed: u32,
+    /// Triangles that were left for the graphics card, after those without a pixel were taken
+    /// out.
+    pub triangles: u32,
+    /// Corners that were put in place.
+    pub corners: u32,
+    /// How many pixels a surface may be off. It is more than usual if too much is in the view.
+    pub pixels: f32,
+    /// Bytes on the GPU that hold the meshes.
+    pub mesh_bytes: u64,
+    /// Bytes on the GPU for what changes in each frame.
+    pub frame_bytes: u64,
+    /// Whether nothing is adapted any more. Until then the next picture of the same view can be
+    /// finer. Who only draws when something has changed should go on until this is so.
+    pub is_settled: bool,
+}
+
+/// The part of a mesh in the lists of all.
+#[derive(Clone, Debug)]
+struct Part {
+    cells: Range<usize>,
+}
+
+/// The seamless meshes of a scene.
+#[derive(Debug, Default)]
+pub(super) struct SeamlessMeshes {
+    corners: Vec<CornerRecord>,
+    words: Vec<u32>,
+    cells: Vec<CellRecord>,
+    materials: Vec<u32>,
+    of: HashMap<u32, Part>,
+    depth: u32,
+    is_new: bool,
+}
+
+impl SeamlessMeshes {
+    /// Returns the place of the cell with the whole mesh.
+    pub fn add(&mut self, mesh: u32, ready: Cells, materials: impl Iterator<Item = u32>) -> u32 {
+        let corner = self.corners.len() as u32;
+        let first = self.cells.len();
+        let materials_at = self.materials.len() as u32;
+        self.materials.extend(materials);
+        let mut cells = ready.cells;
+        for cell in &mut cells {
+            // The highest bits of a corner tell the part, so there is room for 134 million.
+            let words = &ready.words[cell.words as usize..];
+            let (corners, triangles) = words.split_at(cell.corner_count as usize);
+            cell.words = self.words.len() as u32;
+            self.words.extend(corners.iter().map(|word| word + corner));
+            let triangles = &triangles[..cell.triangle_count as usize];
+            self.words.extend(triangles);
+            cell.children += first as u32;
+            cell.materials = materials_at;
+        }
+        self.cells.extend(cells);
+        let corners = ready.corners.into_iter().map(|mut c| {
+            c.parent += corner;
+            c
+        });
+        self.corners.extend(corners);
+        self.depth = self.depth.max(ready.depth);
+        let cells = first..self.cells.len();
+        self.of.insert(mesh, Part { cells });
+        self.is_new = true;
+        self.cells.len() as u32 - 1
+    }
+
+    /// The triangles that a ray may meet, or none for a mesh that is not seamless.
+    pub fn triangles(
+        &self,
+        mesh: u32,
+        start: Vec3,
+        ray: Vec3,
+    ) -> Option<impl Iterator<Item = [u32; 3]>> {
+        let cells = self.cells[self.of.get(&mesh)?.cells.clone()].iter();
+        let way = ray.normalize_or_zero();
+        let near = cells.filter(move |cell| {
+            let middle = Vec3::from(cell.seen_middle) - start;
+            let beside = middle.length_squared() - middle.dot(way).powi(2);
+            cell.child_count == 0 && beside <= cell.seen_radius.powi(2) * 1.001
+        });
+        Some(near.flat_map(|cell| cell.triangles(&self.words)))
+    }
+
+    pub fn position(&self, corner: u32) -> Vec3 {
+        self.corners[corner as usize].position.into()
+    }
+}
+
+/// The counts as `seamless.wgsl` writes them.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+struct Counts {
+    open: [u32; 2],
+    round: u32,
+    cells: u32,
+    corners: u32,
+    indices: u32,
+    instances: u32,
+    tested: u32,
+    listed: u32,
+    whole: u32,
+    strain: f32,
+    is_short: u32,
+    wanted_cells: u32,
+    wanted_corners: u32,
+    wanted_listed: u32,
+    wanted_open: u32,
+}
+
+/// How often the GPU chooses cells in a frame if there is no room for them, each time coarser.
+const ATTEMPTS: usize = 4;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct Settings {
+    allowance: f32,
+    padding: f32,
+    size: [f32; 2],
+    shows: u32,
+    open_room: u32,
+    cell_room: u32,
+    corner_room: u32,
+    index_room: u32,
+    end: u32,
+}
+
+/// How many of each there is room for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Room {
+    open: u32,
+    cells: u32,
+    corners: u32,
+    indices: u32,
+}
+
+impl Room {
+    const FIRST: Self = Self {
+        open: 1 << 16,
+        cells: 1 << 16,
+        corners: 1 << 20,
+        indices: 1 << 22,
+    };
+    /// Beyond this, surfaces may be off by more.
+    const MOST: Self = Self {
+        open: 1 << 20,
+        cells: 1 << 18,
+        corners: 1 << 22,
+        indices: 1 << 24,
+    };
+
+    /// What was needed, as a part of the most there can be.
+    fn load(counts: &Counts) -> f32 {
+        let most = Self::MOST;
+        let parts = [
+            (counts.wanted_cells, most.cells),
+            (counts.wanted_corners, most.corners),
+            (counts.wanted_listed.saturating_mul(3), most.indices),
+        ];
+        let part = |(is, most)| is as f32 / most as f32;
+        parts.map(part).into_iter().fold(0.0, f32::max)
+    }
+
+    fn fit(self, counts: &Counts) -> Self {
+        let grow = |now: u32, need: u32, most: u32| {
+            if need > now / 8 * 7 {
+                (need.min(most) / 2 * 3)
+                    .next_power_of_two()
+                    .clamp(now, most)
+            } else {
+                now
+            }
+        };
+        let most = Self::MOST;
+        Self {
+            open: grow(self.open, counts.wanted_open, most.open),
+            cells: grow(self.cells, counts.wanted_cells, most.cells),
+            corners: grow(self.corners, counts.wanted_corners, most.corners),
+            indices: grow(
+                self.indices,
+                counts.wanted_listed.saturating_mul(3),
+                most.indices,
+            ),
+        }
+    }
+}
+
+/// How much of the room is used before surfaces are off by more than usual.
+const FULL: f32 = 0.85;
+/// The counts of a frame are here after so many others at the latest.
+const LATE: u32 = 5;
+
+const FREE: u8 = 0;
+const WRITTEN: u8 = 1;
+const WAITS: u8 = 2;
+const READY: u8 = 3;
+
+/// A copy of the counts for the CPU, which gets it some frames later without waiting.
+struct Reader {
+    buffer: wgpu::Buffer,
+    /// How much surfaces were off, and what there was room for.
+    strain: f32,
+    room: Room,
+    state: Arc<AtomicU8>,
+}
+
+struct Pipelines {
+    begin: wgpu::ComputePipeline,
+    next: wgpu::ComputePipeline,
+    again: wgpu::ComputePipeline,
+    choose: wgpu::ComputePipeline,
+    begin_placing: wgpu::ComputePipeline,
+    put: wgpu::ComputePipeline,
+    finish: wgpu::ComputePipeline,
+}
+
+/// Buffers that are there once a scene has seamless meshes.
+struct Work {
+    open: wgpu::Buffer,
+    chosen: wgpu::Buffer,
+    placed: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// With the view, the instances and the cells; with the corners; for the next compute
+    /// shader; for the draw.
+    groups: [wgpu::BindGroup; 4],
+}
+
+/// The GPU's copy of the seamless meshes, and what it works with.
+pub(super) struct Seamless {
+    corners: Growing,
+    words: Growing,
+    cells: Growing,
+    materials: Growing,
+    settings: wgpu::Buffer,
+    counts: wgpu::Buffer,
+    /// What the counts are at the beginning of a frame.
+    no_counts: wgpu::Buffer,
+    dispatch: wgpu::Buffer,
+    draw: wgpu::Buffer,
+    layouts: [wgpu::BindGroupLayout; 3],
+    pipelines: Pipelines,
+    work: Option<Work>,
+    room: Room,
+    rounds: u32,
+    readers: Vec<Reader>,
+    /// The one that this frame writes to.
+    reader: Option<usize>,
+    /// How much more than usual surfaces may be off.
+    strain: f32,
+    /// Frames since something was adapted last.
+    calm: u32,
+    stats: SeamlessStats,
+}
+
+impl Seamless {
+    pub fn new(gpu: &Gpu) -> Self {
+        use wgpu::BufferUsages as Usage;
+        let storage = Usage::STORAGE | Usage::COPY_DST;
+        let buffer = |label, size, usage| buffer(gpu, label, size, usage);
+        let bound = |list: &[wgpu::BufferBindingType]| {
+            let entries: Vec<_> = (0..)
+                .zip(list)
+                .map(|(binding, ty)| wgpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: *ty,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                })
+                .collect();
+            gpu.device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some(SEAMLESS_PASS),
+                    entries: &entries,
+                })
+        };
+        let uniform = wgpu::BufferBindingType::Uniform;
+        let read = wgpu::BufferBindingType::Storage { read_only: true };
+        let write = wgpu::BufferBindingType::Storage { read_only: false };
+        let layouts = [
+            bound(&[
+                uniform, read, read, read, read, uniform, write, write, write,
+            ]),
+            bound(&[read, read, read, write, write]),
+            bound(&[write]),
+        ];
+        let module = gpu.shader(
+            SEAMLESS_PASS,
+            &[SCENE_WGSL, SHADE_WGSL, wgsl!("seamless.wgsl")],
+        );
+        let pipeline = |name: &str, used: [bool; 3]| {
+            let last = used.iter().rposition(|u| *u).map_or(0, |i| i + 1);
+            let groups = [0, 1, 2].map(|i| used[i].then_some(&layouts[i]));
+            let layout = gpu
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(name),
+                    bind_group_layouts: &groups[..last],
+                    immediate_size: 0,
+                });
+            gpu.device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&layout),
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+        };
+        let pipelines = Pipelines {
+            begin: pipeline("begin", [true, false, false]),
+            next: pipeline("next", [true, false, true]),
+            again: pipeline("again", [true, false, true]),
+            choose: pipeline("choose", [true, false, false]),
+            begin_placing: pipeline("begin_placing", [true, false, true]),
+            put: pipeline("put", [true, true, false]),
+            finish: pipeline("finish", [true, false, true]),
+        };
+        let counts = size_of::<Counts>() as u64;
+        let no_counts = buffer("seamless empty counts", counts, storage | Usage::COPY_SRC);
+        let nothing = Counts {
+            strain: 1.0,
+            ..Counts::default()
+        };
+        gpu.queue
+            .write_buffer(&no_counts, 0, bytemuck::bytes_of(&nothing));
+        Self {
+            corners: Growing::new(gpu, "seamless corners", storage),
+            words: Growing::new(gpu, "seamless words", storage),
+            cells: Growing::new(gpu, "seamless cells", storage),
+            materials: Growing::new(gpu, "seamless materials", storage),
+            settings: buffer(
+                "seamless settings",
+                size_of::<Settings>() as u64,
+                Usage::UNIFORM | Usage::COPY_DST,
+            ),
+            counts: buffer("seamless counts", counts, storage | Usage::COPY_SRC),
+            no_counts,
+            dispatch: buffer("seamless dispatch", 12, storage | Usage::INDIRECT),
+            draw: buffer("seamless draw", 20, storage | Usage::INDIRECT),
+            layouts,
+            pipelines,
+            work: None,
+            room: Room::FIRST,
+            rounds: 0,
+            readers: Vec::new(),
+            reader: None,
+            strain: 1.0,
+            calm: 0,
+            stats: SeamlessStats::default(),
+        }
+    }
+
+    /// Sends the meshes if there are new ones. Returns whether something has to be bound again.
+    pub fn fill(&mut self, gpu: &Gpu, meshes: &mut SeamlessMeshes, sent: &mut u64) {
+        if !std::mem::take(&mut meshes.is_new) {
+            return;
+        }
+        let new = [
+            self.corners
+                .fill(gpu, "seamless corners", &meshes.corners, sent),
+            self.words.fill(gpu, "seamless words", &meshes.words, sent),
+            self.cells.fill(gpu, "seamless cells", &meshes.cells, sent),
+            self.materials
+                .fill(gpu, "seamless materials", &meshes.materials, sent),
+        ];
+        if new.contains(&true) {
+            self.work = None;
+        }
+        // Three steps down the tree in each.
+        self.rounds = meshes.depth.div_ceil(3);
+        self.stats.mesh_bytes = (size_of_val(&*meshes.corners)
+            + size_of_val(&*meshes.words)
+            + size_of_val(&*meshes.cells)
+            + size_of_val(&*meshes.materials)) as u64;
+    }
+
+    /// Gets ready for the next frame. `scene` has the buffers of the view, the instances, the
+    /// meshes and the sectors, and `is_new` says that these are others now.
+    pub fn update(&mut self, gpu: &Gpu, scene: [&wgpu::Buffer; 4], is_new: bool) {
+        if self.rounds == 0 {
+            return;
+        }
+        self.read(gpu);
+        if self.work.is_none() || is_new {
+            self.make(gpu, scene);
+        }
+        self.calm = self.calm.saturating_add(1);
+        let free = |r: &Reader| r.state.load(Ordering::Acquire) == FREE;
+        self.reader = self.readers.iter().position(free);
+        if self.reader.is_none() && self.readers.len() < 4 {
+            let size = size_of::<Counts>() as u64;
+            let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ;
+            self.reader = Some(self.readers.len());
+            self.readers.push(Reader {
+                buffer: buffer(gpu, "seamless counts for the CPU", size, usage),
+                strain: 1.0,
+                room: self.room,
+                state: Arc::default(),
+            });
+        }
+        if let Some(i) = self.reader {
+            (self.readers[i].strain, self.readers[i].room) = (self.strain, self.room);
+        }
+    }
+
+    /// Takes the counts of earlier frames that have arrived, and makes room if it was short.
+    fn read(&mut self, gpu: &Gpu) {
+        if let Some(reader) = self.reader.take().map(|i| &self.readers[i])
+            && reader.state.load(Ordering::Acquire) == WRITTEN
+        {
+            reader.state.store(WAITS, Ordering::Release);
+            let state = Arc::clone(&reader.state);
+            let slice = reader.buffer.slice(..);
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                let next = if result.is_ok() { READY } else { FREE };
+                state.store(next, Ordering::Release);
+            });
+        }
+        _ = gpu.device.poll(wgpu::PollType::Poll);
+        let mut last = None;
+        for reader in &self.readers {
+            if reader.state.load(Ordering::Acquire) == READY {
+                if let Ok(bytes) = reader.buffer.slice(..).get_mapped_range() {
+                    let counts = bytemuck::pod_read_unaligned::<Counts>(&bytes);
+                    last = Some((counts, reader.strain, reader.room));
+                }
+                reader.buffer.unmap();
+                reader.state.store(FREE, Ordering::Release);
+            }
+        }
+        let Some((counts, strain, had)) = last else {
+            return;
+        };
+        let before = self.stats;
+        self.stats = SeamlessStats {
+            instances: counts.instances,
+            whole: u64::from(counts.whole),
+            tested: counts.tested,
+            cells: counts.cells,
+            listed: counts.listed,
+            triangles: counts.indices / 3,
+            corners: counts.corners,
+            pixels: PIXELS * strain * counts.strain,
+            ..self.stats
+        };
+        let room = self.room.fit(&counts);
+        // What the most room would have been good for, as far as one can tell from that frame.
+        let load = Room::load(&counts);
+        let target = (strain * (load / FULL).powf(0.7)).clamp(1.0, 256.0);
+        let is_short = counts.strain > 1.0 && had == Room::MOST;
+        let next = if is_short {
+            // It goes on where the GPU had to go.
+            self.strain.max(target)
+        } else {
+            // Slowly, so that nobody sees it.
+            target.clamp(self.strain / 1.05, self.strain * 1.05)
+        };
+        let is_still = |a: f32, b: f32| (a / b - 1.0).abs() < 0.005;
+        if is_still(next, self.strain) && room == self.room && self.stats == before {
+            self.stats.is_settled = self.calm >= LATE;
+        } else {
+            self.stats.is_settled = false;
+            self.calm = 0;
+            if !is_still(next, self.strain) {
+                self.strain = next;
+            }
+        }
+        if room != self.room {
+            log::debug!(?room, "more room for seamless meshes");
+            self.room = room;
+            self.work = None;
+        }
+    }
+
+    fn make(&mut self, gpu: &Gpu, [view, instances, meshes, sectors]: [&wgpu::Buffer; 4]) {
+        use wgpu::BufferUsages as Usage;
+        let Room {
+            open,
+            cells,
+            corners,
+            indices,
+        } = self.room;
+        let make = |label, count: u32, size: u64, usage| {
+            buffer(gpu, label, u64::from(count) * size, Usage::STORAGE | usage)
+        };
+        let old = self.work.take();
+        let (open, chosen, placed, indices) = match old {
+            Some(old) => (old.open, old.chosen, old.placed, old.indices),
+            None => (
+                make("seamless open cells", open * 2, 8, Usage::empty()),
+                make("seamless chosen cells", cells, 8, Usage::empty()),
+                make("seamless places", corners, 32, Usage::VERTEX),
+                make("seamless indices", indices, 4, Usage::INDEX),
+            ),
+        };
+        self.stats.frame_bytes = [&open, &chosen, &placed, &indices]
+            .map(wgpu::Buffer::size)
+            .iter()
+            .sum();
+        let group = |layout: usize, buffers: &[&wgpu::Buffer]| {
+            let entries: Vec<_> = (0..)
+                .zip(buffers)
+                .map(|(i, buffer)| entry(i, buffer.as_entire_binding()))
+                .collect();
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(SEAMLESS_PASS),
+                layout: &self.layouts[layout],
+                entries: &entries,
+            })
+        };
+        let groups = [
+            group(
+                0,
+                &[
+                    view,
+                    instances,
+                    meshes,
+                    sectors,
+                    &self.cells.buffer,
+                    &self.settings,
+                    &self.counts,
+                    &open,
+                    &chosen,
+                ],
+            ),
+            group(
+                1,
+                &[
+                    &self.corners.buffer,
+                    &self.words.buffer,
+                    &self.materials.buffer,
+                    &placed,
+                    &indices,
+                ],
+            ),
+            group(2, &[&self.dispatch]),
+            group(2, &[&self.draw]),
+        ];
+        self.work = Some(Work {
+            open,
+            chosen,
+            placed,
+            indices,
+            groups,
+        });
+    }
+
+    /// Records the way from the instances to one draw. `detail` is how large a pixel is at a
+    /// distance of one metre.
+    pub fn place(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
+        (detail, size, shows): (f32, [u32; 2], Shows),
+        instances: u32,
+    ) {
+        let Some(work) = &self.work else { return };
+        let settings = Settings {
+            allowance: detail * PIXELS * self.strain,
+            padding: 0.0,
+            size: size.map(|side| side as f32),
+            shows: shows as u32,
+            open_room: self.room.open,
+            cell_room: self.room.cells,
+            corner_room: self.room.corners,
+            index_room: self.room.indices,
+            end: 0,
+        };
+        gpu.queue
+            .write_buffer(&self.settings, 0, bytemuck::bytes_of(&settings));
+        encoder.copy_buffer_to_buffer(&self.no_counts, 0, &self.counts, 0, None);
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some(SEAMLESS_PASS),
+            timestamp_writes: timing,
+        });
+        let [scene, corners, dispatch, draw] = &work.groups;
+        let all = &self.pipelines;
+        pass.set_bind_group(0, scene, &[]);
+        let prepare = |pass: &mut wgpu::ComputePass<'_>, pipeline| {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(2, dispatch, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        };
+        for attempt in 0..ATTEMPTS {
+            if attempt == 0 {
+                pass.set_pipeline(&all.begin);
+                pass.dispatch_workgroups(instances.div_ceil(64), 1, 1);
+            } else {
+                // Does nothing more if there was room.
+                prepare(&mut pass, &all.again);
+                pass.set_pipeline(&all.begin);
+                pass.dispatch_workgroups_indirect(&self.dispatch, 0);
+            }
+            for _ in 0..self.rounds {
+                prepare(&mut pass, &all.next);
+                pass.set_pipeline(&all.choose);
+                pass.dispatch_workgroups_indirect(&self.dispatch, 0);
+            }
+        }
+        prepare(&mut pass, &all.begin_placing);
+        pass.set_pipeline(&all.put);
+        pass.set_bind_group(1, corners, &[]);
+        pass.dispatch_workgroups_indirect(&self.dispatch, 0);
+        pass.set_pipeline(&all.finish);
+        pass.set_bind_group(2, draw, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+        drop(pass);
+        if let Some(reader) = self.reader.map(|i| &self.readers[i]) {
+            encoder.copy_buffer_to_buffer(&self.counts, 0, &reader.buffer, 0, None);
+            reader.state.store(WRITTEN, Ordering::Release);
+        }
+    }
+
+    /// Whether there is something to draw.
+    pub fn is_used(&self) -> bool {
+        self.work.is_some()
+    }
+
+    /// Records the draw. The groups of the scene are bound already.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(work) = &self.work else { return };
+        pass.set_vertex_buffer(0, work.placed.slice(..));
+        pass.set_index_buffer(work.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed_indirect(&self.draw, 0);
+    }
+
+    pub fn stats(&self) -> SeamlessStats {
+        self.stats
+    }
+
+    /// The corners that are in place, for the pipeline that draws them.
+    pub const VERTEX_BUFFER: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+        array_stride: 32,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &wgpu::vertex_attr_array![
+            0 => Float32x3, 1 => Snorm16x2, 2 => Float32x2, 3 => Uint32, 4 => Unorm8x4
+        ],
+    };
+}
+
+fn buffer(gpu: &Gpu, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage,
+        mapped_at_creation: false,
+    })
+}

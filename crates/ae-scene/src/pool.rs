@@ -68,12 +68,19 @@ struct Dress {
 type Source = (PathBuf, Option<SystemTime>, Detail);
 
 /// What `lod` of a shape can be.
-pub(crate) const LODS: &[&str] = &["Automatic", "From the model", "Made by the engine", "Off"];
+pub(crate) const LODS: &[&str] = &[
+    "Automatic",
+    "From the model",
+    "Made by the engine",
+    "Seamless",
+    "Off",
+];
 
 fn detail(name: &str) -> Detail {
     match name {
         "From the model" => Detail::Own,
         "Made by the engine" => Detail::Made,
+        "Seamless" => Detail::Seamless,
         "Off" => Detail::Full,
         _ => Detail::Auto,
     }
@@ -141,9 +148,11 @@ impl Meshes {
     fn model(
         &mut self,
         scene: &mut Scene,
-        path: PathBuf,
+        folder: &Path,
+        name: &str,
         detail: Detail,
     ) -> Option<(MeshId, Arc<Mesh>)> {
+        let path = folder.join(name);
         let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         let source = (path, changed, detail);
         if let Some(known) = self.models.get(&source) {
@@ -151,6 +160,9 @@ impl Meshes {
         }
         let read = Model::read(&source.0).and_then(|model| {
             let shape = Arc::new(model.mesh().clone());
+            // Seamless ones take a while to get ready, so this is done once.
+            let kept = name.replace(['/', '\\', ':'], "__") + ".mesh";
+            let model = model.kept_in(folder.join(".astra/meshes").join(kept));
             Ok((scene.add_model(model.with_detail(detail))?, shape))
         });
         let read = read
@@ -182,7 +194,7 @@ pub(crate) fn dress(world: &mut World, entity: Entity, set: &Settings<'_>, folde
             if path.is_empty() {
                 return None;
             }
-            meshes.model(&mut scene, folder.join(path), detail(set.choice("lod")))?
+            meshes.model(&mut scene, folder, path, detail(set.choice("lod")))?
         };
         meshes.of.insert(entity, found.clone());
         Some(found.0)

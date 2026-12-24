@@ -26,6 +26,12 @@ Those in its file, and if there are none, the engine makes them.
 
 Only those in its file.
 
+### Seamless
+
+No versions at all: every corner moves by itself to where it is not missed, so that no
+change is ever seen. For models with very many triangles, such as scanned rocks. Models
+with bones are drawn like [`Made`](detail.md#made) for now.
+
 ### Made
 
 The engine makes them, whatever is in the file.

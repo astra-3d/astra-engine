@@ -27,6 +27,10 @@ name = "scene"
 harness = false
 
 [[bench]]
+name = "seamless"
+harness = false
+
+[[bench]]
 name = "lights"
 harness = false
 

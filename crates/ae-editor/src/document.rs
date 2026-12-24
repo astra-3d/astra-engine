@@ -11,6 +11,7 @@ use astra::reactive::{Signal, batch, effect, signal, untrack};
 use astra::{Point, Rect};
 use astra_engine_client::math::{Affine3A, Quat};
 use astra_engine_client::prelude::Vec3;
+use astra_engine_client::render::Shows;
 use astra_engine_client::scene::{
     Object, ObjectId, Part, PartKinds, Patterns, Place, SceneFile, Value,
 };
@@ -53,6 +54,10 @@ pub struct Sight {
     pub grid: Signal<bool>,
     /// Icons for lamps, cameras and other things without a shape.
     pub signs: Signal<bool>,
+    /// What the picture shows, such as the triangles.
+    pub shows: Signal<Shows>,
+    /// Numbers over the picture.
+    pub numbers: Signal<bool>,
     /// Where the picture is in the window. Empty while it is hidden.
     pub area: Signal<Rect>,
 }
@@ -86,6 +91,8 @@ pub struct Document {
     stage: Signal<Arc<Mutex<Stage>>>,
     /// Goes up when the stage has something new to show.
     pub shown: Signal<u32>,
+    /// Goes up while the picture of the same scene still becomes finer.
+    pub settles: Signal<u32>,
     /// Goes up with every frame of the game.
     pub frames: Signal<u32>,
     pub running: Signal<Running>,
@@ -134,6 +141,8 @@ impl Document {
                 snap: signal(false),
                 grid: signal(true),
                 signs: signal(true),
+                shows: signal(Shows::Light),
+                numbers: signal(false),
                 area: signal(Rect::ZERO),
             },
             layout: Layout::new(dock),
@@ -145,6 +154,7 @@ impl Document {
             keeper: signal(None),
             stage: signal(Arc::new(Mutex::new(stage))),
             shown: signal(0),
+            settles: signal(0),
             frames: signal(0),
             running: signal(Running::No),
             kinds: signal(Rc::new(kinds)),
@@ -173,6 +183,14 @@ impl Document {
     }
     pub fn stage_arc(self) -> Arc<Mutex<Stage>> {
         self.stage.get_untracked()
+    }
+    /// Asks for one more picture if the next one would be finer.
+    pub fn refine(self) -> bool {
+        let goes_on = self.stage(|s| s.is_settling());
+        if goes_on {
+            self.settles.update(|n| *n = n.wrapping_add(1));
+        }
+        goes_on
     }
     /// Asks the engine something. No signal may be set inside, as others ask it too.
     pub fn stage<R>(self, ask: impl FnOnce(&mut Stage) -> R) -> R {

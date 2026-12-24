@@ -175,7 +175,7 @@ pub fn run(
         theme: theme(),
         text_hinting: false,
         gpu: GpuRequest {
-            features: Gpu::FEATURES,
+            features: Gpu::FEATURES | wgpu::Features::TIMESTAMP_QUERY,
             high_performance: true,
         },
         ..options
@@ -307,7 +307,7 @@ fn draw(
         document.focus();
     }
     let gpu = GpuContext::new_headless_with(GpuRequest {
-        features: Gpu::FEATURES,
+        features: Gpu::FEATURES | wgpu::Features::TIMESTAMP_QUERY,
         high_performance: true,
     })?;
     let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
@@ -350,6 +350,9 @@ fn draw(
             ui.handle_input(InputEvent::PointerButton { button, pressed });
         }
         draw(&mut ui)?;
+        draw(&mut ui)?;
+    }
+    while document.refine() {
         draw(&mut ui)?;
     }
     let (image, _) = draw(&mut ui)?;

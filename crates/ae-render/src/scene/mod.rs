@@ -4,11 +4,13 @@
 //! remembers what has changed. `SceneBuffers` keeps the GPU's copy up to date.
 
 mod buffers;
+mod cells;
 mod detail;
 mod draw;
 mod model;
 mod pick;
 mod pose;
+mod seamless;
 mod smooth;
 mod sync;
 mod texture;
@@ -22,7 +24,9 @@ use ae_world::Sector;
 use ae_world::glam::{Affine3A, Vec3};
 use bytemuck::{Pod, Zeroable};
 
+use cells::Cells;
 use detail::Level;
+use seamless::SeamlessMeshes;
 
 pub use buffers::SceneBuffers;
 pub use detail::Detail;
@@ -32,6 +36,7 @@ pub use draw::{
 pub use model::{Model, ModelError};
 pub use pick::{Hit, Picker};
 pub use pose::{Bone, Posed, Rig, Skin};
+pub use seamless::{SEAMLESS_PASS, SeamlessStats, Shows};
 pub use smooth::Smooth;
 pub use sync::{Hidden, Instances, MeshInstance};
 pub(crate) use texture::MAX_TEXTURES;
@@ -209,7 +214,9 @@ struct MeshRecord {
     bucket_count: u32,
     /// How many meshes with fewer triangles there are. Their buckets come after its own.
     levels: u32,
-    padding: u32,
+    /// The cell of the whole mesh and 1, or 0 for one that is not seamless. Then `levels` is the
+    /// number of its triangles.
+    cells: u32,
     /// How far each of them is from the mesh, in metres.
     errors: [f32; detail::LEVELS],
 }
@@ -280,6 +287,7 @@ pub struct Scene {
     texture_count: u32,
     meshes: Vec<MeshRecord>,
     buckets: Vec<Bucket>,
+    seamless: SeamlessMeshes,
     /// Live instances of each mesh.
     counts: Vec<u32>,
     instances: Vec<InstanceRecord>,
@@ -334,6 +342,7 @@ impl Default for Scene {
             texture_count: 1,
             meshes: Vec::new(),
             buckets: Vec::new(),
+            seamless: SeamlessMeshes::default(),
             counts: Vec::new(),
             instances: Vec::new(),
             free: Vec::new(),
@@ -398,6 +407,10 @@ impl Scene {
         if self.check(mesh).is_err() {
             return Vec::new();
         }
+        detail::levels(&mesh.vertices, skins, &self.parts(mesh))
+    }
+
+    fn parts<'a>(&self, mesh: &'a Mesh) -> Vec<detail::Part<'a>> {
         let parts = mesh.primitives.iter().map(|primitive| {
             let material = &self.materials[primitive.material.0 as usize];
             let textures = (
@@ -409,7 +422,7 @@ impl Scene {
                 has_texture: textures != (None, None),
             }
         });
-        detail::levels(&mesh.vertices, skins, &parts.collect::<Vec<_>>())
+        parts.collect()
     }
 
     fn check(&self, mesh: &Mesh) -> Result<(), MeshError> {
@@ -471,7 +484,7 @@ impl Scene {
             first_bucket: self.buckets.len() as u32,
             bucket_count: mesh.primitives.len() as u32,
             levels: levels.len() as u32,
-            padding: 0,
+            cells: 0,
             errors,
         });
         let own = mesh.primitives.iter().map(|p| &p.indices);
@@ -486,6 +499,36 @@ impl Scene {
                 material: primitive.material.0,
             });
         }
+        self.counts.push(0);
+        self.changes.geometry = true;
+        self.changes.counts = true;
+        Ok(MeshId(id))
+    }
+
+    /// Adds a mesh that is drawn without levels, see [`Detail::Seamless`].
+    fn add_cells(&mut self, mesh: &Mesh, cells: Cells) -> Result<MeshId, MeshError> {
+        self.check(mesh)?;
+        if cells.cells.is_empty() {
+            return Err(MeshError::Empty);
+        }
+        let places = || mesh.vertices.iter().map(|v| Vec3::from(v.position));
+        let low = places().fold(Vec3::INFINITY, Vec3::min);
+        let high = places().fold(Vec3::NEG_INFINITY, Vec3::max);
+        let center = low.midpoint(high);
+        let radius = places().map(|p| p.distance(center)).fold(0.0, f32::max);
+        let count: usize = mesh.primitives.iter().map(|p| p.indices.len() / 3).sum();
+        let id = self.meshes.len() as u32;
+        let materials = mesh.primitives.iter().map(|p| p.material.0);
+        let root = self.seamless.add(id, cells, materials);
+        self.meshes.push(MeshRecord {
+            center: center.into(),
+            radius,
+            first_bucket: self.buckets.len() as u32,
+            bucket_count: 0,
+            levels: count as u32,
+            cells: root + 1,
+            errors: [0.0; detail::LEVELS],
+        });
         self.counts.push(0);
         self.changes.geometry = true;
         self.changes.counts = true;

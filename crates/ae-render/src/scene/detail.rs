@@ -30,6 +30,10 @@ pub enum Detail {
     Auto,
     /// Only those in its file.
     Own,
+    /// No versions at all: every corner moves by itself to where it is not missed, so that no
+    /// change is ever seen. For models with very many triangles, such as scanned rocks. Models
+    /// with bones are drawn like [`Made`](Self::Made) for now.
+    Seamless,
     /// The engine makes them, whatever is in the file.
     Made,
     /// None. All triangles are drawn at any distance.
@@ -95,6 +99,18 @@ impl Planes {
     }
 }
 
+/// What becomes of each corner as it gets smaller in the picture.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Steps {
+    /// The corner that each one goes to, or itself if it stays.
+    pub parents: Vec<u32>,
+    /// How much is lost by that, in metres. Never less than for a step before it, and infinite
+    /// for one that stays.
+    pub errors: Vec<f32>,
+    /// The error at which each triangle has no area any more, in the order of the parts.
+    pub ends: Vec<f32>,
+}
+
 struct Triangle {
     corners: [u32; 3],
     part: u32,
@@ -132,13 +148,23 @@ struct Shape<'a> {
     parts: &'a [Part<'a>],
     /// The place of each corner. Corners at one place differ in their direction or texture.
     place_of: Vec<u32>,
+    /// Seen from the first corner.
     places: Vec<DVec3>,
+    first: Vec3,
     /// A corner at each place.
     corner_of: Vec<u32>,
     planes: Vec<Planes>,
     triangles: Vec<Triangle>,
     /// The triangles at each place.
     around: Vec<Vec<u32>>,
+    /// How large textures are on each part: metres of texture for a metre of surface.
+    density: Vec<f32>,
+    /// Whether textures may be pulled out of shape.
+    is_loose: bool,
+    /// How far the shape around each place is off by now. Empty if nobody asked for it.
+    off: Vec<f64>,
+    /// The triangles that the last pull took away.
+    gone: Vec<u32>,
     /// Kept to reuse their memory.
     moves: Vec<(u32, u32)>,
     neighbours: [Vec<u32>; 2],
@@ -167,13 +193,24 @@ impl<'a> Shape<'a> {
             around: vec![Vec::new(); places.len()],
             place_of,
             places,
+            first,
             corner_of,
             triangles: Vec::new(),
+            density: Vec::new(),
+            is_loose: false,
+            off: Vec::new(),
+            gone: Vec::new(),
             moves: Vec::new(),
             neighbours: Default::default(),
         };
         for (part, of) in (0..).zip(parts) {
+            let (mut area, mut texture) = (0.0, 0.0);
             for &corners in of.indices.as_chunks::<3>().0 {
+                let [a, b, c] = corners.map(|i| &vertices[i as usize]);
+                let way = |to: &Vertex| Vec3::from(to.position) - Vec3::from(a.position);
+                area += way(b).cross(way(c)).length();
+                let way = |to: &Vertex| Vec2::from(to.uv) - Vec2::from(a.uv);
+                texture += way(b).perp_dot(way(c)).abs();
                 let [a, b, c] = corners.map(|i| shape.place_of[i as usize]);
                 if a != b && b != c && c != a {
                     for place in [a, b, c] {
@@ -186,6 +223,7 @@ impl<'a> Shape<'a> {
                     });
                 }
             }
+            shape.density.push((texture / area.max(1e-30)).sqrt());
         }
         shape.measure();
         shape
@@ -255,6 +293,40 @@ impl<'a> Shape<'a> {
         }
         // Of two equal ones, the shorter edge makes better triangles.
         cost + length * 1e-6
+    }
+
+    /// How far the shape is off at most if one place goes to another, as far as one can tell
+    /// from what is around, and how much light on it changes, as a distance too.
+    fn off(&self, from: u32, to: u32) -> [f64; 2] {
+        let point = self.places[from as usize];
+        let normal = |p: u32| {
+            let corner = self.corner_of[p as usize];
+            Vec3::from(self.vertices[corner as usize].normal)
+        };
+        let length = point.distance(self.places[to as usize]);
+        let (mut least, mut seen) = (length as f32, normal(to));
+        for &t in &self.around[from as usize] {
+            let at = self.at(t);
+            if !at.contains(&to) {
+                let at = at.map(|p| if p == from { to } else { p });
+                let places = at.map(|p| (self.places[p as usize] - point).as_vec3());
+                let near = closest(Vec3::ZERO, places);
+                if near.length() < least {
+                    least = near.length();
+                    let [a, b, c] = places;
+                    let across = (b - a).cross(c - a);
+                    let part = |p: Vec3, q: Vec3| (p - near).cross(q - near).dot(across);
+                    seen = part(b, c) * normal(at[0])
+                        + part(c, a) * normal(at[1])
+                        + part(a, b) * normal(at[2]);
+                }
+            }
+        }
+        let turned = normal(from).distance(seen.normalize_or_zero());
+        [
+            self.off[from as usize] + f64::from(least),
+            length * f64::from(turned) * LIGHT,
+        ]
     }
 
     /// Finds out which corners go where, or returns false if the shape would break.
@@ -333,12 +405,16 @@ impl<'a> Shape<'a> {
         let is = &self.vertices[corner as usize];
         let has_texture = self.parts[part as usize].has_texture;
         let around = self.around[place as usize].iter();
+        // On the same piece of a texture, what is close by is also close in the picture.
+        let way = Vec3::from(is.position) - (self.places[place as usize].as_vec3() + self.first);
+        let near = (way.length() * self.density[part as usize] * 3.0).max(0.01);
+        let near = if self.off.is_empty() { 0.01 } else { near };
         let there = around.filter_map(|&t| {
             let k = self.at(t).iter().position(|p| *p == place)?;
             let there = self.triangles[t as usize].corners[k];
             let other = &self.vertices[there as usize];
             let far = Vec2::from(is.uv).distance(other.uv.into());
-            if has_texture && far > 0.01 {
+            if has_texture && far > near && !self.is_loose {
                 return None;
             }
             let same = Vec3::from(is.normal).dot(other.normal.into());
@@ -350,13 +426,13 @@ impl<'a> Shape<'a> {
 
     /// Returns how many triangles went away.
     fn pull(&mut self, from: u32, to: u32) -> usize {
-        let mut gone = 0;
+        self.gone.clear();
         for t in std::mem::take(&mut self.around[from as usize]) {
             let at = self.at(t);
             let triangle = &mut self.triangles[t as usize];
             if at.contains(&to) {
                 triangle.is_there = false;
-                gone += 1;
+                self.gone.push(t);
                 for place in at.into_iter().filter(|p| *p != from) {
                     self.around[place as usize].retain(|other| *other != t);
                 }
@@ -370,7 +446,7 @@ impl<'a> Shape<'a> {
         }
         let planes = self.planes[from as usize];
         self.planes[to as usize].join(&planes);
-        gone
+        self.gone.len()
     }
 
     fn level(&self, error: f64) -> Level {
@@ -399,6 +475,81 @@ fn apart(a: &Skin, b: &Skin) -> f32 {
     1.0 - same as f32 / 255.0
 }
 
+/// Pulls places together, the cheapest first, until `after` says no or nothing more goes. It
+/// gets the pull, the largest error so far and how many triangles are left. Errors are squares.
+fn pull_all(
+    shape: &mut Shape<'_>,
+    worst: f64,
+    mut after: impl FnMut(&Shape<'_>, Pull, f64, usize) -> bool,
+) {
+    let mut left = shape.triangles.iter().filter(|t| t.is_there).count();
+    let mut heap = BinaryHeap::with_capacity(left * 3);
+    for t in 0..shape.triangles.len() as u32 {
+        if !shape.triangles[t as usize].is_there {
+            continue;
+        }
+        let [a, b, c] = shape.at(t);
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            // The other direction comes with the triangle on the other side, if there is one.
+            let cost = shape.cost(from, to);
+            heap.push(Pull { cost, from, to });
+        }
+    }
+    let mut error = 0.0_f64;
+    while let Some(Pull { cost, from, to }) = heap.pop() {
+        if cost > worst {
+            break;
+        }
+        if shape.around[from as usize].is_empty() || shape.around[to as usize].is_empty() {
+            continue;
+        }
+        // It may have got worse since it was put there.
+        let mut now = shape.cost(from, to);
+        let mut off = 0.0;
+        if now <= cost * 1.001 && !shape.off.is_empty() {
+            // The cost is a mean, in which a thin spike would be lost.
+            let light;
+            [off, light] = shape.off(from, to);
+            now = now.max((off * SPIKES).max(light).powi(2));
+        }
+        let pull = Pull {
+            cost: now,
+            from,
+            to,
+        };
+        if now > cost * 1.001 {
+            heap.push(pull);
+            continue;
+        }
+        if !shape.can_pull(from, to) {
+            continue;
+        }
+        left -= shape.pull(from, to);
+        if let Some(there) = shape.off.get_mut(to as usize) {
+            *there = there.max(off);
+        }
+        error = error.max(now);
+        if !after(shape, pull, error, left) {
+            break;
+        }
+        for i in 0..shape.around[to as usize].len() {
+            for other in shape.at(shape.around[to as usize][i]) {
+                if other != to {
+                    for (from, to) in [(to, other), (other, to)] {
+                        let cost = shape.cost(from, to);
+                        heap.push(Pull { cost, from, to });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The largest distance counts by this much, compared with the mean.
+const SPIKES: f64 = 0.5;
+/// A surface that is turned by a radian over a metre counts as this many metres.
+const LIGHT: f64 = 1.0;
+
 /// The same mesh with fewer and fewer triangles, or nothing if it has few. `skins` is empty for
 /// a mesh without bones.
 pub(super) fn levels(vertices: &[Vertex], skins: &[Skin], parts: &[Part<'_>]) -> Vec<Level> {
@@ -414,59 +565,70 @@ pub(super) fn levels(vertices: &[Vertex], skins: &[Skin], parts: &[Part<'_>]) ->
             (low.min(*p), high.max(*p))
         });
     let worst = (low.distance(high) * 0.5 * WORST).powi(2);
-    let mut heap = BinaryHeap::with_capacity(count * 3);
-    for t in 0..shape.triangles.len() as u32 {
-        let [a, b, c] = shape.at(t);
-        for (from, to) in [(a, b), (b, c), (c, a)] {
-            // The other direction comes with the triangle on the other side, if there is one.
-            let cost = shape.cost(from, to);
-            heap.push(Pull { cost, from, to });
-        }
-    }
-    let mut left = shape.triangles.len();
-    let (mut before, mut error) = (count, 0.0_f64);
+    let mut last = (0.0, shape.triangles.len());
+    let mut before = count;
     let mut all = Vec::new();
-    while let Some(Pull { cost, from, to }) = heap.pop() {
-        if cost > worst || all.len() == LEVELS {
-            break;
-        }
-        if shape.around[from as usize].is_empty() || shape.around[to as usize].is_empty() {
-            continue;
-        }
-        // It may have got worse since it was put there.
-        let now = shape.cost(from, to);
-        if now > cost * 1.001 {
-            heap.push(Pull {
-                cost: now,
-                from,
-                to,
-            });
-            continue;
-        }
-        if !shape.can_pull(from, to) {
-            continue;
-        }
-        left -= shape.pull(from, to);
-        error = error.max(now);
+    pull_all(&mut shape, worst, |shape, _, error, left| {
+        last = (error, left);
         if left as f32 <= before as f32 * PART {
             all.push(shape.level(error));
             before = left;
         }
-        for i in 0..shape.around[to as usize].len() {
-            for other in shape.at(shape.around[to as usize][i]) {
-                if other != to {
-                    for (from, to) in [(to, other), (other, to)] {
-                        let cost = shape.cost(from, to);
-                        heap.push(Pull { cost, from, to });
-                    }
-                }
-            }
-        }
-    }
+        all.len() < LEVELS
+    });
+    let (error, left) = last;
     if all.len() < LEVELS && left > 0 && left * 4 < before * 3 {
         all.push(shape.level(error));
     }
     all
+}
+
+/// Finds out what becomes of each corner, down to as little as goes.
+pub(super) fn steps(vertices: &[Vertex], parts: &[Part<'_>]) -> Steps {
+    let mut shape = Shape::new(vertices, &[], parts);
+    shape.off = vec![0.0; shape.places.len()];
+    let mut corners_at = vec![Vec::new(); shape.places.len()];
+    for (corner, place) in (0..).zip(&shape.place_of) {
+        corners_at[*place as usize].push(corner);
+    }
+    let mut steps = Steps {
+        parents: (0..vertices.len() as u32).collect(),
+        errors: vec![f32::INFINITY; vertices.len()],
+        ends: vec![f32::INFINITY; shape.triangles.len()],
+    };
+    let mut least = 0.0_f32;
+    // What is held by the rims of textures goes last.
+    for is_loose in [false, true] {
+        shape.is_loose = is_loose;
+        pull_all(&mut shape, f64::INFINITY, |shape, pull, error, _| {
+            least = least.max(error.sqrt() as f32);
+            for &corner in &corners_at[pull.from as usize] {
+                // Corners without triangles go too, or what has met there would part again.
+                let to = shape.moves.iter().find(|(here, _)| *here == corner);
+                let parent = to.map_or(shape.corner_of[pull.to as usize], |(_, there)| *there);
+                steps.parents[corner as usize] = parent;
+                steps.errors[corner as usize] = least;
+            }
+            for &t in &shape.gone {
+                steps.ends[t as usize] = least;
+            }
+            true
+        });
+    }
+    // Triangles that had no area from the beginning are not in the shape.
+    let mut ends = steps.ends.iter();
+    let all = parts.iter().flat_map(|p| p.indices.as_chunks::<3>().0);
+    steps.ends = all
+        .map(|corners| {
+            let [a, b, c] = corners.map(|i| shape.place_of[i as usize]);
+            let is_one = a != b && b != c && c != a;
+            is_one
+                .then(|| ends.next().copied())
+                .flatten()
+                .unwrap_or(-1.0)
+        })
+        .collect();
+    steps
 }
 
 /// How many points are compared to find out how far off a level is.

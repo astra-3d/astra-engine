@@ -8,8 +8,10 @@ use astra::reactive::{Scope, untrack};
 use astra::ui::{InputEvent, Ui};
 use astra::{Key, Modifiers, NamedKey, Point, PointerButton, Size};
 use astra_engine_client::prelude::*;
+use astra_engine_client::render::Shows;
 use astra_engine_client::scene::{AddPart, ObjectId, Part, PartKind, Value};
 use astra_engine_client::script::Control;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -591,4 +593,45 @@ fn lists_are_set_in_the_inspector() {
         d.undo();
         assert_eq!(loot().len(), 1);
     });
+}
+
+#[test]
+fn the_picture_can_show_how_it_is_drawn() {
+    with(|h| {
+        let sight = h.document.sight;
+        h.click(h.find("What the picture shows"));
+        h.click(h.find("Cells"));
+        assert_eq!(sight.shows.get_untracked(), Shows::Cells);
+        h.click(h.find("What the picture shows"));
+        h.click(h.find("Statistics"));
+        assert!(sight.numbers.get_untracked());
+        // Nothing here adapts, so nothing is drawn again and again.
+        assert!(!h.document.refine());
+
+        let state = crate::relay::State::of(h.document, None, false);
+        let folder = tempfile::tempdir().unwrap();
+        let next = Document::new(&Project::new(folder.path(), game), state.scene(), None);
+        state.restore(next);
+        assert_eq!(next.sight.shows.get_untracked(), Shows::Cells);
+        assert!(next.sight.numbers.get_untracked());
+    });
+}
+
+#[test]
+fn a_hidden_scene_is_not_drawn_forever() {
+    if Gpu::for_test().is_none() {
+        return;
+    }
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/project");
+    let picture = tempfile::tempdir().unwrap();
+    let shown = crate::Shown {
+        scene: Some(folder.join("scenes/rocks.ascene")),
+        // The scene was seen, and is behind the game then, before it was done.
+        clicks: ["Game"].map(String::from).into(),
+        ..Default::default()
+    };
+    let project = Project::new(folder, game);
+    let file = picture.path().join("editor.png");
+    crate::screenshot(&project, &shown, &file, [900, 600]).unwrap();
+    assert!(file.exists());
 }

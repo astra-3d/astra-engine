@@ -8,7 +8,7 @@ use crate::hierarchy::rename;
 use crate::look::{self, Icon, IconText, Pictured};
 use crate::parts::{button, colored};
 use crate::stage::Running;
-use crate::view::Side;
+use crate::view::{SHOWS, Side};
 use crate::window::{copy, cut, paste};
 use astra::layout::{Extent, SizeHint};
 use astra::reactive::untrack;
@@ -492,6 +492,21 @@ fn play(d: Document) -> Vec<MenuEntry> {
         item(look::STEP, "One tick on", move |_| d.step()).disabled(running == Running::No),
     ]
 }
+/// What the picture of the scene shows, and the numbers over it.
+pub fn views(d: Document) -> Vec<MenuEntry> {
+    let s = d.sight;
+    let now = s.shows.get();
+    let shows = SHOWS.into_iter().map(|(shows, icon, name, what)| {
+        item(icon, name, move |_| s.shows.set(shows))
+            .detail(what)
+            .selected(shows == now)
+    });
+    let numbers = item(look::STATISTICS, "Statistics", move |_| {
+        s.numbers.update(|v| *v = !*v);
+    });
+    let numbers = numbers.selected(s.numbers.get());
+    shows.chain([MenuEntry::separator(), numbers]).collect()
+}
 fn view(d: Document) -> Vec<MenuEntry> {
     let s = d.sight;
     let sides = Side::ALL.map(|side| item(side.icon(), side.name(), move |_| side.look(d)));
@@ -504,6 +519,7 @@ fn view(d: Document) -> Vec<MenuEntry> {
         item(look::SHOW, "Show what is selected", move |_| d.focus()).shortcut("F"),
         item(look::EVERYTHING, "Show everything", move |_| d.see_all()),
         MenuEntry::submenu("Look from", None, sides.into()).icon(look::LOOK_FROM),
+        MenuEntry::submenu("Show", None, views(d)).icon(look::BALL),
         MenuEntry::separator(),
         tool(look::MOVE, "Move", Tool::Move, "W"),
         tool(look::TURN, "Turn", Tool::Turn, "E"),

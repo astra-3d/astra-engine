@@ -5,18 +5,19 @@ use ae_world::Sector;
 use bytemuck::Pod;
 use wgpu::util::DrawIndexedIndirectArgs;
 
+use super::seamless::{Seamless, SeamlessStats, Shows};
 use super::texture::{self, MAX_TEXTURES};
 use super::{InstanceRecord, MaterialRecord, SCENE_WGSL, Scene, Vertex};
 use crate::view::{View, ViewUniform};
 use crate::{Gpu, SHADE_WGSL, SunShade, Wgsl, wgsl};
 
 /// A buffer that is replaced by a larger one when needed.
-struct Growing {
-    buffer: wgpu::Buffer,
+pub(super) struct Growing {
+    pub buffer: wgpu::Buffer,
 }
 
 impl Growing {
-    fn new(gpu: &Gpu, label: &'static str, usage: wgpu::BufferUsages) -> Self {
+    pub fn new(gpu: &Gpu, label: &'static str, usage: wgpu::BufferUsages) -> Self {
         Self {
             buffer: Self::create(gpu, label, usage, 256),
         }
@@ -32,7 +33,7 @@ impl Growing {
     }
 
     /// Makes room for `size` bytes. Returns whether the buffer is new, and so empty.
-    fn reserve(&mut self, gpu: &Gpu, label: &str, size: u64) -> bool {
+    pub fn reserve(&mut self, gpu: &Gpu, label: &str, size: u64) -> bool {
         if size <= self.buffer.size() {
             return false;
         }
@@ -42,7 +43,7 @@ impl Growing {
     }
 
     /// Replaces the content. Returns whether the buffer is new.
-    fn fill<T: Pod>(&mut self, gpu: &Gpu, label: &str, data: &[T], sent: &mut u64) -> bool {
+    pub fn fill<T: Pod>(&mut self, gpu: &Gpu, label: &str, data: &[T], sent: &mut u64) -> bool {
         let bytes: &[u8] = bytemuck::cast_slice(data);
         let new = self.reserve(gpu, label, bytes.len() as u64);
         gpu.queue.write_buffer(&self.buffer, 0, bytes);
@@ -54,7 +55,7 @@ impl Growing {
 /// Words per entry in the list of changes: the slot and the record.
 const CHANGE_WORDS: usize = 1 + size_of::<InstanceRecord>() / 4;
 
-fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
+pub(super) fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource }
 }
 
@@ -96,6 +97,7 @@ pub struct SceneBuffers {
     /// Apart from the rest, because a group cannot have both a table and a uniform buffer.
     texture_layout: wgpu::BindGroupLayout,
     texture_group: Option<wgpu::BindGroup>,
+    seamless: Seamless,
 }
 
 impl SceneBuffers {
@@ -198,6 +200,7 @@ impl SceneBuffers {
                     ],
                 }),
             texture_group: None,
+            seamless: Seamless::new(gpu),
         }
     }
 
@@ -209,6 +212,7 @@ impl SceneBuffers {
         let sent = &mut self.sent;
         if scene.changes.geometry {
             self.vertices.fill(gpu, "vertices", &scene.vertices, sent);
+            self.seamless.fill(gpu, &mut scene.seamless, sent);
             if !scene.skins.is_empty() {
                 new |= self.skins.fill(gpu, "skins", &scene.skins, sent);
             }
@@ -261,6 +265,13 @@ impl SceneBuffers {
         if new || self.cull_group.is_none() {
             self.bind(gpu);
         }
+        let of_scene = [
+            &self.view,
+            &self.instances.buffer,
+            &self.meshes.buffer,
+            &self.sector_ways.buffer,
+        ];
+        self.seamless.update(gpu, of_scene, new);
         if new_textures {
             self.bind_textures(gpu);
         }
@@ -447,6 +458,42 @@ impl SceneBuffers {
         pass.set_pipeline(&self.cull);
         pass.set_bind_group(0, group, &[]);
         pass.dispatch_workgroups(self.instance_count.div_ceil(64), 1, 1);
+    }
+
+    /// Records how the GPU finds what to draw of seamless meshes. After
+    /// [`set_view`](Self::set_view).
+    pub(super) fn place_seamless(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
+        (view, size, shows): (&View, [u32; 2], Shows),
+    ) {
+        let how = (view.uniform.detail, size, shows);
+        self.seamless
+            .place(gpu, encoder, timing, how, self.instance_count);
+    }
+
+    /// Records the draw of seamless meshes, with a pipeline of its own.
+    pub(super) fn draw_seamless(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+    ) {
+        let (Some(group), Some(textures)) = (&self.draw_group, &self.texture_group) else {
+            return;
+        };
+        if self.seamless.is_used() {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.set_bind_group(1, textures, &[]);
+            self.seamless.draw(pass);
+        }
+    }
+
+    /// What was drawn of seamless meshes some frames ago.
+    pub fn seamless_stats(&self) -> SeamlessStats {
+        self.seamless.stats()
     }
 
     /// Records the draws that culling prepared. The pass has a pipeline made with

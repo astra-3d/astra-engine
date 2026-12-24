@@ -1,0 +1,90 @@
+---
+title: "SeamlessStats"
+description: "What was drawn of seamless meshes in one of the last frames."
+kind: "resource"
+package: "ae-render"
+source: "crates/ae-render/src/scene/seamless.rs"
+generated: true
+---
+
+# SeamlessStats
+
+```rust
+use astra_engine_client::render::SeamlessStats;
+```
+
+What was drawn of seamless meshes in one of the last frames.
+
+## Fields
+
+### instances
+
+`u32`
+
+Instances in the view.
+
+### whole
+
+`u64`
+
+The triangles that these have in their files.
+
+### tested
+
+`u32`
+
+Cells that were looked at.
+
+### cells
+
+`u32`
+
+Cells that were drawn.
+
+### listed
+
+`u32`
+
+The triangles in these cells.
+
+### triangles
+
+`u32`
+
+Triangles that were left for the graphics card, after those without a pixel were taken
+out.
+
+### corners
+
+`u32`
+
+Corners that were put in place.
+
+### pixels
+
+`f32`
+
+How many pixels a surface may be off. It is more than usual if too much is in the view.
+
+### mesh_bytes
+
+`u64`
+
+Bytes on the GPU that hold the meshes.
+
+### frame_bytes
+
+`u64`
+
+Bytes on the GPU for what changes in each frame.
+
+### is_settled
+
+`bool`
+
+Whether nothing is adapted any more. Until then the next picture of the same view can be
+finer. Who only draws when something has changed should go on until this is so.
+
+## Traits
+
+`Clone`, `Component`, `Copy`, `Debug`, `Default`, `PartialEq`, `Resource`

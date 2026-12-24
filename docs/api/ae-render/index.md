@@ -58,6 +58,7 @@ that add passes to the graph.
 | [`SceneGem`](scenegem.md) | Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity with a [`Camera`](camera.md), in the light of the [`Sun`](sun.md) and of all entities with a [`PointLight`](pointlight.md) or a [`SpotLight`](spotlight.md). |
 | [`SceneStartup`](scenestartup.md) | The part of [`RenderStartup`](renderstartup.md) that adds the passes and the depth texture of the scene. |
 | [`Screen`](screen.md) | What the next frame is drawn on. |
+| [`SeamlessStats`](seamlessstats.md) | What was drawn of seamless meshes in one of the last frames. |
 | [`ShadeArea`](shadearea.md) | The part of the world that a [`SunShade`](sunshade.md) is for. |
 | [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
 | [`Skin`](skin.md) | How a corner hangs on bones: up to four of them, and how much each counts, in parts of 255. |
@@ -86,6 +87,7 @@ that add passes to the graph.
 | [`MeshError`](mesherror.md) | Why a mesh was refused. |
 | [`ModelError`](modelerror.md) | Why a model could not be used. |
 | [`RenderSet`](renderset.md) | The stages of [`Render`](../ae-app/render.md). |
+| [`Shows`](shows.md) | What the picture shows. |
 | [`Tone`](tone.md) | What happens to light that is too bright for a screen. |
 
 ## Macros
@@ -197,6 +199,15 @@ const SCENE_WGSL: Wgsl = _;
 
 The structs `View` and `Instance`, and how to place a point of an instance, for shaders
 that draw the scene. It needs [`SHADE_WGSL`](index.md#shade_wgsl).
+
+### SEAMLESS_PASS
+
+```rust
+const SEAMLESS_PASS: &str = "seamless";
+```
+
+The name of the pass that chooses the cells of seamless meshes and puts their corners in
+place.
 
 ### SHADE_WGSL
 

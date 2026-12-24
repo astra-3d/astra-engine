@@ -39,6 +39,17 @@ struct VertexOut {
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
     @location(3) @interpolate(flat) material: u32,
+    // Only for views that show how something is drawn.
+    @location(4) color: vec4f,
+}
+
+// A corner that `seamless.wgsl` has put in its place already.
+struct PlacedIn {
+    @location(0) place: vec3f,
+    @location(1) normal: vec2f,
+    @location(2) uv: vec2f,
+    @location(3) material: u32,
+    @location(4) color: vec4f,
 }
 
 // Where the bones have moved a corner, as the rows of a matrix.
@@ -79,7 +90,31 @@ fn vertex(in: VertexIn, @builtin(vertex_index) corner: u32) -> VertexOut {
     ));
     out.uv = in.uv;
     out.material = in.slot_and_material.y;
+    out.color = vec4f(0.18, 0.18, 0.18, 1.0);
     return out;
+}
+
+@vertex
+fn placed_vertex(in: PlacedIn) -> VertexOut {
+    var out: VertexOut;
+    out.place = in.place;
+    out.position = view.view_projection * vec4f(in.place, 1.0);
+    var normal = vec3f(in.normal, 1.0 - abs(in.normal.x) - abs(in.normal.y));
+    let under = max(-normal.z, 0.0);
+    normal.x += select(under, -under, normal.x >= 0.0);
+    normal.y += select(under, -under, normal.y >= 0.0);
+    out.normal = normalize(normal);
+    out.uv = in.uv;
+    out.material = in.material;
+    out.color = in.color;
+    return out;
+}
+
+// How something is drawn, and not how it looks.
+@fragment
+fn shown(in: VertexOut) -> @location(0) vec4f {
+    let facing = dot(normalize(in.normal), normalize(-in.place));
+    return vec4f(in.color.rgb * (0.4 + 0.6 * max(facing, 0.0)), 1.0);
 }
 
 @fragment

@@ -98,7 +98,7 @@ pub(crate) struct ViewUniform {
     pub(crate) instance_count: u32,
     sun_direction: Vec3,
     /// How large a pixel is at a distance of one metre, in metres.
-    detail: f32,
+    pub(crate) detail: f32,
     sun_color: [f32; 4],
     ambient: [f32; 4],
     pub(crate) shade: ShadeUniform,

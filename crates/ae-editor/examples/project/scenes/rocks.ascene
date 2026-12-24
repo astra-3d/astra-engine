@@ -1,0 +1,6243 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -46,
+          -40,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.1,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.45,
+              0.52,
+              0.62
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          300,
+          1,
+          300
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.4,
+              0.42,
+              0.4
+            ],
+            "roughness": 0.95
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          2.2,
+          16
+        ],
+        "rotation": [
+          -3,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -10.26,
+          -1,
+          12.0
+        ],
+        "rotation": [
+          6.04,
+          26.08,
+          1.44
+        ],
+        "scale": [
+          3.26,
+          2.8,
+          3.47
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -19.26,
+          0,
+          10.0
+        ],
+        "rotation": [
+          -3.32,
+          25.15,
+          -20.46
+        ],
+        "scale": [
+          6.09,
+          7.46,
+          5.26
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Rock",
+      "place": {
+        "position": [
+          11.66,
+          -1,
+          7.5
+        ],
+        "rotation": [
+          17.91,
+          207.76,
+          -4.13
+        ],
+        "scale": [
+          5.66,
+          3.76,
+          5.42
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Rock",
+      "place": {
+        "position": [
+          20.66,
+          0,
+          5.5
+        ],
+        "rotation": [
+          -17.79,
+          42.41,
+          -9.58
+        ],
+        "scale": [
+          8.36,
+          6.37,
+          7.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -11.01,
+          -1,
+          3.0
+        ],
+        "rotation": [
+          1.91,
+          22.6,
+          -17.62
+        ],
+        "scale": [
+          3.51,
+          4.48,
+          3.9
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -20.01,
+          0,
+          1.0
+        ],
+        "rotation": [
+          4.28,
+          163.15,
+          -10.01
+        ],
+        "scale": [
+          8.4,
+          8.34,
+          6.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Rock",
+      "place": {
+        "position": [
+          10.32,
+          -1,
+          -1.5
+        ],
+        "rotation": [
+          15.01,
+          262.6,
+          -8.48
+        ],
+        "scale": [
+          5.35,
+          3.71,
+          4.26
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Rock",
+      "place": {
+        "position": [
+          19.32,
+          0,
+          -3.5
+        ],
+        "rotation": [
+          -17.4,
+          176.03,
+          -23.04
+        ],
+        "scale": [
+          9.94,
+          10.67,
+          9.55
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -11.46,
+          -1,
+          -6.0
+        ],
+        "rotation": [
+          7.81,
+          213.97,
+          3.2
+        ],
+        "scale": [
+          3.8,
+          4.62,
+          4.64
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -20.46,
+          0,
+          -8.0
+        ],
+        "rotation": [
+          8.21,
+          21.84,
+          10.07
+        ],
+        "scale": [
+          8.62,
+          10.24,
+          9.24
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Rock",
+      "place": {
+        "position": [
+          7.11,
+          -1,
+          -10.5
+        ],
+        "rotation": [
+          6.75,
+          8.12,
+          -1.53
+        ],
+        "scale": [
+          3.47,
+          3.4,
+          3.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Rock",
+      "place": {
+        "position": [
+          16.11,
+          0,
+          -12.5
+        ],
+        "rotation": [
+          -18.53,
+          89.14,
+          -5.45
+        ],
+        "scale": [
+          10.82,
+          7.62,
+          9.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -10.34,
+          -1,
+          -15.0
+        ],
+        "rotation": [
+          12.77,
+          311.03,
+          -8.86
+        ],
+        "scale": [
+          5.14,
+          5.1,
+          6.24
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -19.34,
+          0,
+          -17.0
+        ],
+        "rotation": [
+          -17.45,
+          63.44,
+          -13.4
+        ],
+        "scale": [
+          8.9,
+          10.25,
+          10.47
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Rock",
+      "place": {
+        "position": [
+          5.1,
+          -1,
+          -19.5
+        ],
+        "rotation": [
+          -3.24,
+          132.93,
+          2.65
+        ],
+        "scale": [
+          3.7,
+          3.45,
+          3.11
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Rock",
+      "place": {
+        "position": [
+          14.1,
+          0,
+          -21.5
+        ],
+        "rotation": [
+          8.81,
+          19.44,
+          19.98
+        ],
+        "scale": [
+          9.75,
+          10.48,
+          9.82
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -10.02,
+          -1,
+          -24.0
+        ],
+        "rotation": [
+          -15.86,
+          228.34,
+          -17.51
+        ],
+        "scale": [
+          3.32,
+          3.62,
+          3.49
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -19.02,
+          0,
+          -26.0
+        ],
+        "rotation": [
+          -22.37,
+          0.08,
+          -17.44
+        ],
+        "scale": [
+          6.22,
+          7.23,
+          5.97
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "Rock",
+      "place": {
+        "position": [
+          5.64,
+          -1,
+          -28.5
+        ],
+        "rotation": [
+          -14.06,
+          90.81,
+          -6.1
+        ],
+        "scale": [
+          4.37,
+          3.91,
+          5.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Rock",
+      "place": {
+        "position": [
+          14.64,
+          0,
+          -30.5
+        ],
+        "rotation": [
+          -1.7,
+          174.18,
+          -20.71
+        ],
+        "scale": [
+          8.44,
+          9.69,
+          9.17
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -11.84,
+          -1,
+          -33.0
+        ],
+        "rotation": [
+          -19.08,
+          342.35,
+          1.13
+        ],
+        "scale": [
+          2.95,
+          3.65,
+          2.76
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -20.84,
+          0,
+          -35.0
+        ],
+        "rotation": [
+          23.93,
+          310.8,
+          9.81
+        ],
+        "scale": [
+          7.44,
+          7.98,
+          7.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Rock",
+      "place": {
+        "position": [
+          4.84,
+          -1,
+          -37.5
+        ],
+        "rotation": [
+          11.16,
+          118.68,
+          -11.08
+        ],
+        "scale": [
+          5.05,
+          5.6,
+          5.13
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Rock",
+      "place": {
+        "position": [
+          13.84,
+          0,
+          -39.5
+        ],
+        "rotation": [
+          15.92,
+          266.35,
+          -13.66
+        ],
+        "scale": [
+          9.53,
+          9.02,
+          7.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -10.3,
+          -1,
+          -42.0
+        ],
+        "rotation": [
+          -9.63,
+          249.31,
+          18.26
+        ],
+        "scale": [
+          3.7,
+          4.69,
+          4.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -19.3,
+          0,
+          -44.0
+        ],
+        "rotation": [
+          -6.77,
+          79.37,
+          -13.66
+        ],
+        "scale": [
+          8.73,
+          8.86,
+          10.61
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Rock",
+      "place": {
+        "position": [
+          5.58,
+          -1,
+          -46.5
+        ],
+        "rotation": [
+          -0.82,
+          235.07,
+          11.99
+        ],
+        "scale": [
+          4.28,
+          5.77,
+          6.17
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "name": "Rock",
+      "place": {
+        "position": [
+          14.58,
+          0,
+          -48.5
+        ],
+        "rotation": [
+          12.51,
+          172.09,
+          -16.07
+        ],
+        "scale": [
+          10.55,
+          8.82,
+          10.59
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -14.24,
+          -1,
+          -51.0
+        ],
+        "rotation": [
+          -3.94,
+          340.85,
+          8.99
+        ],
+        "scale": [
+          3.5,
+          3.45,
+          3.46
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -23.24,
+          0,
+          -53.0
+        ],
+        "rotation": [
+          15.33,
+          52.62,
+          16.33
+        ],
+        "scale": [
+          11.94,
+          10.86,
+          9.21
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "name": "Rock",
+      "place": {
+        "position": [
+          5.59,
+          -1,
+          -55.5
+        ],
+        "rotation": [
+          -19.43,
+          349.52,
+          5.99
+        ],
+        "scale": [
+          3.45,
+          4.22,
+          3.31
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Rock",
+      "place": {
+        "position": [
+          14.59,
+          0,
+          -57.5
+        ],
+        "rotation": [
+          16.31,
+          75.98,
+          -12.41
+        ],
+        "scale": [
+          8.84,
+          8.73,
+          10.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -13.25,
+          -1,
+          -60.0
+        ],
+        "rotation": [
+          -14.76,
+          327.61,
+          -5.85
+        ],
+        "scale": [
+          4.07,
+          4.42,
+          4.89
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -22.25,
+          0,
+          -62.0
+        ],
+        "rotation": [
+          20.89,
+          180.59,
+          1.59
+        ],
+        "scale": [
+          7.96,
+          6.22,
+          7.67
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "name": "Rock",
+      "place": {
+        "position": [
+          6.06,
+          -1,
+          -64.5
+        ],
+        "rotation": [
+          11.97,
+          62.04,
+          -1.06
+        ],
+        "scale": [
+          3.39,
+          3.25,
+          2.85
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "Rock",
+      "place": {
+        "position": [
+          15.06,
+          0,
+          -66.5
+        ],
+        "rotation": [
+          2.77,
+          282.34,
+          -19.69
+        ],
+        "scale": [
+          8.49,
+          7.46,
+          7.46
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -15.74,
+          -1,
+          -69.0
+        ],
+        "rotation": [
+          2.47,
+          273.6,
+          16.5
+        ],
+        "scale": [
+          4.27,
+          4.72,
+          4.39
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -24.74,
+          0,
+          -71.0
+        ],
+        "rotation": [
+          9.64,
+          162.84,
+          1.66
+        ],
+        "scale": [
+          8.17,
+          10.23,
+          8.97
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "name": "Rock",
+      "place": {
+        "position": [
+          9.93,
+          -1,
+          -73.5
+        ],
+        "rotation": [
+          -9.62,
+          201.42,
+          17.73
+        ],
+        "scale": [
+          6.31,
+          4.65,
+          4.58
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "name": "Rock",
+      "place": {
+        "position": [
+          18.93,
+          0,
+          -75.5
+        ],
+        "rotation": [
+          -21.37,
+          86.63,
+          -21.34
+        ],
+        "scale": [
+          8.56,
+          9.26,
+          9.35
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -14.4,
+          -1,
+          -78.0
+        ],
+        "rotation": [
+          6.41,
+          51.47,
+          15.31
+        ],
+        "scale": [
+          5.92,
+          4.36,
+          5.89
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -23.4,
+          0,
+          -80.0
+        ],
+        "rotation": [
+          -0.64,
+          356.35,
+          16.62
+        ],
+        "scale": [
+          6.63,
+          7.71,
+          7.84
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "name": "Rock",
+      "place": {
+        "position": [
+          10.04,
+          -1,
+          -82.5
+        ],
+        "rotation": [
+          -7.26,
+          259.97,
+          -19.22
+        ],
+        "scale": [
+          3.66,
+          3.56,
+          2.82
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "name": "Rock",
+      "place": {
+        "position": [
+          19.04,
+          0,
+          -84.5
+        ],
+        "rotation": [
+          6.2,
+          184.41,
+          -21.79
+        ],
+        "scale": [
+          9.11,
+          8.75,
+          9.06
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -14.15,
+          -1,
+          -87.0
+        ],
+        "rotation": [
+          -18.42,
+          280.44,
+          -9.18
+        ],
+        "scale": [
+          3.14,
+          3.7,
+          4.43
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -23.15,
+          0,
+          -89.0
+        ],
+        "rotation": [
+          -12.07,
+          53.77,
+          20.96
+        ],
+        "scale": [
+          9.8,
+          10.67,
+          7.79
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "name": "Rock",
+      "place": {
+        "position": [
+          10.6,
+          -1,
+          -91.5
+        ],
+        "rotation": [
+          -2.99,
+          26.07,
+          17.53
+        ],
+        "scale": [
+          5.12,
+          5.67,
+          3.95
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "name": "Rock",
+      "place": {
+        "position": [
+          19.6,
+          0,
+          -93.5
+        ],
+        "rotation": [
+          -21.67,
+          310.6,
+          -2.31
+        ],
+        "scale": [
+          8.98,
+          10.15,
+          11.47
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -13.83,
+          -1,
+          -96.0
+        ],
+        "rotation": [
+          1.08,
+          85.84,
+          -15.62
+        ],
+        "scale": [
+          2.9,
+          2.74,
+          2.96
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -22.83,
+          0,
+          -98.0
+        ],
+        "rotation": [
+          -9.75,
+          273.42,
+          -10.5
+        ],
+        "scale": [
+          7.43,
+          6.44,
+          6.93
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "name": "Rock",
+      "place": {
+        "position": [
+          11.4,
+          -1,
+          -100.5
+        ],
+        "rotation": [
+          -19.39,
+          263.91,
+          2.04
+        ],
+        "scale": [
+          3.21,
+          3.76,
+          4.43
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "name": "Rock",
+      "place": {
+        "position": [
+          20.4,
+          0,
+          -102.5
+        ],
+        "rotation": [
+          15.95,
+          155.58,
+          -0.25
+        ],
+        "scale": [
+          7.55,
+          6.4,
+          6.61
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -13.61,
+          -1,
+          -105.0
+        ],
+        "rotation": [
+          -6.29,
+          299.62,
+          8.27
+        ],
+        "scale": [
+          5.93,
+          5.47,
+          5.22
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -22.61,
+          0,
+          -107.0
+        ],
+        "rotation": [
+          -18.51,
+          25.46,
+          12.04
+        ],
+        "scale": [
+          5.69,
+          5.48,
+          5.21
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "name": "Rock",
+      "place": {
+        "position": [
+          14.26,
+          -1,
+          -109.5
+        ],
+        "rotation": [
+          6.82,
+          101.5,
+          -10.31
+        ],
+        "scale": [
+          4.82,
+          5.33,
+          4.51
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "name": "Rock",
+      "place": {
+        "position": [
+          23.26,
+          0,
+          -111.5
+        ],
+        "rotation": [
+          -11.84,
+          346.24,
+          23.63
+        ],
+        "scale": [
+          8.14,
+          7.18,
+          9.61
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -10.48,
+          -1,
+          -114.0
+        ],
+        "rotation": [
+          -19.96,
+          137.39,
+          -1.01
+        ],
+        "scale": [
+          3.99,
+          3.5,
+          4.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -19.48,
+          0,
+          -116.0
+        ],
+        "rotation": [
+          -11.79,
+          32.31,
+          -5.02
+        ],
+        "scale": [
+          4.93,
+          4.88,
+          5.64
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "name": "Rock",
+      "place": {
+        "position": [
+          12.36,
+          -1,
+          -118.5
+        ],
+        "rotation": [
+          1.17,
+          270.19,
+          6.3
+        ],
+        "scale": [
+          5.01,
+          5.53,
+          4.35
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "name": "Rock",
+      "place": {
+        "position": [
+          21.36,
+          0,
+          -120.5
+        ],
+        "rotation": [
+          24.24,
+          53.81,
+          11.21
+        ],
+        "scale": [
+          7.96,
+          6.0,
+          8.59
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -9.99,
+          -1,
+          -123.0
+        ],
+        "rotation": [
+          9.35,
+          292.4,
+          -14.43
+        ],
+        "scale": [
+          4.73,
+          4.81,
+          5.37
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -18.99,
+          0,
+          -125.0
+        ],
+        "rotation": [
+          16.32,
+          210.26,
+          19.64
+        ],
+        "scale": [
+          10.21,
+          10.57,
+          8.33
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "name": "Rock",
+      "place": {
+        "position": [
+          11.34,
+          -1,
+          -127.5
+        ],
+        "rotation": [
+          -5.57,
+          37.77,
+          13.43
+        ],
+        "scale": [
+          3.5,
+          3.71,
+          3.61
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "name": "Rock",
+      "place": {
+        "position": [
+          20.34,
+          0,
+          -129.5
+        ],
+        "rotation": [
+          -0.54,
+          1.19,
+          14.88
+        ],
+        "scale": [
+          9.92,
+          9.17,
+          9.08
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -7.12,
+          -1,
+          -132.0
+        ],
+        "rotation": [
+          9.47,
+          90.79,
+          -17.02
+        ],
+        "scale": [
+          2.91,
+          3.69,
+          2.82
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -16.12,
+          0,
+          -134.0
+        ],
+        "rotation": [
+          23.79,
+          177.82,
+          -5.87
+        ],
+        "scale": [
+          9.1,
+          10.23,
+          10.26
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "name": "Rock",
+      "place": {
+        "position": [
+          12.57,
+          -1,
+          -136.5
+        ],
+        "rotation": [
+          -16.9,
+          53.07,
+          -9.84
+        ],
+        "scale": [
+          5.23,
+          4.39,
+          4.86
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "name": "Rock",
+      "place": {
+        "position": [
+          21.57,
+          0,
+          -138.5
+        ],
+        "rotation": [
+          -21.97,
+          96.76,
+          8.6
+        ],
+        "scale": [
+          6.72,
+          6.88,
+          5.63
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 79,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -4.92,
+          -1,
+          -141.0
+        ],
+        "rotation": [
+          -1.35,
+          42.66,
+          15.75
+        ],
+        "scale": [
+          3.7,
+          5.36,
+          5.08
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 80,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -13.92,
+          0,
+          -143.0
+        ],
+        "rotation": [
+          -2.05,
+          295.16,
+          23.41
+        ],
+        "scale": [
+          6.08,
+          5.67,
+          5.43
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 81,
+      "name": "Rock",
+      "place": {
+        "position": [
+          13.09,
+          -1,
+          -145.5
+        ],
+        "rotation": [
+          3.26,
+          51.03,
+          0.96
+        ],
+        "scale": [
+          4.33,
+          3.06,
+          4.12
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "name": "Rock",
+      "place": {
+        "position": [
+          22.09,
+          0,
+          -147.5
+        ],
+        "rotation": [
+          19.34,
+          253.2,
+          -13.43
+        ],
+        "scale": [
+          9.67,
+          8.38,
+          6.52
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.29,
+          -1,
+          -150.0
+        ],
+        "rotation": [
+          -1.97,
+          108.7,
+          -14.37
+        ],
+        "scale": [
+          4.04,
+          4.05,
+          4.98
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -11.29,
+          0,
+          -152.0
+        ],
+        "rotation": [
+          12.54,
+          302.08,
+          -19.0
+        ],
+        "scale": [
+          7.31,
+          6.95,
+          7.24
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "name": "Rock",
+      "place": {
+        "position": [
+          10.88,
+          -1,
+          -154.5
+        ],
+        "rotation": [
+          -4.28,
+          359.57,
+          3.57
+        ],
+        "scale": [
+          3.78,
+          3.99,
+          3.63
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "name": "Rock",
+      "place": {
+        "position": [
+          19.88,
+          0,
+          -156.5
+        ],
+        "rotation": [
+          -19.91,
+          300.48,
+          -10.72
+        ],
+        "scale": [
+          7.56,
+          5.73,
+          5.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 87,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -3.55,
+          -1,
+          -159.0
+        ],
+        "rotation": [
+          -5.07,
+          344.22,
+          15.37
+        ],
+        "scale": [
+          4.05,
+          3.88,
+          4.21
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 88,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -12.55,
+          0,
+          -161.0
+        ],
+        "rotation": [
+          2.46,
+          259.05,
+          -22.53
+        ],
+        "scale": [
+          11.03,
+          10.01,
+          11.12
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 89,
+      "name": "Rock",
+      "place": {
+        "position": [
+          12.01,
+          -1,
+          -163.5
+        ],
+        "rotation": [
+          -18.04,
+          333.64,
+          -14.91
+        ],
+        "scale": [
+          3.76,
+          3.61,
+          3.47
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 90,
+      "name": "Rock",
+      "place": {
+        "position": [
+          21.01,
+          0,
+          -165.5
+        ],
+        "rotation": [
+          23.81,
+          93.66,
+          7.8
+        ],
+        "scale": [
+          8.38,
+          9.66,
+          8.75
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 91,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -3.15,
+          -1,
+          -168.0
+        ],
+        "rotation": [
+          -11.69,
+          326.15,
+          -0.12
+        ],
+        "scale": [
+          3.06,
+          4.27,
+          4.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 92,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -12.15,
+          0,
+          -170.0
+        ],
+        "rotation": [
+          -18.02,
+          69.27,
+          -20.46
+        ],
+        "scale": [
+          7.44,
+          6.6,
+          7.08
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 93,
+      "name": "Rock",
+      "place": {
+        "position": [
+          11.2,
+          -1,
+          -172.5
+        ],
+        "rotation": [
+          15.49,
+          269.88,
+          -3.49
+        ],
+        "scale": [
+          4.36,
+          4.7,
+          4.29
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 94,
+      "name": "Rock",
+      "place": {
+        "position": [
+          20.2,
+          0,
+          -174.5
+        ],
+        "rotation": [
+          -21.9,
+          99.91,
+          23.38
+        ],
+        "scale": [
+          6.3,
+          7.73,
+          7.97
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 95,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.65,
+          -1,
+          -177.0
+        ],
+        "rotation": [
+          -9.16,
+          89.44,
+          -4.01
+        ],
+        "scale": [
+          3.54,
+          4.52,
+          4.18
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 96,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -15.65,
+          0,
+          -179.0
+        ],
+        "rotation": [
+          -23.91,
+          11.61,
+          10.48
+        ],
+        "scale": [
+          11.42,
+          9.84,
+          10.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 97,
+      "name": "Rock",
+      "place": {
+        "position": [
+          10.95,
+          -1,
+          -181.5
+        ],
+        "rotation": [
+          17.07,
+          297.21,
+          14.22
+        ],
+        "scale": [
+          4.92,
+          3.68,
+          3.38
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 98,
+      "name": "Rock",
+      "place": {
+        "position": [
+          19.95,
+          0,
+          -183.5
+        ],
+        "rotation": [
+          1.12,
+          245.55,
+          22.07
+        ],
+        "scale": [
+          7.44,
+          7.44,
+          7.57
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 99,
+      "name": "Rock",
+      "place": {
+        "position": [
+          0.7,
+          -0.1,
+          11.0
+        ],
+        "rotation": [
+          16.61,
+          0.49,
+          -22.46
+        ],
+        "scale": [
+          1.16,
+          0.9,
+          1.23
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 100,
+      "name": "Rock",
+      "place": {
+        "position": [
+          7.58,
+          -0.1,
+          9.3
+        ],
+        "rotation": [
+          1.7,
+          157.47,
+          15.83
+        ],
+        "scale": [
+          0.34,
+          0.38,
+          0.49
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -3.41,
+          -0.1,
+          7.6
+        ],
+        "rotation": [
+          -16.59,
+          216.38,
+          -29.37
+        ],
+        "scale": [
+          0.37,
+          0.41,
+          0.49
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.73,
+          -0.1,
+          5.9
+        ],
+        "rotation": [
+          -1.48,
+          84.52,
+          -15.18
+        ],
+        "scale": [
+          0.37,
+          0.35,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.19,
+          -0.1,
+          4.2
+        ],
+        "rotation": [
+          23.09,
+          232.98,
+          -25.13
+        ],
+        "scale": [
+          0.54,
+          0.61,
+          0.58
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 104,
+      "name": "Rock",
+      "place": {
+        "position": [
+          0.2,
+          -0.1,
+          2.5
+        ],
+        "rotation": [
+          13.1,
+          130.44,
+          -6.22
+        ],
+        "scale": [
+          0.32,
+          0.38,
+          0.47
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 105,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.96,
+          -0.1,
+          0.8
+        ],
+        "rotation": [
+          28.19,
+          112.22,
+          19.2
+        ],
+        "scale": [
+          0.54,
+          0.55,
+          0.69
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 106,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.98,
+          -0.1,
+          -0.9
+        ],
+        "rotation": [
+          -0.25,
+          67.43,
+          -16.6
+        ],
+        "scale": [
+          1.09,
+          1.25,
+          1.35
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 107,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.26,
+          -0.1,
+          -2.6
+        ],
+        "rotation": [
+          -26.74,
+          8.51,
+          5.77
+        ],
+        "scale": [
+          0.59,
+          0.69,
+          0.53
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 108,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -1.22,
+          -0.1,
+          -4.3
+        ],
+        "rotation": [
+          13.96,
+          359.11,
+          25.9
+        ],
+        "scale": [
+          0.38,
+          0.36,
+          0.49
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 109,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.73,
+          -0.1,
+          -6.0
+        ],
+        "rotation": [
+          -11.29,
+          261.14,
+          20.35
+        ],
+        "scale": [
+          0.25,
+          0.2,
+          0.17
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 110,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.82,
+          -0.1,
+          -7.7
+        ],
+        "rotation": [
+          -8.91,
+          343.99,
+          -22.58
+        ],
+        "scale": [
+          0.25,
+          0.18,
+          0.19
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 111,
+      "name": "Rock",
+      "place": {
+        "position": [
+          3.39,
+          -0.1,
+          -9.4
+        ],
+        "rotation": [
+          -24.73,
+          253.89,
+          -18.26
+        ],
+        "scale": [
+          0.63,
+          0.61,
+          0.57
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.01,
+          -0.1,
+          -11.1
+        ],
+        "rotation": [
+          -28.18,
+          147.89,
+          18.71
+        ],
+        "scale": [
+          0.69,
+          0.49,
+          0.49
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 113,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -7.62,
+          -0.1,
+          -12.8
+        ],
+        "rotation": [
+          -14.58,
+          269.02,
+          23.91
+        ],
+        "scale": [
+          0.19,
+          0.19,
+          0.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 114,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -0.05,
+          -0.1,
+          -14.5
+        ],
+        "rotation": [
+          14.79,
+          248.25,
+          25.45
+        ],
+        "scale": [
+          0.37,
+          0.46,
+          0.43
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 115,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.41,
+          -0.1,
+          -16.2
+        ],
+        "rotation": [
+          -28.54,
+          84.19,
+          -1.49
+        ],
+        "scale": [
+          0.25,
+          0.26,
+          0.19
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 116,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.53,
+          -0.1,
+          -17.9
+        ],
+        "rotation": [
+          18.89,
+          47.77,
+          -0.21
+        ],
+        "scale": [
+          0.48,
+          0.76,
+          0.56
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 117,
+      "name": "Rock",
+      "place": {
+        "position": [
+          0.47,
+          -0.1,
+          -19.6
+        ],
+        "rotation": [
+          6.44,
+          118.01,
+          -10.83
+        ],
+        "scale": [
+          0.29,
+          0.36,
+          0.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 118,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.62,
+          -0.1,
+          -21.3
+        ],
+        "rotation": [
+          -15.16,
+          23.3,
+          -27.97
+        ],
+        "scale": [
+          0.31,
+          0.29,
+          0.37
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 119,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.82,
+          -0.1,
+          -23.0
+        ],
+        "rotation": [
+          -14.11,
+          30.27,
+          -24.21
+        ],
+        "scale": [
+          0.2,
+          0.23,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 120,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.42,
+          -0.1,
+          -24.7
+        ],
+        "rotation": [
+          -2.34,
+          320.85,
+          -15.9
+        ],
+        "scale": [
+          0.63,
+          0.71,
+          0.69
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 121,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.07,
+          -0.1,
+          -26.4
+        ],
+        "rotation": [
+          -12.37,
+          204.08,
+          -7.62
+        ],
+        "scale": [
+          0.45,
+          0.36,
+          0.36
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 122,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.55,
+          -0.1,
+          -28.1
+        ],
+        "rotation": [
+          -13.12,
+          326.72,
+          -18.7
+        ],
+        "scale": [
+          0.25,
+          0.28,
+          0.27
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 123,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.75,
+          -0.1,
+          -29.8
+        ],
+        "rotation": [
+          9.2,
+          356.74,
+          -23.86
+        ],
+        "scale": [
+          0.2,
+          0.24,
+          0.24
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 124,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.56,
+          -0.1,
+          -31.5
+        ],
+        "rotation": [
+          22.61,
+          83.84,
+          -26.98
+        ],
+        "scale": [
+          0.21,
+          0.24,
+          0.18
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 125,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -9.31,
+          -0.1,
+          -33.2
+        ],
+        "rotation": [
+          21.97,
+          161.68,
+          -14.4
+        ],
+        "scale": [
+          1.26,
+          1.4,
+          0.93
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 126,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.12,
+          -0.1,
+          -34.9
+        ],
+        "rotation": [
+          -9.02,
+          13.48,
+          -9.6
+        ],
+        "scale": [
+          0.9,
+          1.43,
+          0.9
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 127,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -0.31,
+          -0.1,
+          -36.6
+        ],
+        "rotation": [
+          18.88,
+          294.78,
+          -5.46
+        ],
+        "scale": [
+          0.29,
+          0.33,
+          0.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 128,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -10.21,
+          -0.1,
+          -38.3
+        ],
+        "rotation": [
+          2.88,
+          22.78,
+          -23.92
+        ],
+        "scale": [
+          0.59,
+          0.65,
+          0.65
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 129,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -9.45,
+          -0.1,
+          -40.0
+        ],
+        "rotation": [
+          -6.13,
+          97.62,
+          29.29
+        ],
+        "scale": [
+          0.33,
+          0.3,
+          0.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 130,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -0.36,
+          -0.1,
+          -41.7
+        ],
+        "rotation": [
+          -5.16,
+          6.56,
+          16.0
+        ],
+        "scale": [
+          0.46,
+          0.45,
+          0.39
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 131,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.19,
+          -0.1,
+          -43.4
+        ],
+        "rotation": [
+          -3.95,
+          56.36,
+          -23.19
+        ],
+        "scale": [
+          0.17,
+          0.22,
+          0.19
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 132,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -0.08,
+          -0.1,
+          -45.1
+        ],
+        "rotation": [
+          -29.11,
+          198.56,
+          8.44
+        ],
+        "scale": [
+          0.36,
+          0.25,
+          0.32
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 133,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.75,
+          -0.1,
+          -46.8
+        ],
+        "rotation": [
+          -19.7,
+          125.26,
+          -20.29
+        ],
+        "scale": [
+          0.97,
+          0.92,
+          1.07
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 134,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -0.42,
+          -0.1,
+          -48.5
+        ],
+        "rotation": [
+          -11.9,
+          301.43,
+          -27.39
+        ],
+        "scale": [
+          0.36,
+          0.29,
+          0.32
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 135,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.08,
+          -0.1,
+          -50.2
+        ],
+        "rotation": [
+          24.25,
+          223.32,
+          19.47
+        ],
+        "scale": [
+          0.17,
+          0.24,
+          0.18
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 136,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.34,
+          -0.1,
+          -51.9
+        ],
+        "rotation": [
+          19.75,
+          65.87,
+          -16.91
+        ],
+        "scale": [
+          0.29,
+          0.32,
+          0.29
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 137,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -9.27,
+          -0.1,
+          -53.6
+        ],
+        "rotation": [
+          28.24,
+          293.63,
+          -18.44
+        ],
+        "scale": [
+          0.36,
+          0.37,
+          0.33
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 138,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -1.63,
+          -0.1,
+          -55.3
+        ],
+        "rotation": [
+          -22.94,
+          215.83,
+          3.0
+        ],
+        "scale": [
+          0.43,
+          0.38,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 139,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.8,
+          -0.1,
+          -57.0
+        ],
+        "rotation": [
+          -6.65,
+          132.28,
+          0.21
+        ],
+        "scale": [
+          0.53,
+          0.48,
+          0.75
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 140,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -4.41,
+          -0.1,
+          -58.7
+        ],
+        "rotation": [
+          15.81,
+          280.79,
+          -2.5
+        ],
+        "scale": [
+          0.53,
+          0.62,
+          0.51
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 141,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -9.09,
+          -0.1,
+          -60.4
+        ],
+        "rotation": [
+          -8.08,
+          288.82,
+          0.26
+        ],
+        "scale": [
+          0.66,
+          0.49,
+          0.52
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 142,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.08,
+          -0.1,
+          -62.1
+        ],
+        "rotation": [
+          16.66,
+          184.13,
+          -26.74
+        ],
+        "scale": [
+          0.41,
+          0.4,
+          0.49
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 143,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -8.86,
+          -0.1,
+          -63.8
+        ],
+        "rotation": [
+          29.77,
+          263.55,
+          18.9
+        ],
+        "scale": [
+          0.18,
+          0.26,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 144,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.7,
+          -0.1,
+          -65.5
+        ],
+        "rotation": [
+          11.17,
+          259.59,
+          -16.73
+        ],
+        "scale": [
+          0.35,
+          0.33,
+          0.27
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 145,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.08,
+          -0.1,
+          -67.2
+        ],
+        "rotation": [
+          -13.5,
+          293.63,
+          -21.39
+        ],
+        "scale": [
+          1.13,
+          1.39,
+          0.98
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 146,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.84,
+          -0.1,
+          -68.9
+        ],
+        "rotation": [
+          -15.76,
+          134.02,
+          -18.06
+        ],
+        "scale": [
+          1.08,
+          1.23,
+          1.02
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 147,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.83,
+          -0.1,
+          -70.6
+        ],
+        "rotation": [
+          -19.88,
+          282.55,
+          -23.1
+        ],
+        "scale": [
+          0.62,
+          0.67,
+          0.58
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 148,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.92,
+          -0.1,
+          -72.3
+        ],
+        "rotation": [
+          1.29,
+          247.94,
+          23.77
+        ],
+        "scale": [
+          1.0,
+          1.17,
+          1.3
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 149,
+      "name": "Rock",
+      "place": {
+        "position": [
+          0.14,
+          -0.1,
+          -74.0
+        ],
+        "rotation": [
+          -14.11,
+          356.58,
+          4.64
+        ],
+        "scale": [
+          0.38,
+          0.47,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 150,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -7.58,
+          -0.1,
+          -75.7
+        ],
+        "rotation": [
+          -12.22,
+          185.8,
+          -11.4
+        ],
+        "scale": [
+          0.25,
+          0.25,
+          0.24
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 151,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.62,
+          -0.1,
+          -77.4
+        ],
+        "rotation": [
+          14.83,
+          79.79,
+          -12.54
+        ],
+        "scale": [
+          0.22,
+          0.2,
+          0.19
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 152,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -9.11,
+          -0.1,
+          -79.1
+        ],
+        "rotation": [
+          -16.36,
+          235.12,
+          -28.66
+        ],
+        "scale": [
+          0.48,
+          0.59,
+          0.51
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 153,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -4.63,
+          -0.1,
+          -80.8
+        ],
+        "rotation": [
+          -5.21,
+          108.42,
+          -21.98
+        ],
+        "scale": [
+          0.29,
+          0.36,
+          0.26
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 154,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -9.28,
+          -0.1,
+          -82.5
+        ],
+        "rotation": [
+          12.45,
+          162.31,
+          -26.18
+        ],
+        "scale": [
+          0.26,
+          0.34,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 155,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.05,
+          -0.1,
+          -84.2
+        ],
+        "rotation": [
+          -26.63,
+          295.52,
+          23.56
+        ],
+        "scale": [
+          0.21,
+          0.22,
+          0.21
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 156,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -1.89,
+          -0.1,
+          -85.9
+        ],
+        "rotation": [
+          -15.09,
+          325.26,
+          -27.36
+        ],
+        "scale": [
+          0.62,
+          0.6,
+          0.54
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 157,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -8.15,
+          -0.1,
+          -87.6
+        ],
+        "rotation": [
+          -29.26,
+          198.33,
+          26.46
+        ],
+        "scale": [
+          0.17,
+          0.18,
+          0.21
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 158,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -1.69,
+          -0.1,
+          -89.3
+        ],
+        "rotation": [
+          18.8,
+          62.87,
+          -11.44
+        ],
+        "scale": [
+          0.56,
+          0.49,
+          0.72
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 159,
+      "name": "Rock",
+      "place": {
+        "position": [
+          2.36,
+          -0.1,
+          -91.0
+        ],
+        "rotation": [
+          -29.62,
+          304.0,
+          14.71
+        ],
+        "scale": [
+          1.11,
+          1.29,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 160,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.25,
+          -0.1,
+          -92.7
+        ],
+        "rotation": [
+          -14.31,
+          231.85,
+          -22.6
+        ],
+        "scale": [
+          0.24,
+          0.25,
+          0.24
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 161,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -4.53,
+          -0.1,
+          -94.4
+        ],
+        "rotation": [
+          -14.04,
+          199.36,
+          -3.84
+        ],
+        "scale": [
+          0.23,
+          0.21,
+          0.18
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 162,
+      "name": "Rock",
+      "place": {
+        "position": [
+          0.97,
+          -0.1,
+          -96.1
+        ],
+        "rotation": [
+          -24.87,
+          182.67,
+          -19.81
+        ],
+        "scale": [
+          0.36,
+          0.37,
+          0.27
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 163,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.6,
+          -0.1,
+          -97.8
+        ],
+        "rotation": [
+          -18.48,
+          139.93,
+          6.07
+        ],
+        "scale": [
+          0.39,
+          0.49,
+          0.49
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 164,
+      "name": "Rock",
+      "place": {
+        "position": [
+          6.12,
+          -0.1,
+          -99.5
+        ],
+        "rotation": [
+          -1.83,
+          302.3,
+          11.86
+        ],
+        "scale": [
+          1.3,
+          1.12,
+          1.24
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 165,
+      "name": "Rock",
+      "place": {
+        "position": [
+          0.56,
+          -0.1,
+          -101.2
+        ],
+        "rotation": [
+          17.35,
+          140.96,
+          5.12
+        ],
+        "scale": [
+          0.42,
+          0.35,
+          0.33
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 166,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -5.65,
+          -0.1,
+          -102.9
+        ],
+        "rotation": [
+          25.74,
+          124.15,
+          -21.49
+        ],
+        "scale": [
+          0.89,
+          0.9,
+          1.22
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 167,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.86,
+          -0.1,
+          -104.6
+        ],
+        "rotation": [
+          14.21,
+          23.68,
+          5.43
+        ],
+        "scale": [
+          0.19,
+          0.24,
+          0.23
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 168,
+      "name": "Rock",
+      "place": {
+        "position": [
+          5.67,
+          -0.1,
+          -106.3
+        ],
+        "rotation": [
+          22.78,
+          272.08,
+          12.67
+        ],
+        "scale": [
+          0.19,
+          0.18,
+          0.18
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 169,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -6.13,
+          -0.1,
+          -108.0
+        ],
+        "rotation": [
+          19.5,
+          227.35,
+          -12.76
+        ],
+        "scale": [
+          0.17,
+          0.17,
+          0.23
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 170,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -3.53,
+          -0.1,
+          -109.7
+        ],
+        "rotation": [
+          -9.81,
+          94.02,
+          -8.95
+        ],
+        "scale": [
+          0.49,
+          0.33,
+          0.46
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 171,
+      "name": "Rock",
+      "place": {
+        "position": [
+          6.54,
+          -0.1,
+          -111.4
+        ],
+        "rotation": [
+          0.22,
+          306.5,
+          7.1
+        ],
+        "scale": [
+          0.9,
+          1.11,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 172,
+      "name": "Rock",
+      "place": {
+        "position": [
+          4.82,
+          -0.1,
+          -113.1
+        ],
+        "rotation": [
+          -1.86,
+          17.32,
+          3.97
+        ],
+        "scale": [
+          0.45,
+          0.49,
+          0.42
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 173,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -1.79,
+          -0.1,
+          -114.8
+        ],
+        "rotation": [
+          -29.92,
+          72.73,
+          15.73
+        ],
+        "scale": [
+          0.74,
+          0.48,
+          0.61
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 174,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.27,
+          -0.1,
+          -116.5
+        ],
+        "rotation": [
+          28.03,
+          213.32,
+          27.43
+        ],
+        "scale": [
+          0.31,
+          0.33,
+          0.26
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 175,
+      "name": "Rock",
+      "place": {
+        "position": [
+          5.99,
+          -0.1,
+          -118.2
+        ],
+        "rotation": [
+          -0.1,
+          39.57,
+          8.19
+        ],
+        "scale": [
+          0.25,
+          0.36,
+          0.33
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 176,
+      "name": "Rock",
+      "place": {
+        "position": [
+          5.78,
+          -0.1,
+          -119.9
+        ],
+        "rotation": [
+          -8.66,
+          144.46,
+          -6.32
+        ],
+        "scale": [
+          0.48,
+          0.34,
+          0.48
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 177,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -4.71,
+          -0.1,
+          -121.6
+        ],
+        "rotation": [
+          -11.81,
+          154.1,
+          2.7
+        ],
+        "scale": [
+          0.26,
+          0.39,
+          0.33
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 178,
+      "name": "Rock",
+      "place": {
+        "position": [
+          8.33,
+          -0.1,
+          -123.3
+        ],
+        "rotation": [
+          1.89,
+          271.61,
+          15.18
+        ],
+        "scale": [
+          0.33,
+          0.29,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 179,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.54,
+          -0.1,
+          -125.0
+        ],
+        "rotation": [
+          9.73,
+          267.12,
+          -19.83
+        ],
+        "scale": [
+          0.6,
+          0.71,
+          0.64
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 180,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.78,
+          -0.1,
+          -126.7
+        ],
+        "rotation": [
+          8.56,
+          250.76,
+          0.46
+        ],
+        "scale": [
+          0.55,
+          0.71,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 181,
+      "name": "Rock",
+      "place": {
+        "position": [
+          4.25,
+          -0.1,
+          -128.4
+        ],
+        "rotation": [
+          28.49,
+          260.34,
+          6.17
+        ],
+        "scale": [
+          0.29,
+          0.28,
+          0.37
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 182,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -0.62,
+          -0.1,
+          -130.1
+        ],
+        "rotation": [
+          -20.12,
+          236.84,
+          -18.27
+        ],
+        "scale": [
+          0.17,
+          0.17,
+          0.19
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 183,
+      "name": "Rock",
+      "place": {
+        "position": [
+          0.07,
+          -0.1,
+          -131.8
+        ],
+        "rotation": [
+          -18.23,
+          229.67,
+          -23.59
+        ],
+        "scale": [
+          0.36,
+          0.4,
+          0.33
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 184,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.63,
+          -0.1,
+          -133.5
+        ],
+        "rotation": [
+          11.61,
+          180.18,
+          7.94
+        ],
+        "scale": [
+          0.61,
+          0.52,
+          0.64
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 185,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.83,
+          -0.1,
+          -135.2
+        ],
+        "rotation": [
+          24.48,
+          154.81,
+          4.44
+        ],
+        "scale": [
+          0.34,
+          0.3,
+          0.27
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 186,
+      "name": "Rock",
+      "place": {
+        "position": [
+          6.4,
+          -0.1,
+          -136.9
+        ],
+        "rotation": [
+          21.15,
+          244.65,
+          8.49
+        ],
+        "scale": [
+          1.1,
+          1.05,
+          1.19
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 187,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.23,
+          -0.1,
+          -138.6
+        ],
+        "rotation": [
+          -15.46,
+          144.05,
+          12.76
+        ],
+        "scale": [
+          0.52,
+          0.73,
+          0.61
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 188,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -3.22,
+          -0.1,
+          -140.3
+        ],
+        "rotation": [
+          1.1,
+          238.0,
+          22.38
+        ],
+        "scale": [
+          0.72,
+          0.58,
+          0.48
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 189,
+      "name": "Rock",
+      "place": {
+        "position": [
+          8.24,
+          -0.1,
+          -142.0
+        ],
+        "rotation": [
+          -27.71,
+          195.61,
+          -20.35
+        ],
+        "scale": [
+          0.23,
+          0.25,
+          0.21
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 190,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -1.9,
+          -0.1,
+          -143.7
+        ],
+        "rotation": [
+          -2.59,
+          73.79,
+          -1.46
+        ],
+        "scale": [
+          0.89,
+          1.32,
+          1.06
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 191,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.56,
+          -0.1,
+          -145.4
+        ],
+        "rotation": [
+          -17.39,
+          246.37,
+          -6.45
+        ],
+        "scale": [
+          0.69,
+          0.52,
+          0.75
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 192,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.8,
+          -0.1,
+          -147.1
+        ],
+        "rotation": [
+          -14.85,
+          137.46,
+          -26.31
+        ],
+        "scale": [
+          0.17,
+          0.25,
+          0.22
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 193,
+      "name": "Rock",
+      "place": {
+        "position": [
+          6.33,
+          -0.1,
+          -148.8
+        ],
+        "rotation": [
+          -14.09,
+          80.79,
+          14.49
+        ],
+        "scale": [
+          1.35,
+          1.17,
+          0.99
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 194,
+      "name": "Rock",
+      "place": {
+        "position": [
+          8.14,
+          -0.1,
+          -150.5
+        ],
+        "rotation": [
+          -2.27,
+          59.23,
+          25.77
+        ],
+        "scale": [
+          0.5,
+          0.72,
+          0.53
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 195,
+      "name": "Rock",
+      "place": {
+        "position": [
+          5.95,
+          -0.1,
+          -152.2
+        ],
+        "rotation": [
+          18.88,
+          52.65,
+          9.96
+        ],
+        "scale": [
+          0.35,
+          0.36,
+          0.3
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 196,
+      "name": "Rock",
+      "place": {
+        "position": [
+          10.93,
+          -0.1,
+          -153.9
+        ],
+        "rotation": [
+          8.98,
+          280.74,
+          -1.84
+        ],
+        "scale": [
+          1.27,
+          1.01,
+          1.23
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 197,
+      "name": "Rock",
+      "place": {
+        "position": [
+          6.62,
+          -0.1,
+          -155.6
+        ],
+        "rotation": [
+          10.73,
+          173.36,
+          18.33
+        ],
+        "scale": [
+          0.7,
+          0.59,
+          0.66
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 198,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.48,
+          -0.1,
+          -157.3
+        ],
+        "rotation": [
+          -4.29,
+          229.43,
+          9.56
+        ],
+        "scale": [
+          0.58,
+          0.76,
+          0.71
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 199,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.21,
+          -0.1,
+          -159.0
+        ],
+        "rotation": [
+          24.35,
+          282.25,
+          -21.58
+        ],
+        "scale": [
+          1.29,
+          1.23,
+          0.89
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 200,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.86,
+          -0.1,
+          -160.7
+        ],
+        "rotation": [
+          9.36,
+          90.01,
+          -23.91
+        ],
+        "scale": [
+          0.17,
+          0.18,
+          0.23
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 201,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.8,
+          -0.1,
+          -162.4
+        ],
+        "rotation": [
+          -17.49,
+          144.89,
+          2.07
+        ],
+        "scale": [
+          0.32,
+          0.34,
+          0.37
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 202,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -1.82,
+          -0.1,
+          -164.1
+        ],
+        "rotation": [
+          17.28,
+          301.97,
+          -18.16
+        ],
+        "scale": [
+          1.22,
+          1.17,
+          1.25
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 203,
+      "name": "Rock",
+      "place": {
+        "position": [
+          3.0,
+          -0.1,
+          -165.8
+        ],
+        "rotation": [
+          3.3,
+          95.22,
+          -15.95
+        ],
+        "scale": [
+          0.17,
+          0.21,
+          0.17
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 204,
+      "name": "Rock",
+      "place": {
+        "position": [
+          3.35,
+          -0.1,
+          -167.5
+        ],
+        "rotation": [
+          12.03,
+          88.76,
+          -20.12
+        ],
+        "scale": [
+          0.32,
+          0.35,
+          0.26
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 205,
+      "name": "Rock",
+      "place": {
+        "position": [
+          1.23,
+          -0.1,
+          -169.2
+        ],
+        "rotation": [
+          -0.14,
+          106.85,
+          -2.05
+        ],
+        "scale": [
+          1.09,
+          1.43,
+          1.21
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 206,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -0.81,
+          -0.1,
+          -170.9
+        ],
+        "rotation": [
+          8.17,
+          10.27,
+          6.58
+        ],
+        "scale": [
+          0.44,
+          0.51,
+          0.38
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 207,
+      "name": "Rock",
+      "place": {
+        "position": [
+          10.32,
+          -0.1,
+          -172.6
+        ],
+        "rotation": [
+          -0.95,
+          272.58,
+          -21.33
+        ],
+        "scale": [
+          0.99,
+          1.11,
+          0.94
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    },
+    {
+      "id": 208,
+      "name": "Rock",
+      "place": {
+        "position": [
+          -2.2,
+          -0.1,
+          -174.3
+        ],
+        "rotation": [
+          -9.52,
+          280.27,
+          3.25
+        ],
+        "scale": [
+          0.48,
+          0.38,
+          0.38
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Seamless"
+          }
+        }
+      ]
+    }
+  ]
+}

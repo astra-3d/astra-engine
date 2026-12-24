@@ -4,7 +4,7 @@ use crate::document::Document;
 use crate::hands::hands;
 use crate::look;
 use crate::rows;
-use crate::stage::{Running, Shot, Stage};
+use crate::stage::{Counts, Running, Shot, Stage};
 use astra::layout::{Extent, SizeHint};
 use astra::render::GpuFrame;
 use astra::ui::{
@@ -15,9 +15,34 @@ use astra::widgets::TextCache;
 use astra::{ImeEvent, Key, NamedKey, Point, PointerButton, Rect};
 use astra_engine_client::platform::{Stride, Typed};
 use astra_engine_client::prelude::{Input, KeyCode, MouseButton};
+use astra_engine_client::render::Shows;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+
+/// What the picture of the scene can show, with an icon, a name and an explanation.
+pub const SHOWS: [(Shows, look::Icon, &str, &str); 5] = [
+    (Shows::Light, look::SUN, "Light", "as in the game"),
+    (
+        Shows::Triangles,
+        look::TRIANGLES,
+        "Triangles",
+        "one colour each",
+    ),
+    (Shows::Cells, look::SHAPES, "Cells", "up to 128 triangles"),
+    (
+        Shows::Detail,
+        look::LEVEL,
+        "Detail",
+        "red is all, blue is little",
+    ),
+    (
+        Shows::Moving,
+        look::MOVE_ICON,
+        "Moving",
+        "orange is on its way",
+    ),
+];
 
 /// Where one can look from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +126,9 @@ pub fn scene(document: Document) -> Element {
             grid: document.sight.grid.get(),
             selected: document.selection.get(),
             shown: document.shown.get(),
+            shows: document.sight.shows.get(),
+            settles: document.settles.get(),
+            numbers: document.sight.numbers.get(),
         },
         move |shot: &Shot, frame: GpuFrame<'_>| draw(&stage, shot, frame),
     );
@@ -109,7 +137,11 @@ pub fn scene(document: Document) -> Element {
         is_game: false,
         text: TextCache::default(),
     };
-    Element::new(over).children([Element::new(picture), hands(document)])
+    Element::new(over).children([
+        Element::new(picture),
+        hands(document),
+        numbers(document, false),
+    ])
 }
 
 /// The game, which hears the keys and the mouse while it runs.
@@ -126,6 +158,9 @@ pub fn game(document: Document) -> Element {
             grid: false,
             selected: vec![],
             shown: (document.shown.get()).wrapping_add(document.frames.get()),
+            shows: Shows::Light,
+            settles: 0,
+            numbers: document.sight.numbers.get(),
         },
         move |shot: &Shot, frame: GpuFrame<'_>| {
             drawn.store(frame.target.width, Ordering::Relaxed);
@@ -202,7 +237,7 @@ pub fn game(document: Document) -> Element {
         is_game: true,
         text: TextCache::default(),
     };
-    Element::new(over).child(picture)
+    Element::new(over).children([picture.into(), numbers(document, true)])
 }
 
 /// Hands an event to the game. Says whether it was one for it.
@@ -394,6 +429,110 @@ fn key(key: &Key) -> Option<KeyCode> {
 }
 
 /// A picture, with a line of text where there is nothing to see.
+/// Numbers about the picture, over it. The pointer goes through them.
+struct Numbers {
+    document: Document,
+    is_game: bool,
+    texts: Vec<[TextCache; 2]>,
+}
+fn numbers(document: Document, is_game: bool) -> Element {
+    Element::new(Numbers {
+        document,
+        is_game,
+        texts: vec![],
+    })
+}
+/// A number that can be read at a glance.
+fn short(n: f64) -> String {
+    match n {
+        n if n >= 1e9 => format!("{:.2} billion", n / 1e9),
+        n if n >= 1e6 => format!("{:.2} million", n / 1e6),
+        n if n >= 1e4 => format!("{:.0} thousand", n / 1e3),
+        n => format!("{n:.0}"),
+    }
+}
+/// What the numbers say, with empty lines between groups.
+fn lines(counts: &Counts) -> Vec<(String, String)> {
+    let line = |name: &str, value: String| (name.to_owned(), value);
+    let mut all = vec![];
+    if let Some(end) = counts.passes.iter().map(|(_, t)| t[1]).reduce(f64::max) {
+        all.push(line("All of the GPU", format!("{end:.2} ms")));
+        let long = counts.passes.iter().filter(|(_, [a, b])| b - a >= 0.05);
+        all.extend(long.map(|(name, [a, b])| {
+            let (first, rest) = name.split_at(1);
+            let name = first.to_uppercase() + rest;
+            line(&name, format!("{:.2} ms", b - a))
+        }));
+    }
+    let s = &counts.seamless;
+    if s.mesh_bytes > 0 {
+        let whole = s.whole as f64;
+        let drawn = f64::from(s.triangles);
+        let bytes = (s.mesh_bytes + s.frame_bytes) as f64 / f64::from(1 << 20);
+        if !all.is_empty() {
+            all.push(line("", String::new()));
+        }
+        all.push(line("Seamless models", short(f64::from(s.instances))));
+        all.push(line("Triangles in files", short(whole)));
+        all.push(line("Triangles drawn", short(drawn)));
+        all.push(line("Cells drawn", short(f64::from(s.cells))));
+        all.push(line("Cells tested", short(f64::from(s.tested))));
+        all.push(line("Off by at most", format!("{:.2} pixels", s.pixels)));
+        all.push(line("Memory", format!("{bytes:.0} MB")));
+    }
+    all
+}
+impl Widget for Numbers {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        SizeHint::new(Extent::expanding(0., 0.), Extent::expanding(0., 0.))
+    }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        let document = self.document;
+        let r = cx.rect();
+        if r.is_empty() || !document.sight.numbers.get() {
+            return;
+        }
+        for round in [document.pulse, document.shown, document.settles] {
+            let _ = round.get();
+        }
+        let lines = lines(&document.stage(|s| s.counts(self.is_game)));
+        let count = |empty| lines.iter().filter(|l| l.0.is_empty() == empty).count() as f32;
+        let high = count(false) * 19. + count(true) * 9. + 12.;
+        // Beside the tools of the scene.
+        let left = r.x() + if self.is_game { 11. } else { 51. };
+        let back = Rect::from_xywh(left, r.y() + 11., 236., high);
+        if lines.is_empty() || back.max.x > r.max.x || back.max.y > r.max.y {
+            return;
+        }
+        cx.list().fill_rounded_rect(back, 5., look::CARD);
+        self.texts.resize_with(lines.len(), Default::default);
+        let mut y = back.y() + 6.;
+        for ((name, value), [a, b]) in lines.iter().zip(&mut self.texts) {
+            if name.is_empty() {
+                y += 9.;
+                continue;
+            }
+            let right = back.max.x - 10.;
+            let wide = look::width(value).ceil();
+            let middle = y + 9.5;
+            let room = [back.x() + 10., right - wide - 8.];
+            rows::line(cx, a, name, room, middle, look::LABEL);
+            rows::line(
+                cx,
+                b,
+                value,
+                [right - wide, right + 2.],
+                middle,
+                look::TITLE,
+            );
+            y += 19.;
+        }
+    }
+    fn hit_test(&self, _: Point, _: Rect) -> bool {
+        false
+    }
+}
+
 struct Over {
     document: Document,
     is_game: bool,

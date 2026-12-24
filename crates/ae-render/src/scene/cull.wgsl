@@ -50,6 +50,10 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let mesh = meshes[instance.mesh];
+    if mesh.bucket_count == 0u {
+        // It has cells, see `seamless.wgsl`.
+        return;
+    }
     let center = place(instance, sectors[instance.sector], mesh.center, view.camera);
     let scale = stretch(instance);
     let radius = mesh.radius * scale;

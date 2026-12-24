@@ -239,6 +239,11 @@ pub const LIST: Icon = outline("\u{e2f3}"); // list-bullets
 pub const TILES: Icon = outline("\u{e465}"); // squares-four
 pub const SEARCH: Icon = outline("\u{e30d}"); // magnifying-glass
 pub const CROSS: Icon = outline("\u{e4f7}"); // x
+pub const SUN: Icon = duotone("\u{e472}", "\u{e473}");
+pub const MOVE_ICON: Icon = duotone("\u{e0a4}", "\u{e0a5}"); // arrows-out-cardinal
+pub const VIEWS: Icon = duotone("\u{e18c}", "\u{e18d}"); // circle-half
+pub const STATISTICS: Icon = duotone("\u{e150}", "\u{e151}"); // chart-bar
+pub const TRIANGLES: Icon = duotone("\u{e4b0}", "\u{e4b1}"); // triangle
 pub const NEW_FOLDER: Icon = outline("\u{e259}");
 
 /// Behind a row or tile that is selected. Faint, so that icons and names stand out.
