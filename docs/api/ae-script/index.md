@@ -79,6 +79,7 @@ that gets its first by hot patching has to be started again.
 | [`Me`](me.md) | The object that a script is on, and through it the whole world. |
 | [`Meetings`](meetings.md) | Who is told what in this tick. |
 | [`ModelPath`](modelpath.md) | A model of the project, which is chosen in the editor. |
+| [`Notes`](notes.md) | What objects say about themselves with [`Me::note`](me.md#note). |
 | [`One`](one.md) | One of many scripts that run at the same time, in [`Script::crowd_update`](script.md#crowd_update). |
 | [`Pattern`](pattern.md) | An object with a file of its own, which is chosen in the editor, for [`Me::spawn_pattern`](me.md#spawn_pattern). |
 | [`Reactions`](reactions.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). |
@@ -88,6 +89,7 @@ that gets its first by hot patching has to be started again.
 | [`Signals`](signals.md) | What the player has done in this frame, and with which entity. |
 | [`Sketch`](sketch.md) | The lines that scripts have drawn. |
 | [`SketchLine`](sketchline.md) | A line in the world. |
+| [`States`](states.md) | Which state it is in. |
 | [`Target`](target.md) | Another object of the scene, which is chosen in the editor. |
 | [`Timer`](timer.md) | Something that a script does later. |
 
@@ -108,6 +110,9 @@ that gets its first by hot patching has to be started again.
 | [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec3`, [`Hue`](hue.md), [`Target`](target.md), [`Pattern`](pattern.md), [`ScenePath`](scenepath.md), [`ModelPath`](modelpath.md), those that [`choices!`](index.md#choices) and [`group!`](index.md#group) declare, and a `Vec` of any of them. |
 | [`Fields`](fields.md) | What [`script!`](index.md#script) knows about a script. |
 | [`Script`](script.md) | What an object does. |
+| [`State`](state.md) | The states of a machine. |
+| [`Stateful`](stateful.md) | A script with states, such as a guard who patrols, fights or flees. |
+| [`StatefulOne`](statefulone.md) | The same as [`Stateful`](stateful.md) for scripts that run as a crowd, in [`crowd_update`](script.md#crowd_update). |
 
 ## Macros
 
@@ -183,6 +188,32 @@ this order. Fields without a value belong to the script alone and begin empty. S
 
 The name of the type is what scenes remember, so renaming it takes it off its objects.
 
+### states
+
+Declares states. Those in braces belong to the one before them, and the first of them is
+where it begins.
+
+```rust
+use ae_script::{State, states};
+
+states! {
+    /// What a guard does.
+    pub enum Mood {
+        /// Walks from place to place.
+        Patrol,
+        /// Has seen somebody.
+        Fight {
+            Chase,
+            Strike,
+        },
+        Flee,
+    }
+}
+
+assert_eq!(Mood::Strike.outer(), Some(Mood::Fight));
+assert_eq!(Mood::Patrol.outer(), None);
+```
+
 ## Functions
 
 ### bearer
@@ -226,6 +257,21 @@ Ends all scripts, as if their objects were gone. For programs that throw a world
 **Parameters**
 
 - `world`: `&mut World`
+
+### note
+
+```rust
+fn note(world: &World, who: Entity, name: &str, text: impl Display)
+```
+
+Notes something about an object, if somebody watches it. For gems.
+
+**Parameters**
+
+- `world`: `&World`
+- `who`: `Entity`
+- `name`: `&str`
+- `text`: `impl Display`
 
 ### sketch
 

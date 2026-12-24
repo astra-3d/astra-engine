@@ -114,6 +114,7 @@ Places are in metres from the middle of the world. Very far away, use
 | [`listen`](#listen) | Hears everything of a type that is said to the object, from now on. |
 | [`send`](#send) | Says something to all scripts of an object that [listen](me.md#listen) to it. |
 | [`send_all`](#send_all) | Says something to everybody who listens to it, such as that the game is won. |
+| [`note`](#note) | Says something about this object, such as `me.note("fear", self.fear)`. |
 | [`draw_line`](#draw_line) | Draws a line that the editor shows over the running game, for so many seconds, or only now with 0. |
 | [`draw_ball`](#draw_ball) | Draws a ball of lines, as [`draw_line`](me.md#draw_line) does. |
 | [`save`](#save) | Keeps a value until the next time that the game runs: numbers, texts, lists, and types of your own that have `serde::Serialize`. |
@@ -1282,6 +1283,20 @@ Says something to everybody who listens to it, such as that the game is won.
 **Parameters**
 
 - `message`: `M`
+
+### note
+
+```rust
+fn note(&self, name: &str, text: impl Display)
+```
+
+Says something about this object, such as `me.note("fear", self.fear)`. The editor shows
+the last of each name while the game runs and the object is selected.
+
+**Parameters**
+
+- `name`: `&str`
+- `text`: `impl Display`
 
 ### draw_line
 

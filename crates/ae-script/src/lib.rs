@@ -62,8 +62,12 @@ mod dice;
 mod field;
 mod me;
 mod message;
+mod note;
 mod run;
 mod sketch;
+mod state;
+#[cfg(test)]
+mod state_tests;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -76,8 +80,10 @@ pub use crowd::One;
 pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
 pub use me::Me;
 pub use message::tell;
+pub use note::{Notes, note};
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};
 pub use sketch::{Sketch, SketchLine, sketch};
+pub use state::{State, Stateful, StatefulOne, States};
 pub use store::Saves;
 pub use timer::{Timer, ease};
 pub use touch::{Collision, Meeting, Meetings, Signal, Signals, bearer};

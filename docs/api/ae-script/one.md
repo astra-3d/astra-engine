@@ -45,6 +45,7 @@ first. It can change only itself. Everything else waits for [`later`](one.md#lat
 | [`peek`](#peek) | The whole world as it was before this tick, for everything that is not here. |
 | [`put`](#put) | Gives it a component, or another value of one that it has. |
 | [`later`](#later) | Does something that reaches further, such as sending a message, after all of the crowd have run. |
+| [`note`](#note) | Says something about this object, as [`Me::note`](me.md#note) does. |
 | [`draw_line`](#draw_line) | Draws a line that the editor shows, as [`Me::draw_line`](me.md#draw_line) does. |
 | [`draw_ball`](#draw_ball) | Draws a ball of lines, as [`Me::draw_ball`](me.md#draw_ball) does. |
 
@@ -315,6 +316,19 @@ have run. This happens one after the other, so it is for what is rare.
 **Parameters**
 
 - `act`: [`impl FnOnce(&mut Me<'_>) + Send + 'static`](me.md)
+
+### note
+
+```rust
+fn note(&self, name: &str, text: impl Display)
+```
+
+Says something about this object, as [`Me::note`](me.md#note) does.
+
+**Parameters**
+
+- `name`: `&str`
+- `text`: `impl Display`
 
 ### draw_line
 
