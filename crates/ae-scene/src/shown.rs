@@ -41,7 +41,7 @@ pub struct Shown {
 
 /// The parts of an object that an entity has now.
 #[derive(Component, Default)]
-struct Parts(Vec<Part>);
+pub(crate) struct Parts(pub Vec<Part>);
 
 struct Entry {
     entity: Entity,
@@ -54,6 +54,16 @@ impl Shown {
     /// The entity of an object, if the object is on.
     pub fn entity(&self, id: ObjectId) -> Option<Entity> {
         self.entries.get(&id).map(|e| e.entity)
+    }
+
+    /// All objects that are on, and those that the game has taken away since then.
+    pub(crate) fn all(&self) -> impl Iterator<Item = (ObjectId, Entity)> + '_ {
+        self.entries.iter().map(|(id, entry)| (*id, entry.entity))
+    }
+
+    /// Where an object is in the scene, whatever the game has done with it.
+    pub(crate) fn place(&self, id: ObjectId) -> Option<Affine3A> {
+        self.entries.get(&id).map(|e| e.world)
     }
 
     /// The folder in which the paths of files begin.

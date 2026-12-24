@@ -35,6 +35,7 @@ mod file;
 mod form;
 mod kind;
 mod pattern;
+mod session;
 mod shown;
 mod tags;
 
@@ -50,6 +51,7 @@ pub use file::{Branch, Object, ObjectId, Part, Place, SceneError, SceneFile, Val
 pub use form::Form;
 pub use kind::{AddPart, Change, Draft, Holds, Offer, PartKind, PartKinds, Property, Settings};
 pub use pattern::{Filled, Patterns};
+pub use session::{KeepInGames, More, Resumed, Session, forget_kept};
 pub use shown::{
     FromScene, Opened, Order, SceneFileGem, Shown, add_part, open, part, set, show, take_part,
 };

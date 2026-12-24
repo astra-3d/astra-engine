@@ -1,9 +1,11 @@
 //! Fields of scripts as the editor shows them.
 
 use std::ops::RangeInclusive;
+use std::sync::OnceLock;
 
 use ae_scene::{Holds, ObjectId, Property, Settings, Value};
 use ae_world::glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 /// What [`script!`](crate::script) knows about a script. It writes this by itself.
 pub trait Fields: Default + Send + Sync + 'static {
@@ -25,6 +27,14 @@ pub trait Fields: Default + Send + Sync + 'static {
     /// Adds the same fields as settings.
     #[doc(hidden)]
     fn write(&self, to: &mut Vec<(&'static str, Value)>);
+
+    /// Adds what is in saved games besides the settings.
+    #[doc(hidden)]
+    fn keep(&self, to: &mut ae_scene::More);
+
+    /// Takes that over again. What is missing or cannot be read stays as it is.
+    #[doc(hidden)]
+    fn bring_back(&mut self, from: &ae_scene::More);
 }
 
 /// A type that a field in the editor can have: [`f32`], [`i32`], [`u32`], [`bool`],
@@ -195,7 +205,7 @@ impl Field for Vec3 {
 
 /// A colour that is chosen in the editor: red, green and blue from 0 to 1, as people write
 /// them. [`linear`](Self::linear) is what lights and materials take.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Hue(pub [f32; 3]);
 
 impl Hue {
@@ -242,7 +252,7 @@ impl From<Hue> for Value {
 
 /// A scene of the project, which is chosen in the editor, for
 /// [`Me::open_scene`](crate::Me::open_scene). It is empty until then.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScenePath(pub String);
 
 impl ScenePath {
@@ -272,7 +282,7 @@ impl Field for ScenePath {
 
 /// An object with a file of its own, which is chosen in the editor, for
 /// [`Me::spawn_pattern`](crate::Me::spawn_pattern). It is empty until then.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pattern(pub String);
 
 impl Pattern {
@@ -303,7 +313,7 @@ impl Field for Pattern {
 /// A model of the project, which is chosen in the editor. It is empty until then.
 ///
 /// `me.set("shape", "model", self.model.clone())` shows it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelPath(pub String);
 
 impl ModelPath {
@@ -373,6 +383,20 @@ pub fn group(list: List) -> Holds {
     Holds::Group(list.0.leak())
 }
 
+/// A group out of a saved game. What it can hold is found out once.
+#[doc(hidden)]
+pub fn regrouped<'de, F: Field + Default, T: serde::Deserializer<'de>>(
+    from: T,
+    holds: &'static OnceLock<[Property; 1]>,
+) -> Result<F, T::Error> {
+    let value = Value::deserialize(from)?;
+    let holds = holds.get_or_init(|| {
+        let holds = F::default().holds(None, "");
+        [Property::new(Settings::ITEM, "", "", holds)]
+    });
+    Ok(F::read(&Settings::of(holds, &value), Settings::ITEM))
+}
+
 #[doc(hidden)]
 pub fn grouped<const N: usize>(all: [(&str, Value); N]) -> Value {
     let all = all.into_iter().map(|(key, value)| (key.into(), value));
@@ -383,7 +407,7 @@ pub fn grouped<const N: usize>(all: [(&str, Value); N]) -> Value {
 
 /// Another object of the scene, which is chosen in the editor. Unlike a name, it stays right
 /// when that object is renamed. [`Me::target`](crate::Me::target) gives its entity.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target(pub(crate) Option<ObjectId>);
 
 impl Target {

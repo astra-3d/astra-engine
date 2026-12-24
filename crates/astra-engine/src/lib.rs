@@ -59,9 +59,9 @@ pub mod prelude {
     pub use ae_input::{Gamepad, GamepadButton, Input, KeyCode, MouseButton};
     pub use ae_look::{Camera, Elsewhere, PointLight, Smooth, SpotLight, Sun};
     pub use ae_script::{
-        AddScript, Collision, Edited, Hue, Me, ModelPath, One, Pattern, SceneOpened, ScenePath,
-        Script, State, Stateful, StatefulOne, States, Steps, Target, Timer, choices, ease, group,
-        script, states,
+        AddScript, Collision, Edited, GameSaved, Hue, Me, ModelPath, One, Pattern, SavedGame,
+        SceneOpened, ScenePath, Script, State, Stateful, StatefulOne, States, Steps, Target, Timer,
+        choices, ease, group, script, states,
     };
     pub use ae_world::glam::{Quat, Vec2, Vec3};
     pub use ae_world::{Position, Sector, Transform, WorldGem};

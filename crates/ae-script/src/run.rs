@@ -8,18 +8,21 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ae_app::{App, FixedUpdate, GameSpeed, Leave, Resume, Suspend, Update};
 use ae_core::log;
 use ae_ecs::change_detection::Tick;
+use ae_ecs::entity::EntityHashMap;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_input::Input;
 use ae_look::Smooth;
-use ae_scene::{AddPart, Follow, Opened, Part, PartKind, Regrouped, SceneFile, Shown};
+use ae_scene::{AddPart, Follow, More, Opened, Part, PartKind, Regrouped, SceneFile, Shown};
 use ae_world::{Sector, Transform};
+use serde_json::Value as Json;
 
 use crate::controls::{self, Controls};
 use crate::crowd;
 use crate::dice::Dice;
 use crate::event::{self, Events, Pointed};
 use crate::field::{List, sentence, words};
+use crate::games::{self, Games};
 use crate::message::{self, Ears, Post, deliver};
 use crate::steps;
 use crate::store::Saves;
@@ -68,6 +71,18 @@ type End = fn(&mut World);
 #[derive(Resource, Default)]
 struct Ends(Vec<(TypeId, [End; 3])>);
 
+/// How saved games reach the scripts of a kind.
+#[derive(Clone, Copy)]
+pub(crate) struct Keeps {
+    pub name: &'static str,
+    pub save: fn(&mut World, &mut EntityHashMap<More>),
+    pub load: fn(&mut World, Entity, &Json),
+}
+
+/// Of all kinds of scripts.
+#[derive(Resource, Default)]
+pub(crate) struct AllKeep(pub Vec<Keeps>);
+
 /// What a script has asked for that would pull the ground from under it.
 pub(crate) enum Wish {
     Destroy(Entity),
@@ -90,11 +105,15 @@ pub(crate) struct NextScene(pub Option<Next>);
 pub(crate) enum Next {
     Again,
     Other(String),
+    /// The first scene of a new game.
+    Anew(String),
+    /// A saved game.
+    Saved(String),
 }
 
 /// Parts that scripts have turned off, to turn them on again.
 #[derive(Component, Default)]
-struct Resting(Vec<Part>);
+pub(crate) struct Resting(pub Vec<Part>);
 
 /// On an object whose scripts wait, whatever they are, as in a film. Their updates rest, and they
 /// are not told: touches, messages and timers still reach them. For gems; scripts have
@@ -169,8 +188,21 @@ fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
     if world.resource::<Saves>().is_due() {
         world.resource_mut::<Saves>().write();
     }
+    games::save(world);
     let Some(next) = world.resource_mut::<NextScene>().0.take() else {
         return;
+    };
+    let next = match next {
+        Next::Saved(name) => {
+            games::load(world, &name);
+            return;
+        }
+        Next::Anew(path) => {
+            world.resource_mut::<Games>().values.clear();
+            ae_scene::forget_kept(world);
+            Next::Other(path)
+        }
+        next => next,
     };
     if let Next::Other(path) = &next
         && ae_scene::loaded(world, path).is_some_and(|part| part < 1.0)
@@ -183,13 +215,15 @@ fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
         Next::Again => Ok(Arc::new(
             world.get_resource_or_init::<Shown>().source().clone(),
         )),
-        Next::Other(path) => match ae_scene::take_loaded(world, path) {
-            Some(file) => Ok(file),
-            None => {
-                let shown = world.get_resource_or_init::<Shown>();
-                SceneFile::read(shown.folder().join(path)).map(Arc::new)
+        Next::Anew(path) | Next::Saved(path) | Next::Other(path) => {
+            match ae_scene::take_loaded(world, path) {
+                Some(file) => Ok(file),
+                None => {
+                    let shown = world.get_resource_or_init::<Shown>();
+                    SceneFile::read(shown.folder().join(path)).map(Arc::new)
+                }
             }
-        },
+        }
     };
     match file {
         Ok(file) => {
@@ -563,7 +597,9 @@ impl AddScript for App {
             .init_resource::<IsLate>()
             .init_resource::<Timers>()
             .init_resource::<Post>()
-            .init_resource::<Dice>();
+            .init_resource::<Dice>()
+            .init_resource::<Games>()
+            .init_resource::<AllKeep>();
         let id = TypeId::of::<S>();
         let mut ends = self.world_mut().resource_mut::<Ends>();
         if ends.0.iter().any(|(other, _)| *other == id) {
@@ -575,6 +611,8 @@ impl AddScript for App {
             id,
             [event::quit::<S>, finish_all::<S>, event::sketch_still::<S>],
         ));
+        let mut keeps = self.world_mut().resource_mut::<AllKeep>();
+        keeps.0.push(games::keeps::<S>());
         if is_first {
             let tick = (Rings, Wakes, Starts, Scripts, Mail, Follow, Reactions);
             let frame = (Rings, Wakes, Starts, Answers, Scripts, Mail, Follow, Late);

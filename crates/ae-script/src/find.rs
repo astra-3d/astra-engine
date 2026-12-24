@@ -1,7 +1,7 @@
 //! How scripts find other objects, and what they do with them.
 
 use ae_ecs::prelude::*;
-use ae_scene::{Part, Tagged, Tags};
+use ae_scene::{Part, TAGS, Tagged, Tags, Value};
 use ae_world::{Position, Sector, Transform};
 
 use crate::run::{Live, call_only};
@@ -57,7 +57,7 @@ impl Me<'_> {
     pub fn add_tag(&mut self, tag: &str) {
         if !self.has_tag(tag) {
             let now = self.get::<Tags>().cloned().unwrap_or_default();
-            self.insert(Tags::new(now.iter().chain([tag])));
+            self.set_tags(Tags::new(now.iter().chain([tag])));
         }
     }
 
@@ -65,8 +65,15 @@ impl Me<'_> {
     pub fn remove_tag(&mut self, tag: &str) {
         if let Some(now) = self.get::<Tags>().filter(|t| t.has(tag)) {
             let left = Tags::new(now.iter().filter(|t| *t != tag));
-            self.insert(left);
+            self.set_tags(left);
         }
+    }
+
+    /// Through the part, so that saved games have it.
+    fn set_tags(&mut self, tags: Tags) {
+        let list = tags.iter().map(Value::from).collect();
+        self.add_part(TAGS);
+        self.set(TAGS, "tags", Value::List { list });
     }
 
     // ---- Scripts of others -----------------------------------------------------------

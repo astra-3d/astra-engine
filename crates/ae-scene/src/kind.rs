@@ -332,6 +332,14 @@ impl<'a> Settings<'a> {
     /// The key under which each of [`list`](Self::list) has its value.
     pub const ITEM: &'static str = "item";
 
+    /// One value with what it can be, under the key [`ITEM`](Self::ITEM).
+    pub fn of(item: &'static [Property; 1], value: &'a Value) -> Self {
+        Self {
+            properties: item,
+            values: Values::One(value),
+        }
+    }
+
     fn set_to(&self, key: &str) -> Option<&'a Value> {
         match self.values {
             Values::Named(all) => all.get(key),

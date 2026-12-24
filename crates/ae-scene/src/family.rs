@@ -101,7 +101,7 @@ impl Child {
 pub struct Follow;
 
 /// A place as a matrix, seen from the middle of a sector.
-fn matrix((sector, transform): At, from: Sector) -> Affine3A {
+pub(crate) fn matrix((sector, transform): At, from: Sector) -> Affine3A {
     let mut matrix = transform.matrix();
     matrix.translation += ae_world::glam::Vec3A::from(sector.way_from(from));
     matrix
@@ -281,12 +281,11 @@ pub fn despawn(world: &mut World, entity: Entity) {
 pub fn create(world: &mut World, name: &str, at: (Sector, Transform)) -> Entity {
     let shown = world.get_resource::<Shown>();
     let order = shown.map_or(0, |s| s.file.objects().len() as u32);
-    let copied = Copied {
-        all: Arc::new([]),
-        is_closed: false,
-    };
     let name = ae_ecs::name::Name::new(name.to_owned());
-    world.spawn((name, Order(order), at, copied)).id()
+    let entity = world.spawn((name, Order(order), at)).id();
+    // No object of a scene has this number, so nothing is taken for this one.
+    Copied::add(world, vec![(ObjectId(0), entity)], false);
+    entity
 }
 
 /// Puts another one of an object of the scene into the world, with everything inside of it.
@@ -397,19 +396,40 @@ fn put(
         crate::shown::dress(world, &kinds, entity, parts, &object.name, folder);
         all.push((object.id, entity));
     }
-    let made: Vec<Entity> = all.iter().map(|(_, entity)| *entity).collect();
-    // By number, for those that look for each other.
-    all.sort_unstable();
-    let all: Arc<[_]> = all.into();
-    for entity in &made {
-        if let Ok(mut entity) = world.get_entity_mut(*entity) {
-            entity.insert(Copied {
-                all: Arc::clone(&all),
-                is_closed,
-            });
+    let made = all.iter().map(|(_, entity)| *entity).collect();
+    Copied::add(world, all, is_closed);
+    made
+}
+
+impl Copied {
+    /// Lets entities know that they belong together, and which object each of them is.
+    pub(crate) fn add(world: &mut World, mut all: Vec<(ObjectId, Entity)>, is_closed: bool) {
+        // By number, for those that look for each other.
+        all.sort_unstable();
+        let all: Arc<[_]> = all.into();
+        for (_, entity) in &*all {
+            if let Ok(mut entity) = world.get_entity_mut(*entity) {
+                entity.insert(Self {
+                    all: Arc::clone(&all),
+                    is_closed,
+                });
+            }
         }
     }
-    made
+
+    /// The same for all that were made together.
+    pub(crate) fn number(&self) -> usize {
+        Arc::as_ptr(&self.all).cast::<u8>().addr()
+    }
+
+    /// All that were made together, also those that are gone.
+    pub(crate) fn all(&self) -> &[(ObjectId, Entity)] {
+        &self.all
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.is_closed
+    }
 }
 
 fn number(all: &[(ObjectId, Entity)], id: ObjectId) -> Option<Entity> {
@@ -477,14 +497,7 @@ pub fn keep(world: &mut World, entity: Entity) -> bool {
             all.push((id.0, inside));
         }
     }
-    all.sort_unstable();
-    let all: Arc<[_]> = all.into();
-    for (_, inside) in &*all {
-        world.entity_mut(*inside).insert(Copied {
-            all: Arc::clone(&all),
-            is_closed: false,
-        });
-    }
+    Copied::add(world, all, false);
     true
 }
 
@@ -520,7 +533,7 @@ fn shown_order(world: &World, file: &SceneFile, object: ObjectId) -> u32 {
 }
 
 /// On everything that was [spawned](spawn) together: which object each entity is.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(crate) struct Copied {
     all: Arc<[(ObjectId, Entity)]>,
     is_closed: bool,

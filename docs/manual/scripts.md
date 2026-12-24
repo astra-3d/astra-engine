@@ -217,6 +217,7 @@ Most names are the same, only written in another way: `OnCollisionStay` is `on_c
 | `StartCoroutine` | [`me.steps`](#one-thing-after-the-other), or only `me.over` for what takes a while and `me.after` for what comes later |
 | `WaitForSeconds`, `WaitForSecondsRealtime`, `WaitUntil`, `yield return null` | `it.wait`, `it.wait_real`, `it.until`, `it.next_frame` in such steps |
 | `print` | `me.print("text")` |
+| `PlayerPrefs`, and saving with code of your own | [`save`, `saved`](#keeping-things-for-the-next-time), and [`save_game`](#saved-games) for the whole game |
 | `SceneManager.LoadSceneAsync`, `DontDestroyOnLoad`, `LoadSceneMode.Additive` | `load_scene`, `keep`, `add_scene`: [From scene to scene](#from-scene-to-scene) |
 | `tag`, `CompareTag`, `FindGameObjectsWithTag` | The part **Tags**, `has_tag`, `tagged`: [Finding others](#finding-others) |
 | `GetComponent<Other>().Method()` | `me.other(object).ask(..)`, see [Scripts that talk to each other](#scripts-that-talk-to-each-other) |
@@ -708,6 +709,60 @@ fn is_best(me: &mut Me, points: u32) -> bool {
 Numbers, texts and lists can be kept, and types of your own that have `Serialize` and `Deserialize` of the crate `serde`. `me.forget("best")` takes it away.
 
 All values are in one file, `save.json`, in the folder that the system has for data of programs, under the name of the program. It is written in the background, at most once in a second, and once more at the end. In the editor it is `.astra/save.json` in the project, so playing there does not change what the finished game has kept. For a file of your own, use `app.insert_resource(Saves::at("path"))`.
+
+## Saved games
+
+`me.save_game("Slot 1", "Chapter 3")` saves the whole game, and `me.load_game("Slot 1")` goes on with it. The engine knows by itself which objects are gone, where the others are, which ones were made, how their parts are set, and all settings of the scripts. Only fields without a value need a word, `#[saved]`:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Gives its gold once.
+    pub struct Chest {
+        /// How much is in it.
+        gold: u32 = 10,
+        #[saved]
+        is_open: bool,
+        // Not saved, as it is found again at each start.
+        lid: Option<Entity>,
+    }
+}
+
+impl Script for Chest {
+    fn start(&mut self, me: &mut Me) {
+        self.lid = me.child("Lid");
+        if !me.is_resumed() {
+            // Only in a new game, as a saved one has the mouse already.
+            me.spawn("Mouse", me.position());
+        }
+    }
+
+    fn on_mouse_click(&mut self, me: &mut Me) {
+        if !self.is_open {
+            self.is_open = true;
+            me.save_game("Slot 1", "The chest is open");
+        }
+    }
+}
+```
+
+- When a game is loaded, all scripts begin anew with their saved values, so `start` is called again. `me.is_resumed()` says that the object comes from a saved game.
+- Steps and timers are not saved. Begin them in `start`, and let a saved field say how far they were.
+- `#[saved]` works with numbers, texts, `Vec3`, lists, `Option`, `States`, types of `choices!` and `group!`, and your own with `Serialize` and `Deserialize`. An `Entity` is only a number of this one run: use a `Target`, or find it again.
+- How fast something of the physics flies is not saved. It begins at rest.
+- When you change a scene later, old saved games get the change, as only what is different from the scene is saved.
+
+`me.remember("chapter", &3)` keeps a value in all scenes of this game, and `me.remembered("chapter")` gives it back. It is in saved games too. `me.save` is for what belongs to the player, such as how loud it is. A menu does the rest:
+
+| For | Function |
+|---|---|
+| A list to choose from | `me.saved_games()`, the newest first, each with `name`, `about`, `scene` and `when()` |
+| To take one away | `me.delete_game("Slot 1")` |
+| To begin a new game | `me.new_game("scenes/first.ascene")`, which forgets what was remembered and kept |
+| A sign that it was saved | Listen to `GameSaved` |
+
+The files are in the folder `games` beside `save.json`. They are written in the background. On an Apple M4 the game stands still for 7 ms to save 10,000 objects that have changed among 20,000, and for 40 ms to load them.
 
 ## From scene to scene
 
