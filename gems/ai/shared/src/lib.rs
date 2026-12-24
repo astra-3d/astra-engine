@@ -2,7 +2,8 @@
 //!
 //! Give somebody [`Senses`] and a [`Side`], and [`Memory`] fills with what they see and hear of
 //! others. Scripts ask with [`Aware`], or [`AwareOne`] in a crowd. With a [`plan`] they decide what
-//! to do. A [`Squad`] works together, and [`Tactics`] finds cover and good places to stand.
+//! to do. A [`Squad`] works together, and [`Tactics`] finds cover and good places to stand. A
+//! [`Director`] decides how many enemies there are, by how the players are doing.
 //!
 //! # Network
 //!
@@ -11,6 +12,9 @@
 mod aloud;
 mod aware;
 mod danger;
+mod director;
+#[cfg(test)]
+mod director_tests;
 mod parts;
 #[cfg(test)]
 mod plan_tests;
@@ -30,7 +34,8 @@ use astra_engine::script::Scripts;
 
 pub use aware::{Aware, AwareOne};
 pub use danger::{Danger, Threat};
-pub use parts::{DANGER, SENSES, SIDE, SQUAD};
+pub use director::{Director, Directs, Phase, Stress};
+pub use parts::{DANGER, DIRECTOR, SENSES, SIDE, SQUAD, STRESS};
 pub use plans::{Does, plan, plan_one, rise};
 pub use sense::{Forgotten, How, Known, Memory, Noise, Noises, Noticed, Senses, Side};
 pub use squad::{Formation, Squad};
@@ -71,6 +76,8 @@ impl Gem for AiGem {
                     squad::share,
                     (squad::turns, squad::rings, squad::ranks),
                     sense::spread,
+                    director::strain,
+                    director::direct,
                 )
                     .chain()
                     .in_set(Sense),

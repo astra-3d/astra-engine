@@ -1,4 +1,5 @@
 use super::monster::Damage;
+use ae_gem_ai::Directs;
 use ae_gem_audio_client::{Audible, Sound};
 use ae_gem_physics::Physical;
 use ae_gem_ui_client::Interface;
@@ -36,6 +37,8 @@ impl Defender {
             return;
         }
         self.life = (self.life - damage.0).max(0.0);
+        // For a director, if there is one.
+        me.add_stress(damage.0 / self.most * 1.5);
         if let Some(bar) = me.find("Life") {
             me.other(bar).set_value(self.life / self.most * 100.0);
         }

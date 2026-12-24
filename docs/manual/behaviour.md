@@ -278,7 +278,7 @@ impl Script for Soldier {
 | `me.search(place, radius, speed)` | First to the place, and then behind the things around it. Done after six places |
 | `me.mates()` | The others of its squad |
 
-Most of them answer with `Does`, so they fit into a plan: `run("hide", |guard, me| me.take_cover(foe, 4.5))`. They go by what the character knows, and not by where the enemy really is. Behind low cover they crouch by themselves. `me.crouch()` does the same without cover: say it in every tick, and it stands up once there is room above it. The part **Character** sets how low that is.
+Most of them answer with `Does`, so they fit into a plan: `run("hide", |guard, me| me.take_cover(foe, 4.5))`. They go by what the character knows, and not by where the enemy really is. Behind low cover they crouch by themselves. `me.crouch()` does the same without cover: say it in every tick, and it stands up once there is room above it. The part **Character** sets how low that is. Make low walls some 15 cm higher than a crouched head, such as 1.25 m for somebody of 1.8 m. Otherwise hardly any place behind them hides anybody.
 
 ### Danger
 
@@ -303,18 +303,62 @@ In a crowd, use `TacticsOne`. Measured on an Apple M4, a whole tick with physics
 
 Complete guards, who patrol, sense, decide with a plan, take turns, hide, shoot and search, are measured by `cargo bench -p ae-gem-ai --bench guards`. On an Apple M4, a whole tick with physics takes 10.8 ms for 10,000 of them when nearly all fight, 5.5 ms for 5,000 and 1.4 ms for 1,000. In 99 of 100 ticks it stays below 14.5, 7.4 and 2.7 ms.
 
+## Leading the game
+
+A **Director** decides how hard the game is at a moment. It lets more and more enemies come, until the players have had enough. Then it gives them a rest, and begins again. If they had enough too soon, fewer come the next time. If nothing troubles them, more do.
+
+1. Give the player the part **Stress**. It rises while enemies near by see the player, and falls when nobody does. Your script adds to it when something bad happens, with `me.add_stress(0.2)`.
+2. Give the enemies the part **Side** with one name, and **Senses**.
+3. Give an object the part **Director**, with the name of that side, and a script that makes the enemies:
+
+```rust
+use ae_gem_ai::{Directs, Phase};
+use astra_engine_client::prelude::*;
+
+script! {
+    pub struct Lair {
+        monster: Pattern = Pattern::NONE,
+    }
+}
+
+impl Script for Lair {
+    fn start(&mut self, me: &mut Me) {
+        me.every(0.5, |lair: &mut Self, me| {
+            if me.room_for_more() > 0
+                && let Some(place) = me.hidden_place(12.0, 28.0)
+            {
+                me.spawn_pattern(&lair.monster, place - Position::default() + Vec3::Y);
+            }
+        });
+        // Here you could change the music.
+        me.listen(|_: &mut Self, me, phase: &Phase| {
+            if *phase == Phase::Rest {
+                me.note("director", "time to breathe");
+            }
+        });
+    }
+}
+```
+
+`me.hidden_place(near, far)` finds a place that no player can see and from where one can walk to them. In an open field there is none, so put up some walls. Do not ask in every tick.
+
+On an Apple M4, a director and the stress of four players add less than 0.1 ms to a tick with 10,000 enemies. A hidden place takes 0.4 ms within 20 m, and 1.5 ms within 40 m (`cargo bench -p ae-gem-ai --bench director`).
+
+`scenes/ambush.ascene` in the example project is a small game with a director. Its script is `lair.rs`, and `crates/ae-editor/tests/ambush.rs` plays it.
+
 ## Seeing what they think
 
 Click a character in the running game with `Alt` held, and the editor shows why it does what it does. [The editor](editor.md#what-a-character-thinks) tells what the card and the lines mean.
 
 ## A scene that uses all of it
 
-`scenes/patrol.ascene` in the example project has five guards and an intruder. A captain walks rounds with two others behind, one guard goes over a roof by a ladder and jumps down, and one opens a door. The intruder finds its own way until you steer it with `W` `A` `S` `D`. Who runs with `Shift` is heard.
+`scenes/patrol.ascene` in the example project has five guards and an intruder. A captain walks rounds with two others behind, one guard goes over a roof by a ladder and jumps down where it likes, and one opens a door. They shoot over low walls, duck behind them, and run from grenades. The intruder finds its own way until you steer it with `W` `A` `S` `D`. Then you throw grenades with the left mouse button. Who runs with `Shift` is heard.
 
 | Script | Shows |
 |---|---|
 | `sentry.rs` | A plan with scores, senses, a squad with turns, cover, searching, rounds and a formation |
 | `intruder.rs` | Rounds, steering, and noise |
+| `grenade.rs` | Danger that others run from, and walls that protect from it |
 | `door.rs` | A door that opens for whoever wants to get through |
 
 `crates/ae-editor/tests/patrol.rs` plays it.

@@ -34,3 +34,7 @@ harness = false
 [[bench]]
 name = "guards"
 harness = false
+
+[[bench]]
+name = "director"
+harness = false

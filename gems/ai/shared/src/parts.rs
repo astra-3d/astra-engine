@@ -3,7 +3,7 @@
 use astra_engine::prelude::*;
 use astra_engine::scene::{AddPart, Holds, PartKind, Property};
 
-use crate::{Danger, Senses, Side, Squad};
+use crate::{Danger, Director, Senses, Side, Squad, Stress};
 
 /// The key of the part that says on whose side an object is.
 pub const SIDE: &str = "side";
@@ -13,6 +13,57 @@ pub const SENSES: &str = "senses";
 pub const SQUAD: &str = "squad";
 /// The key of the part that others run away from.
 pub const DANGER: &str = "danger";
+/// The key of the part that tells a director how a player is doing.
+pub const STRESS: &str = "stress";
+/// The key of the part that decides how hard the game is.
+pub const DIRECTOR: &str = "director";
+
+const DIRECTOR_PROPERTIES: &[Property] = &[
+    Property::new(
+        "side",
+        "Enemies",
+        "The side of those that it counts.",
+        Holds::Text("Monsters"),
+    ),
+    Property::number(
+        "most",
+        "At most",
+        "How many enemies there are at a time. For good players up to twice as many.",
+        12.0,
+        (0.0, 10000.0),
+        "",
+    ),
+    Property::number(
+        "rise",
+        "Rises",
+        "How long it takes until all of them may come.",
+        40.0,
+        (1.0, 3600.0),
+        "s",
+    ),
+    Property::number(
+        "rest",
+        "Rests",
+        "For how long nobody new comes after the players had enough.",
+        15.0,
+        (0.0, 3600.0),
+        "s",
+    ),
+    Property::number(
+        "enough",
+        "Enough",
+        "How much stress is enough: 1 is all that somebody can have.",
+        0.8,
+        (0.05, 1.0),
+        "",
+    ),
+    Property::new(
+        "adapts",
+        "Adapts",
+        "It gets harder for good players, and easier for others.",
+        Holds::Switch(true),
+    ),
+];
 
 const DANGER_PROPERTIES: &[Property] = &[
     Property::number(
@@ -196,7 +247,31 @@ pub(crate) fn add(app: &mut App) {
             seconds => Danger::lasting(set.number("reach"), seconds),
         },
     );
-    app.add_part(danger)
+    let stress = PartKind::new(
+        STRESS,
+        "Stress",
+        "Tells a director how hard-pressed a player is, by who is after them.",
+        &[],
+        |_| Stress::default(),
+    );
+    let director = PartKind::new(
+        DIRECTOR,
+        "Director",
+        "Lets the tension rise and gives rests. A script asks it how many enemies may come.",
+        DIRECTOR_PROPERTIES,
+        |set| {
+            let mut director = Director::new(set.text("side"));
+            director.most = set.number("most") as u32;
+            director.rise = set.number("rise");
+            director.rest = set.number("rest");
+            director.enough = set.number("enough");
+            director.adapts = set.switch("adapts");
+            director
+        },
+    );
+    app.add_part(stress)
+        .add_part(director)
+        .add_part(danger)
         .add_part(side)
         .add_part(squad)
         .add_part(senses.outlined(outline));

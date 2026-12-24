@@ -28,6 +28,8 @@ pub mod follow_camera;
 pub mod goal;
 #[path = "greeter.rs"]
 pub mod greeter;
+#[path = "grenade.rs"]
+pub mod grenade;
 #[path = "guard.rs"]
 pub mod guard;
 #[path = "hero.rs"]
@@ -38,6 +40,8 @@ pub mod horde;
 pub mod hud;
 #[path = "intruder.rs"]
 pub mod intruder;
+#[path = "lair.rs"]
+pub mod lair;
 #[path = "lantern.rs"]
 pub mod lantern;
 #[path = "lookout.rs"]
@@ -77,12 +81,14 @@ pub fn add(app: &mut App) {
     app.add_script::<first_person::FirstPerson>();
     app.add_script::<follow_camera::FollowCamera>();
     app.add_script::<goal::Goal>();
+    app.add_script::<grenade::Grenade>();
     app.add_script::<greeter::Greeter>();
     app.add_script::<guard::Guard>();
     app.add_script::<hero::Hero>();
     app.add_script::<horde::Horde>();
     app.add_script::<hud::Hud>();
     app.add_script::<intruder::Intruder>();
+    app.add_script::<lair::Lair>();
     app.add_script::<lantern::Lantern>();
     app.add_script::<lookout::Lookout>();
     app.add_script::<monster::Monster>();

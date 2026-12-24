@@ -11,7 +11,8 @@ Characters that notice, remember, decide and work together.
 
 Give somebody [`Senses`](senses.md) and a [`Side`](side.md), and [`Memory`](memory.md) fills with what they see and hear of
 others. Scripts ask with [`Aware`](aware.md), or [`AwareOne`](awareone.md) in a crowd. With a `plan` they decide what
-to do. A [`Squad`](squad.md) works together, and [`Tactics`](tactics.md) finds cover and good places to stand.
+to do. A [`Squad`](squad.md) works together, and [`Tactics`](tactics.md) finds cover and good places to stand. A
+[`Director`](director.md) decides how many enemies there are, by how the players are doing.
 
 ## Network
 
@@ -25,6 +26,7 @@ Nothing replicates or persists. The server decides, and clients see what charact
 | [`Choice`](choice.md) | One of the plans of [`best`](index.md#best). |
 | [`Choice`](choice.md) | One of the plans of [`best`](index.md#best). |
 | [`Danger`](danger.md) | Makes everything around an entity dangerous. |
+| [`Director`](director.md) | Leads a game by how hard-pressed the players are, the ones with [`Stress`](stress.md). |
 | [`Forgotten`](forgotten.md) | Said to the scripts of somebody who has forgotten an enemy that it was sure of. |
 | [`Known`](known.md) | What somebody knows about another one. |
 | [`Memory`](memory.md) | What somebody with [`Senses`](senses.md) knows about others. |
@@ -39,6 +41,7 @@ Nothing replicates or persists. The server decides, and clients see what charact
 | [`Senses`](senses.md) | What somebody can see and hear. |
 | [`Side`](side.md) | On whose side somebody is. |
 | [`Squad`](squad.md) | A group that works together: whoever has the same name in it. |
+| [`Stress`](stress.md) | How hard-pressed somebody is, from 0 to 1. |
 | [`Threat`](threat.md) | A [`Danger`](danger.md) at its place. |
 
 ## Enums
@@ -48,6 +51,7 @@ Nothing replicates or persists. The server decides, and clients see what charact
 | [`Does`](does.md) | How a piece of a plan goes. |
 | [`Formation`](formation.md) | How a group walks behind its leader. |
 | [`How`](how.md) | How somebody was noticed last. |
+| [`Phase`](phase.md) | What a [`Director`](director.md) does at a moment. |
 
 ## Traits
 
@@ -55,6 +59,7 @@ Nothing replicates or persists. The server decides, and clients see what charact
 |---|---|
 | [`Aware`](aware.md) | Noticing others, for [`Me`](../ae-script/me.md). |
 | [`AwareOne`](awareone.md) | The same for [`One`](../ae-script/one.md) of a crowd. |
+| [`Directs`](directs.md) | Leading a game, for [`Me`](../ae-script/me.md). |
 | [`Tactics`](tactics.md) | Working together and choosing good places, for [`Me`](../ae-script/me.md). |
 | [`TacticsOne`](tacticsone.md) | The same as [`Tactics`](tactics.md), for [`One`](../ae-script/one.md) of a crowd. |
 | [`Thinks`](thinks.md) | A script that decides with a plan. |
@@ -569,6 +574,14 @@ const DANGER: &str = "danger";
 
 The key of the part that others run away from.
 
+### DIRECTOR
+
+```rust
+const DIRECTOR: &str = "director";
+```
+
+The key of the part that decides how hard the game is.
+
 ### SENSES
 
 ```rust
@@ -592,3 +605,11 @@ const SQUAD: &str = "squad";
 ```
 
 The key of the part that says with whom an object works together.
+
+### STRESS
+
+```rust
+const STRESS: &str = "stress";
+```
+
+The key of the part that tells a director how a player is doing.

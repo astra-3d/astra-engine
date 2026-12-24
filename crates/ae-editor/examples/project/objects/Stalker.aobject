@@ -1,0 +1,71 @@
+{
+  "version": 2,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Stalker",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.7,
+          0.8,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.55,
+              0.2,
+              0.5
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Monster"
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Monsters"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 30,
+            "angle": 360,
+            "doubt": 0.2
+          }
+        },
+        {
+          "kind": "traveller",
+          "settings": {
+            "far": 3,
+            "high": 1.2,
+            "deep": 4
+          }
+        }
+      ]
+    }
+  ]
+}

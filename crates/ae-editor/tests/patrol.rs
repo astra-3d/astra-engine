@@ -1,13 +1,14 @@
 //! Plays the scene `patrol.ascene` of the example project as a server does: guards who walk their
-//! rounds over a roof and through a door, notice an intruder, and fight together.
+//! rounds over a roof and through a door, notice an intruder, fight together over low walls, and
+//! run from grenades. Nobody has marked where to jump down from the roof.
 
 use std::path::Path;
 
-use ae_gem_ai::{AiGem, How, Memory};
-use ae_gem_animation_client::AnimationClientGem;
+use ae_gem_ai::{AiGem, How, Memory, Side};
+use ae_gem_animation_client::{Animated, AnimationClientGem};
 use ae_gem_audio_client::AudioClientGem;
 use ae_gem_navigation::NavigationGem;
-use ae_gem_physics::PhysicsGem;
+use ae_gem_physics::{Character, Collider, Footing, PhysicsGem, Shape};
 use ae_gem_ui_client::UiClientGem;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::SceneGem;
@@ -96,6 +97,7 @@ fn the_guards_fight_together() {
     let start = place(&app, "Intruder");
     let (mut told, mut shots, mut caught) = (false, 0, 0);
     let mut did: Vec<String> = Vec::new();
+    let (mut crouches, mut shows) = (0, false);
     let mut before = start;
     // A minute, and longer if nobody is caught by then: that takes 24 to 50 s, by chance.
     for tick in 0..60 * 180 {
@@ -106,7 +108,18 @@ fn the_guards_fight_together() {
         let mut most = 0;
         for name in GUARDS {
             let guard = entity(&app, name);
-            let known = app.world().get::<Memory>(guard).unwrap().of(intruder);
+            let known = app
+                .world()
+                .get::<Memory>(guard)
+                .unwrap()
+                .of(intruder)
+                .copied();
+            let footing = app.world().get::<Footing>(guard).unwrap();
+            crouches += u32::from(footing.low() > 0.0);
+            let mut me = Me::of(app.world_mut(), guard);
+            if let Some(body) = me.child("Body") {
+                shows |= me.other(body).is_animating("Crouch_Idle");
+            }
             told |= known.is_some_and(|k| k.how == How::Told && k.is_sure());
             for (what, text) in app.world().resource::<Notes>().of(guard) {
                 most += u32::from(what == "role" && text.starts_with("attacks"));
@@ -123,7 +136,52 @@ fn the_guards_fight_together() {
     assert!(told, "nobody told the others");
     assert!((1..=2).contains(&shots), "{shots} attack at once");
     assert!(caught >= 1, "nobody was caught");
-    for what in ["shoots", "hides", "searches", "is on duty"] {
+    assert!(crouches > 60, "crouched for {crouches} ticks");
+    assert!(shows, "nobody looks as if they crouch");
+    for what in ["shoots", "hides", "searches", "is on duty", "danger"] {
         assert!(did.iter().any(|d| d.contains(what)), "{what}: {did:?}");
     }
+}
+
+#[test]
+fn a_guard_ducks_behind_a_low_wall_between_shots() {
+    let mut app = game(false);
+    let guard = entity(&app, "Climber");
+    for name in ["Captain", "Left", "Right", "Keeper"] {
+        let other = entity(&app, name);
+        Me::of(app.world_mut(), other).destroy();
+    }
+    // Far from everything else, with one low wall between the two.
+    let middle = Vec3::new(300.0, 0.0, 0.0);
+    let world = app.world_mut();
+    let mut put = |size: Vec3, place: Vec3| {
+        let form = Collider::new(Shape::Box(size));
+        world.spawn((form, Transform::at(middle + place)));
+    };
+    put(Vec3::new(40.0, 1.0, 40.0), Vec3::Y * -0.5);
+    put(Vec3::new(3.0, 1.25, 0.5), Vec3::Y * 0.625);
+    let foe = Transform::at(middle + Vec3::new(0.0, 0.92, -9.9));
+    world.spawn((Character::default(), Side::new("Intruders"), foe));
+    let place = middle + Vec3::new(0.0, 0.92, 0.85);
+    world.get_mut::<Transform>(guard).unwrap().translation = place;
+    // It goes down and comes up again, and what it shoots gets over the wall.
+    let (mut downs, mut ups, mut was_low, mut passed) = (0, 0, false, 0);
+    for _ in 0..60 * 20 {
+        app.run_ticks(1).unwrap();
+        let low = app.world().get::<Footing>(guard).unwrap().low() > 0.0;
+        if low != was_low {
+            was_low = low;
+            *(if low { &mut downs } else { &mut ups }) += 1;
+        }
+        let bolts = Me::of(app.world_mut(), guard).all::<scripts::bolt::Bolt>();
+        passed += bolts
+            .iter()
+            .filter(|bolt| {
+                let at = app.world().get::<Transform>(**bolt).unwrap().translation;
+                (-8.0..-2.0).contains(&(at - middle).z)
+            })
+            .count();
+    }
+    assert!(downs >= 3 && ups >= 2, "{downs} times down, {ups} up");
+    assert!(passed > 0, "all shots hit the wall");
 }

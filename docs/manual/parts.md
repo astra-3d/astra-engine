@@ -23,6 +23,8 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Passage](#passage)
 - [Area](#area)
 - [Traveller](#traveller)
+- [Stress](#stress)
+- [Director](#director)
 - [Danger](#danger)
 - [Side](#side)
 - [Squad](#squad)
@@ -241,6 +243,26 @@ What a character can do on its way. Without it, it can do everything. (`travelle
 | Jumps far | `far` | Over gaps and low walls that it finds by itself. With 0 it only takes passages. | 0 to 6 m | 0 |
 | Jumps high | `high` | How high something is at most onto which or over which it jumps by itself. | 0 to 6 m | 1 |
 | Drops | `deep` | How deep it jumps down by itself. With 0 it only takes passages. | 0 to 25 m | 0 |
+
+## Stress
+
+Tells a director how hard-pressed a player is, by who is after them. (`stress`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+
+## Director
+
+Lets the tension rise and gives rests. A script asks it how many enemies may come. (`director`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Enemies | `side` | The side of those that it counts. | Text | Monsters |
+| At most | `most` | How many enemies there are at a time. For good players up to twice as many. | 0 to 10000 | 12 |
+| Rises | `rise` | How long it takes until all of them may come. | 1 to 3600 s | 40 |
+| Rests | `rest` | For how long nobody new comes after the players had enough. | 0 to 3600 s | 15 |
+| Enough | `enough` | How much stress is enough: 1 is all that somebody can have. | 0.05 to 1 | 0.8 |
+| Adapts | `adapts` | It gets harder for good players, and easier for others. | On or off | On |
 
 ## Danger
 

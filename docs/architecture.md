@@ -589,7 +589,9 @@ With physics, 10,000 take 9.9 ms. The work of new questions is spread over ticks
 
 With habits (`cargo bench -p ae-gem-navigation --bench habits`, the same machine, whole ticks with physics, median and 99th percentile), 10,000 take 9.7 and 18.7 ms on patrol, 9.1 and 24.6 ms when they wander, 11.8 ms when they keep a distance, and 13.5 and 18.7 ms when all flee. Other work ran on the machine at the time.
 
-What is missing: ways across land that physics has not loaded, water, and jumps that are found without a passage.
+- **Found jumps** (`leap.rs`). For a `Traveller` who jumps or drops, a tile also looks from its edges for ground across a gap, further up or further down, and tests the whole flight with the shape of the character. What it finds is a passage without an entity. Measuring a tile takes about 0.3 ms longer, and walking costs the same.
+
+What is missing: ways across land that physics has not loaded, and water.
 
 ## Behaviour
 
@@ -608,7 +610,11 @@ Complete guards who do all of it (`--bench guards`) take 10.8 and 14.5 ms for 10
 
 - **What they think** (`aloud.rs`, here and in the navigation gem). The editor puts what is selected into `Notes`, and gems write and draw what they know about those. So the editor knows no gem, and a game without `Notes` spends nothing on it.
 
-What is missing: crouching behind low cover, and grenades and the like that make places dangerous for a moment.
+- **Low cover** (`tactics.rs`). A place also counts as cover if it hides somebody who crouches. `Character` can get lower, and stands up only where it has room. A wall must be higher than the crouched head, by some 15 cm for an enemy 10 m away, or only a narrow strip behind it is hidden.
+- **Danger** (`danger.rs`). All dangers are in one list for a tick. Senses notice them like anything else, and nobody chooses a place within their reach.
+- **Director** (`director.rs`). It only counts and decides how many enemies there should be; scripts make them. `Stress` is counted from the `Memory` of the enemies every 12 ticks. Four players and a director add less than 0.1 ms to a tick with 10,000 enemies (`--bench director`, M4, 2026-12-24).
+
+With crouching and danger, the guards of `--bench guards` take 11.6 and 16.0 ms for 10,000, and 1.6 and 3.0 ms for 1,000, while other work ran on the machine.
 
 ## Strategic camera
 
