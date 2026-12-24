@@ -206,7 +206,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
 | `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stage 1 of 8 built |
-| `navigation` | Path finding on tiles and in open water, group movement, avoidance | M5 |
+| `navigation` | Path finding on tiles, and avoidance, for characters of `physics`. Open water and group movement later | started before M5 |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
 | `persistence` | Durable world state, journal, migrations | M6 |
 | `worldgen` | Creating sectors at run time from a project's generator | M6 |
@@ -669,6 +669,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Objects can have a file of their own, and scenes hold links to it with what is different. Links are filled in when a scene is shown | A change reaches every copy, and nothing else in the engine has to know about links. Changing single settings deep inside of one copy is left out: it is unlinked, or gets a file of its own |
 | 2026-12-24 | Proposed | Controls have names in one file of the project, and players change them while they play | Scripts work with every device without knowing it. Part of `ae-script`, as nothing else needs it yet |
 | 2026-12-24 | Proposed | Settings can be lists and groups, in each other as well. A copy of an object that changes one item has the whole list for its own | Merging lists item by item has no clear meaning once one was removed or moved |
+| 2026-12-24 | Proposed | Ways are found on cells that are measured with the questions of physics, and all who go to one goal share a search from the goal | Nothing has to be prepared or stored, doors can open, and it is always what characters collide with. 10,000 walkers take 2.3 to 2.6 ms in a tick on an M4 |
 
 ## Open items
 

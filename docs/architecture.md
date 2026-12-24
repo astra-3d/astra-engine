@@ -556,6 +556,30 @@ About a tenth of the time of bodies is ours and the rest Rapier. One core needs 
 
 What is missing: ropes that are drawn as ropes, and vehicles.
 
+## Navigation
+
+`gems/navigation/shared` lets characters find ways, also on a server, and `gems/navigation/client` lets scripts send them. It uses only the public questions of `Physics`.
+
+- **Ground** (`tile.rs`). A tile has 32 × 32 cells, of 0.5 m for people and up to 2 m for giants. For each cell, rays look for floors from the top down, and a capsule of the size of the character tests whether it has room there. If the middle has none, a place a third of a cell aside may, which finds doors that are hardly wider than the character. Two cells are linked if a step or a slope leads from one to the other. So the ground is exactly what characters collide with, and no triangles have to be read. Each size of character has tiles of its own, made when somebody comes there: one for each core in a tick.
+- **Gates.** Up to 8 cells at the edge of a tile that lead to the next one are a gate. A tile knows how far it is from each of its gates to each other.
+- **One search for a goal** (`goal.rs`). It runs from the goal to whoever asks, from gate to gate, always to the most promising one. When the next one asks, it turns to them and goes on; what it has settled stays right. Each cell of the tiles where somebody walks then has an arrow, so a walker only looks up where it stands.
+- **Rough goals.** A fixed place has its own search. Those who hunt the same entity share one for the square that it is in, and from far away the square is larger. A test with mazes found that sharing between different places that are only near each other lets walkers go back and forth for ever, as a wall can be between them.
+- **Walking** (`walk.rs`). Every 12 ticks a walker follows the arrows for up to 32 cells and goes straight to the furthest that it can see on the grid. If it sees the goal itself, it needs no search.
+- **Each other** (`steer.rs`). In each tick a walker looks at up to 10 neighbours, and if it would meet one within 1.2 s it takes the best of eight other directions, or waits. Two streams that both wait would do so for ever, so after a second a walker pushes more and keeps to its right, and then to its left.
+- **Changes** (`watch.rs`). When a collider that is not free comes, goes, or lies still again after it moved, the tiles around it and the searches across them are forgotten.
+
+Measured with `cargo bench -p ae-gem-navigation` on an M4 on 2026-12-24, in ticks of 1/60 s, in a town of 400 houses and yards:
+
+| Walkers | All after one, median and 99th percentile | Each to its own place | Longest in the first second |
+|---|---|---|---|
+| 1,000 | 0.36 and 2.0 ms | 0.30 and 0.5 ms | 6.8 ms |
+| 5,000 | 1.2 and 2.1 ms | 1.2 and 3.2 ms | 9.5 ms |
+| 10,000 | 2.3 and 3.2 ms | 2.6 and 6.0 ms | 12.1 ms |
+
+With physics, 10,000 take 9.9 ms. The work of new questions is spread over ticks: without that, one tick took 111 ms when 10,000 asked at once. Now they wait instead: 5 s after such a start, their mean speed was 2.0 of 3.5 m/s.
+
+What is missing: jumping and falling on the way, lifts, ways across land that physics has not loaded, water, and formations.
+
 ## Strategic camera
 
 `gems/strategic-camera` is the first gem with only a client side. Its camera has a pose: a focus on the ground, a distance and a direction. Input changes the goal, and what is shown moves towards it at a speed that does not depend on the frame rate. Zooming and dragging keep the ground under the pointer. It looks down more steeply from higher up. `follow_ground` keeps the focus on terrain and the camera above it. Between two frames the ground counts as level at the height of the focus, so on steep land dragging is close but not exact.

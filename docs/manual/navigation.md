@@ -79,8 +79,8 @@ Everybody who goes to the same place shares the search for it. Measured on an Ap
 
 | Characters | All after one | Each to a place of its own |
 |---|---|---|
-| 1,000 | A1 | B1 |
-| 5,000 | A5 | B5 |
-| 10,000 | A10 | B10 |
+| 1,000 | 0.4 ms | 0.3 ms |
+| 5,000 | 1.2 ms | 1.2 ms |
+| 10,000 | 2.3 ms | 2.6 ms |
 
-This is the time for finding ways. That for characters is on the page about [physics](physics.md#how-much-is-possible).
+If 10,000 ask for places of their own in the same moment, it takes some seconds until the last one knows its way, so that no tick gets long. This is the time for finding ways. That for characters is on the page about [physics](physics.md#how-much-is-possible).
