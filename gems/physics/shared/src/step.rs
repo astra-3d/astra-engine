@@ -7,7 +7,7 @@ use astra_engine::ecs::system::SystemParam;
 use astra_engine::prelude::*;
 use rapier3d::prelude as r;
 
-use crate::physics::{BodyEntry, ColliderEntry, entity_of, groups};
+use crate::physics::{BodyEntry, ColliderEntry, PERSON, entity_of, groups};
 use crate::{Body, Character, Collider, Moves, PartOf, Physics, Pushes, Touch, Velocity};
 
 /// The longest step, in seconds. Longer ones let stacks tremble.
@@ -261,6 +261,8 @@ impl Physics {
             // A door notices a lift too, and not only what moves freely.
             meets = r::ActiveCollisionTypes::all() - r::ActiveCollisionTypes::FIXED_FIXED;
         }
+        let walks = owner.is_some_and(|owner| asked.characters.contains(owner));
+        let person = if walks { PERSON } else { 0 };
         let new = r::ColliderBuilder::new(shape)
             .position(from * r::Pose::from_translation(middle))
             .sensor(collider.is_trigger)
@@ -272,7 +274,7 @@ impl Physics {
             .active_events(r::ActiveEvents::COLLISION_EVENTS)
             .active_collision_types(meets)
             .density(if collider.is_trigger { 0.0 } else { 1.0 })
-            .user_data(u128::from(entity.to_bits()));
+            .user_data(u128::from(entity.to_bits()) | person);
         let handle = self.world.insert_collider(new, body.map(|b| b.1));
         if let Some((owner, handle)) = body {
             lists.weigh.insert(owner);

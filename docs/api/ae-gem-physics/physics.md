@@ -33,6 +33,8 @@ What pulls on free bodies, in m/s². The default is that of the earth, downwards
 | [`awake`](#awake) | How many free bodies move at the moment. |
 | [`ray`](#ray) | The first collider on the way from a place, up to a distance. |
 | [`ball_ray`](#ball_ray) | The same for a ball that flies along the way. |
+| [`has_room`](#has_room) | Whether an upright capsule has room at a place, which is its lowest point. |
+| [`bounds`](#bounds) | The lowest and the highest corner of the box around the collider of an entity, as it was after the last tick. |
 | [`around`](#around) | Everything that a ball around a place touches. |
 
 ### broken
@@ -123,6 +125,38 @@ The same for a ball that flies along the way. It finds what a thin ray would mis
 - `look`: [`&Look`](look.md)
 
 **Returns** [`Option<Hit>`](hit.md)
+
+### has_room
+
+```rust
+fn has_room(&self, place: Position, radius: f32, height: f32, look: &Look) -> bool
+```
+
+Whether an upright capsule has room at a place, which is its lowest point.
+
+**Parameters**
+
+- `place`: [`Position`](../ae-world/position.md)
+- `radius`: `f32`
+- `height`: `f32`
+- `look`: [`&Look`](look.md)
+
+**Returns** `bool`
+
+### bounds
+
+```rust
+fn bounds(&self, entity: Entity) -> Option<[Position; 2]>
+```
+
+The lowest and the highest corner of the box around the collider of an entity, as it was
+after the last tick.
+
+**Parameters**
+
+- `entity`: `Entity`
+
+**Returns** [`Option<[Position; 2]>`](../ae-world/position.md)
 
 ### around
 

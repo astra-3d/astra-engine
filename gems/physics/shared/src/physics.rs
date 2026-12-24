@@ -61,6 +61,9 @@ pub struct Look {
     pub triggers: bool,
     /// Only at colliders in these layers.
     pub layers: u32,
+    /// Only at what others have to walk round, such as floors, walls, doors and lifts: no free
+    /// bodies and no characters.
+    pub only_still: bool,
 }
 
 impl Default for Look {
@@ -69,6 +72,7 @@ impl Default for Look {
             except: None,
             triggers: false,
             layers: u32::MAX,
+            only_still: false,
         }
     }
 }
@@ -148,6 +152,9 @@ impl Default for Physics {
     }
 }
 
+/// In the data of colliders that belong to a character, beside the entity.
+pub(crate) const PERSON: u128 = 1 << 64;
+
 pub(crate) fn entity_of(data: u128) -> Entity {
     Entity::from_bits(data as u64)
 }
@@ -211,6 +218,10 @@ impl Physics {
         let mut filter = r::QueryFilter::new().groups(groups);
         if !look.triggers {
             filter = filter.exclude_sensors();
+        }
+        if look.only_still {
+            filter.flags |= r::QueryFilterFlags::EXCLUDE_DYNAMIC;
+            filter = filter.predicate(&|_, c| c.user_data & PERSON == 0);
         }
         let Some(except) = look.except else {
             return filter;
@@ -278,6 +289,28 @@ impl Physics {
             normal: hit.normal1,
             distance: hit.time_of_impact,
         })
+    }
+
+    /// Whether an upright capsule has room at a place, which is its lowest point.
+    pub fn has_room(&self, place: Position, radius: f32, height: f32, look: &Look) -> bool {
+        let radius = radius.max(1e-3);
+        let half = (height / 2.0 - radius).max(0.0);
+        let middle = self.inside(place) + Vec3::Y * (half + radius);
+        if !middle.is_finite() || !radius.is_finite() {
+            return false;
+        }
+        let form = r::Capsule::new_y(half, radius);
+        let pose = r::Pose::from_translation(middle);
+        let mut found = self.world.intersect_shape(pose, &form, self.filter(look));
+        found.next().is_none()
+    }
+
+    /// The lowest and the highest corner of the box around the collider of an entity, as it was
+    /// after the last tick.
+    pub fn bounds(&self, entity: Entity) -> Option<[Position; 2]> {
+        let handle = self.colliders.get(&entity)?.handle;
+        let around = self.world.colliders.get(handle)?.compute_aabb();
+        Some([self.outside(around.mins), self.outside(around.maxs)])
     }
 
     /// Everything that a ball around a place touches.

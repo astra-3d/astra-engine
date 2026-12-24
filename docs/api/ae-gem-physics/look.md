@@ -35,6 +35,13 @@ Also at triggers.
 
 Only at colliders in these layers.
 
+### only_still
+
+`bool`
+
+Only at what others have to walk round, such as floors, walls, doors and lifts: no free
+bodies and no characters.
+
 ## Functions
 
 ### except

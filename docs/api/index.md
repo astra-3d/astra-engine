@@ -34,6 +34,8 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 | [ae-gem-audio-client](ae-gem-audio-client/index.md) | Sounds at places in the world, music, and how loud everything is. |
 | [ae-gem-clouds-client](ae-gem-clouds-client/index.md) | A gem with volumetric clouds, weather and cloud shadows. |
 | [ae-gem-diagnostics](ae-gem-diagnostics/index.md) | A gem that logs how long ticks and gems take. |
+| [ae-gem-navigation](ae-gem-navigation/index.md) | A gem that finds ways round walls and lets thousands walk them, on servers too. |
+| [ae-gem-navigation-client](ae-gem-navigation-client/index.md) | Lets scripts send characters somewhere with ae-gem-navigation. |
 | [ae-gem-net](ae-gem-net/index.md) | A gem with connections between clients and a server over QUIC. |
 | [ae-gem-physics](ae-gem-physics/index.md) | A gem with rigid bodies: things that fall, roll, collide and push each other, on servers too. |
 | [ae-gem-physics-client](ae-gem-physics-client/index.md) | Bodies and colliders of ae-gem-physics in scenes, in the editor and in scripts. |

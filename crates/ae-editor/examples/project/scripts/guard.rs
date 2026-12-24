@@ -1,4 +1,5 @@
 use super::explorer::{Caught, Explorer};
+use ae_gem_navigation_client::Travels;
 use ae_gem_physics_client::Physical;
 use astra_engine_client::prelude::*;
 
@@ -28,7 +29,6 @@ script! {
         speed: f32 = 3.6,
         prey: Option<Entity>,
         home: Vec3,
-        way: Vec3,
         next: usize,
         color: Hue,
     }
@@ -53,6 +53,9 @@ impl Guard {
                 self.color
             };
             me.set("shape", "color", color);
+            if self.prey.is_none() {
+                me.stop_going();
+            }
         }
     }
 
@@ -70,21 +73,19 @@ impl Guard {
 
     /// Walks to the next place of its rounds.
     fn walk_rounds(&mut self, me: &mut Me) {
-        let Some(goal) = self.rounds.get(self.next) else {
-            return;
-        };
-        let way = (*goal - me.position()).with_y(0.0);
-        if way.length() < 0.4 {
-            self.next = (self.next + 1) % self.rounds.len();
+        if me.has_arrived() {
+            self.next = (self.next + 1) % self.rounds.len().max(1);
         }
-        self.way = way.normalize_or_zero() * 1.5;
+        if let Some(goal) = self.rounds.get(self.next) {
+            me.go_to(*goal, 1.5);
+        }
     }
 
     fn wander(&mut self, me: &mut Me) {
-        if self.duty == Duty::WalkAbout {
+        if self.duty == Duty::WalkAbout && self.prey.is_none() {
             // Not too far from where it began.
             let goal = self.home + me.random_way().with_y(0.0) * 3.0;
-            self.way = (goal - me.position()).with_y(0.0).normalize_or_zero();
+            me.go_to(goal, 1.0);
         }
     }
 }
@@ -103,10 +104,9 @@ impl Script for Guard {
             if self.duty == Duty::WalkRounds {
                 self.walk_rounds(me);
             }
-            return me.go(self.way);
+            return;
         };
-        let way = (me.other(prey).position() - me.position()).with_y(0.0);
-        me.go(way.normalize_or_zero() * self.speed);
+        me.go_after(prey, self.speed);
         if me.distance_to(prey) < 1.0 {
             me.send(prey, Caught);
         }

@@ -1,0 +1,409 @@
+//! Each walker looks a little ahead on its way, and asks for what is not known yet.
+
+use std::sync::{Mutex, PoisonError};
+
+use ae_gem_physics::{Collider, Physics, Walk};
+use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
+use astra_engine::prelude::*;
+
+use crate::goal::{Ask, Found, Goal, Spot};
+use crate::tile::{NONE, Size, Tile, TileId};
+use crate::{Destination, GoalKey, Going, Paths, Trip, Walkable, Way};
+
+/// How often a walker looks where to go, in ticks.
+const LOOK: u32 = 12;
+/// How often it looks again where there was no way.
+const AGAIN: u32 = 60;
+/// Whoever has arrived goes back if they were pushed this far, in metres.
+const PUSHED: f32 = 1.5;
+/// How many cells ahead it looks along the arrows.
+const AHEAD: usize = 32;
+/// How many cells it sees straight ahead.
+const SIGHT: usize = 96;
+/// How many gates each core looks at in a tick. More have to wait for the next one.
+const GATES: usize = 1500;
+/// Goals that nobody needed for this many ticks are forgotten.
+const OLD: u64 = 300;
+/// With more tiles, those far from every way are forgotten.
+const TILES: usize = 8192;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Walker {
+    /// The trip that it is on, to notice a new one.
+    pub trip: Option<Trip>,
+    /// The search that it uses.
+    key: Option<GoalKey>,
+    /// Where it goes straight now.
+    pub ahead: Option<Position>,
+    /// Ticks until it looks again.
+    wait: u32,
+    pub radius: f32,
+    pub size: Option<Size>,
+    /// From its place down to its feet.
+    pub leg: f32,
+    /// Where the trip leads now.
+    pub goal: Option<Position>,
+    /// Where it stood when it had arrived.
+    pub rests: Option<Position>,
+    /// How much it has had enough of waiting, from 0 to 1.
+    pub hurry: f32,
+    /// Then it tries to its left, because the right did not help.
+    pub is_left: bool,
+    /// The side on which it goes round others: -1 or 1.
+    pub side: f32,
+}
+
+enum Need {
+    Tile(TileId),
+    Goal(GoalKey, Position, Ask),
+}
+
+type Walking = (
+    Entity,
+    &'static Trip,
+    &'static mut Way,
+    &'static mut Walk,
+    &'static ae_gem_physics::Character,
+    &'static Collider,
+    &'static Sector,
+    &'static Transform,
+);
+
+/// Lets those whose turn it is look where to go.
+pub(crate) fn think(
+    mut paths: ResMut<Paths>,
+    physics: Res<Physics>,
+    mut walkers: Query<Walking, Walkable>,
+    places: Query<(&Sector, &Transform)>,
+    mut left: RemovedComponents<Trip>,
+    mut stopped: Query<(&mut Way, &mut Walk), Without<Trip>>,
+) {
+    for entity in left.read() {
+        if let Ok((mut way, mut walk)) = stopped.get_mut(entity) {
+            *way = Way::default();
+            walk.velocity = Vec3::ZERO;
+        }
+    }
+    let seen = &*paths;
+    let needs = Mutex::new(Vec::new());
+    walkers.par_iter_mut().for_each(
+        |(entity, trip, mut way, mut walk, character, collider, sector, transform)| {
+            let way = way.bypass_change_detection();
+            let is_new = way.walk.trip.is_none_or(|old| old.to != trip.to);
+            if is_new {
+                let size = way.walk.size;
+                *way = Way::default();
+                way.walk.size = size;
+            }
+            way.walk.trip = Some(*trip);
+            let place = Position {
+                sector: *sector,
+                local: transform.translation,
+            };
+            let is_near = way.walk.ahead.is_some_and(|ahead| {
+                let reach = way.walk.size.map_or(0.25, |s| s.cell() * 0.5);
+                (ahead - place).with_y(0.0).length_squared() < reach * reach
+            });
+            if way.walk.wait > 0 && !is_near {
+                way.walk.wait -= 1;
+                return;
+            }
+            // Not all in the same tick.
+            let spread = if is_new { entity.index_u32() % LOOK } else { 0 };
+            way.walk.wait = LOOK - spread;
+            let Some([low, high]) = physics.bounds(entity) else {
+                way.walk.wait = 0;
+                return;
+            };
+            let around = high - low;
+            way.walk.radius = around.x.max(around.z) * 0.5;
+            way.walk.leg = (place - low).y;
+            let round = |v: f32, to: f32| ((v / to).ceil() * to).clamp(0.0, 6e4) as u16;
+            let size = Size {
+                radius: round(way.walk.radius * 100.0 - 0.1, 2.0),
+                height: round(around.y * 100.0 - 0.1, 10.0),
+                step: (character.step.clamp(0.0, 100.0) * 100.0) as u16,
+                slope: character.slope.clamp(0.0, 89.0) as u16,
+                layers: collider.layers.meets,
+            };
+            way.walk.size = Some(size);
+            let goal = match trip.to {
+                Destination::Place(place) => Some(place),
+                Destination::Entity(entity) => places.get(entity).ok().map(|(sector, at)| {
+                    let local = at.translation;
+                    let place = Position {
+                        sector: *sector,
+                        local,
+                    };
+                    // What can be hit has feet, and its middle is above them.
+                    let low = physics
+                        .bounds(entity)
+                        .map_or(0.0, |[low, _]| (low - place).y);
+                    place + Vec3::Y * low
+                }),
+            };
+            way.walk.goal = goal;
+            let finite = |p: &Position| p.local.is_finite();
+            let Some(goal) = goal.filter(finite).filter(|_| finite(&place)) else {
+                stop(way, &mut walk, Going::NoWay);
+                return;
+            };
+            let feet = place + Vec3::Y * -way.walk.leg;
+            if way.going == Going::There {
+                // At a full place it stays in the crowd around it, unless somebody pushes it away.
+                let stays = matches!(trip.to, Destination::Place(_));
+                let is_pushed = |rests: Position| (place - rests).length() > PUSHED;
+                let stays = stays && !way.walk.rests.is_none_or(is_pushed);
+                if stays || is_there(trip, way, goal, feet) {
+                    return;
+                }
+            }
+            let mut ask = |need| {
+                let mut needs = needs.lock().unwrap_or_else(PoisonError::into_inner);
+                needs.push(need);
+            };
+            look(seen, size, way, &mut walk, feet, goal, &mut ask);
+        },
+    );
+    let paths = &mut *paths;
+    let tick = paths.tick;
+    for need in needs.into_inner().unwrap_or_else(PoisonError::into_inner) {
+        match need {
+            Need::Tile(tile) => paths.want(tile),
+            Need::Goal(key, place, ask) => {
+                let goal = paths.goals.entry(key);
+                let goal = goal.or_insert_with(|| Goal::new(place, key.size, tick));
+                let is_same = |a: &Ask| a.tile == ask.tile && a.piece == ask.piece;
+                if !goal.asks.iter().any(is_same) {
+                    goal.asks.push(ask);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn is_there(trip: &Trip, way: &Way, goal: Position, feet: Position) -> bool {
+    let rest = goal - feet;
+    let is_level = rest.y.abs() < 1.5;
+    // Whoever has arrived does not go back for a few centimetres.
+    let slack = if way.going == Going::There { 0.3 } else { 0.0 };
+    is_level && rest.with_y(0.0).length() <= trip.near + slack
+}
+
+pub(crate) fn stop(way: &mut Way, walk: &mut Walk, going: Going) {
+    way.going = going;
+    way.walk.ahead = None;
+    if walk.velocity != Vec3::ZERO {
+        walk.velocity = Vec3::ZERO;
+    }
+}
+
+/// The search for a goal. A place that stays has one of its own, as the next cell can be behind a
+/// wall. For somebody who moves, it is enough to know about where they are, from far away.
+fn key_of(trip: &Trip, size: Size, goal: Position, far: f32, before: Option<GoalKey>) -> GoalKey {
+    let (tile, [x, z]) = size.at(goal);
+    let side = i64::from(crate::tile::SIDE as i32);
+    let key = |who, coarse: u8| {
+        let along = |tile: i32, cell: i32| (i64::from(tile) * side + i64::from(cell)) >> coarse;
+        let height = (goal.local.y / 2.5).floor() as i64;
+        GoalKey {
+            who,
+            size,
+            coarse,
+            at: [along(tile.x, x), height, along(tile.z, z)],
+        }
+    };
+    let Destination::Entity(who) = trip.to else {
+        return key(None, 0);
+    };
+    let cells = (far / 8.0 / size.cell()).max(1.0);
+    let coarse = (cells.log2() as u8).min(4);
+    // Never from a finer one to a coarser one as long as nobody moved, or it could go back and
+    // forth between the two.
+    let kept = before.filter(|b| b.coarse < coarse && key(Some(who), b.coarse) == *b);
+    kept.unwrap_or_else(|| key(Some(who), coarse))
+}
+
+/// Finds the furthest place on its way to which it can go straight.
+fn look(
+    paths: &Paths,
+    size: Size,
+    way: &mut Way,
+    walk: &mut Walk,
+    feet: Position,
+    goal: Position,
+    ask: &mut impl FnMut(Need),
+) {
+    let Some(trip) = way.walk.trip else { return };
+    let tiles = &paths.tiles;
+    let spot = match tiles.find(size, feet, 3, 1.0) {
+        Found::Spot(spot) => spot,
+        Found::Missing(tile) => {
+            ask(Need::Tile(tile));
+            way.walk.wait = 0;
+            return;
+        }
+        Found::Nothing => {
+            // It falls, or stands where nobody can. It keeps on as before.
+            return;
+        }
+    };
+    let Some(piece) = tiles.piece(spot) else {
+        return;
+    };
+    let rest = goal - feet;
+    way.left = rest.length();
+    if tiles.is_clear(spot, goal, SIGHT) {
+        way.going = Going::Walking;
+        way.walk.ahead = Some(goal);
+        way.walk.key = None;
+        return;
+    }
+    let question = |spot: Spot, piece, place| Ask {
+        tile: spot.tile,
+        piece,
+        place,
+    };
+    let key = key_of(&trip, size, goal, rest.length(), way.walk.key);
+    if way.walk.key != Some(key) {
+        let found = paths.goals.get(&key);
+        let found = found.and_then(|g| g.answer(spot.tile, piece, paths.tick));
+        if found.is_some() || way.walk.key.is_none() {
+            way.walk.key = Some(key);
+        }
+        if found.is_none() {
+            ask(Need::Goal(key, goal, question(spot, piece, feet)));
+        }
+    }
+    // As long as the new search takes, the one before still shows about the right way.
+    let Some(using) = way.walk.key else { return };
+    let search = paths.goals.get(&using);
+    let answer = search.and_then(|g| g.answer(spot.tile, piece, paths.tick));
+    let (Some(search), Some(answer)) = (search, answer) else {
+        way.walk.key = None;
+        ask(Need::Goal(key, goal, question(spot, piece, feet)));
+        way.walk.wait = 1;
+        return;
+    };
+    let Some(field) = answer else {
+        stop(way, walk, Going::NoWay);
+        way.walk.wait = AGAIN;
+        return;
+    };
+    way.left = field.far[usize::from(spot.floor)];
+    let mut points = [spot; AHEAD];
+    let mut count = 0;
+    let (mut at, mut field, mut piece) = (spot, field, piece);
+    while count < AHEAD {
+        let arrow = field.ways[usize::from(at.floor)];
+        if arrow == NONE {
+            break;
+        }
+        let next = match tiles.next(at, usize::from(arrow)) {
+            Ok(next) => next,
+            Err(Some(missing)) => {
+                ask(Need::Tile(missing));
+                break;
+            }
+            Err(None) => break,
+        };
+        if next.tile != at.tile || tiles.piece(next) != Some(piece) {
+            let Some(there) = tiles.piece(next) else {
+                break;
+            };
+            match search.answer(next.tile, there, paths.tick) {
+                Some(Some(more)) => (field, piece) = (more, there),
+                Some(None) => break,
+                None => {
+                    let place = tiles.place(next).unwrap_or(feet);
+                    ask(Need::Goal(
+                        using,
+                        search.wanted,
+                        question(next, there, place),
+                    ));
+                    points[count] = next;
+                    count += 1;
+                    break;
+                }
+            }
+        }
+        points[count] = next;
+        count += 1;
+        at = next;
+    }
+    way.going = Going::Walking;
+    if count == 0 {
+        // It is where the search ends, which is as near as one gets.
+        way.walk.ahead = Some(goal);
+        way.walk.key = None;
+        if rest.with_y(0.0).length() < size.cell() * 3.0 {
+            way.walk.rests = Some(feet + Vec3::Y * way.walk.leg);
+            stop(way, walk, Going::There);
+        }
+        return;
+    }
+    let mut i = count - 1;
+    while i > 0 {
+        let place = tiles.place(points[i]);
+        if place.is_some_and(|p| tiles.is_clear(spot, p, SIGHT)) {
+            break;
+        }
+        i = i * 2 / 3;
+    }
+    way.walk.ahead = tiles.place(points[i]);
+}
+
+/// Does the work that walkers asked for: goes on with searches, and measures the ground.
+pub(crate) fn search(mut paths: ResMut<Paths>, physics: Res<Physics>) {
+    let paths = &mut *paths;
+    let pool = ComputeTaskPool::get_or_init(TaskPool::default);
+    let tick = paths.tick;
+    let mut busy: Vec<&mut Goal> = (paths.goals.values_mut())
+        .filter(|goal| !goal.asks.is_empty())
+        .collect();
+    let mut missing = Vec::new();
+    if !busy.is_empty() {
+        let tiles = &paths.tiles;
+        let each = busy.len().div_ceil(pool.thread_num().max(1));
+        let found = pool.scope(|scope| {
+            for some in busy.chunks_mut(each) {
+                scope.spawn(async move {
+                    let (mut missing, mut budget) = (Vec::new(), GATES);
+                    for goal in some {
+                        goal.work(tiles, &mut budget, &mut missing);
+                    }
+                    missing
+                });
+            }
+        });
+        missing.extend(found.into_iter().flatten());
+    }
+    for tile in missing {
+        paths.want(tile);
+    }
+    if !paths.wanted.is_empty() {
+        let count = paths.wanted.len().min(pool.thread_num().max(1));
+        let some: Vec<TileId> = paths.wanted.drain(..count).collect();
+        let physics = &*physics;
+        let made = pool.scope(|scope| {
+            for tile in some {
+                scope.spawn(async move { (tile, Tile::make(physics, tile)) });
+            }
+        });
+        for (tile, made) in made {
+            paths.keep(tile, made);
+        }
+    }
+    if tick.is_multiple_of(64) {
+        let goals = &mut paths.goals;
+        goals.retain(|_, goal| {
+            let used = goal.used.load(std::sync::atomic::Ordering::Relaxed);
+            !goal.asks.is_empty() || used + OLD > tick
+        });
+        if paths.tiles.0.len() > TILES {
+            let goals = &paths.goals;
+            let tiles = &mut paths.tiles.0;
+            tiles.retain(|id, _| goals.values().any(|goal| goal.knows(*id)));
+        }
+    }
+}

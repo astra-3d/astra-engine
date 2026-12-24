@@ -172,6 +172,7 @@ version = "0.0.0"
 dependencies = [
  "ae-gem-animation-client",
  "ae-gem-audio-client",
+ "ae-gem-navigation-client",
  "ae-gem-physics-client",
  "ae-gem-strategic-camera-client",
  "ae-gem-ui-client",
@@ -236,6 +237,23 @@ name = "ae-gem-diagnostics"
 version = "0.0.0"
 dependencies = [
  "astra-engine",
+]
+
+[[package]]
+name = "ae-gem-navigation"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-physics",
+ "astra-engine",
+]
+
+[[package]]
+name = "ae-gem-navigation-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-navigation",
+ "ae-gem-physics-client",
+ "astra-engine-client",
 ]
 
 [[package]]
