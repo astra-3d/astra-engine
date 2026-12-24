@@ -100,6 +100,8 @@ struct File {
 struct Own {
     file: String,
     values: BTreeMap<String, Value>,
+    /// The word for its paint, or 0.
+    paint: u32,
 }
 
 /// The materials of the project that are in use, by their paths in it, such as
@@ -132,6 +134,11 @@ impl Materials {
     /// What the materials of a file can set, if it is in use.
     pub fn parameters(&self, file: &str) -> &[crate::Parameter] {
         self.graph(file).map_or(&[], |g| &g.compiled.parameters)
+    }
+
+    /// Whether materials of a file show what brushes put on things. None if it is not in use.
+    pub fn shows_paint(&self, file: &str) -> Option<bool> {
+        Some(self.graph(file)?.compiled.paint.is_some())
     }
 
     /// Shows a file as if it had this in it, until it changes on the disk. That is for programs
@@ -191,7 +198,9 @@ impl Materials {
         }
     }
 
-    pub(crate) fn open(&mut self, folder: &Path) {
+    /// Sets the folder in which the files are. A scene from a file does that by itself, so this
+    /// is for materials without one, or before it is shown.
+    pub fn open(&mut self, folder: &Path) {
         if self.folder != folder {
             self.folder = folder.to_owned();
             // Paths mean other files now. What was made stays with those that have it.
@@ -203,15 +212,16 @@ impl Materials {
         }
     }
 
-    /// The material of a file, for everything that has it.
-    pub(crate) fn shared(&mut self, scene: &mut Scene, file: &str) -> MaterialId {
+    /// The material of a file, for everything that has it. It stays the same when the file
+    /// changes.
+    pub fn shared(&mut self, scene: &mut Scene, file: &str) -> MaterialId {
         self.read(scene, file);
         if let Some(known) = self.files[file].material {
             return known;
         }
         let material = self.empty(scene);
         self.files.get_mut(file).expect("it was read").material = Some(material);
-        self.fill(scene, file, &BTreeMap::new(), material);
+        self.fill(scene, file, &BTreeMap::new(), 0, material);
         material
     }
 
@@ -221,15 +231,17 @@ impl Materials {
         scene: &mut Scene,
         file: &str,
         values: &BTreeMap<String, Value>,
+        paint: u32,
     ) -> MaterialId {
         self.read(scene, file);
         let material = self.empty(scene);
         let own = Own {
             file: file.to_owned(),
             values: values.clone(),
+            paint,
         };
         self.own.insert(material, own);
-        self.fill(scene, file, values, material);
+        self.fill(scene, file, values, paint, material);
         material
     }
 
@@ -239,13 +251,15 @@ impl Materials {
         scene: &mut Scene,
         material: MaterialId,
         values: &BTreeMap<String, Value>,
+        paint: u32,
     ) {
         let Some(mut own) = self.own.remove(&material) else {
             return;
         };
-        if own.values != *values {
+        if own.values != *values || own.paint != paint {
             own.values.clone_from(values);
-            self.fill(scene, &own.file, values, material);
+            own.paint = paint;
+            self.fill(scene, &own.file, values, paint, material);
         }
         self.own.insert(material, own);
     }
@@ -269,7 +283,12 @@ impl Materials {
         *known.or_insert_with_key(|(mesh, materials)| scene.dress(*mesh, materials))
     }
 
-    fn empty(&mut self, scene: &mut Scene) -> MaterialId {
+    /// Takes one that nothing is drawn with any more.
+    pub(crate) fn free(&mut self, material: MaterialId) {
+        self.free.push(material);
+    }
+
+    pub(crate) fn empty(&mut self, scene: &mut Scene) -> MaterialId {
         let free = self.free.pop();
         free.unwrap_or_else(|| scene.add_material(Material::default()))
     }
@@ -401,6 +420,7 @@ impl Materials {
         scene: &mut Scene,
         file: &str,
         values: &BTreeMap<String, Value>,
+        paint: u32,
         material: MaterialId,
     ) {
         let Some(graph) = self.graph(file) else {
@@ -450,6 +470,9 @@ impl Materials {
                 *word = number.to_bits();
             }
         }
+        if let Some(at) = graph.compiled.paint {
+            words[at as usize] = paint;
+        }
         for (at, number) in &graph.compiled.fixed {
             words[*at as usize] = number.to_bits();
         }
@@ -496,19 +519,24 @@ impl Materials {
             .collect();
         for (name, material) in shared {
             self.read(scene, &name);
-            self.fill(scene, &name, &BTreeMap::new(), material);
+            self.fill(scene, &name, &BTreeMap::new(), 0, material);
         }
         let own = std::mem::take(&mut self.own);
         for (material, own) in &own {
             self.read(scene, &own.file);
-            self.fill(scene, &own.file, &own.values, *material);
+            self.fill(scene, &own.file, &own.values, own.paint, *material);
         }
         self.own = own;
     }
 
     /// Looks at one file, and reads it if it has changed.
+    /// How many files are in use.
+    fn count(&self) -> usize {
+        self.files.len() + self.textures.len() + self.used.len()
+    }
+
     fn look_at_next(&mut self, scene: &mut Scene) {
-        let count = self.files.len() + self.textures.len() + self.used.len();
+        let count = self.count();
         if count == 0 {
             return;
         }
@@ -564,6 +592,11 @@ pub(crate) fn watch(
 ) {
     if let Some(shown) = shown.filter(|shown| shown.is_changed()) {
         materials.open(shown.folder());
+        // An editor says so when files have changed, and does not draw all the time.
+        for _ in 0..materials.count() {
+            materials.look_at_next(&mut scene);
+        }
+        return;
     }
     materials.pictures = materials.pictures.wrapping_add(1);
     if materials.pictures.is_multiple_of(PICTURES) {

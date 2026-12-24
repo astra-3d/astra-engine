@@ -3,6 +3,7 @@
 
 use crate::document::{Document, Tool};
 use crate::eye::Eye;
+use crate::held::{Spot, Stroke};
 use crate::lens::{LONG, Lens, far};
 use crate::look::{self, AXES, IconText};
 use crate::parts::changing;
@@ -35,14 +36,13 @@ const STEPS: [f32; 3] = [0.5, 15., 0.1];
 
 pub fn hands(document: Document) -> Element {
     let sight = document.sight;
-    let tool = sight.tool;
     let tools = [
         (Tool::Move, look::MOVE, "Move  ·  W"),
         (Tool::Turn, look::TURN, "Turn  ·  E"),
         (Tool::Size, look::SIZE, "Size  ·  R"),
     ];
     let tools = tools.map(|(t, icon, name)| {
-        changing(move || (icon, tool.get() == t), name, move |_| tool.set(t))
+        changing(move || (icon, sight.has(t)), name, move |_| sight.take(t))
     });
     let switches = [
         (sight.snap, look::SNAP, "Move, turn and size in steps"),
@@ -63,6 +63,7 @@ pub fn hands(document: Document) -> Element {
         document,
         drag: None,
         over: None,
+        spot: None,
         flying: BTreeSet::new(),
         time: None,
         texts: Default::default(),
@@ -156,6 +157,7 @@ enum Drag {
     /// Selects what is in a rectangle.
     Area(Point, Point),
     Handle(Box<Pull>),
+    Stroke(Stroke),
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Go {
@@ -168,6 +170,8 @@ struct Hands {
     drag: Option<Drag>,
     /// The handle under the pointer. The one in the middle is 3.
     over: Option<usize>,
+    /// Where the pointer is on something, while it holds what a panel gave it.
+    spot: Option<Spot>,
     /// Keys that move the eye while it looks around.
     flying: BTreeSet<char>,
     time: Option<Duration>,
@@ -516,6 +520,12 @@ impl Hands {
         }
     }
 }
+/// Ends the stroke of what a panel gave the pointer.
+fn rest(document: Document) {
+    if let Some((_, held)) = document.sight.held.get_untracked() {
+        held.rest();
+    }
+}
 fn dot(cx: &mut PaintCx<'_>, p: Point, radius: f32, color: Color) {
     let dot = Rect::from_xywh(p.x - radius, p.y - radius, 2. * radius, 2. * radius);
     cx.list().fill_rounded_rect(dot, radius, color);
@@ -560,7 +570,20 @@ impl Widget for Hands {
             let text = self.signs.entry(kind.unwrap_or_default()).or_default();
             text.paint(cx, icon, at, 24., color);
         }
-        if let Some(thing) = Thing::selected(self.document) {
+        let held = self.document.sight.held.get();
+        if let Some((_, held)) = &held {
+            let (radius, color) = held.mark();
+            if let Some(spot) = &self.spot {
+                let ring = spot.ring(radius);
+                for pair in ring.windows(2) {
+                    if let (Some(a), Some(b)) = (lens.at(pair[0]), lens.at(pair[1])) {
+                        // Seen on snow and on coal.
+                        cx.list().line(a, b, 3.5, Color::BLACK.fade(0.35));
+                        cx.list().line(a, b, 1.8, color);
+                    }
+                }
+            }
+        } else if let Some(thing) = Thing::selected(self.document) {
             let tool = self.document.sight.tool.get();
             let held = match &self.drag {
                 Some(Drag::Handle(pull)) => Some(pull.axis.unwrap_or(3)),
@@ -654,6 +677,13 @@ impl Widget for Hands {
                     Side::along(*axis, *positive).look(document);
                     return Propagation::Stop;
                 }
+                if document.sight.held.get_untracked().is_some() {
+                    let lens = untrack(|| self.lens(r));
+                    let stroke = untrack(|| Stroke::begin(document, lens, p, held.shift));
+                    self.drag = stroke.map(Drag::Stroke);
+                    cx.request_paint();
+                    return Propagation::Stop;
+                }
                 let handle = untrack(|| {
                     let (thing, i) = self.handle_at(r, p)?;
                     self.take(&thing, i, r, p)
@@ -670,6 +700,17 @@ impl Widget for Hands {
             }
             Event::PointerMove { position } => {
                 let p = *position;
+                let has_tool = document.sight.held.get_untracked().is_some();
+                if has_tool && matches!(self.drag, None | Some(Drag::Stroke(_))) {
+                    let lens = untrack(|| self.lens(r));
+                    self.spot = untrack(|| Spot::find(document, lens, p));
+                    if let Some(Drag::Stroke(stroke)) = &mut self.drag {
+                        untrack(|| stroke.go(document, lens, p, held.shift));
+                    }
+                    cx.set_cursor(CursorIcon::Crosshair);
+                    cx.request_paint();
+                    return Propagation::Stop;
+                }
                 match &mut self.drag {
                     Some(Drag::Handle(_)) => {
                         self.pull(r, p, held.command() || held.ctrl);
@@ -696,6 +737,7 @@ impl Widget for Hands {
                         });
                         cx.set_cursor(CursorIcon::Grabbing);
                     }
+                    Some(Drag::Stroke(_)) => {}
                     None => {
                         let over = untrack(|| self.handle_at(r, p)).map(|(_, i)| i);
                         if over != self.over {
@@ -725,6 +767,7 @@ impl Widget for Hands {
                         }
                     }
                     Some(Drag::Handle(_)) => document.settle(),
+                    Some(Drag::Stroke(_)) => rest(document),
                     // A click with the other button opens the menu of what is there.
                     Some(Drag::Eye(Go::Look, at, 0.)) => {
                         let found = untrack(|| self.object_at(r, at));
@@ -747,10 +790,13 @@ impl Widget for Hands {
             }
             Event::PointerLeave => {
                 self.over = None;
+                self.spot = None;
                 cx.request_paint();
             }
             Event::WindowFocusLost | Event::FocusOut => {
-                self.drag = None;
+                if let Some(Drag::Stroke(_)) = self.drag.take() {
+                    rest(document);
+                }
                 self.flying.clear();
                 cx.request_paint();
             }
@@ -798,6 +844,15 @@ impl Widget for Hands {
                         cx.request_paint();
                         return Propagation::Stop;
                     }
+                    let times = match key {
+                        '[' => 1. / 1.2,
+                        ']' => 1.2,
+                        _ => return Propagation::Continue,
+                    };
+                    if let Some((_, held)) = document.sight.held.get_untracked() {
+                        held.resize(times);
+                        return Propagation::Stop;
+                    }
                     return Propagation::Continue;
                 }
                 if !k.pressed {
@@ -808,7 +863,13 @@ impl Widget for Hands {
                     Key::Named(NamedKey::ArrowRight) => self.change_eye(|e| e.orbit(-0.1, 0.)),
                     Key::Named(NamedKey::ArrowUp) => self.change_eye(|e| e.orbit(0., 0.08)),
                     Key::Named(NamedKey::ArrowDown) => self.change_eye(|e| e.orbit(0., -0.08)),
-                    Key::Named(NamedKey::Escape) => document.select(vec![]),
+                    Key::Named(NamedKey::Escape) => {
+                        if document.sight.held.get_untracked().is_some() {
+                            document.sight.held.set(None);
+                        } else {
+                            document.select(vec![]);
+                        }
+                    }
                     _ => return Propagation::Continue,
                 }
             }

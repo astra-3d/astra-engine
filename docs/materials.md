@@ -1,6 +1,6 @@
 # The material graph: the plan
 
-Stages 1 to 5 are built (2026-12-24); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
+All six stages are built (2026-12-25); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
 
 It is not a language for the rules of a game. Those stay in Rust.
 
@@ -25,6 +25,10 @@ It is not a language for the rules of a game. Those stay in Rust.
 **Textures** stay in the one table, so kinds do not need groups of their own. **Tangents** for normal maps are worked out from the picture, so meshes do not have to carry them.
 
 **Graphs inside of graphs** are put in the place of their nodes before anything else (`flat.rs`), so there is one graph again. A step that two layers share is done once, and what nobody asks for falls away. Its own values become pins of the node; textures stay something that the finished material can set, by a name such as `bricks: Colour`. A mistake inside names the outer node, the file and the inner node.
+
+**Paint** is kept in blocks of 4 × 4 × 4 cells along the axes of the thing, and only where its surface is (`paint.rs`). An index says where each block begins. All of it lies among the words of a material that nothing is drawn with, so it needs no texture and no coordinates on the mesh, and a stroke sends only the blocks that it has changed. The shader mixes the eight cells around a place.
+
+**Land** is drawn by its own gem, with the `surface` of the kind that its material has. It binds the words and textures of the scene, and gives the weights of its layers along. Its pipeline is made beside the game, like all others.
 
 **Own WGSL** is read by `naga` once to find the pins and mistakes, with their lines. The names in a file get a number in front, so files do not get in each other's way. A file cannot bind anything or have entry points, so it sees only what other nodes see.
 
@@ -55,7 +59,7 @@ On an Apple M4 at 2560 × 1440, with a benchmark for each:
 - 10,000 objects with 1,000 materials of 16 kinds take at most 0.1 ms more on the CPU than with one.
 - A change in the editor is seen within 100 ms. Another number is, in 0.5 ms; another node takes 150 ms, while the old picture goes on (`cargo bench -p ae-gem-material-client --bench change`).
 
-What stages 3 to 5 cost, measured there with `cargo bench -p ae-gem-material-client --bench surfaces`:
+What stages 3 to 6 cost, measured there with `cargo bench -p ae-gem-material-client --bench surfaces`:
 
 | | GPU, ms |
 |---|---|
@@ -68,5 +72,11 @@ What stages 3 to 5 cost, measured there with `cargo bench -p ae-gem-material-cli
 | A wall of glass that fills the picture | 1.5 |
 | A wall of cobbles without repeats, with scattered leaves | 2.0 |
 | the same with puddles and rings of rain over it, as two layers | 4.3 |
+| Cobbles, moss, snow, water and embers for paint, without paint | 6.1 |
+| the same, painted all over | 7.2 |
+
+Land at 1,000 m/s takes 1.4 ms in plain colours and 3.5 ms with `land.amaterial` (`cargo bench -p ae-gem-terrain-client --bench flight -- passes material`). Most of it is its noise: each layer of *Noise* that is seen costs about 0.25 ms on a full picture, so a texture is the better choice where one will do. All layers of a material are worked out, also where only one is seen.
+
+What brushes cost the CPU with cells of 5 cm (`cargo bench -p ae-gem-material-client --bench paint`): a touch of 0.5 m takes 0.01 ms, and one of 3 m 0.3 ms. 1,000 things that are touched in every picture take 1.2 ms together, and 10,000 take 14 ms. A square of ground of 6 MB is saved in 23 ms, as 0.25 MB.
 
 Most of the ferns' time is their triangles, not their material: leaves lose few triangles with the distance. That is for the stage of Regolith that takes on plants.

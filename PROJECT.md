@@ -721,6 +721,12 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Still no depth pass before the solid surfaces | Solid scenes with many kinds are as fast as before see-through ones came. It is worth another look when plants are drawn in masses, whose holes cost a third more |
 | 2026-12-24 | Proposed | Graphs inside of graphs are put in the place of their nodes, and are not functions in WGSL | Equal steps of layers are shared and unused ones fall away, and mistakes, live numbers and moved corners work as in one graph |
 | 2026-12-24 | Proposed | Own nodes are WGSL files whose last function gives the pins. Gems use the same way | One way for people, projects and gems, written in any editor. The editor itself has none for code |
+| 2026-12-25 | Proposed | Paint lies in blocks of space on the thing, and not in textures | It works on every model without coordinates for it, and takes memory only where the surface is. It does not follow bones |
+| 2026-12-25 | Proposed | `miniz_oxide` in `ae-gem-material-client` | Files of paint get about 25 times smaller. `png` brings the same crate along already |
+| 2026-12-25 | Proposed | Panels can give the pointer a tool in the scene (`Held`) | The editor does not know materials, but their brush works in its view. Other gems can use it too |
+| 2026-12-25 | Proposed | Materials are put on before each picture, and not in each tick | They were not seen while a scene was only edited |
+| 2026-12-25 | Proposed | `serde_json` for the tests of `ae-gem-material-editor`, and `ae-gem-material-client` for the example and benchmark of land | The brush is tried in a scene of its own, and land with a real material |
+| 2026-12-25 | Proposed | `rust-toolchain.toml` names a version, 1.98.1, and not `stable` | CI got Rust 1.101 by itself, whose clippy has new rules, and failed on code that had passed. Now everybody has the same one |
 
 ## Open items
 

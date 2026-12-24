@@ -68,6 +68,19 @@ function `moved(at: Pixel) -> vec3f`, which gives the way in the world. It canno
 `look_up`. Everything in the scene is drawn from so much further away, so it should not be
 more than needed.
 
+## Functions
+
+### solid_wgsl
+
+```rust
+fn solid_wgsl(&self) -> String
+```
+
+Its WGSL for a pass of its own, with the constants that go before it. Nothing is seen
+through it there.
+
+**Returns** `String`
+
 ## Traits
 
 `Clone`, `Debug`, `Default`, `PartialEq`

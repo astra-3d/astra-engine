@@ -5,7 +5,8 @@
 //! cargo bench -p ae-gem-terrain-client --bench flight
 //! ```
 //!
-//! With `-- passes` it only says how long the GPU works on each pass, which is quick.
+//! With `-- material` the land has the material `land.amaterial` of the example project. With
+//! `-- passes` it only says how long the GPU works on each pass, which is quick.
 //!
 //! Frames come at 60 per second, as with a screen, so the threads that load have the time
 //! that they would have in a game. The first run measures. The second reads every picture
@@ -14,9 +15,15 @@
 use std::io::Result;
 use std::time::{Duration, Instant};
 
+use ae_gem_material_client::{MaterialGem, Materials};
 use ae_gem_terrain_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Picture, SceneGem, wgpu};
+use astra_engine_client::render::{Picture, SceneGem, WaitsForKinds, wgpu};
+
+const PROJECT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../crates/ae-editor/examples/project"
+);
 
 const AREA: Area = Area {
     first: Sector::new(-2, -4),
@@ -85,7 +92,19 @@ fn camera(seconds: f32) -> (Position, Vec3) {
 fn prepare(gpu: &Gpu, land: &Land) -> App {
     let mut app = App::new();
     app.add_gem(SceneGem).add_gem(TerrainGem::new(land.clone()));
+    let has_material = std::env::args().any(|argument| argument == "material");
+    if has_material {
+        app.add_gem(MaterialGem).insert_resource(WaitsForKinds);
+    }
     Picture::set_up(&mut app, gpu);
+    if has_material {
+        let world = app.world_mut();
+        let material = world.resource_scope(|world, mut materials: Mut<Materials>| {
+            materials.open(PROJECT.as_ref());
+            materials.shared(&mut world.resource_mut(), "materials/land.amaterial")
+        });
+        world.insert_resource(LandMaterial(Some(material)));
+    }
     app.world_mut()
         .spawn((Camera::default(), Transform::IDENTITY));
     app

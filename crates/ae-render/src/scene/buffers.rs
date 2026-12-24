@@ -72,6 +72,51 @@ impl Growing {
         *sent += bytes.len() as u64;
         false
     }
+
+    /// The same for several parts, which go there together: each on its own would cost as much as
+    /// many kilobytes.
+    pub fn fill_parts(
+        &mut self,
+        gpu: &Gpu,
+        label: &str,
+        data: &[u32],
+        parts: &[Range<usize>],
+        sent: &mut u64,
+    ) -> bool {
+        if let [part] = parts {
+            return self.fill_part(gpu, label, data, part.clone(), sent);
+        }
+        if self.reserve(gpu, label, size_of_val(data) as u64) {
+            self.fill(gpu, label, data, sent);
+            return true;
+        }
+        let size = 4 * parts.iter().map(Range::len).sum::<usize>() as u64;
+        let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage: wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: true,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let mut at = 0;
+        let mut view = staging
+            .slice(..)
+            .get_mapped_range_mut()
+            .expect("it was made mapped");
+        for part in parts {
+            let bytes: &[u8] = bytemuck::cast_slice(&data[part.clone()]);
+            let end = at + bytes.len() as u64;
+            view.slice(at as usize..end as usize).copy_from_slice(bytes);
+            let to = 4 * part.start as u64;
+            encoder.copy_buffer_to_buffer(&staging, at, &self.buffer, to, end - at);
+            at = end;
+        }
+        drop(view);
+        staging.unmap();
+        gpu.queue.submit([encoder.finish()]);
+        *sent += size;
+        false
+    }
 }
 
 /// Words per entry in the list of changes: the slot and the record.
@@ -132,8 +177,27 @@ pub struct SceneBuffers {
     shade: SunShade,
     /// Apart from the rest, because a group cannot have both a table and a uniform buffer.
     texture_layout: wgpu::BindGroupLayout,
+    material_layout: wgpu::BindGroupLayout,
     texture_group: Option<wgpu::BindGroup>,
     regolith: Regolith,
+}
+
+fn material_layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
+    let entries = [0, 1].map(|binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    });
+    gpu.device
+        .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("materials"),
+            entries: &entries,
+        })
 }
 
 impl SceneBuffers {
@@ -252,6 +316,7 @@ impl SceneBuffers {
                     ],
                 }),
             texture_group: None,
+            material_layout: material_layout(gpu),
             regolith: Regolith::new(gpu),
         }
     }
@@ -288,12 +353,12 @@ impl SceneBuffers {
                 .materials
                 .fill_part(gpu, "materials", all, changed, sent);
         }
-        let Part(changed) = std::mem::take(&mut scene.changes.words);
+        let changed = scene.changes.words.take();
         if !changed.is_empty() {
             let all = &scene.words;
             new |= self
                 .words
-                .fill_part(gpu, "material words", all, changed, sent);
+                .fill_parts(gpu, "material words", all, &changed, sent);
         }
         if !scene.new_images.is_empty() {
             for image in scene.new_images.drain(..) {
@@ -704,6 +769,28 @@ impl SceneBuffers {
     /// materials and the sectors, 1 has the sampler and the textures.
     pub fn draw_layouts(&self) -> [&wgpu::BindGroupLayout; 2] {
         [&self.draw_layout, &self.texture_layout]
+    }
+
+    /// For a pass that draws with materials of the scene, and not things: a group with the
+    /// `materials` at 0 and their `material_words` at 1. Its shader gets the textures from the
+    /// second of [`draw_layouts`](Self::draw_layouts).
+    pub fn material_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.material_layout
+    }
+
+    /// The groups for [`material_layout`](Self::material_layout) and for the textures. They are
+    /// only right for this frame. None before anything was sent.
+    pub fn material_groups(&self, gpu: &Gpu) -> Option<[wgpu::BindGroup; 2]> {
+        let textures = self.texture_group.clone()?;
+        let materials = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("materials"),
+            layout: &self.material_layout,
+            entries: &[
+                entry(0, self.materials.buffer.as_entire_binding()),
+                entry(1, self.words.buffer.as_entire_binding()),
+            ],
+        });
+        Some([materials, textures])
     }
 
     /// Bytes of scene data sent to the GPU so far. The view and the 8 bytes for each sector

@@ -297,7 +297,7 @@ impl Widget for Window {
             _ => return Propagation::Continue,
         };
         let held = cx.modifiers();
-        let tool = document.sight.tool;
+        let sight = document.sight;
         match &k.key {
             Key::Named(NamedKey::Delete | NamedKey::Backspace) => document.delete(),
             Key::Named(NamedKey::F2) => hierarchy::rename(cx, document),
@@ -305,9 +305,9 @@ impl Widget for Window {
             Key::Character(key) => {
                 let key = key.to_lowercase();
                 match (key.as_str(), held.command(), held.shift) {
-                    ("w", false, _) => tool.set(Tool::Move),
-                    ("e", false, _) => tool.set(Tool::Turn),
-                    ("r", false, _) => tool.set(Tool::Size),
+                    ("w", false, _) => sight.take(Tool::Move),
+                    ("e", false, _) => sight.take(Tool::Turn),
+                    ("r", false, _) => sight.take(Tool::Size),
                     ("f", false, _) => document.focus(),
                     ("f", true, true) => document.align_with_view(),
                     ("n", true, false) => {

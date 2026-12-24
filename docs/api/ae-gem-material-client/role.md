@@ -54,6 +54,10 @@ Another graph, from the file in its value `file`.
 
 WGSL, from the file in its value `file`.
 
+### Paint
+
+What brushes have put on the thing.
+
 ## Traits
 
 `Clone`, `Copy`, `Debug`, `Eq`, `PartialEq`

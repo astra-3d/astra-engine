@@ -60,6 +60,7 @@ away afterwards, so a game can never damage a scene.
 | [`Sheet`](sheet.md) | What a timeline shows and what is chosen on it. |
 | [`Shown`](shown.md) | What a [`screenshot`](index.md#screenshot) shows. |
 | [`Source`](source.md) | How the program with the editor was built, so that it can be built again. |
+| [`Touch`](touch.md) | Where something that is [`Held`](held.md) touches the scene. |
 
 ## Enums
 
@@ -74,6 +75,7 @@ away afterwards, so a game can never damage a scene.
 
 | Name | What it is |
 |---|---|
+| [`Held`](held.md) | Something that works on the scene where the pointer goes, in place of selecting. |
 | [`Pictured`](pictured.md) | Puts an icon before the name of an entry of a menu. |
 | [`Saved`](saved.md) | Something that is a file of text. |
 
@@ -612,6 +614,14 @@ const BIN: Icon = _;
 
 A bin with a body.
 
+### BRUSH
+
+```rust
+const BRUSH: Icon = _;
+```
+
+Painting in the scene.
+
 ### CAMERA
 
 ```rust
@@ -723,6 +733,14 @@ const EFFECT: Icon = _;
 ```
 
 Sparkles.
+
+### ERASER
+
+```rust
+const ERASER: Icon = _;
+```
+
+Taking paint away.
 
 ### EYE
 

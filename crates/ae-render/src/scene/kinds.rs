@@ -15,6 +15,11 @@ use crate::{Gpu, LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, SHADE_WGSL, Wgsl, wgs
 /// What a [`Kind`] gets for each pixel, and what it gives: the structs `Pixel` and `Surface`.
 pub const SURFACE_WGSL: Wgsl = wgsl!("surface.wgsl");
 
+/// The functions that the WGSL of a [`Kind`] can call for its words and textures, for passes that
+/// draw such a kind themselves. Those have to name what
+/// [`SceneBuffers::material_layout`] and [`SceneBuffers::draw_layouts`] bind as this expects it.
+pub const KIND_WGSL: Wgsl = wgsl!("calls.wgsl");
+
 /// How many kinds a scene can have, with the plain one.
 pub const MAX_KINDS: usize = 256;
 
@@ -61,6 +66,16 @@ pub struct Kind {
 }
 
 impl Kind {
+    /// Its WGSL for a pass of its own, with the constants that go before it. Nothing is seen
+    /// through it there.
+    pub fn solid_wgsl(&self) -> String {
+        let solid = Self {
+            see_through: false,
+            ..self.clone()
+        };
+        solid.flags() + &solid.wgsl
+    }
+
     /// What comes before its own WGSL and tells the rest of the shader what it is.
     fn flags(&self) -> String {
         let moves = self.reach > 0.0;
@@ -370,6 +385,7 @@ impl Maker {
             LIGHT_WGSL,
             lamps,
             SURFACE_WGSL,
+            KIND_WGSL,
             wgsl!("opaque.wgsl"),
         ];
         if kind.see_through {

@@ -1,18 +1,19 @@
 //! The pass that draws the land.
 
-use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 
 use ae_gem_terrain::{PAGE_QUADS, Relief, Scale};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, LIGHTS_WGSL, LocalLights,
-    NO_LIGHTS_WGSL, OPAQUE_PASS, SCENE_WGSL, SEE_THROUGH_PASS, SHADE_WGSL, SunShade, View, wgpu,
-    wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, KIND_WGSL, Kind, LIGHT_WGSL, LIGHTS_WGSL,
+    LocalLights, NO_LIGHTS_WGSL, OPAQUE_PASS, SCENE_WGSL, SEE_THROUGH_PASS, SHADE_WGSL,
+    SURFACE_WGSL, SceneBuffers, SunShade, View, WaitsForKinds, wgpu, wgsl,
 };
 
-use crate::TerrainGem;
 use crate::select::{Patch, select};
 use crate::stream::{Pool, Terrain, eye};
+use crate::{LandMaterial, TerrainGem};
 
 /// More are never needed: the test in `select.rs` finds fewer in all directions together.
 const MAX_PATCHES: usize = 2_000;
@@ -29,7 +30,8 @@ struct Uniform {
     above: f32,
     wet_level: f32,
     wet_reach: f32,
-    padding: [f32; 3],
+    material: u32,
+    padding: [f32; 2],
 }
 
 pub struct Drawing {
@@ -47,6 +49,9 @@ pub struct Drawing {
     list: Vec<Patch>,
     values: Uniform,
     scale: Scale,
+    layout: wgpu::BindGroupLayout,
+    /// What it needs to be drawn with a material.
+    looks: Looks,
 }
 
 fn indices() -> Vec<u16> {
@@ -85,8 +90,20 @@ impl Drawing {
         let numbers: Vec<u32> = (0..MAX_PATCHES as u32).collect();
         let indices = indices();
         let layout = layout(gpu);
-        let pipeline = pipeline(gpu, &layout, None, COLOR_FORMAT);
-        let with_lamps = self::pipeline(gpu, &layout, Some(lights), COLOR_FORMAT);
+        let [pipeline, with_lamps] = [None, Some(lights.layout())].map(|lamps| {
+            let groups = [Some(&layout), None, None, lamps];
+            let module = gpu.shader(
+                "terrain",
+                &[
+                    SCENE_WGSL,
+                    SHADE_WGSL,
+                    LIGHT_WGSL,
+                    lamps.map_or(NO_LIGHTS_WGSL, |_| LIGHTS_WGSL),
+                    wgsl!("terrain.wgsl"),
+                ],
+            );
+            pipeline(gpu, &module, "fragment", groups)
+        });
         let view = buffer("terrain view", size_of_view(), Usage::UNIFORM);
         let uniform = buffer("terrain", size_of::<Uniform>(), Usage::UNIFORM);
         let size = MAX_PATCHES * size_of::<Patch>();
@@ -117,6 +134,8 @@ impl Drawing {
         });
         let scale = settings.land.scale();
         Self {
+            layout,
+            looks: Looks::default(),
             group,
             view,
             uniform,
@@ -142,7 +161,8 @@ impl Drawing {
                 above: 0.0,
                 wet_level: 0.0,
                 wet_reach: 0.0,
-                padding: [0.0; 3],
+                material: 0,
+                padding: [0.0; 2],
             },
             scale,
         }
@@ -159,18 +179,28 @@ impl Drawing {
         // Relative to the camera, like places in the shader.
         self.values.wet_level = wet.level - view.position().local.y;
         self.values.wet_reach = wet.reach.max(0.0);
+        self.values.material = self.looks.update(world, gpu, &self.layout);
         let write = |buffer, bytes: &[u8]| gpu.queue.write_buffer(buffer, 0, bytes);
         write(&self.view, view.uniform());
         write(&self.uniform, bytemuck::bytes_of(&self.values));
         write(&self.patches, bytemuck::cast_slice(&self.list));
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, lights: &LocalLights) {
-        if lights.count() > 0 {
-            pass.set_pipeline(&self.with_lamps);
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, world: &World, gpu: &Gpu) {
+        let lights = world.resource::<LocalLights>();
+        let mut pipelines = [&self.pipeline, &self.with_lamps];
+        if let Some(own) = &self.looks.ready
+            && let Some([materials, textures]) =
+                world.resource::<SceneBuffers>().material_groups(gpu)
+        {
+            pipelines = own.each_ref();
+            pass.set_bind_group(1, &textures, &[]);
+            pass.set_bind_group(2, &materials, &[]);
+        }
+        let has_lamps = lights.count() > 0;
+        pass.set_pipeline(pipelines[usize::from(has_lamps)]);
+        if has_lamps {
             pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
-        } else {
-            pass.set_pipeline(&self.pipeline);
         }
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_vertex_buffer(0, self.numbers.slice(..));
@@ -228,7 +258,7 @@ pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
                     timestamp_writes: timing,
                     ..Default::default()
                 });
-                drawing.draw(&mut pass, world.resource::<LocalLights>());
+                drawing.draw(&mut pass, world, cx.gpu);
             }),
     );
 }
@@ -274,24 +304,107 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
         })
 }
 
-fn pipeline(
+/// Without lamps, and with them.
+type Pair = [wgpu::RenderPipeline; 2];
+
+/// The pipelines for land with a material. They are made beside the game, and until they are
+/// ready, the land looks as before.
+#[derive(Default)]
+struct Looks {
+    ready: Option<Pair>,
+    /// The code that they were asked for with last.
+    asked: Option<Arc<str>>,
+    comes: Option<Mutex<Receiver<Result<Pair, String>>>>,
+}
+
+impl Looks {
+    /// Asks for what is new, and takes what is ready. Returns the number of the material.
+    fn update(&mut self, world: &World, gpu: &Gpu, own: &wgpu::BindGroupLayout) -> u32 {
+        let material = world.resource::<LandMaterial>().0;
+        let Some(material) = material else {
+            *self = Self::default();
+            return 0;
+        };
+        let (_, kind) = world.resource::<Scene>().look_of(material);
+        let is_same = |asked: &Arc<str>| Arc::ptr_eq(asked, &kind.wgsl);
+        // Only one at a time, as somebody may be pulling at a value.
+        if self.comes.is_none() && !self.asked.as_ref().is_some_and(is_same) {
+            self.asked = Some(Arc::clone(&kind.wgsl));
+            let [_, textures] = world.resource::<SceneBuffers>().draw_layouts();
+            let materials = world.resource::<SceneBuffers>().material_layout();
+            let lamps = world.resource::<LocalLights>().layout();
+            let groups = [own, textures, materials, lamps].map(Clone::clone);
+            let (gpu, kind) = (gpu.clone(), kind.clone());
+            let (ready, comes) = channel();
+            let make = move || {
+                // Nobody may want it any more.
+                _ = ready.send(with_material(&gpu, &kind, &groups));
+            };
+            let thread = std::thread::Builder::new().name("land material".into());
+            if thread.spawn(make).is_ok() {
+                self.comes = Some(Mutex::new(comes));
+            }
+        }
+        if let Some(comes) = &self.comes {
+            let comes = comes.lock().expect("no panic while held");
+            let made = if world.contains_resource::<WaitsForKinds>() {
+                comes.recv().ok()
+            } else {
+                comes.try_recv().ok()
+            };
+            drop(comes);
+            if let Some(made) = made {
+                self.comes = None;
+                match made {
+                    Ok(pair) => self.ready = Some(pair),
+                    Err(error) => log::error!("the material of the land: {error}"),
+                }
+            }
+        }
+        material.word()
+    }
+}
+
+fn with_material(
     gpu: &Gpu,
-    group: &wgpu::BindGroupLayout,
-    lights: Option<&LocalLights>,
-    format: wgpu::TextureFormat,
-) -> wgpu::RenderPipeline {
-    let module = &gpu.shader(
-        "terrain",
-        &[
+    kind: &Kind,
+    groups: &[wgpu::BindGroupLayout; 4],
+) -> Result<Pair, String> {
+    let wgsl = kind.solid_wgsl();
+    let make = |has_lamps: bool| -> Result<_, String> {
+        let lamps = if has_lamps {
+            LIGHTS_WGSL
+        } else {
+            NO_LIGHTS_WGSL
+        };
+        let parts = [
             SCENE_WGSL,
             SHADE_WGSL,
             LIGHT_WGSL,
-            lights.map_or(NO_LIGHTS_WGSL, |_| LIGHTS_WGSL),
+            lamps,
+            SURFACE_WGSL,
+            KIND_WGSL,
             wgsl!("terrain.wgsl"),
-        ],
-    );
-    let groups = [Some(group), None, None, lights.map(LocalLights::layout)];
-    let used = if lights.is_some() { 4 } else { 1 };
+            wgsl!("look.wgsl"),
+        ];
+        let module = gpu.try_shader("terrain", &parts, &wgsl)?;
+        let mut groups = groups.each_ref().map(Some);
+        groups[3] = groups[3].filter(|_| has_lamps);
+        Ok(pipeline(gpu, &module, "fragment_look", groups))
+    };
+    Ok([make(false)?, make(true)?])
+}
+
+fn pipeline(
+    gpu: &Gpu,
+    module: &wgpu::ShaderModule,
+    fragment: &str,
+    groups: [Option<&wgpu::BindGroupLayout>; 4],
+) -> wgpu::RenderPipeline {
+    let used = groups
+        .iter()
+        .rposition(Option::is_some)
+        .map_or(0, |i| i + 1);
     let layout = gpu
         .device
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -327,9 +440,9 @@ fn pipeline(
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fragment"),
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
-                targets: &[Some(format.into())],
+                targets: &[Some(COLOR_FORMAT.into())],
             }),
             multiview_mask: None,
             cache: None,

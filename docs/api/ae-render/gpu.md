@@ -64,6 +64,7 @@ itself and hands it over with [`shared`](gpu.md#shared), as the editor does.
 | [`is_software`](#is_software) | Whether the CPU does the work of the GPU, as on servers and in CI. |
 | [`summary`](#summary) | The adapter in words, for logs and benchmark reports. |
 | [`shader`](#shader) | Compiles a shader made of parts. |
+| [`try_shader`](#try_shader) | The same with one more part that was made while the program runs, and with what is wrong as a text. |
 
 ### headless
 
@@ -177,6 +178,28 @@ If it has mistakes, naming the files and lines. wgpu's own message leaves those 
 - `parts`: [`&[Wgsl]`](wgsl.md)
 
 **Returns** `ShaderModule`
+
+### try_shader
+
+```rust
+fn try_shader(
+    &self,
+    label: &str,
+    parts: &[Wgsl],
+    last: &str,
+) -> Result<ShaderModule, String>
+```
+
+The same with one more part that was made while the program runs, and with what is wrong
+as a text.
+
+**Parameters**
+
+- `label`: `&str`
+- `parts`: [`&[Wgsl]`](wgsl.md)
+- `last`: `&str`
+
+**Returns** `Result<ShaderModule, String>`
 
 ## Traits
 

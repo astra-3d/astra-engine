@@ -28,6 +28,7 @@ pub struct Panel {
     pub(crate) name: &'static str,
     pub(crate) icon: Icon,
     pub(crate) opens: &'static [&'static str],
+    pub(crate) is_beside: bool,
     pub(crate) body: Body,
 }
 
@@ -43,8 +44,17 @@ impl Panel {
             name,
             icon,
             opens: &[],
+            is_beside: false,
             body: Arc::new(body),
         }
+    }
+
+    /// The panel is used together with the scene, so it opens where the inspector is and not over
+    /// the scene.
+    #[must_use]
+    pub fn beside_the_scene(mut self) -> Self {
+        self.is_beside = true;
+        self
     }
 
     /// Files with these endings open in the panel, instead of in a program for code. The panel
@@ -111,6 +121,15 @@ impl Desk {
     ///
     /// Says why it could not be written, or that the path leads out of the project.
     pub fn write(self, path: &str, text: &str) -> Result<(), String> {
+        self.write_bytes(path, text.as_bytes())
+    }
+
+    /// The same for a file that is not a text.
+    ///
+    /// # Errors
+    ///
+    /// Says why it could not be written, or that the path leads out of the project.
+    pub fn write_bytes(self, path: &str, bytes: &[u8]) -> Result<(), String> {
         let parts = Path::new(path).components();
         let is_inside = parts
             .into_iter()
@@ -122,7 +141,7 @@ impl Desk {
         if let Some(folder) = full.parent() {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         }
-        crate::files::write(&full, text.as_bytes())?;
+        crate::files::write(&full, bytes)?;
         let files = self.document.files.get_untracked();
         files.look();
         Ok(())

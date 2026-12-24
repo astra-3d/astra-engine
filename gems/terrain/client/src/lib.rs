@@ -31,7 +31,7 @@ use std::sync::Mutex;
 
 pub use ae_gem_terrain::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{LocalLights, RenderSet, SceneStartup, SunShade};
+use astra_engine_client::render::{LocalLights, MaterialId, RenderSet, SceneStartup, SunShade};
 pub use stream::Terrain;
 
 /// Draws land around the camera.
@@ -74,6 +74,14 @@ pub struct WetGround {
     pub reach: f32,
 }
 
+/// The material of the land, in place of its plain colours. Its kind sees how much there is of each
+/// of the [`LAYERS`] in `at.layers_1` and `at.layers_2`, and coordinates in metres.
+///
+/// With the gem for materials that is a file with the node "Land":
+/// `materials.shared(&mut scene, "materials/land.amaterial")`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct LandMaterial(pub Option<MaterialId>);
+
 #[derive(Resource)]
 struct Settings(TerrainGem);
 
@@ -86,6 +94,7 @@ impl Gem for TerrainGem {
         app.insert_resource(Relief::new(self.land.scale()))
             .insert_resource(Settings(self.clone()))
             .init_resource::<WetGround>()
+            .init_resource::<LandMaterial>()
             .add_systems(RenderStartup, start.after(SceneStartup))
             .add_systems(Render, stream::stream.in_set(RenderSet::Prepare));
     }

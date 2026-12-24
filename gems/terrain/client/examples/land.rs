@@ -7,14 +7,22 @@
 //! cargo run --release -p ae-gem-terrain-client --example land -- --screenshot view.png
 //! ```
 //!
+//! With `--plain` it has colours only, and not the material `land.amaterial` of the example project.
+//!
 //! `my/land` is a folder made by the example `import` of `ae-gem-terrain`.
 
 use std::io::Result;
 
+use ae_gem_material_client::{MaterialGem, Materials};
 use ae_gem_strategic_camera_client::{MoveCamera, StrategicCamera, StrategicCameraGem};
 use ae_gem_terrain_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Picker, Picture, SceneGem};
+use astra_engine_client::render::{Picker, Picture, SceneGem, WaitsForKinds};
+
+const PROJECT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../crates/ae-editor/examples/project"
+);
 
 /// A number from 0 to 1 for every corner of a grid, and smooth ones between them.
 fn noise(x: f64, z: f64) -> f64 {
@@ -84,6 +92,16 @@ fn set_up(mut commands: Commands, mut scene: ResMut<Scene>) {
     commands.spawn(StrategicCamera::at(Position::default(), 1_500.0));
 }
 
+/// Gives the land its material.
+fn dress(
+    mut scene: ResMut<Scene>,
+    mut materials: ResMut<Materials>,
+    mut land: ResMut<LandMaterial>,
+) {
+    materials.open(PROJECT.as_ref());
+    land.0 = Some(materials.shared(&mut scene, "materials/land.amaterial"));
+}
+
 fn follow_ground(relief: Res<Relief>, mut cameras: Query<&mut StrategicCamera>) {
     for mut camera in &mut cameras {
         camera.follow_ground(|place| relief.height(place));
@@ -122,7 +140,10 @@ fn click(
 
 fn main() -> std::result::Result<AppExit, Box<dyn std::error::Error>> {
     log::init();
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    let count = arguments.len();
+    arguments.retain(|a| a != "--plain");
+    let is_plain = arguments.len() < count;
     // Deleted at the end.
     let folder = tempfile::tempdir()?;
     let land = match arguments.first() {
@@ -143,8 +164,12 @@ fn main() -> std::result::Result<AppExit, Box<dyn std::error::Error>> {
     let mut app = App::new();
     app.add_gem(StrategicCameraGem)
         .add_gem(TerrainGem::new(land))
+        .add_gem(MaterialGem)
         .add_systems(Startup, set_up)
         .add_systems(Update, follow_ground.before(MoveCamera));
+    if !is_plain {
+        app.add_systems(Startup, dress);
+    }
     if arguments.first().is_none_or(|a| a != "--screenshot") {
         app.add_gem(ClientGem::default()).add_systems(Update, click);
         return Ok(app.run());
@@ -152,6 +177,7 @@ fn main() -> std::result::Result<AppExit, Box<dyn std::error::Error>> {
     let path = arguments.get(1).ok_or("name the file for the picture")?;
     app.add_gem(SceneGem);
     Picture::set_up(&mut app, &Gpu::headless()?);
+    app.insert_resource(WaitsForKinds);
     app.run_ticks(1)?;
     loop {
         app.frame(std::time::Duration::from_millis(16));

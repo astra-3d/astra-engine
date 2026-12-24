@@ -531,7 +531,15 @@ impl Layout {
         if self.full.get_untracked().is_some_and(|f| f != pane) {
             self.full.set(None);
         }
-        self.dock.update(|d| d.show(pane));
+        let own = self.own.get_untracked();
+        let is_beside = own.iter().any(|p| p.is_beside && Pane::Own(p.name) == pane);
+        self.dock.update(|d| {
+            if is_beside && !d.has(pane) && d.has(Pane::Inspector) {
+                d.insert(pane, Pane::Inspector, Side::Tabs(usize::MAX));
+            } else {
+                d.show(pane);
+            }
+        });
     }
     pub fn fill(self, pane: Pane) {
         self.full
@@ -953,6 +961,11 @@ mod tests {
             assert_eq!(layout.opener("seas/north.TIDE"), Some("Tides"));
             layout.show(tides);
             assert!(layout.dock.get().has(tides));
+            // One that is used together with the scene does not hide it.
+            let beside = [Panel::new("Tides", look::EFFECT, make).beside_the_scene()];
+            let other = Layout::new(first.clone(), &beside);
+            other.show(tides);
+            assert!(other.dock.get().shows(tides) && other.dock.get().shows(Pane::Scene));
             let text = serde_json::to_string(&layout.kept()).unwrap();
             let kept = || serde_json::from_str(&text).unwrap();
             let again = Layout::new(first.clone(), &own);

@@ -17,4 +17,5 @@ ae-gem-material-client.workspace = true
 astra-engine-client.workspace = true
 
 [dev-dependencies]
+serde_json = "1.0.157"
 tempfile = "3.27.0"

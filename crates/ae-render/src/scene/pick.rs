@@ -7,7 +7,7 @@ use ae_world::glam::{Affine3A, Vec3, Vec4};
 use ae_world::{Position, Sector, Transform};
 
 use super::sync::Instances;
-use super::{InstanceId, InstanceRecord, Scene, Smooth};
+use super::{InstanceId, InstanceRecord, MeshId, Scene, Smooth};
 use crate::{Camera, View};
 
 impl Scene {
@@ -80,6 +80,37 @@ impl Scene {
         let middle = matrix.transform_point3(mesh.center.into());
         let sector = self.sectors.list[instance.sector as usize];
         view.sees(sector, middle, mesh.radius * scale.sqrt())
+    }
+
+    /// The triangles of a mesh whose boxes reach into a sphere, for a mesh that is scaled by this.
+    pub fn triangles_near(
+        &self,
+        mesh: MeshId,
+        scale: Vec3,
+        middle: Vec3,
+        radius: f32,
+    ) -> Vec<[Vec3; 3]> {
+        let is_near = |[a, b, c]: &[Vec3; 3]| {
+            let (low, high) = (a.min(*b).min(*c), a.max(*b).max(*c));
+            middle.clamp(low, high).distance_squared(middle) <= radius * radius
+        };
+        let least = scale.abs().min_element().max(1e-6);
+        let mesh = mesh.0;
+        if let Some(all) = self
+            .regolith
+            .triangles_near(mesh, middle / scale, radius / least)
+        {
+            let all = all.map(|t| t.map(|i| self.regolith.position(i) * scale));
+            return all.filter(is_near).collect();
+        }
+        let mesh = &self.meshes[mesh as usize];
+        let buckets = &self.buckets[mesh.first_bucket as usize..][..mesh.bucket_count as usize];
+        let all = buckets.iter().flat_map(|bucket| {
+            let range = bucket.indices.start as usize..bucket.indices.end as usize;
+            self.indices[range].as_chunks::<3>().0
+        });
+        let all = all.map(|t| t.map(|i| Vec3::from(self.vertices[i as usize].position) * scale));
+        all.filter(is_near).collect()
     }
 
     /// The nearest triangle of a mesh that a ray meets.

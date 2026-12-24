@@ -111,6 +111,18 @@ fn main() {
             &[],
         ),
         (
+            "wall with layers for paint",
+            true,
+            "materials/painted-cobbles.amaterial",
+            &[],
+        ),
+        (
+            "the same, painted all over",
+            true,
+            "materials/painted-cobbles.amaterial",
+            &[],
+        ),
+        (
             "wall with bumps and depth",
             true,
             "materials/bricks.amaterial",
@@ -136,7 +148,12 @@ fn main() {
         if what.contains("without holes") {
             graph.set(8, "holes", "no".into());
         }
-        for used in ["materials/cobbles.amaterial", "nodes/raindrops.wgsl"] {
+        for used in [
+            "materials/cobbles.amaterial",
+            "materials/moss.amaterial",
+            "materials/snow.amaterial",
+            "nodes/raindrops.wgsl",
+        ] {
             let to = folder.path().join(used);
             std::fs::create_dir_all(to.parent().expect("a folder")).expect("a folder");
             std::fs::copy(format!("{PROJECT}/{used}"), to).expect("a file of the example");
@@ -162,7 +179,27 @@ fn main() {
             let mesh = Mesh::cuboid(Vec3::new(8.0, 5.0, 0.2), MaterialId::default());
             let mesh = scene.add_mesh(&mesh).expect("a wall");
             let place = Transform::at(Vec3::new(0.0, 1.6, 0.0));
-            world.spawn((MeshInstance(mesh), wears, place));
+            let wall = world.spawn((MeshInstance(mesh), wears, place)).id();
+            if what.contains("painted all over") {
+                let mut paint = Paint::new(0.05);
+                let mut at = |x: f32, y: f32, kind| {
+                    let brush = Brush {
+                        radius: 1.0,
+                        kind,
+                        strength: 0.7,
+                        ..Brush::default()
+                    };
+                    let [a, b, c, d] = [[-4.0, -2.5], [4.0, -2.5], [4.0, 2.5], [-4.0, 2.5]]
+                        .map(|[x, y]| Vec3::new(x, y, 0.1));
+                    paint.dab(Vec3::new(x, y, 0.1), &brush, &[[a, b, c], [a, c, d]]);
+                };
+                for i in 0..160_u8 {
+                    let [x, y] = [i % 16, i / 16].map(f32::from);
+                    at(x * 0.5 - 3.75, y * 0.5 - 2.25, usize::from(i % 4));
+                }
+                println!("  {} kB of paint", paint.size() / 1000);
+                world.entity_mut(wall).insert(paint);
+            }
         } else {
             let mesh = if what.ends_with("glass") {
                 let one = Mesh::cuboid(Vec3::splat(0.4), MaterialId::default());
@@ -189,7 +226,6 @@ fn main() {
         for frame in 0..80 {
             let world = app.world_mut();
             let before = Instant::now();
-            world.run_schedule(Update);
             world.run_schedule(Render);
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             let passes = world.resource_scope(|world, mut graph: Mut<RenderGraph>| {

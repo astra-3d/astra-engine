@@ -1,4 +1,4 @@
-//! The panel "Material" of the editor.
+//! The panel "Material" of the editor, and the panel "Paint" with the brush.
 //!
 //! It opens `.amaterial` files. A graph is shown as cards and wires, with the values of the card
 //! that is selected beside it. A file that only has other values than another one shows those. A
@@ -13,9 +13,12 @@
 //!     app.add_gem(MaterialGem);
 //!     app
 //! };
-//! let project = ae_editor::Project::new("my-game", game).panel(ae_gem_material_editor::panel());
+//! let project = ae_editor::Project::new("my-game", game)
+//!     .panel(ae_gem_material_editor::panel())
+//!     .panel(ae_gem_material_editor::paint());
 //! ```
 
+mod brush;
 mod cards;
 mod edit;
 mod side;
@@ -29,6 +32,8 @@ use ae_editor::astra::ui::{Element, EventCx};
 use ae_editor::astra::widgets::{Dropdown, MenuEntry, Splitter};
 use ae_editor::kit::{self, Pictured, icons};
 use ae_editor::{Desk, Panel};
+
+pub use crate::brush::paint;
 
 use crate::work::{MODELS, Work};
 

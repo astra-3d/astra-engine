@@ -37,6 +37,7 @@ It also has everything of [ae-gem-terrain](../ae-gem-terrain/index.md).
 
 | Name | What it is |
 |---|---|
+| [`LandMaterial`](landmaterial.md) | The material of the land, in place of its plain colours. |
 | [`Terrain`](terrain.md) | The state of the land around the camera. |
 | [`TerrainGem`](terraingem.md) | Draws land around the camera. |
 | [`WetGround`](wetground.md) | Ground that is dark and shiny because waves have just been there. |

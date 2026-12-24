@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
-        run: rustup toolchain install stable --profile minimal
+        run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p skirmish-server -p skirmish-bots
       - name: Make the network bad
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
-        run: rustup toolchain install stable --profile minimal
+        run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p stroll-server -p stroll-bots
       - name: Make the network bad
@@ -93,7 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
-        run: rustup toolchain install stable --profile minimal
+        run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: lscpu
       - run: THREADS=$(nproc) cargo bench -p ae-gem-replication --bench server-tick

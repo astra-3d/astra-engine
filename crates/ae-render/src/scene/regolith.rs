@@ -173,6 +173,22 @@ impl RegolithMeshes {
         Some(near.flat_map(|cell| cell.triangles(&self.words)))
     }
 
+    /// The triangles of the finest cells that reach into a sphere, or none for a mesh of another
+    /// kind.
+    pub fn triangles_near(
+        &self,
+        mesh: u32,
+        middle: Vec3,
+        radius: f32,
+    ) -> Option<impl Iterator<Item = [u32; 3]>> {
+        let cells = self.cells[self.of.get(&mesh)?.cells.clone()].iter();
+        let near = cells.filter(move |cell| {
+            let far = Vec3::from(cell.seen_middle).distance(middle);
+            cell.child_count == 0 && far <= (cell.seen_radius + radius) * 1.001
+        });
+        Some(near.flat_map(|cell| cell.triangles(&self.words)))
+    }
+
     pub fn position(&self, corner: u32) -> Vec3 {
         self.corners[corner as usize].position.into()
     }

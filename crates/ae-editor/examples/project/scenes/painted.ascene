@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          2.6,
+          6.4
+        ],
+        "rotation": [
+          -24,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -38,
+          50,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.6,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.3,
+              0.36,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          60,
+          1,
+          60
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/painted-cobbles.amaterial"
+          }
+        },
+        {
+          "kind": "paint",
+          "settings": {
+            "file": "paint/ground.apaint"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -2.6,
+          1.5,
+          -2.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.6,
+          3,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/painted-bricks.amaterial"
+          }
+        },
+        {
+          "kind": "paint",
+          "settings": {
+            "file": "paint/wall.apaint"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Second wall",
+      "place": {
+        "position": [
+          2.6,
+          1.5,
+          -2.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.6,
+          3,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/painted-bricks.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Ball",
+      "place": {
+        "position": [
+          2.6,
+          0.8,
+          0.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6,
+          1.6,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/painted-bricks.amaterial"
+          }
+        }
+      ]
+    }
+  ]
+}

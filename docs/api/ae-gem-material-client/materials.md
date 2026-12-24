@@ -22,9 +22,12 @@ The materials of the project that are in use, by their paths in it, such as
 |---|---|
 | [`mistake`](#mistake) | What is wrong with a file, if it is in use and its newest version cannot be drawn. |
 | [`parameters`](#parameters) | What the materials of a file can set, if it is in use. |
+| [`shows_paint`](#shows_paint) | Whether materials of a file show what brushes put on things. |
 | [`change`](#change) | Shows a file as if it had this in it, until it changes on the disk. |
 | [`give`](#give) | Brings a node along, or a graph, for every project with this gem: the text of a `.wgsl` or an `.amaterial` file, under a name like a path that no project has. |
 | [`library`](#library) | What graphs here can use. |
+| [`open`](#open) | Sets the folder in which the files are. |
+| [`shared`](#shared) | The material of a file, for everything that has it. |
 
 ### mistake
 
@@ -53,6 +56,20 @@ What the materials of a file can set, if it is in use.
 - `file`: `&str`
 
 **Returns** [`&[Parameter]`](parameter.md)
+
+### shows_paint
+
+```rust
+fn shows_paint(&self, file: &str) -> Option<bool>
+```
+
+Whether materials of a file show what brushes put on things. None if it is not in use.
+
+**Parameters**
+
+- `file`: `&str`
+
+**Returns** `Option<bool>`
 
 ### change
 
@@ -105,6 +122,35 @@ fn library(&self) -> &Library
 What graphs here can use.
 
 **Returns** [`&Library`](library.md)
+
+### open
+
+```rust
+fn open(&mut self, folder: &Path)
+```
+
+Sets the folder in which the files are. A scene from a file does that by itself, so this
+is for materials without one, or before it is shown.
+
+**Parameters**
+
+- `folder`: `&Path`
+
+### shared
+
+```rust
+fn shared(&mut self, scene: &mut Scene, file: &str) -> MaterialId
+```
+
+The material of a file, for everything that has it. It stays the same when the file
+changes.
+
+**Parameters**
+
+- `scene`: [`&mut Scene`](../ae-render/scene.md)
+- `file`: `&str`
+
+**Returns** [`MaterialId`](../ae-render/materialid.md)
 
 ## Traits
 

@@ -8,7 +8,7 @@ A 3D game engine in pure Rust for large, persistent, online worlds. It has a sma
 
 ## Try it
 
-Needs a stable Rust toolchain. It has been run on macOS only so far.
+Needs Rust; `rustup` installs the version in `rust-toolchain.toml` by itself. It has been run on macOS only so far.
 
 ```sh
 # From the folder that contains astra-engine:

@@ -85,7 +85,6 @@ fn app(gpu: &Gpu, folder: &Path, files: [&str; 3]) -> (App, [Entity; 3]) {
 }
 
 fn seen(app: &mut App) -> [[u8; 3]; 3] {
-    app.world_mut().run_schedule(Update);
     let picture = Picture::take(app, SIZE);
     [25, 48, 71].map(|x| {
         let [r, g, b, _] = picture.pixels[(16 * SIZE[0] + x) as usize];
@@ -96,7 +95,7 @@ fn seen(app: &mut App) -> [[u8; 3]; 3] {
 /// So long that every file was looked at.
 fn wait(app: &mut App) {
     for _ in 0..100 {
-        app.world_mut().run_schedule(Update);
+        Picture::take(app, SIZE);
     }
 }
 
@@ -340,4 +339,118 @@ fn files_that_graphs_use_are_watched_and_gems_bring_their_own() {
             materials.change(&mut scene, "part.amaterial", &red);
         });
     assert_eq!(seen(&mut app), [GREEN, RED, BLUE]);
+}
+
+/// Shines green where there is some of the first kind of paint.
+fn painted() -> Graph {
+    let mut graph = Graph::default();
+    let surface = graph.add("surface");
+    let paint = graph.add("paint");
+    let color = graph.add("multiply");
+    graph.link((paint, "first"), (color, "a"));
+    graph.set(color, "b", Value::Numbers(vec![0.0, 1.0, 0.0]));
+    graph.link((color, "out"), (surface, "light"));
+    graph.set(surface, "color", Value::Number(0.0));
+    graph
+}
+
+#[test]
+fn paint_stays_on_its_own_thing() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    write(folder, "painted.amaterial", &painted().to_json(), 0);
+    let (mut app, boxes) = app(&gpu, folder, ["painted.amaterial"; 3]);
+    assert_eq!(seen(&mut app), [BLACK; 3]);
+    let brush = Brush {
+        radius: 0.6,
+        soft: 0.2,
+        ..Brush::default()
+    };
+    // The front of the second box is at -3.25.
+    let front = Position::new(Sector::ORIGIN, Vec3::new(0.0, 0.0, -3.25));
+    assert!(paint(app.world_mut(), boxes[1], front, &brush));
+    assert_eq!(seen(&mut app), [BLACK, GREEN, BLACK]);
+    // The air in front of it and other sides are not painted.
+    let air = Position::new(Sector::ORIGIN, Vec3::new(0.0, 0.0, 0.0));
+    assert!(!paint(app.world_mut(), boxes[1], air, &brush));
+
+    // It goes along, also with what it is on turned and larger, and with another box.
+    let turned = Transform {
+        translation: Vec3::new(2.0, 0.0, -4.0),
+        ..Transform::IDENTITY
+    };
+    let away = Transform::at(Vec3::new(0.0, 0.0, 50.0));
+    *app.world_mut().get_mut(boxes[1]).unwrap() = turned;
+    *app.world_mut().get_mut(boxes[2]).unwrap() = away;
+    assert_eq!(seen(&mut app)[2], GREEN);
+    *app.world_mut().get_mut(boxes[1]).unwrap() = Transform {
+        rotation: Quat::from_rotation_y(std::f32::consts::PI),
+        ..turned
+    };
+    assert_eq!(seen(&mut app)[2], BLACK);
+
+    // What is behind it now is painted too, in the middle of its own back.
+    let front = Position::new(Sector::ORIGIN, Vec3::new(2.0, 0.0, -3.25));
+    assert!(paint(app.world_mut(), boxes[1], front, &brush));
+    assert_eq!(seen(&mut app)[2], GREEN);
+    let own = app.world().get::<Paint>(boxes[1]).unwrap();
+    assert!(own.at(Vec3::new(0.0, 0.0, 0.749))[0] > 0.99);
+    assert!(own.at(Vec3::new(0.0, 0.0, -0.749))[0] > 0.99);
+
+    // Much more than there was room for, and all of it away again.
+    let wide = Brush {
+        radius: 3.0,
+        soft: 0.001,
+        ..brush
+    };
+    assert!(paint(app.world_mut(), boxes[1], front, &wide));
+    assert_eq!(seen(&mut app)[2], GREEN);
+    let away = Brush {
+        erases: true,
+        radius: 6.0,
+        ..wide
+    };
+    paint(app.world_mut(), boxes[1], front, &away);
+    assert_eq!(seen(&mut app)[2], BLACK);
+    assert!(app.world().get::<Paint>(boxes[1]).unwrap().is_empty());
+    app.world_mut().entity_mut(boxes[1]).remove::<Paint>();
+    assert_eq!(seen(&mut app)[2], BLACK);
+}
+
+#[test]
+fn paint_comes_from_files_and_is_not_read_again_by_whoever_paints() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    write(folder, "painted.amaterial", &painted().to_json(), 0);
+    let front = |half: f32| {
+        let [a, b, c, d] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
+            .map(|[x, y]: [f32; 2]| Vec3::new(x * half, y * half, half));
+        [[a, b, c], [a, c, d]]
+    };
+    let mut made = Paint::new(0.05);
+    made.dab(Vec3::Z * 0.75, &Brush::default(), &front(0.75));
+    std::fs::write(folder.join("one.apaint"), made.to_bytes()).unwrap();
+    std::fs::write(folder.join("broken.apaint"), "no paint").unwrap();
+    let (mut app, boxes) = app(&gpu, folder, ["painted.amaterial"; 3]);
+    for (entity, file) in boxes.into_iter().zip(["one", "broken", "none"]) {
+        let file = PaintFile {
+            file: format!("{file}.apaint"),
+            cell: 0.1,
+        };
+        app.world_mut().entity_mut(entity).insert(file);
+    }
+    assert_eq!(seen(&mut app), [GREEN, BLACK, BLACK]);
+    let size = |app: &App, i: usize| app.world().get::<Paint>(boxes[i]).unwrap().cell();
+    assert_eq!([size(&app, 0), size(&app, 2)], [0.05, 0.1]);
+
+    // The part is set again, as when somebody changes something else on the object.
+    let place = Position::new(Sector::ORIGIN, Vec3::new(2.0, 0.0, -3.25));
+    assert!(paint(app.world_mut(), boxes[2], place, &Brush::default()));
+    let same = app.world().get::<PaintFile>(boxes[2]).unwrap().clone();
+    app.world_mut().entity_mut(boxes[2]).insert(same);
+    assert_eq!(seen(&mut app), [GREEN, BLACK, GREEN]);
+    app.world_mut().entity_mut(boxes[0]).remove::<PaintFile>();
+    assert_eq!(seen(&mut app), [BLACK, BLACK, GREEN]);
 }

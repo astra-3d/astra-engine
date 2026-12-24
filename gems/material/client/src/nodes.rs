@@ -118,6 +118,8 @@ pub enum Role {
     Part,
     /// WGSL, from the file in its value `file`.
     Code,
+    /// What brushes have put on the thing.
+    Paint,
 }
 
 const NODE: NodeKind<'static> = NodeKind {
@@ -937,6 +939,38 @@ pub const NODES: &[NodeKind<'static>] = &[
             output("opacity", "Opacity", Wide(1), "{look}.opacity"),
             output("through", "Lets through", Wide(3), "{look}.through"),
         ],
+        ..NODE
+    },
+    NodeKind {
+        key: "land",
+        name: "Land",
+        group: "Layers",
+        about: "How much there is of each layer of the land, such as grass and rock, from 0 to 1. Things that are no land have only the first",
+        outputs: &[
+            output("first", "First", Wide(1), "at.layers_1.x"),
+            output("second", "Second", Wide(1), "at.layers_1.y"),
+            output("third", "Third", Wide(1), "at.layers_1.z"),
+            output("fourth", "Fourth", Wide(1), "at.layers_1.w"),
+            output("fifth", "Fifth", Wide(1), "at.layers_2.x"),
+            output("sixth", "Sixth", Wide(1), "at.layers_2.y"),
+            output("seventh", "Seventh", Wide(1), "at.layers_2.z"),
+            output("eighth", "Eighth", Wide(1), "at.layers_2.w"),
+        ],
+        ..NODE
+    },
+    NodeKind {
+        key: "paint",
+        name: "Paint",
+        group: "Layers",
+        about: "What brushes have put on the thing: four kinds, each from 0 to 1. The panel Paint puts it there, and so can scripts",
+        outputs: &[
+            output("first", "First", Wide(1), "{it}.r"),
+            output("second", "Second", Wide(1), "{it}.g"),
+            output("third", "Third", Wide(1), "{it}.b"),
+            output("fourth", "Fourth", Wide(1), "{it}.a"),
+        ],
+        needs: &["paint"],
+        role: Role::Paint,
         ..NODE
     },
     NodeKind {

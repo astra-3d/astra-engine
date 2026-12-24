@@ -11,7 +11,7 @@ use astra_engine_client::ecs::system::SystemState;
 use astra_engine_client::math::Affine3A;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    self, Hidden, Picture, RegolithStats, SceneGem, Screen, Shows, wgpu,
+    self, Hidden, Kinds, Picture, RegolithStats, SceneGem, Screen, Shows, wgpu,
 };
 use astra_engine_client::scene::{
     Child, FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem,
@@ -378,6 +378,9 @@ impl Stage {
         }
         if self.scene.has_links() {
             self.bring(&self.scene.clone());
+        } else if let Some(mut shown) = self.edit.app.world_mut().get_resource_mut::<Shown>() {
+            // Gems look at their files again.
+            shown.set_changed();
         }
     }
     /// The scene with everything that comes from files of objects.
@@ -627,8 +630,12 @@ impl Stage {
     /// counts, so this ends even if the scene is behind another panel and is not drawn at all.
     pub fn is_settling(&mut self) -> bool {
         let counts = self.counts(false).regolith;
-        let is_new = self.again < 8 || (!counts.is_settled && self.again < FINER);
-        let goes_on = self.last.is_some() && counts.mesh_bytes > 0 && is_new;
+        let is_rough = counts.mesh_bytes > 0 && (self.again < 8 || !counts.is_settled);
+        // Shaders of materials are made while the picture is shown already.
+        let world = self.edit.app.world();
+        let kinds = world.get_resource::<Kinds>().zip(world.get_resource());
+        let waits = kinds.is_some_and(|(kinds, scene)| !kinds.is_ready(scene));
+        let goes_on = self.last.is_some() && (is_rough || waits) && self.again < FINER;
         self.again += u32::from(goes_on);
         goes_on
     }
@@ -750,6 +757,16 @@ impl Stage {
         let kinds = world.resource::<PartKinds>().iter();
         let own = kinds.filter(|k| object.part(k.key).is_some_and(|p| !p.off));
         own.map(|k| (k.key, k.outline(world, entity))).collect()
+    }
+    /// Asks or changes something in the world of the editor, with the entity of an object.
+    pub fn in_scene<R>(
+        &mut self,
+        id: ObjectId,
+        ask: impl FnOnce(&mut World, Entity) -> R,
+    ) -> Option<R> {
+        let world = self.edit.app.world_mut();
+        let entity = world.get_resource::<Shown>()?.entity(id)?;
+        Some(ask(world, entity))
     }
     /// The object that a ray meets first, and how far away.
     pub fn cast(&mut self, from: Vec3, way: Vec3) -> Option<(ObjectId, f32)> {

@@ -2,19 +2,6 @@
 
 enable wgpu_binding_array;
 
-struct Material {
-    base_color: vec4f,
-    texture: u32,
-    roughness: f32,
-    metallic: f32,
-    roughness_metallic_texture: u32,
-    // Where its own values begin in `material_words`.
-    words: u32,
-    kind: u32,
-    normal_texture: u32,
-    normal_strength: f32,
-}
-
 // Pictures that tell how something is drawn, and not how it looks.
 override SHOWS_HOW: bool = false;
 
@@ -178,6 +165,7 @@ fn pixel(in: VertexOut) -> Pixel {
     at.material = in.material_and_thing.x;
     at.thing = in.material_and_thing.y;
     at.own = in.own;
+    at.layers_1 = vec4f(1.0, 0.0, 0.0, 0.0);
     return at;
 }
 
@@ -239,37 +227,6 @@ fn shown(in: VertexOut) -> @location(0) vec4f {
     let facing = dot(normalize(in.normal), normalize(-in.place));
     let color = unpack4x8unorm(in.material_and_thing.y).rgb;
     return vec4f(color * (0.4 + 0.6 * max(facing, 0.0)), 1.0);
-}
-
-// What kinds can call. A place that is not there gives a value that does no harm.
-fn own_word(material: u32, word: u32) -> u32 {
-    return material_words[materials[material].words + word];
-}
-
-fn own_number(material: u32, word: u32) -> f32 {
-    return bitcast<f32>(own_word(material, word));
-}
-
-fn own_color(material: u32, word: u32) -> vec3f {
-    return vec3f(own_number(material, word), own_number(material, word + 1u), own_number(material, word + 2u));
-}
-
-fn own_texture(material: u32, word: u32) -> u32 {
-    return own_word(material, word);
-}
-
-fn look_up(texture: u32, uv: vec2f) -> vec4f {
-    return textureSample(textures[min(texture, 1023u)], texture_sampler, uv);
-}
-
-// The same where it is known how fast the coordinates change from pixel to pixel.
-fn look_up_at(texture: u32, uv: vec2f, across: vec2f, down: vec2f) -> vec4f {
-    return textureSampleGrad(textures[min(texture, 1023u)], texture_sampler, uv, across, down);
-}
-
-// The finest version, also for corners.
-fn look_up_still(texture: u32, uv: vec2f) -> vec4f {
-    return textureSampleLevel(textures[min(texture, 1023u)], texture_sampler, uv, 0.0);
 }
 
 // The surface in the light of the sun and of lamps.

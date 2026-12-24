@@ -7,7 +7,7 @@ generated: true
 
 # ae-gem-material-editor
 
-The panel "Material" of the editor.
+The panel "Material" of the editor, and the panel "Paint" with the brush.
 
 It opens `.amaterial` files. A graph is shown as cards and wires, with the values of the card
 that is selected beside it. A file that only has other values than another one shows those. A
@@ -22,10 +22,22 @@ let game = || {
     app.add_gem(MaterialGem);
     app
 };
-let project = ae_editor::Project::new("my-game", game).panel(ae_gem_material_editor::panel());
+let project = ae_editor::Project::new("my-game", game)
+    .panel(ae_gem_material_editor::panel())
+    .panel(ae_gem_material_editor::paint());
 ```
 
 ## Functions
+
+### paint
+
+```rust
+fn paint() -> Panel
+```
+
+The panel with the brush, for `Project::panel`.
+
+**Returns** [`Panel`](../ae-editor/panel.md)
 
 ### panel
 

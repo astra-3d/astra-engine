@@ -313,6 +313,7 @@ name = "ae-gem-material-client"
 version = "0.0.0"
 dependencies = [
  "astra-engine-client",
+ "miniz_oxide 0.8.9",
  "png",
  "serde",
  "serde_json",
@@ -326,6 +327,7 @@ dependencies = [
  "ae-editor",
  "ae-gem-material-client",
  "astra-engine-client",
+ "serde_json",
  "tempfile",
 ]
 
@@ -406,6 +408,7 @@ name = "ae-gem-terrain-client"
 version = "0.0.0"
 dependencies = [
  "ae-gem-atmosphere-client",
+ "ae-gem-material-client",
  "ae-gem-physics",
  "ae-gem-strategic-camera-client",
  "ae-gem-terrain",

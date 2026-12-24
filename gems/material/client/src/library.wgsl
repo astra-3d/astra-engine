@@ -302,3 +302,31 @@ fn shown1(a: f32) -> vec3f { return vec3f(a); }
 fn shown2(a: vec2f) -> vec3f { return vec3f(a, 0.0); }
 fn shown3(a: vec3f) -> vec3f { return a; }
 fn shown4(a: vec4f) -> vec3f { return a.rgb; }
+//# paint
+// The cell of a block of paint, or nothing where there is no block. `paint.rs` has the order.
+fn paint_cell(coat: u32, low: vec3i, count: vec3i, cell: vec3i) -> vec4f {
+    let block = (cell >> vec3u(2u)) - low;
+    if any(block < vec3i()) || any(block >= count) { return vec4f(); }
+    let place = own_texture(coat, 8u + u32(block.x + count.x * (block.y + count.y * block.z)));
+    if place == 0u { return vec4f(); }
+    let own = vec3u(cell & vec3i(3));
+    return unpack4x8unorm(own_texture(coat, place + own.x + 4u * own.y + 16u * own.z));
+}
+// The four kinds of paint at a place on the thing.
+fn painted(at: Pixel, coat: u32) -> vec4f {
+    if coat == 0u { return vec4f(); }
+    let size = own_number(coat, 0u);
+    let low = vec3i(vec3u(own_texture(coat, 1u), own_texture(coat, 2u), own_texture(coat, 3u)));
+    let count = vec3i(vec3u(own_texture(coat, 4u), own_texture(coat, 5u), own_texture(coat, 6u)));
+    let place = at.own / size - 0.5;
+    let first = floor(place);
+    let part = place - first;
+    let cell = vec3i(first);
+    var sum = vec4f();
+    for (var i = 0; i < 8; i++) {
+        let corner = vec3i(i & 1, (i >> 1u) & 1, i >> 2u);
+        let share = mix(1.0 - part, part, vec3f(corner));
+        sum += paint_cell(coat, low, count, cell + corner) * (share.x * share.y * share.z);
+    }
+    return sum;
+}

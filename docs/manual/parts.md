@@ -17,6 +17,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Sound](#sound)
 - [Film](#film)
 - [Material](#material)
+- [Paint](#paint)
 - [Body](#body)
 - [Character](#character)
 - [Collider](#collider)
@@ -145,6 +146,15 @@ What its surface looks like, made of nodes. (`material`)
 |---|---|---|---|---|
 | File | `file` | The material for all of it. Without one, only the parts below change. | A file: amaterial |  |
 | Single parts | `parts` | Materials for the parts of a model, in their order. An empty one is as above. | A list |  |
+
+## Paint
+
+What brushes have put on it. Its material sees that with the node Paint. (`paint`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| File | `file` | Where the paint is kept. The panel Paint makes one with the first stroke. | A file: apaint |  |
+| Finest | `cell` | How small the smallest spot can be, in metres, for a new file. Smaller ones take much more memory. | 0.002 to 10 m | 0.05 |
 
 ## Body
 

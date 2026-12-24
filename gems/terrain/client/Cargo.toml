@@ -22,6 +22,7 @@ bytemuck = { version = "1.25.2", features = ["derive"] }
 
 [dev-dependencies]
 ae-gem-atmosphere-client.workspace = true
+ae-gem-material-client.workspace = true
 ae-gem-physics.workspace = true
 ae-gem-strategic-camera-client.workspace = true
 tempfile = "3.27.0"

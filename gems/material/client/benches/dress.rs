@@ -5,13 +5,13 @@
 //! ```
 //!
 //! 10,000 things with 100 files, and then so many of them with values of their own that change in
-//! every picture. Milliseconds, the middle of 100 times.
+//! every picture, with sending it all to the GPU. Milliseconds, the middle of 100 times.
 
 use std::time::Instant;
 
 use ae_gem_material_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{MaterialId, SceneGem};
+use astra_engine_client::render::{MaterialId, Picture, SceneGem};
 use astra_engine_client::scene::{SceneFile, SceneFileGem, show};
 
 fn main() {
@@ -37,6 +37,7 @@ fn main() {
         app.add_gem(SceneGem);
     }
     app.add_gem(MaterialGem);
+    Picture::set_up(&mut app, &Gpu::headless().expect("a GPU"));
     app.run_ticks(0).expect("it begins");
     let world = app.world_mut();
     show(world, &SceneFile::default(), &folder);
@@ -53,7 +54,7 @@ fn main() {
         })
         .collect();
     let before = Instant::now();
-    world.run_schedule(Update);
+    world.run_schedule(Render);
     println!("first       {:.3}", before.elapsed().as_secs_f64() * 1e3);
     for count in [0, 1_000, 10_000] {
         let mut times: Vec<f64> = (0..101)
@@ -68,7 +69,7 @@ fn main() {
                     }
                 }
                 let before = Instant::now();
-                world.run_schedule(Update);
+                world.run_schedule(Render);
                 before.elapsed().as_secs_f64() * 1e3
             })
             .collect();

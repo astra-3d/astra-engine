@@ -30,6 +30,12 @@ The function `surface` and what it calls. It is what a
 
 What a material can set.
 
+### paint
+
+`Option<u32>`
+
+The word that says where the paint of a thing is, if the graph looks at paint.
+
 ### words
 
 `u32`

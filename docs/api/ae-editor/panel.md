@@ -38,6 +38,17 @@ window. It is not seen at first, so that dear things should wait until they are 
 
 **Returns** `Self`
 
+### beside_the_scene
+
+```rust
+fn beside_the_scene(self) -> Self
+```
+
+The panel is used together with the scene, so it opens where the inspector is and not over
+the scene.
+
+**Returns** `Self`
+
 ### opens
 
 ```rust

@@ -40,6 +40,8 @@ The vertices, and for each instance its slot and material.
 | [`regolith_stats`](#regolith_stats) | What was drawn of Regolith meshes some frames ago. |
 | [`draw`](#draw) | Records the draws that culling prepared. |
 | [`draw_layouts`](#draw_layouts) | The groups of pipelines that draw the scene. |
+| [`material_layout`](#material_layout) | For a pass that draws with materials of the scene, and not things: a group with the `materials` at 0 and their `material_words` at 1. |
+| [`material_groups`](#material_groups) | The groups for [`material_layout`](scenebuffers.md#material_layout) and for the textures. |
 | [`bytes_sent`](#bytes_sent) | Bytes of scene data sent to the GPU so far. |
 | [`read_instance_counts`](#read_instance_counts) | Waits for the GPU and returns how many instances each draw had. |
 
@@ -189,6 +191,33 @@ The groups of pipelines that draw the scene. 0 has the view, the instances, the
 materials and the sectors, 1 has the sampler and the textures.
 
 **Returns** `[&BindGroupLayout; 2]`
+
+### material_layout
+
+```rust
+fn material_layout(&self) -> &BindGroupLayout
+```
+
+For a pass that draws with materials of the scene, and not things: a group with the
+`materials` at 0 and their `material_words` at 1. Its shader gets the textures from the
+second of [`draw_layouts`](scenebuffers.md#draw_layouts).
+
+**Returns** `&BindGroupLayout`
+
+### material_groups
+
+```rust
+fn material_groups(&self, gpu: &Gpu) -> Option<[BindGroup; 2]>
+```
+
+The groups for [`material_layout`](scenebuffers.md#material_layout) and for the textures. They are
+only right for this frame. None before anything was sent.
+
+**Parameters**
+
+- `gpu`: [`&Gpu`](gpu.md)
+
+**Returns** `Option<[BindGroup; 2]>`
 
 ### bytes_sent
 

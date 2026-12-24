@@ -22,12 +22,17 @@ drawn again when it changes.
 
 | Name | What it does |
 |---|---|
+| [`hold`](#hold) | Gives the pointer something to do in the scene, or takes it away again. |
+| [`holds`](#holds) | Whether the pointer has what this panel gave it. |
+| [`in_scene`](#in_scene) | Asks or changes something in the scene as the editor shows it, with the entity of an object. |
+| [`set`](#set) | Changes a setting of an object in the scene, which gets the part if it has none. |
 | [`folder`](#folder) | The folder of the project. |
 | [`file`](#file) | The file that is open in the panel, by its path in the project. |
 | [`open`](#open) | Opens another file in the panel, or none, and brings the panel to the front. |
 | [`open_code`](#open_code) | Opens a file of the project in the program that the user writes code with. |
 | [`files`](#files) | The files of the project with one of these endings. |
 | [`write`](#write) | Writes a file of the project. |
+| [`write_bytes`](#write_bytes) | The same for a file that is not a text. |
 | [`tell`](#tell) | Says something in the bar at the bottom, until something else happens. |
 | [`complain`](#complain) | Writes a mistake into the console. |
 | [`selected`](#selected) | The object that is selected in the scene, the last one of several. |
@@ -38,6 +43,65 @@ drawn again when it changes.
 | [`frames`](#frames) | Goes up with each frame of the game. |
 | [`playing`](#playing) | Asks or changes something in the game that runs, with the entity that an object of the scene has become. |
 | [`game`](#game) | The same for everything in the game that runs. |
+
+### hold
+
+```rust
+fn hold(self, held: Option<Rc<dyn Held>>)
+```
+
+Gives the pointer something to do in the scene, or takes it away again. Another panel, a
+handle of the editor or the escape key take it away too.
+
+**Parameters**
+
+- `held`: `Option<Rc<dyn Held>>`
+
+### holds
+
+```rust
+fn holds(self) -> bool
+```
+
+Whether the pointer has what this panel gave it. It is followed.
+
+**Returns** `bool`
+
+### in_scene
+
+```rust
+fn in_scene<R>(
+    self,
+    object: ObjectId,
+    ask: impl FnOnce(&mut World, Entity) -> R,
+) -> Option<R>
+```
+
+Asks or changes something in the scene as the editor shows it, with the entity of an
+object. It is shown at once, but nothing of it is saved. No signal may be set inside.
+
+**Parameters**
+
+- `object`: [`ObjectId`](../ae-scene/objectid.md)
+- `ask`: `impl FnOnce(&mut World, Entity) -> R`
+
+**Returns** `Option<R>`
+
+### set
+
+```rust
+fn set(self, object: ObjectId, part: &str, key: &str, value: Value)
+```
+
+Changes a setting of an object in the scene, which gets the part if it has none. That is
+a step to undo.
+
+**Parameters**
+
+- `object`: [`ObjectId`](../ae-scene/objectid.md)
+- `part`: `&str`
+- `key`: `&str`
+- `value`: [`Value`](../ae-scene/value.md)
 
 ### folder
 
@@ -114,6 +178,25 @@ Says why it could not be written, or that the path leads out of the project.
 
 - `path`: `&str`
 - `text`: `&str`
+
+**Returns** `Result<(), String>`
+
+### write_bytes
+
+```rust
+fn write_bytes(self, path: &str, bytes: &[u8]) -> Result<(), String>
+```
+
+The same for a file that is not a text.
+
+#### Errors
+
+Says why it could not be written, or that the path leads out of the project.
+
+**Parameters**
+
+- `path`: `&str`
+- `bytes`: `&[u8]`
 
 **Returns** `Result<(), String>`
 

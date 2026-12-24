@@ -82,7 +82,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .panel(ae_gem_animation_editor::panel())
         .panel(ae_gem_animation_editor::movement())
         .panel(ae_gem_film_editor::panel())
-        .panel(ae_gem_material_editor::panel());
+        .panel(ae_gem_material_editor::panel())
+        .panel(ae_gem_material_editor::paint());
     if let Some(path) = picture {
         shown.scene = scene;
         return ae_editor::screenshot(&project, &shown, &path, size);

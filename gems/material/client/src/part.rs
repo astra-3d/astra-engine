@@ -6,6 +6,7 @@ use astra_engine_client::prelude::*;
 use astra_engine_client::render::MaterialId;
 use astra_engine_client::scene::{AddPart, Holds, PartKind, Property, Settings, Value as Setting};
 
+use crate::paint::Coated;
 use crate::{Materials, Value};
 
 /// The key of the part for materials.
@@ -98,10 +99,16 @@ type Dressed<'a> = (
     &'a mut MeshInstance,
     Ref<'a, Wears>,
     Option<&'a OwnValues>,
+    Option<&'a Coated>,
     &'a mut Worn,
 );
 
-type IsNew = Or<(Changed<MeshInstance>, Changed<Wears>, Changed<OwnValues>)>;
+type IsNew = Or<(
+    Changed<MeshInstance>,
+    Changed<Wears>,
+    Changed<OwnValues>,
+    Changed<Coated>,
+)>;
 
 pub(crate) fn wear(
     mut scene: ResMut<Scene>,
@@ -109,12 +116,17 @@ pub(crate) fn wear(
     mut all: Query<Dressed<'_>, IsNew>,
 ) {
     let none = OwnValues::default();
-    for (mut mesh, wears, own, mut worn) in &mut all {
+    for (mut mesh, wears, own, coated, mut worn) in &mut all {
+        let paint = coated.map_or(0, |coated| coated.material.word());
         let own = own.unwrap_or(&none);
         let is_same = worn.meshes.is_some_and(|(_, shown)| shown == mesh.0);
-        if is_same && !wears.is_changed() && !own.0.is_empty() && !worn.own.is_empty() {
+        if is_same
+            && !wears.is_changed()
+            && (!own.0.is_empty() || paint != 0)
+            && !worn.own.is_empty()
+        {
             for material in &worn.own {
-                materials.change_own(&mut scene, *material, &own.0);
+                materials.change_own(&mut scene, *material, &own.0, paint);
             }
             continue;
         }
@@ -138,10 +150,10 @@ pub(crate) fn wear(
                 *look = *known;
                 continue;
             }
-            *look = if own.0.is_empty() {
+            *look = if own.0.is_empty() && paint == 0 {
                 materials.shared(&mut scene, file)
             } else {
-                let look = materials.own(&mut scene, file, &own.0);
+                let look = materials.own(&mut scene, file, &own.0, paint);
                 worn.own.push(look);
                 look
             };

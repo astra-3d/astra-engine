@@ -47,6 +47,7 @@ mod flat;
 mod graph;
 mod library;
 mod nodes;
+mod paint;
 mod part;
 
 pub use compile::{Compiled, Parameter, Preset, REACH, compile};
@@ -54,10 +55,11 @@ pub use files::{Contents, Look, Materials};
 pub use graph::{End, Graph, Group, Link, Mistake, Node, Note, Value};
 pub use library::{Form, Library, Port};
 pub use nodes::{Corner, Holds, Input, NODES, NodeKind, Output, Role, Unlinked, node_kind};
+pub use paint::{Brush, PAINT, Paint, PaintFile, Paints, paint};
 pub use part::{MATERIAL, OwnValues, Painted, Wears};
 
 use astra_engine_client::prelude::*;
-use astra_engine_client::script::Late;
+use astra_engine_client::render::RenderSet;
 
 /// Gives things in scenes the materials of files, with the part "Material" ([`Wears`]).
 #[derive(Clone, Copy, Debug, Default)]
@@ -71,9 +73,13 @@ impl Gem for MaterialGem {
     fn build(&self, app: &mut App) {
         app.init_resource::<Materials>();
         part::add(app);
+        paint::add(app);
         // Without a scene, as on a server, there is nothing to dress.
         let has_scene = resource_exists::<Scene>;
-        let systems = (files::watch, part::wear).chain().run_if(has_scene);
-        app.add_systems(Update, systems.after(Late));
+        let systems = (files::watch, paint::read, paint::coat, part::wear)
+            .chain()
+            .run_if(has_scene);
+        // Before each picture, after all scripts, and also while a scene is only edited.
+        app.add_systems(Render, systems.before(RenderSet::Prepare));
     }
 }

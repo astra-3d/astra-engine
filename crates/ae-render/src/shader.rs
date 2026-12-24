@@ -77,7 +77,7 @@ impl Gpu {
 
     /// The same with one more part that was made while the program runs, and with what is wrong
     /// as a text.
-    pub(crate) fn try_shader(
+    pub fn try_shader(
         &self,
         label: &str,
         parts: &[Wgsl],

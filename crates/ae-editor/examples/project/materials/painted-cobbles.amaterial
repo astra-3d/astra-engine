@@ -1,0 +1,464 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "part",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "file": "materials/cobbles.amaterial"
+      }
+    },
+    {
+      "id": 2,
+      "kind": "part",
+      "at": [
+        0.0,
+        420.0
+      ],
+      "values": {
+        "file": "materials/snow.amaterial"
+      }
+    },
+    {
+      "id": 3,
+      "kind": "part",
+      "at": [
+        0.0,
+        200.0
+      ],
+      "values": {
+        "file": "materials/moss.amaterial"
+      }
+    },
+    {
+      "id": 4,
+      "kind": "paint",
+      "at": [
+        0.0,
+        640.0
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "by-height",
+      "at": [
+        300.0,
+        300.0
+      ],
+      "values": {
+        "soft": 0.3
+      }
+    },
+    {
+      "id": 6,
+      "kind": "layers",
+      "at": [
+        560.0,
+        40.0
+      ]
+    },
+    {
+      "id": 7,
+      "kind": "by-height",
+      "at": [
+        560.0,
+        460.0
+      ],
+      "values": {
+        "soft": 0.3
+      }
+    },
+    {
+      "id": 8,
+      "kind": "layers",
+      "at": [
+        820.0,
+        60.0
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "look-parts",
+      "at": [
+        820.0,
+        300.0
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "multiply",
+      "at": [
+        1050.0,
+        300.0
+      ],
+      "values": {
+        "b": [
+          0.35,
+          0.34,
+          0.33
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "kind": "look",
+      "at": [
+        1280.0,
+        260.0
+      ],
+      "values": {
+        "metallic": 0.0,
+        "roughness": 0.08
+      }
+    },
+    {
+      "id": 12,
+      "kind": "layers",
+      "at": [
+        1510.0,
+        80.0
+      ]
+    },
+    {
+      "id": 13,
+      "kind": "noise",
+      "at": [
+        820.0,
+        760.0
+      ],
+      "values": {
+        "size": 0.25,
+        "layers": 4.0
+      }
+    },
+    {
+      "id": 16,
+      "kind": "place",
+      "at": [
+        560.0,
+        760.0
+      ]
+    },
+    {
+      "id": 17,
+      "kind": "power",
+      "at": [
+        1050.0,
+        760.0
+      ],
+      "values": {
+        "b": 5.0
+      }
+    },
+    {
+      "id": 18,
+      "kind": "multiply",
+      "at": [
+        1280.0,
+        760.0
+      ],
+      "values": {
+        "b": [
+          7.0,
+          0.9,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "kind": "multiply",
+      "at": [
+        1510.0,
+        640.0
+      ]
+    },
+    {
+      "id": 14,
+      "kind": "surface",
+      "at": [
+        1760.0,
+        60.0
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        1,
+        "look"
+      ],
+      "to": [
+        6,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "look"
+      ],
+      "to": [
+        6,
+        "above"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "second"
+      ],
+      "to": [
+        5,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "Height"
+      ],
+      "to": [
+        5,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "Height"
+      ],
+      "to": [
+        5,
+        "above"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        6,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        6,
+        "out"
+      ],
+      "to": [
+        8,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "look"
+      ],
+      "to": [
+        8,
+        "above"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "first"
+      ],
+      "to": [
+        7,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "Height"
+      ],
+      "to": [
+        7,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "Height"
+      ],
+      "to": [
+        7,
+        "above"
+      ]
+    },
+    {
+      "from": [
+        7,
+        "out"
+      ],
+      "to": [
+        8,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "out"
+      ],
+      "to": [
+        9,
+        "look"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "out"
+      ],
+      "to": [
+        11,
+        "look"
+      ]
+    },
+    {
+      "from": [
+        9,
+        "color"
+      ],
+      "to": [
+        10,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        10,
+        "out"
+      ],
+      "to": [
+        11,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "out"
+      ],
+      "to": [
+        12,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        11,
+        "out"
+      ],
+      "to": [
+        12,
+        "above"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "third"
+      ],
+      "to": [
+        12,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "out"
+      ],
+      "to": [
+        13,
+        "place"
+      ]
+    },
+    {
+      "from": [
+        13,
+        "out"
+      ],
+      "to": [
+        17,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        17,
+        "out"
+      ],
+      "to": [
+        18,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        18,
+        "out"
+      ],
+      "to": [
+        19,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "fourth"
+      ],
+      "to": [
+        19,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        12,
+        "out"
+      ],
+      "to": [
+        14,
+        "look"
+      ]
+    },
+    {
+      "from": [
+        19,
+        "out"
+      ],
+      "to": [
+        14,
+        "light"
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "id": 900,
+      "at": [
+        -20.0,
+        -110.0
+      ],
+      "size": [
+        520.0,
+        70.0
+      ],
+      "text": "Four kinds of paint: snow, moss, wet, and embers"
+    }
+  ]
+}

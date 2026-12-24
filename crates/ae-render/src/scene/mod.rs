@@ -38,7 +38,7 @@ pub use draw::{
     COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup,
     SceneTime, WaitsForKinds,
 };
-pub use kinds::{Kind, KindId, Kinds, MAX_KINDS, SURFACE_WGSL};
+pub use kinds::{KIND_WGSL, Kind, KindId, Kinds, MAX_KINDS, SURFACE_WGSL};
 pub use model::{Model, ModelError};
 pub use pick::{Hit, Picker};
 pub use pose::{Bone, Posed, Rig, Skin};
@@ -156,6 +156,13 @@ pub struct MeshId(u32);
 /// A material of a [`Scene`]. The default one is white.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct MaterialId(u32);
+
+impl MaterialId {
+    /// Its number, with which a shader finds its words. So one material can have what others read.
+    pub fn word(self) -> u32 {
+        self.0
+    }
+}
 
 /// A texture of a [`Scene`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -298,6 +305,55 @@ impl Part {
     }
 }
 
+/// Parts of a list that have changed, for when they are far from each other.
+#[derive(Debug, Default)]
+struct Parts(Vec<Range<usize>>);
+
+impl Parts {
+    /// Between parts, so many that did not change are sent too, as another part costs more.
+    const GAP: usize = 256;
+    /// No more than this, also if nobody ever takes them.
+    const MOST: usize = 1 << 16;
+
+    /// All of a list with so many entries.
+    fn whole(count: usize) -> Self {
+        Self(std::iter::once(0..count).collect())
+    }
+
+    fn add(&mut self, more: Range<usize>) {
+        match self.0.last_mut() {
+            Some(last) if (last.start..=last.end).contains(&more.start) => {
+                last.end = last.end.max(more.end);
+            }
+            _ if more.is_empty() => {}
+            _ => self.0.push(more),
+        }
+        if self.0.len() > Self::MOST {
+            let parts = self.take();
+            let all = parts[0].start..parts[parts.len() - 1].end;
+            self.0 = if parts.len() * 2 > Self::MOST {
+                vec![all]
+            } else {
+                parts
+            };
+        }
+    }
+
+    /// All of them in their order, joined where they are close.
+    fn take(&mut self) -> Vec<Range<usize>> {
+        let mut parts = std::mem::take(&mut self.0);
+        parts.sort_unstable_by_key(|part| part.start);
+        parts.dedup_by(|next, last| {
+            let is_close = next.start <= last.end + Self::GAP;
+            if is_close {
+                last.end = last.end.max(next.end);
+            }
+            is_close
+        });
+        parts
+    }
+}
+
 /// The draw of one primitive, for all instances of its mesh.
 #[derive(Clone, Debug)]
 struct Bucket {
@@ -313,7 +369,7 @@ struct Changes {
     /// The draws need another order: there are more, or a material has another kind.
     order: bool,
     materials: Part,
-    words: Part,
+    words: Parts,
     /// Instances were added or removed, so the draws need other ranges.
     counts: bool,
     /// Slots with changed records, each listed once.
@@ -425,7 +481,7 @@ impl Default for Scene {
             sectors: Sectors::default(),
             changes: Changes {
                 materials: Part(0..1),
-                words: Part(0..1),
+                words: Parts::whole(1),
                 ..Changes::default()
             },
         }
@@ -456,6 +512,16 @@ impl Scene {
         }
         self.kinds.push(KindOf { kind, version: 1 });
         Some(KindId(self.kinds.len() as u32 - 1))
+    }
+
+    /// The kind of a material, and what it is.
+    ///
+    /// # Panics
+    ///
+    /// If the material is from another scene.
+    pub fn look_of(&self, material: MaterialId) -> (KindId, &Kind) {
+        let kind = self.materials[material.0 as usize].kind;
+        (kind, &self.kinds[kind.0 as usize].kind)
     }
 
     /// The plain kind with holes where the opacity is less than `cut`, seen from both sides, such
@@ -567,6 +633,19 @@ impl Scene {
         self.changes.materials.add(at..at + 1);
     }
 
+    /// Changes some of the words that a material has, from `at` on. Only those are sent.
+    ///
+    /// # Panics
+    ///
+    /// If the material is from another scene, or does not have so many words.
+    pub fn change_words(&mut self, id: MaterialId, at: usize, words: &[u32]) {
+        let count = self.word_counts[id.0 as usize] as usize;
+        assert!(at + words.len() <= count, "words that are not there");
+        let first = self.records[id.0 as usize].words as usize + at;
+        self.words[first..first + words.len()].copy_from_slice(words);
+        self.changes.words.add(first..first + words.len());
+    }
+
     /// Leaves out the words that nobody uses.
     fn pack_words(&mut self) {
         let old = std::mem::replace(&mut self.words, vec![0]);
@@ -580,7 +659,7 @@ impl Scene {
             self.words.extend_from_slice(own);
         }
         self.lost_words = 0;
-        self.changes.words = Part(0..self.words.len());
+        self.changes.words = Parts::whole(self.words.len());
         self.changes.materials = Part(0..self.records.len());
     }
 
@@ -998,6 +1077,24 @@ mod tests {
         );
         assert_eq!((scene.instance_count(), scene.counts[0]), (2, 2));
         assert_eq!(scene.changes.instances, [0, 1]);
+    }
+
+    #[test]
+    fn far_changes_are_sent_one_by_one_and_close_ones_together() {
+        let mut parts = Parts::default();
+        for start in [9_000, 0, 8, 5_000, 100] {
+            parts.add(start..start + 8);
+        }
+        parts.add(3..3);
+        assert_eq!(parts.take(), [0..108, 5_000..5_008, 9_000..9_008]);
+        assert!(parts.take().is_empty());
+        for i in 0..Parts::MOST * 3 {
+            parts.add(i * 1_000..i * 1_000 + 1);
+        }
+        assert!(parts.0.len() <= Parts::MOST);
+        let all = parts.take();
+        assert_eq!(all[0].start, 0);
+        assert_eq!(all[all.len() - 1].end, (Parts::MOST * 3 - 1) * 1_000 + 1);
     }
 
     #[test]

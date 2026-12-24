@@ -47,6 +47,8 @@ pub enum Tool {
 pub struct Sight {
     pub eye: Signal<Eye>,
     pub tool: Signal<Tool>,
+    /// What a panel has given the pointer, in place of the tool.
+    pub held: Signal<crate::held::InHand>,
     /// Handles go along the axes of the world, and not those of the object.
     pub world: Signal<bool>,
     /// Handles go in steps.
@@ -62,6 +64,20 @@ pub struct Sight {
     pub sketch: Signal<bool>,
     /// Where the picture is in the window. Empty while it is hidden.
     pub area: Signal<Rect>,
+}
+
+impl Sight {
+    /// Takes another tool. What a panel has given the pointer is put away.
+    pub fn take(self, tool: Tool) {
+        batch(|| {
+            self.held.set(None);
+            self.tool.set(tool);
+        });
+    }
+    /// Whether the pointer has this tool. It is followed.
+    pub fn has(self, tool: Tool) -> bool {
+        self.tool.get() == tool && self.held.with(Option::is_none)
+    }
 }
 
 /// Something that is dragged from one panel to another.
@@ -141,6 +157,7 @@ impl Document {
             sight: Sight {
                 eye: signal(Eye::framing(stage.bounds(None)).nearer()),
                 tool: signal(Tool::Move),
+                held: signal(None),
                 world: signal(true),
                 snap: signal(false),
                 grid: signal(true),
@@ -390,6 +407,11 @@ impl Document {
         self.patterns.get().borrow_mut().get(&folder, path)
     }
     /// The first object in the file that an object is linked to.
+    /// The same for an object of the scene.
+    pub fn pattern(self, id: ObjectId) -> Option<Object> {
+        let scene = self.now();
+        untrack(|| self.pattern_of(scene.get(id)?))
+    }
     fn pattern_of(self, object: &Object) -> Option<Object> {
         let file = self.read_pattern(object.pattern.as_deref()?)?;
         file.objects().iter().find(|o| o.parent.is_none()).cloned()
@@ -620,10 +642,17 @@ impl Document {
         }
     }
     pub fn undo(self) {
-        self.travel(true);
+        self.step_back(true);
     }
     pub fn redo(self) {
-        self.travel(false);
+        self.step_back(false);
+    }
+    fn step_back(self, back: bool) {
+        // Who paints wants the last stroke back, and not what was done before.
+        let held = self.sight.held.get_untracked();
+        if !held.is_some_and(|(_, held)| held.step(back)) {
+            self.travel(back);
+        }
     }
 
     /// Puts a part on an object, with those that go along with it unless something in the object

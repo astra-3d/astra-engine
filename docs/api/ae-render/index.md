@@ -156,6 +156,16 @@ const DEPTH_TEXTURE: &str = "depth";
 The name of the depth texture. It holds 1 close by and 0 at infinity, and the opaque
 pass clears it. A pass that draws more solid surfaces runs after that one and loads it.
 
+### KIND_WGSL
+
+```rust
+const KIND_WGSL: Wgsl = _;
+```
+
+The functions that the WGSL of a [`Kind`](kind.md) can call for its words and textures, for passes that
+draw such a kind themselves. Those have to name what
+[`SceneBuffers::material_layout`](scenebuffers.md#material_layout) and [`SceneBuffers::draw_layouts`](scenebuffers.md#draw_layouts) bind as this expects it.
+
 ### LIGHT_WGSL
 
 ```rust

@@ -10,6 +10,8 @@ struct Terrain {
     // See `WetGround`. The level is relative to the camera.
     wet_level: f32,
     wet_reach: f32,
+    // The material that it has, for `look.wgsl`.
+    material: u32,
 }
 
 struct Patch {
@@ -170,9 +172,13 @@ fn grain(place: vec2f, pixel: f32) -> vec3f {
     return found;
 }
 
-@fragment
-fn fragment(in: VertexOut) -> @location(0) vec4f {
-    let to_eye = normalize(-in.place);
+// What the land is like where a pixel is.
+struct Found {
+    here: Ground,
+    normal: vec3f,
+}
+
+fn find(in: VertexOut, to_eye: vec3f) -> Found {
     let flat_normal = normalize(cross(dpdx(in.place), dpdy(in.place)));
     var here = ground_at(in, vec2f(0.0));
     var normal = normal_of(here.slope);
@@ -185,9 +191,42 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
         here = ground_at(in, normalize(-in.place.xz) * far);
         normal = normal_of(here.slope);
     }
+    return Found(here, normal);
+}
 
-    let first = here.first;
-    let second = here.second;
+// How wet the ground is, from 0 to 1.
+fn wetness(near: vec3f) -> f32 {
+    if terrain.wet_reach <= 0.0 {
+        return 0.0;
+    }
+    // Water does not reach equally high everywhere. Whole waves of this fit into a sector.
+    let along = (near.xz + view.camera.xz) * (6.28318531 / 1024.0);
+    let ragged = 0.08 * sin(dot(along, vec2f(13.0, 7.0))) + 0.06 * sin(dot(along, vec2f(-11.0, 23.0)) + 1.3)
+        + 0.03 * sin(dot(along, vec2f(47.0, -41.0)) + 4.0);
+    let over = (near.y - terrain.wet_level) / terrain.wet_reach + ragged;
+    // Below the water it slowly gets as it is, as nobody sees the shine of wet ground there.
+    return (1.0 - smoothstep(0.62, 0.92, over)) * smoothstep(-4.0, -0.5, over);
+}
+
+// The light that comes from the ground.
+fn shine(near: vec3f, to_eye: vec3f, normal: vec3f, dry: vec3f, dull: f32, metallic: f32) -> vec3f {
+    let wet = wetness(near);
+    // Light is caught in wet ground, and goes on in it.
+    let color = dry * mix(vec3f(1.0), vec3f(0.50, 0.47, 0.44), wet);
+    let roughness = mix(dull, min(dull, 0.62), wet);
+    let sun = reflect_sun(normal, to_eye, view.sun_direction, color, roughness, metallic);
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, near);
+    let lamps = reflect_lights(near, normal, to_eye, color, roughness, metallic);
+    return color * view.ambient + sun * view.sun_color * reached + lamps;
+}
+
+@fragment
+fn fragment(in: VertexOut) -> @location(0) vec4f {
+    let to_eye = normalize(-in.place);
+    let found = find(in, to_eye);
+    var normal = found.normal;
+    let first = found.here.first;
+    let second = found.here.second;
     var color = vec3f(0.0);
     for (var i = 0; i < 4; i++) {
         color += first[i] * terrain.colors[i].rgb + second[i] * terrain.colors[i + 4].rgb;
@@ -200,27 +239,9 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
     // From the side it is much longer than wide. Something between both blurs less, and is calm.
     let pixel = sqrt(long.x * long.y);
     if pixel < 0.125 {
-        let found = grain(in.place.xz + view.camera.xz, pixel);
-        normal = normalize(normal - vec3f(found.x, 0.0, found.y));
-        color *= 1.0 + found.z;
+        let small = grain(in.place.xz + view.camera.xz, pixel);
+        normal = normalize(normal - vec3f(small.x, 0.0, small.y));
+        color *= 1.0 + small.z;
     }
-
-    var roughness = 0.95;
-    if terrain.wet_reach > 0.0 {
-        // Water does not reach equally high everywhere. Whole waves of this fit into a sector.
-        let along = (in.place.xz + view.camera.xz) * (6.28318531 / 1024.0);
-        let ragged = 0.08 * sin(dot(along, vec2f(13.0, 7.0))) + 0.06 * sin(dot(along, vec2f(-11.0, 23.0)) + 1.3)
-            + 0.03 * sin(dot(along, vec2f(47.0, -41.0)) + 4.0);
-        let over = (in.place.y - terrain.wet_level) / terrain.wet_reach + ragged;
-        // Below the water it slowly gets as it is, as nobody sees the shine of wet ground there.
-        let wet = (1.0 - smoothstep(0.62, 0.92, over)) * smoothstep(-4.0, -0.5, over);
-        // Light is caught in wet ground, and goes on in it.
-        color *= mix(vec3f(1.0), vec3f(0.50, 0.47, 0.44), wet);
-        roughness = mix(0.95, 0.62, wet);
-    }
-
-    let sun = reflect_sun(normal, to_eye, view.sun_direction, color, roughness, 0.0);
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, in.place);
-    let lamps = reflect_lights(in.place, normal, to_eye, color, roughness, 0.0);
-    return vec4f(color * view.ambient + sun * view.sun_color * reached + lamps, 1.0);
+    return vec4f(shine(in.place, to_eye, normal, color, 0.95, 0.0), 1.0);
 }

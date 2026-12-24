@@ -20,6 +20,8 @@ pub struct Compiled {
     pub wgsl: String,
     /// What a material can set.
     pub parameters: Vec<Parameter>,
+    /// The word that says where the paint of a thing is, if the graph looks at paint.
+    pub paint: Option<u32>,
     /// How many words of 32 bits a material takes, for its parameters and what is
     /// [`fixed`](Self::fixed).
     pub words: u32,
@@ -227,6 +229,7 @@ fn write_flat(graph: &Graph, library: &Library, is_live: bool) -> Result<Compile
         needs: BTreeSet::new(),
         files: BTreeSet::new(),
         parameters: Vec::new(),
+        paint: None,
         words: 0,
         live: is_live.then(Live::default),
         is_corner: false,
@@ -289,6 +292,7 @@ struct Writer<'a> {
     /// The files with WGSL that something uses.
     files: BTreeSet<&'a str>,
     parameters: Vec<Parameter>,
+    paint: Option<u32>,
     words: u32,
     /// Only while somebody edits it.
     live: Option<Live<'a>>,
@@ -311,7 +315,7 @@ impl<'a> Writer<'a> {
         nodes.sort_unstable_by_key(|(id, _)| (*id < INNER, *id));
         let own = nodes
             .iter()
-            .filter(|(_, kind)| kind.role == Role::Parameter);
+            .filter(|(_, kind)| matches!(kind.role, Role::Parameter | Role::Paint));
         live.end = (own.count() as u32 * 3).next_multiple_of(ROOM);
         for (id, kind) in nodes {
             let own = matches!(kind.role, Role::Fixed | Role::Taken).then_some("value");
@@ -413,6 +417,20 @@ impl<'a> Writer<'a> {
                 return Ok(());
             }
             Role::Parameter => return self.parameter(node, kind),
+            Role::Paint => {
+                let at = *self.paint.get_or_insert_with(|| {
+                    self.words += 1;
+                    self.words - 1
+                });
+                let it = self.variable(format!("painted(at, own_texture(at.material, {at}u))"));
+                for output in kind.outputs {
+                    if self.used.contains(&(id, output.key)) {
+                        let code = output.code.replace("{it}", &it);
+                        self.keep(id, output.key, code, None, output.holds);
+                    }
+                }
+                return Ok(());
+            }
             Role::Plain => {}
         }
         // As wide as the widest that comes in.
@@ -527,7 +545,6 @@ impl<'a> Writer<'a> {
                 (Preset::Color(color), "own_color")
             }
         };
-        // Two nodes with one name are the same parameter.
         let known = self.parameters.iter().find(|p| p.name == name);
         let at = if let Some(known) = known {
             if known.default != default {
@@ -650,7 +667,7 @@ impl<'a> Writer<'a> {
         // Parameters first, by their numbers, and they need nothing before them. So a new node
         // does not move the words of older ones, which the last shader still reads for a moment.
         order.sort_by_key(|id| match self.nodes[id].1.role {
-            Role::Parameter => (0, *id < INNER, *id),
+            Role::Parameter | Role::Paint => (0, *id < INNER, *id),
             _ => (1, false, 0),
         });
         for id in order {
@@ -722,6 +739,7 @@ impl<'a> Writer<'a> {
         Ok(Compiled {
             wgsl,
             parameters: self.parameters,
+            paint: self.paint,
             words: self.words.max(end),
             fixed,
             holes: says_yes(node, "holes")?,

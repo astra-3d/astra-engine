@@ -5,7 +5,7 @@ use std::path::Path;
 
 use ae_gem_terrain_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Picture, SceneGem};
+use astra_engine_client::render::{Kind, Material, Picture, SceneGem, WaitsForKinds};
 
 struct Hills;
 
@@ -324,4 +324,54 @@ fn ground_is_wet_as_high_as_waves_reach() {
     app.world_mut().insert_resource(WetGround::default());
     let [r, g, _, _] = settled(&mut app).at(SIZE[0] / 2, SIZE[1] / 2);
     assert_eq!(u32::from(r) + u32::from(g), dry);
+}
+
+#[test]
+fn land_can_have_a_material_that_knows_its_layers() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let land = cook_at(folder.path(), Sector::ORIGIN);
+    let from = Vec3::new(-300.0, 900.0, 200.0);
+    let mut app = app(
+        &gpu,
+        land,
+        Sector::ORIGIN,
+        from,
+        Vec3::new(-300.0, 0.0, 0.0),
+    );
+    app.insert_resource(WaitsForKinds);
+    let plain = settled(&mut app);
+    // Its own light: red as a number of the material says, green for rock, blue in the south.
+    let wgsl = "fn surface(at: Pixel) -> Surface {
+        var out: Surface;
+        out.normal = at.normal;
+        out.light = vec3f(own_number(at.material, 0u), at.layers_1.y, step(0.0, at.uv.y));
+        return out;
+    }";
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let kind = Kind {
+        name: "land".into(),
+        wgsl: wgsl.into(),
+        ..Kind::default()
+    };
+    let kind = scene.add_kind(kind).unwrap();
+    // Not the first one, so that its number is used.
+    scene.add_material(Material::default());
+    let material = scene.add_material(Material {
+        kind,
+        ..Material::default()
+    });
+    scene.set_words(material, &[1.0_f32.to_bits()]);
+    app.insert_resource(LandMaterial(Some(material)));
+    let own = Picture::take(&mut app, SIZE);
+    assert_eq!(holes(&own), 0);
+    assert!(own.pixels.iter().all(|p| p[0] > 200));
+    let blue = |p: &[u8; 4]| p[2] > 128;
+    let south = own.pixels.iter().filter(|p| blue(p)).count();
+    assert!((1..own.pixels.len()).contains(&south));
+    let rock = own.pixels.iter().filter(|p| p[1] > 128).count();
+    assert!((1..own.pixels.len()).contains(&rock));
+    // And back to its colours.
+    app.insert_resource(LandMaterial(None));
+    assert!(Picture::take(&mut app, SIZE).pixels == plain.pixels);
 }

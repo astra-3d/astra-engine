@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
-        run: rustup toolchain install stable --profile minimal --component rustfmt
+        run: rustup toolchain install --profile minimal
       - run: cargo fmt --all --check
 
   check:
@@ -54,7 +54,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libfontconfig1-dev libudev-dev libasound2-dev mesa-vulkan-drivers
       - name: Install toolchain
-        run: rustup toolchain install stable --profile minimal --component clippy
+        run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.part }}
@@ -84,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libfontconfig1-dev libudev-dev libasound2-dev mesa-vulkan-drivers
-      - run: rustup toolchain install stable --profile minimal
+      - run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo update -p astra
       - run: cargo test -p ae-editor

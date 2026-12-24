@@ -17,6 +17,9 @@ struct Pixel {
     material: u32,
     // The number of the thing, for `to_own` and `from_own`.
     thing: u32,
+    // How much there is of each layer of the land. Everything else has only the first.
+    layers_1: vec4f,
+    layers_2: vec4f,
 }
 
 struct Surface {

@@ -511,9 +511,9 @@ fn view(d: Document) -> Vec<MenuEntry> {
     let s = d.sight;
     let sides = Side::ALL.map(|side| item(side.icon(), side.name(), move |_| side.look(d)));
     let tool = |icon, title, tool, key: &str| {
-        item(icon, title, move |_| s.tool.set(tool))
+        item(icon, title, move |_| s.take(tool))
             .shortcut(key)
-            .selected(s.tool.get() == tool)
+            .selected(s.has(tool))
     };
     vec![
         item(look::SHOW, "Show what is selected", move |_| d.focus()).shortcut("F"),

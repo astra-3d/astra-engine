@@ -21,14 +21,17 @@ Everything there is to draw.
 |---|---|
 | [`add_model`](#add_model) | Adds the shape, the materials and the textures of a model. |
 | [`cast`](#cast) | The first instance that a ray meets, and how far away in metres that is. |
+| [`triangles_near`](#triangles_near) | The triangles of a mesh whose boxes reach into a sphere, for a mesh that is scaled by this. |
 | [`add_texture`](#add_texture) | Adds a texture. |
 | [`add_kind`](#add_kind) | Adds a kind of material, or nothing if there are [`MAX_KINDS`](index.md#max_kinds) already. |
+| [`look_of`](#look_of) | The kind of a material, and what it is. |
 | [`holes_kind`](#holes_kind) | The plain kind with holes where the opacity is less than `cut`, seen from both sides, such as for leaves. |
 | [`see_through_kind`](#see_through_kind) | The plain kind that things are seen through, as much as its opacity says. |
 | [`set_kind`](#set_kind) | Changes how everything of a kind looks. |
 | [`add_material`](#add_material) | Adds a material. |
 | [`set_material`](#set_material) | Changes how everything with this material looks. |
 | [`set_words`](#set_words) | Sets what a material has for its kind: decimal numbers as their bits, and textures as [`TextureId::word`](textureid.md#word). |
+| [`change_words`](#change_words) | Changes some of the words that a material has, from `at` on. |
 | [`dress`](#dress) | The same mesh with other materials for its primitives, or the last of them for the rest. |
 | [`materials`](#materials) | The materials of the primitives of a mesh, as [`dress`](scene.md#dress) takes them. |
 | [`add_mesh`](#add_mesh) | Adds a mesh. |
@@ -82,6 +85,29 @@ This looks at every instance, which is meant for a few rays per frame.
 
 **Returns** [`Option<(InstanceId, f32)>`](instanceid.md)
 
+### triangles_near
+
+```rust
+fn triangles_near(
+    &self,
+    mesh: MeshId,
+    scale: Vec3,
+    middle: Vec3,
+    radius: f32,
+) -> Vec<[Vec3; 3]>
+```
+
+The triangles of a mesh whose boxes reach into a sphere, for a mesh that is scaled by this.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+- `scale`: `Vec3`
+- `middle`: `Vec3`
+- `radius`: `f32`
+
+**Returns** `Vec<[Vec3; 3]>`
+
 ### add_texture
 
 ```rust
@@ -114,6 +140,24 @@ beside the game.
 - `kind`: [`Kind`](kind.md)
 
 **Returns** [`Option<KindId>`](kindid.md)
+
+### look_of
+
+```rust
+fn look_of(&self, material: MaterialId) -> (KindId, &Kind)
+```
+
+The kind of a material, and what it is.
+
+#### Panics
+
+If the material is from another scene.
+
+**Parameters**
+
+- `material`: [`MaterialId`](materialid.md)
+
+**Returns** [`(KindId, &Kind)`](kindid.md)
 
 ### holes_kind
 
@@ -214,6 +258,24 @@ If the material is from another scene.
 **Parameters**
 
 - `id`: [`MaterialId`](materialid.md)
+- `words`: `&[u32]`
+
+### change_words
+
+```rust
+fn change_words(&mut self, id: MaterialId, at: usize, words: &[u32])
+```
+
+Changes some of the words that a material has, from `at` on. Only those are sent.
+
+#### Panics
+
+If the material is from another scene, or does not have so many words.
+
+**Parameters**
+
+- `id`: [`MaterialId`](materialid.md)
+- `at`: `usize`
 - `words`: `&[u32]`
 
 ### dress
