@@ -18,7 +18,11 @@ fn reflect_sun(normal: vec3f, eye: vec3f, sun: vec3f, color: vec3f, roughness: f
     let k = a * 0.5;
     let shadowing = 0.25 / ((n_sun * (1.0 - k) + k) * (n_eye * (1.0 - k) + k));
     let straight = mix(vec3f(0.04), color, metallic);
-    let fresnel = straight + (1.0 - straight) * pow(1.0 - max(dot(eye, half), 0.0), 5.0);
+    // Where the eye is in the same direction as the sun, rounding can make the cosine larger than
+    // 1. `pow` of something below 0 is not a number on some graphics cards, and a black pixel.
+    let missing = 1.0 - clamp(dot(eye, half), 0.0, 1.0);
+    let missing2 = missing * missing;
+    let fresnel = straight + (1.0 - straight) * (missing2 * missing2 * missing);
     let dull = (1.0 - fresnel) * (1.0 - metallic) * color;
     // Both parts are multiplied by pi, so that a white surface facing a sun of
     // brightness 1 has brightness 1.
