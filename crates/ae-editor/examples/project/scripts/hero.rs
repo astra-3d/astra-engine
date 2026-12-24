@@ -5,7 +5,7 @@ use astra_engine_client::prelude::*;
 script! {
     /// Walks, runs, strikes, rolls and falls through the world, seen from behind. K lets it fall
     /// and get up again, and L lets it look at something and point at it. It needs a character,
-    /// with a model inside of it that does what `graphs/hero.agraph` says.
+    /// with a model inside of it that does what `graphs/roam.agraph` says.
     pub struct Hero {
         /// The name of the model inside of it.
         body: String = "Body".into(),
@@ -81,6 +81,8 @@ impl Script for Hero {
             }
         }
         let mut body = me.other(body);
+        // It knows where the way goes before it goes there.
+        body.want_to_go(wish);
         body.set_rotation(facing);
         body.switch_animation("in_air", in_air);
         if body.key_pressed(KeyCode::KeyF) {

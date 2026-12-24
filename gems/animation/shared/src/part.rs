@@ -618,6 +618,11 @@ pub trait Animated {
     fn hold(&mut self, thing: Entity, joint: &str) -> bool;
     /// Lets an object go that it holds. It stays where it is.
     fn put_down(&mut self, thing: Entity);
+    /// Says how fast and where it wants to go, in m/s, for a state of its graph that chooses its
+    /// movements by itself: `me.want_to_go(wish)`. Tell it what the player asks for, before that
+    /// is evened out, and it starts, stops and turns in time. Without it, it goes by how it
+    /// walks.
+    fn want_to_go(&mut self, velocity: Vec3);
     /// Falls to the ground like a real body: `me.fall(blow * 3.0)`, where the blow is a speed in
     /// m/s that it gets in addition. It cannot walk until [`get_up`](Self::get_up). The object
     /// comes along, also a character that the model is inside of. False if the model is not
@@ -806,6 +811,12 @@ impl Animated for Me<'_> {
     fn look_with_head(&mut self, goal: impl Into<Goal>) -> bool {
         let goal = Some(goal.into());
         figure(self).is_some_and(|mut f| f.look_at(goal))
+    }
+
+    fn want_to_go(&mut self, velocity: Vec3) {
+        if let Some(mut figure) = self.get_mut::<Figure>() {
+            figure.want(Some(velocity));
+        }
     }
 
     fn look_ahead(&mut self) {

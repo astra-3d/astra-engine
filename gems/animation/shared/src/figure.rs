@@ -3,11 +3,13 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use ae_gem_physics::Physics;
+use ae_gem_physics::{Physics, Walk};
 use astra_engine::math::Vec4;
 use astra_engine::prelude::*;
 
-use crate::graph::{Auto, Check, Number, Plan, ReadyLayer, ReadyState, Shares};
+use crate::choice::{Choice, Moment, foresee};
+use crate::graph::{Auto, Check, Mix, Number, Plan, ReadyLayer, ReadyState, Shares};
+use crate::plant::Plants;
 use crate::touch::{Around, Touches};
 use crate::{Animator, Goal, Graph, GraphError, Motions, Spot, seconds};
 
@@ -92,7 +94,23 @@ struct Runs {
     /// The same, but it does not begin again at 1.
     done: f32,
     shown: Shown,
+    chosen: Option<Chosen>,
 }
+
+/// What a state does that chooses by itself.
+#[derive(Clone, Copy, Debug)]
+struct Chosen {
+    moment: Moment,
+    /// Seconds since it was asked last whether something else is better.
+    since: f32,
+    /// Where it wanted to go then.
+    wish: Vec2,
+}
+
+/// Seconds between two questions, and after a sudden change of the wish.
+const ASKS: [f32; 2] = [0.1, 0.034];
+/// Seconds to go over to what was chosen.
+const SOFT: f32 = 0.28;
 
 /// The least seconds to go back after a movement that was played. A blow comes fast, but an arm
 /// that falls as fast looks wrong.
@@ -165,6 +183,9 @@ pub struct Figure {
     touches: Touches,
     lying: Option<Lying>,
     velocity: Vec3,
+    /// How it wants to go, in the world.
+    wish: Option<Vec3>,
+    plants: Plants,
 }
 
 /// The pose of somebody who falls, or gets up from the ground.
@@ -184,6 +205,7 @@ impl Figure {
             part: 0.0,
             done: 0.0,
             shown: Shown::default(),
+            chosen: None,
         });
         let rest: Vec<Spot> = plan.motions.joints.iter().map(|j| j.rest).collect();
         Self {
@@ -206,6 +228,8 @@ impl Figure {
             touches: Touches::default(),
             lying: None,
             velocity: Vec3::ZERO,
+            wish: None,
+            plants: Plants::default(),
             plan,
         }
     }
@@ -254,6 +278,12 @@ impl Figure {
         let place = self.plan.value(name);
         self.fired |= place.map_or(0, |p| 1 << p);
         place.is_some()
+    }
+
+    /// Whether the first layer is in a state that chooses by itself.
+    fn chooses(&self) -> bool {
+        let state = self.plan.layers.first().zip(self.layers.first());
+        state.is_some_and(|(l, r)| matches!(l.states[r.state].mix, Mix::Choose(_)))
     }
 
     /// The name of the state of a layer. The first one is 0.
@@ -305,6 +335,7 @@ impl Figure {
                 part: state.map_or(0.0, |_| before.part),
                 done: state.map_or(0.0, |_| before.done),
                 shown,
+                chosen: None,
             };
         }
         // Movements over it stay only if they are the same ones.
@@ -428,6 +459,14 @@ impl Figure {
         self.velocity
     }
 
+    /// Says how fast and where it wants to go, in metres per second in the world, for states that
+    /// [choose](crate::Does::Choose) by themselves. The sooner they know, the better they start,
+    /// stop and turn. Without it they take the [`Walk`] of the entity or of the one that it is
+    /// inside of, or go on as they go.
+    pub fn want(&mut self, velocity: Option<Vec3>) {
+        self.wish = velocity.filter(|v| v.is_finite());
+    }
+
     /// Whether it falls, lies on the ground or gets up.
     pub fn is_down(&self) -> bool {
         self.lying.is_some()
@@ -507,9 +546,14 @@ impl Figure {
     }
 
     /// Goes on for one tick.
-    fn step(&mut self, animator: &Animator, now: f64, around: &Around<'_>) {
+    fn step(&mut self, animator: &Animator, now: f64, around: &Around<'_>, walk: Option<Vec3>) {
         let tick = around.tick;
         self.look(tick, (around.here, &around.transform));
+        let size = around.transform.scale.y.abs().max(1e-3);
+        let wish = self.wish.or(walk).map(|wish| {
+            let own = around.transform.rotation.inverse() * wish / size;
+            Vec2::new(own.x, own.z)
+        });
         self.heard.clear();
         self.travel = Vec3::ZERO;
         let plan = Arc::clone(&self.plan);
@@ -519,6 +563,7 @@ impl Figure {
                 values: &self.values,
                 fired: self.fired,
                 tick,
+                wish,
             };
             runs.step(layer, &context, &mut self.travel, &mut self.heard);
         }
@@ -624,6 +669,9 @@ impl Figure {
                 if layer.from.is_none() {
                     lift(motions, &runs.shares, runs.part, &joints, room);
                 }
+                if let (Mix::Choose(choice), Some(chosen)) = (&state.mix, runs.chosen) {
+                    choice.bring_back(motions, chosen.moment, room);
+                }
                 shown.follow(room);
             }
             if shown.spots.len() != joints.len() {
@@ -640,6 +688,21 @@ impl Figure {
                 None => cover(motions, pose, &joints, &shown.spots, much),
             }
         }
+        // Whoever does something else with the whole body has other feet.
+        let is_free = self
+            .overs
+            .iter()
+            .all(|o| o.joints.len() < motions.joints.len());
+        let chooses = plan
+            .layers
+            .first()
+            .zip(self.layers.first())
+            .and_then(|(l, runs)| match (&l.states[runs.state].mix, runs.chosen) {
+                (Mix::Choose(choice), Some(chosen)) => Some(choice.stands(chosen.moment)),
+                _ => None,
+            });
+        let stands = chooses.filter(|_| is_free && self.lying.is_none());
+        self.plants.apply(motions, pose, stands, around);
         for over in &mut self.overs {
             room.resize(over.joints.len(), Spot::IDENTITY);
             let shares = Shares::one(over.motion);
@@ -848,6 +911,8 @@ struct Context<'a> {
     values: &'a [f32],
     fired: u64,
     tick: f32,
+    /// Where it wants to go, seen from itself, and with a size of 1.
+    wish: Option<Vec2>,
 }
 
 impl Context<'_> {
@@ -901,6 +966,7 @@ impl Runs {
         });
         if let Some(way) = way {
             // Feet stay in step.
+            self.chosen = None;
             let keeps = layer.states[self.state].fits && layer.states[way.to].fits;
             self.state = way.to;
             self.shown.fade = Fade::new(way.fade);
@@ -911,6 +977,10 @@ impl Runs {
         }
         let state = &layer.states[self.state];
         let plan = context.plan;
+        if let Mix::Choose(choice) = &state.mix {
+            self.choose(choice, state, context, heard);
+            return;
+        }
         self.shares = state.mix.shares(context.values);
         let is_there = self.shares.most().is_some();
         let done = if is_there {
@@ -938,6 +1008,60 @@ impl Runs {
         }
         self.shown
             .step(if is_there { 1.0 } else { 0.0 }, context.tick);
+    }
+}
+
+impl Runs {
+    /// Goes on in a movement, and asks some times in a second whether another moment is better.
+    fn choose(
+        &mut self,
+        choice: &Choice,
+        state: &ReadyState,
+        context: &Context<'_>,
+        heard: &mut Vec<Arc<str>>,
+    ) {
+        let [speed, ahead, aside, _, turn] = [0, 1, 2, 3, 4].map(|i| context.values[i]);
+        let now = Vec2::new(aside, -ahead);
+        let wish = context.wish.unwrap_or(now);
+        let is_first = self.chosen.is_none();
+        let mut chosen = self.chosen.unwrap_or(Chosen {
+            moment: Moment { piece: 0, at: 0.0 },
+            since: 0.0,
+            wish,
+        });
+        chosen.since += context.tick;
+        // A little faster or slower, so that the feet do as much as they have to.
+        let own = choice.speed(chosen.moment);
+        let fits = if own > 0.4 && speed > 0.4 {
+            (speed / own).clamp(0.75, 1.5)
+        } else {
+            1.0
+        };
+        let rate = state.speed.get(context.values).clamp(0.0, 4.0) * fits;
+        let from = choice.motion(chosen.moment);
+        let goes_on = choice.go(&mut chosen.moment, rate * context.tick);
+        if !is_first {
+            let (motion, to) = choice.motion(chosen.moment);
+            let gone = (to - from.1).rem_euclid(1.0);
+            hear(context.plan, motion, from.1, gone, heard);
+            self.done += gone;
+        }
+        let is_news = chosen.wish.distance(wish) > 0.35 + speed * 0.15;
+        let asks = chosen.since >= ASKS[usize::from(is_news)] || is_first || !goes_on;
+        if asks {
+            let ways = foresee(now, wish, turn.to_radians());
+            let before = (!is_first).then_some(chosen.moment);
+            if let Some(better) = choice.choose(before, !goes_on || is_first, &ways) {
+                chosen.moment = better;
+                self.shown.fade = Fade::new(SOFT);
+            }
+            (chosen.since, chosen.wish) = (0.0, wish);
+        }
+        let (motion, part) = choice.motion(chosen.moment);
+        self.shares = Shares::one(motion);
+        self.part = part;
+        self.chosen = Some(chosen);
+        self.shown.step(1.0, context.tick);
     }
 }
 
@@ -984,6 +1108,7 @@ type Moving<'a> = (
     &'a Animator,
     &'a Sector,
     &'a Transform,
+    Option<&'a ChildOf>,
 );
 
 /// From so many on, the work is shared between the cores. Handing it out costs more than it
@@ -994,6 +1119,7 @@ pub(crate) fn step(
     time: Res<TickTime>,
     physics: Option<Res<Physics>>,
     places: Query<(&Sector, &Transform)>,
+    walks: Query<&Walk>,
     mut all: Query<Moving<'_>>,
 ) {
     let (now, tick) = (seconds(&time), time.delta.as_secs_f32());
@@ -1005,12 +1131,13 @@ pub(crate) fn step(
         let (sector, transform) = places.get(entity).ok()?;
         Some((Position::new(*sector, transform.translation), *transform))
     };
-    let step = |(entity, mut figure, animator, sector, transform): (
+    let step = |(entity, mut figure, animator, sector, transform, inside): (
         Entity,
         Mut<'_, Figure>,
         &Animator,
         &Sector,
         &Transform,
+        Option<&ChildOf>,
     )| {
         let around = Around {
             physics,
@@ -1020,7 +1147,10 @@ pub(crate) fn step(
             tick,
             turn: time.tick + u64::from(entity.index_u32()),
         };
-        figure.step(animator, now, &around);
+        let own = || walks.get(entity).ok();
+        let outer = || walks.get(inside?.parent()).ok();
+        let walk = figure.chooses().then(|| own().or_else(outer)).flatten();
+        figure.step(animator, now, &around, walk.map(|w| w.velocity));
     };
     if all.iter().len() < MANY {
         all.iter_mut().for_each(step);

@@ -21,6 +21,7 @@
 
 mod animator;
 mod build;
+mod choice;
 mod fall;
 mod figure;
 mod gait;
@@ -30,6 +31,7 @@ mod limb;
 mod motion;
 mod motions;
 mod part;
+mod plant;
 mod touch;
 
 use astra_engine::look::Remember;

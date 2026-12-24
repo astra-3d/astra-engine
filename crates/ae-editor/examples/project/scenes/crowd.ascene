@@ -111,7 +111,7 @@
         {
           "kind": "Hero",
           "settings": {
-            "walk": 1.4,
+            "walk": 1.1,
             "run": 5.0,
             "interest": {
               "object": 28
@@ -156,7 +156,12 @@
           "kind": "animation",
           "settings": {
             "does": "What a graph says",
-            "graph": "graphs/hero.agraph"
+            "graph": "graphs/roam.agraph",
+            "more": {
+              "list": [
+                "models/walks.glb"
+              ]
+            }
           }
         }
       ]

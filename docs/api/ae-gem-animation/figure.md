@@ -45,6 +45,7 @@ An entity that gets it also gets `Transform`.
 | [`look_at`](#look_at) | Turns the head to something, with some help of neck and chest, or ahead again with None. |
 | [`reach`](#reach) | Reaches for something with a hand, or lets go with None. |
 | [`velocity`](#velocity) | How fast it goes, in metres per second in the world. |
+| [`want`](#want) | Says how fast and where it wants to go, in metres per second in the world, for states that [choose](does.md#choose) by themselves. |
 | [`is_down`](#is_down) | Whether it falls, lies on the ground or gets up. |
 | [`travel`](#travel) | How far the root has gone in the last tick, in metres, seen from the entity, without its scale. |
 | [`heard`](#heard) | The names of the [moments](moment.md) that came in the last tick. |
@@ -337,6 +338,21 @@ fn velocity(&self) -> Vec3
 How fast it goes, in metres per second in the world.
 
 **Returns** `Vec3`
+
+### want
+
+```rust
+fn want(&mut self, velocity: Option<Vec3>)
+```
+
+Says how fast and where it wants to go, in metres per second in the world, for states that
+[choose](does.md#choose) by themselves. The sooner they know, the better they start,
+stop and turn. Without it they take the [`Walk`](../ae-gem-physics/walk.md) of the entity or of the one that it is
+inside of, or go on as they go.
+
+**Parameters**
+
+- `velocity`: `Option<Vec3>`
 
 ### is_down
 

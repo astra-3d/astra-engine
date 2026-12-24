@@ -206,12 +206,28 @@ A graph says what a character does when, so that a script need not. Choose "What
 ```
 
 - **Values** are numbers that scripts set: `me.switch_animation("armed", true)`, `me.set_animation_value("fear", 0.5)`, and `me.fire_animation("hit")` for something that happens once. `speed`, `ahead`, `aside`, `climb` and `turn` are always there: how fast it goes over the ground, to the front, to its right and up in metres per second, and how fast it turns in degrees per second.
-- **States** do nothing, one `motion`, a `line` that mixes two movements by a value, or a `plane` that mixes by two, such as walking to all sides. `fits` lets the feet go as fast as the ground. `once` stops at the end.
+- **States** do nothing, one `motion`, a `line` that mixes two movements by a value, a `plane` that mixes by two, such as walking to all sides, or a `choose` that [finds its movements by itself](#movements-that-choose-themselves). `fits` lets the feet go as fast as the ground. `once` stops at the end.
 - **Ways** lead from one state to another when everything in `when` is so: `above`, `below`, `on`, `off` or `fired`. `after` waits until so much of the movement is done. Without `from` a way begins in every state. The first way that can be gone is taken.
 - **Layers** go over those before, for a `joint` and what hangs on it. `much` says how much one counts, as a number or the name of a value. With `added_to` a layer adds how its movement differs from another one, which is good for aiming or for breathing over everything else.
 - **Events** tell scripts when a movement comes to a place, such as a foot that comes down. A script hears them with `me.listen`, as [`Happened`](../api/ae-gem-animation-client/happened.md), also if the model is inside of its object.
 
 `me.animate` goes over what the graph says, and `me.walk_again` ends that. A mistake in a graph is told in the console with the name that is not there. [`Graph`](../api/ae-gem-animation/graph.md) has all of it.
+
+### Movements that choose themselves
+
+Starting, stopping, turning round and going backwards would need many states. With "Choose by itself" one state is enough. It gets a list of movements, and some times in a second it goes on in them where the pose is most like that of now and the way is most like the one that the character wants to go:
+
+```json
+{ "name": "Go", "does": { "choose": { "motions": ["walks:Stand", "walks:Walk", "walks:Turns", "Jog_Fwd"] } } }
+```
+
+- Best are long recordings of a person who walks through a room, with starts, stops and turns. They can come from [another file](#movements-of-others). Loops on the spot can be among them.
+- What is not in the movements cannot be shown. If nobody walks backwards in them, the character will do something else.
+- Say in `update` where it wants to go, before you even that out: `me.want_to_go(wish)`. It then starts and turns in time. Without that, it goes by the walk of its character.
+- Feet that stand are held on the ground.
+- It is for the first layer, and for bodies with two legs. Other layers, states and `me.animate` work as always.
+
+`graphs/roam.agraph` of the example project does this for the hero in `scenes/crowd.ascene`, with recordings in `models/walks.glb`.
 
 ### The panel
 

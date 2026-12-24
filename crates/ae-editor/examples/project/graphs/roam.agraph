@@ -1,0 +1,58 @@
+{
+  "values": [
+    { "name": "armed" },
+    { "name": "in_air" }
+  ],
+  "layers": [
+    {
+      "states": [
+        {
+          "name": "Go",
+          "does": {
+            "choose": {
+              "motions": [
+                "walks:Stand",
+                "walks:Walk",
+                "walks:Run",
+                "walks:Back",
+                "walks:Side",
+                "walks:Side_Run",
+                "walks:Turns",
+                "Jog_Fwd",
+                "Sprint"
+              ]
+            }
+          }
+        },
+        { "name": "Jump", "once": true, "speed": 1.6, "does": { "motion": "Jump_Start" } },
+        { "name": "Fly", "does": { "motion": "Jump" } },
+        { "name": "Land", "once": true, "speed": 1.4, "does": { "motion": "Jump_Land" } }
+      ],
+      "ways": [
+        { "from": ["Go", "Land"], "to": "Jump", "when": [{ "on": "in_air" }], "fade": 0.08 },
+        { "from": ["Jump"], "to": "Fly", "after": 0.8 },
+        { "from": ["Jump", "Fly"], "to": "Go", "when": [{ "off": "in_air" }, { "above": ["speed", 0.6] }] },
+        { "from": ["Jump", "Fly"], "to": "Land", "when": [{ "off": "in_air" }], "fade": 0.08 },
+        { "from": ["Land"], "to": "Go", "when": [{ "above": ["speed", 0.6] }], "fade": 0.25 },
+        { "from": ["Land"], "to": "Go", "after": 0.7, "fade": 0.3 }
+      ]
+    },
+    {
+      "joint": "upper body",
+      "states": [
+        { "name": "Free", "does": "nothing" },
+        { "name": "Guard", "does": { "motion": "Sword_Idle" } }
+      ],
+      "ways": [
+        { "from": ["Free"], "to": "Guard", "when": [{ "on": "armed" }], "fade": 0.3 },
+        { "from": ["Guard"], "to": "Free", "when": [{ "off": "armed" }], "fade": 0.3 }
+      ]
+    }
+  ],
+  "events": [
+    { "motion": "Walk", "at": 0.02, "name": "step" },
+    { "motion": "Walk", "at": 0.52, "name": "step" },
+    { "motion": "Jog_Fwd", "at": 0.25, "name": "step" },
+    { "motion": "Jog_Fwd", "at": 0.75, "name": "step" }
+  ]
+}

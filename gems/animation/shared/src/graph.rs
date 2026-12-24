@@ -8,6 +8,7 @@ use std::sync::Arc;
 use astra_engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::choice::Choice;
 use crate::{Motions, Spot};
 
 /// The most movements that one state can mix.
@@ -156,6 +157,14 @@ pub enum Does {
         by: [String; 2],
         /// At which values each movement is shown alone.
         motions: Vec<([f32; 2], String)>,
+    },
+    /// Chooses by itself, some times in a second, where in all of these to go on: at the moment
+    /// that is most like the pose of now and the way that the character wants to go. Movements
+    /// that go somewhere, turn, start and stop are best, and they can be minutes long. It is for
+    /// the first layer, and the body needs two legs.
+    Choose {
+        /// The movements.
+        motions: Vec<String>,
     },
 }
 
@@ -333,6 +342,7 @@ pub(crate) enum Mix {
     One(usize),
     Line(usize, Vec<(f32, usize)>),
     Plane([usize; 2], Vec<(Vec2, usize)>),
+    Choose(Arc<Choice>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -490,6 +500,8 @@ impl Names<'_> {
         let count = match does {
             Does::Line { motions, .. } => motions.len(),
             Does::Plane { motions, .. } => motions.len(),
+            // As many as there are.
+            Does::Choose { motions } => motions.len().min(1),
             _ => 1,
         };
         if !(1..=MOST_MIXED).contains(&count) {
@@ -513,6 +525,16 @@ impl Names<'_> {
                 let all = all.map(|(at, name)| Ok((Vec2::from(*at), self.motion(name)?)));
                 let all = all.collect::<Result<Vec<_>, GraphError>>()?;
                 Mix::Plane([self.value(&by[0])?, self.value(&by[1])?], all)
+            }
+            Does::Choose { motions } => {
+                let all = motions.iter().map(|name| self.motion(name));
+                let mut all = all.collect::<Result<Vec<_>, _>>()?;
+                all.sort_unstable();
+                all.dedup();
+                let choice = Choice::new(self.motions, &all);
+                Mix::Choose(Arc::new(choice.ok_or(GraphError::Wrong(
+                    "only a body with two legs can choose its movements",
+                ))?))
             }
         })
     }
@@ -557,6 +579,12 @@ impl Names<'_> {
             })
         });
         let states = states.collect::<Result<Vec<_>, GraphError>>()?;
+        let chooses = |s: &ReadyState| matches!(s.mix, Mix::Choose(_));
+        if joints.len() < self.motions.joints.len() && states.iter().any(chooses) {
+            return Err(GraphError::Wrong(
+                "only a layer for the whole body can choose its movements",
+            ));
+        }
         if states.is_empty() {
             return Err(GraphError::Wrong("a layer has no state"));
         }
@@ -633,7 +661,8 @@ impl Mix {
     pub fn shares(&self, values: &[f32]) -> Shares {
         let mut shares = Shares::default();
         match self {
-            Self::Nothing => {}
+            // What is chosen is known to who does it.
+            Self::Nothing | Self::Choose(_) => {}
             Self::One(motion) => return Shares::one(*motion),
             Self::Line(by, all) => {
                 let at = values[*by];

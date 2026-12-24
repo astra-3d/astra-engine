@@ -115,13 +115,14 @@ fn mix_turns(a: vec4f, b: vec4f, part: f32) -> vec4f {
     return normalize(mix(a, near, part));
 }
 
-// Rows of a matrix after rows of another.
+fn row_after(a: vec4f, b: mat3x4f) -> vec4f {
+    return a.x * b[0] + a.y * b[1] + a.z * b[2] + vec4f(0.0, 0.0, 0.0, a.w);
+}
+
+// Rows of a matrix after rows of another. Without a loop that writes to `out[i]`: the compiler of
+// Direct3D 12 wants to unroll everything around such a loop, and gives up.
 fn after(a: mat3x4f, b: mat3x4f) -> mat3x4f {
-    var out: mat3x4f;
-    for (var i = 0u; i < 3u; i++) {
-        out[i] = a[i].x * b[0] + a[i].y * b[1] + a[i].z * b[2] + vec4f(0.0, 0.0, 0.0, a[i].w);
-    }
-    return out;
+    return mat3x4f(row_after(a[0], b), row_after(a[1], b), row_after(a[2], b));
 }
 
 fn is_seen(instance: Instance, ball: vec4f) -> bool {

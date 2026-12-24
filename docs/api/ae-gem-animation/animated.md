@@ -39,6 +39,7 @@ the model, and large and small letters do not matter.
 | [`take_back`](#take_back) | Takes a hand back that reached for something. |
 | [`hold`](#hold) | Takes an object into a hand, or onto another joint: `me.hold(sword, "right hand")`. |
 | [`put_down`](#put_down) | Lets an object go that it holds. |
+| [`want_to_go`](#want_to_go) | Says how fast and where it wants to go, in m/s, for a state of its graph that chooses its movements by itself: `me.want_to_go(wish)`. |
 | [`fall`](#fall) | Falls to the ground like a real body: `me.fall(blow * 3.0)`, where the blow is a speed in m/s that it gets in addition. |
 | [`get_up`](#get_up) | Gets up from the ground, in some seconds. |
 | [`is_down`](#is_down) | Whether it falls, lies on the ground or gets up. |
@@ -301,6 +302,21 @@ Lets an object go that it holds. It stays where it is.
 **Parameters**
 
 - `thing`: `Entity`
+
+### want_to_go
+
+```rust
+fn want_to_go(&mut self, velocity: Vec3)
+```
+
+Says how fast and where it wants to go, in m/s, for a state of its graph that chooses its
+movements by itself: `me.want_to_go(wish)`. Tell it what the player asks for, before that
+is evened out, and it starts, stops and turns in time. Without it, it goes by how it
+walks.
+
+**Parameters**
+
+- `velocity`: `Vec3`
 
 ### fall
 

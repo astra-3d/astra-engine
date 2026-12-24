@@ -93,11 +93,11 @@ pub(crate) struct Around<'a> {
 }
 
 impl Around<'_> {
-    fn outside(&self, place: Vec3) -> Position {
+    pub fn outside(&self, place: Vec3) -> Position {
         self.here + self.transform.rotation * (place * self.transform.scale)
     }
 
-    fn inside(&self, place: Position) -> Vec3 {
+    pub fn inside(&self, place: Position) -> Vec3 {
         self.transform.rotation.inverse() * (place - self.here) / self.transform.scale
     }
 
@@ -127,7 +127,7 @@ impl Around<'_> {
     }
 
     /// How much of the way a thing goes in this tick that goes `speed` ways in a second.
-    fn ease(&self, speed: f32) -> f32 {
+    pub fn ease(&self, speed: f32) -> f32 {
         1.0 - (-speed * self.tick).exp()
     }
 }

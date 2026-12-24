@@ -7,6 +7,10 @@ use crate::Spot;
 /// How far a limb may stretch, or the knee would snap straight when it hardly reaches.
 const STRAIGHT: f32 = 0.998;
 
+/// How far the middle of a limb has to be from the line between its ends, as a part of its length,
+/// for its side to be sure.
+const ROUND: f32 = 0.04;
+
 /// Turns an upper and a lower part of a limb so that its end comes to a place. All are seen
 /// from the model: where the three joints are, and which way the middle one bends if the limb is
 /// straight. Returns how much the two parts turn from how they are now.
@@ -26,12 +30,13 @@ pub(crate) fn reach([a, b, c]: [Vec3; 3], goal: Vec3, bends: Vec3) -> [Quat; 2] 
     // The middle joint stays on the side on which it is.
     let line = (c - a).normalize_or(ahead);
     let side = (b - a) - line * (b - a).dot(line);
-    let side = if side.length() > (upper + lower) * 0.01 {
-        // The side goes along when the whole limb turns.
-        Quat::from_rotation_arc(line, ahead) * side
-    } else {
-        bends
-    };
+    // The side goes along when the whole limb turns. The straighter the limb is, the less it says
+    // about the side, and the more counts what is usual, or a knee would jump from one side to the
+    // other.
+    let straight = 1.0 - side.length() / ((upper + lower) * ROUND);
+    let bends = (bends - ahead * bends.dot(ahead)).normalize_or_zero();
+    let side = Quat::from_rotation_arc(line, ahead) * side
+        + bends * (upper + lower) * ROUND * straight.max(0.0);
     let side = side - ahead * side.dot(ahead);
     let side = side
         .try_normalize()

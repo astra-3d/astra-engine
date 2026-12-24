@@ -194,7 +194,7 @@ fn for_values(graph: &mut Graph, mut each: impl FnMut(&mut String)) {
             match &mut state.does {
                 Does::Line { by, .. } => each(by),
                 Does::Plane { by, .. } => by.iter_mut().for_each(&mut each),
-                Does::Nothing | Does::Motion(_) => {}
+                Does::Nothing | Does::Motion(_) | Does::Choose { .. } => {}
             }
         }
         for test in layer.ways.iter_mut().flat_map(|w| &mut w.when) {
@@ -285,6 +285,7 @@ pub fn motions_of(does: &Does) -> Vec<&str> {
         Does::Motion(name) => vec![name],
         Does::Line { motions, .. } => motions.iter().map(|m| m.1.as_str()).collect(),
         Does::Plane { motions, .. } => motions.iter().map(|m| m.1.as_str()).collect(),
+        Does::Choose { motions } => motions.iter().map(String::as_str).collect(),
     }
 }
 

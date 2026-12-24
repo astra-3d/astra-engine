@@ -1,6 +1,6 @@
 # Animation: the plan
 
-Stages 1 to 4 are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
+Stages 1 to 6 are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
 
 ## What decides the design
 
@@ -32,7 +32,7 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 3. **The world touches the body** (built). Feet on uneven ground, hands at places, looking at something, things held in the hand, and bodies that fall through the physics gem and get up again.
 4. **The editor** (built). Graphs with a live view of what runs, a timeline for clips and events, a preview of a character.
 5. **One clip for every body** (built). Clips move from one skeleton to another with other proportions. Compressed clips. Fewer bones and fewer updates far away.
-6. **Choosing by itself.** Motion matching: the next pose is searched in a library of movements by where the character wants to go. Patents have to be checked first.
+6. **Choosing by itself** (built). Motion matching: the next pose is searched in a library of movements by where the character wants to go.
 7. **Faces and control.** Shapes that blend, for faces, and rigs that are animated in the editor.
 8. **Films.** A timeline for cameras, characters, sound and effects together.
 
@@ -75,6 +75,19 @@ Left out for now: hands that touch the own body, such as on the hips.
 - **No unpacking.** CPU and GPU read the samples as they are, at any time of the movement.
 
 The 46 movements of the mannequin need 628 KB instead of 3,469 KB.
+
+## How a movement chooses itself
+
+A state can have a list of movements instead of one, minutes long if need be. When the graph is loaded, 30 moments of each second get 28 numbers: where the body will be and look in 0.3, 0.6 and 0.95 seconds, how fast and high the hips are, and where both feet are and how fast. Numbers of one kind share one scale, so that metres and metres per second count alike.
+
+Ten times in a second, or at once when the wish changes suddenly, the numbers of now with the way that is wished for are compared with all moments, and the nearest one goes on. Staying where it is has a small advantage, or it would go to and fro. The moments are in boxes of 8 and of 64, and a box that cannot hold a nearer one is skipped. The pose goes over softly, as between states.
+
+- **The body stays with its entity.** A recorded person walks through a room. The way through it is taken out of the pose, evened out over a third of a second, so that the swing of the hips stays.
+- **Movements on the spot count too.** Their ground speed says how far they would go. So loops for running fast can stand next to recorded walks.
+- **Feet stay where they stand.** No movement is exactly as fast as the character. It is played 0.75 to 1.5 times as fast, and a foot that stands is held in the world until it is lifted, or is a fifth of a leg away.
+- **Who has just begun to run** still has the pose of a walk. Its hips and feet are compared as if it were as fast as the character is.
+
+**Patents** (looked at on 2026-12-24; this is not advice of a lawyer). The plain method has been public since 2016 (Clavet, "Motion Matching and The Road to Next-Gen Animation", GDC), and stands on older papers: Motion Graphs (Kovar and others, 2002) and Motion Fields (Lee and others, 2010). Electronic Arts has US 11,562,523 and 11,995,754: a search of its own for each limb, by a phase that comes from its contacts with the world. Others of theirs are about networks that learn poses. So there is one search for the whole body here, by plain distances, and no phases and no networks. Whoever changes this has to look at them again.
 
 ## Who is far away
 
@@ -136,5 +149,7 @@ The same characters with physics, on ground with steps of 10 cm:
 | 1,000 | 0.25 | 0.35 | not measured |
 
 So 100 heroes with everything take 0.15 ms with sending, and the target was 1 ms. Falling is nearly all physics: 1,100 bodies with joints.
+
+With a body that chooses by itself among 10,700 moments of seven movements, 1,000 of the first table take 0.31 ms in a tick and not 0.27 ms, both measured in one run, and 5,000 take 1.33 ms and not 1.14 ms. Making the graph ready takes 11 ms.
 
 From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.

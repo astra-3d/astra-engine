@@ -205,7 +205,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `water` | Open sea with its bed, shores, foam, lakes, rivers, wakes, and floating (`FloatGem`, optional) | M4 |
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
-| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 5 of 8 built |
+| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 6 of 8 built |
 | `navigation` | Path finding on tiles with jumps, ladders, doors and lifts, areas, avoidance, patrol and flight, for characters of `physics`. Open water later | started before M5 |
 | `ai` | Sight, hearing and memory of characters, and plans that decide what they do, for `physics` and `navigation` | in work |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
@@ -689,6 +689,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Who is small in the picture has fewer joints and fewer poses in a second | The bones of 5,000 take 0.13 ms on the GPU and not 0.66 ms (`cargo bench -p ae-gem-animation-client`, M4) |
 | 2026-12-24 | Required | A script can rest and keep what it knows. Its updates wait, and touches, messages and timers still reach it | The user asked for it. `turn_off` still removes a script, as it does with every other part. Unity does the same with what reaches a disabled script |
 | 2026-12-24 | Required | `on_sketch` also draws in a scene that is edited, and gets `&self` and `&Me` | The user asked for it. No script has started there, and it must not change what is edited, so the compiler forbids it |
+| 2026-12-24 | Proposed | Motion matching is the plain one of 2016: one search for the whole body, by distances | Electronic Arts has patents on a search for each limb by its phase, and on networks that learn poses. The plain method is public and older. See [how a movement chooses itself](docs/animation.md#how-a-movement-chooses-itself) |
+| 2026-12-24 | Proposed | The example project has recorded walks of the 100STYLE dataset, which is CC BY 4.0 | Choosing needs recordings with starts and turns, and no CC0 ones were found that fit. The licence asks for the names of the authors, which are in `models/README.md` |
 
 ## Open items
 

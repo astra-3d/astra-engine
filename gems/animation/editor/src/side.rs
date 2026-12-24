@@ -18,6 +18,7 @@ const DOES: &[&str] = &[
     "One movement",
     "Mix by a value",
     "Mix by two values",
+    "Choose by itself",
 ];
 
 /// What the rows are made for. If only a number or a name changes, they stay.
@@ -275,6 +276,7 @@ fn does_index(does: &Does) -> usize {
         Does::Motion(_) => 1,
         Does::Line { .. } => 2,
         Does::Plane { .. } => 3,
+        Does::Choose { .. } => 4,
     }
 }
 
@@ -290,6 +292,9 @@ fn turn_into(does: &Does, index: usize, any: &str) -> Does {
     } else {
         names
     };
+    // Any number can be chosen from, but not mixed.
+    let mixed = names.iter().take(ae_gem_animation::MOST_MIXED).cloned();
+    let mixed = mixed.collect::<Vec<_>>();
     let by = match does {
         Does::Line { by, .. } => by.clone(),
         Does::Plane { by, .. } => by[1].clone(),
@@ -304,9 +309,10 @@ fn turn_into(does: &Does, index: usize, any: &str) -> Does {
                 Does::Plane { motions, .. } => {
                     motions.iter().map(|(at, m)| (at[1], m.clone())).collect()
                 }
-                _ => (0u8..).map(f32::from).zip(names).collect(),
+                _ => (0u8..).map(f32::from).zip(mixed).collect(),
             },
         },
+        4 => Does::Choose { motions: names },
         _ => Does::Plane {
             by: ["aside".into(), "ahead".into()],
             motions: match does {
@@ -314,7 +320,7 @@ fn turn_into(does: &Does, index: usize, any: &str) -> Does {
                     .iter()
                     .map(|(at, m)| ([0.0, *at], m.clone()))
                     .collect(),
-                _ => (0u8..).map(|i| [0.0, f32::from(i)]).zip(names).collect(),
+                _ => (0u8..).map(|i| [0.0, f32::from(i)]).zip(mixed).collect(),
             },
         },
     }
@@ -392,7 +398,13 @@ fn state_rows(open: Open, layer: usize, state: usize) -> Vec<Element> {
                 &mut s.travels
             }),
         ];
-        for (name, long, of) in switches {
+        // One that chooses knows all of this by itself.
+        let count = if matches!(now.does, Does::Choose { .. }) {
+            0
+        } else {
+            3
+        };
+        for (name, long, of) in switches.into_iter().take(count) {
             let field = switch(
                 open,
                 long.into(),
@@ -421,6 +433,7 @@ fn mix_rows(open: Open, layer: usize, state: usize, does: &Does) -> Vec<Element>
                 Does::Motion(motion) => *motion = name,
                 Does::Line { motions, .. } => motions[i].1 = name,
                 Does::Plane { motions, .. } => motions[i].1 = name,
+                Does::Choose { motions } => motions[i] = name,
             },
         )
     };
@@ -429,6 +442,7 @@ fn mix_rows(open: Open, layer: usize, state: usize, does: &Does) -> Vec<Element>
         Does::Motion(_) => return named("Movement", motion(0)).into_iter().collect(),
         Does::Line { .. } => 1,
         Does::Plane { .. } => 2,
+        Does::Choose { .. } => 0,
     };
     let mut rows = Vec::new();
     for axis in 0..axes {
@@ -480,6 +494,7 @@ fn mix_rows(open: Open, layer: usize, state: usize, does: &Does) -> Vec<Element>
                 open.edit("", |g| match &mut g.layers[layer].states[state].does {
                     Does::Line { motions, .. } => _ = motions.remove(i),
                     Does::Plane { motions, .. } => _ = motions.remove(i),
+                    Does::Choose { motions } => _ = motions.remove(i),
                     _ => {}
                 });
             });
@@ -487,6 +502,7 @@ fn mix_rows(open: Open, layer: usize, state: usize, does: &Does) -> Vec<Element>
         }
         rows.push(row("", fields));
     }
+    let all = open.motion_names();
     let add = kit::button(icons::PLUS, "Add a movement", move |_| {
         open.edit("", |g| match &mut g.layers[layer].states[state].does {
             Does::Line { motions, .. } => {
@@ -497,10 +513,16 @@ fn mix_rows(open: Open, layer: usize, state: usize, does: &Does) -> Vec<Element>
                 let last = motions.last().cloned().unwrap_or_default();
                 motions.push(([last.0[0], last.0[1] + 1.0], last.1));
             }
+            Does::Choose { motions } => {
+                // The next one that is not there yet, as most of a file are wanted.
+                let after = all.iter().skip_while(|m| Some(*m) != motions.last());
+                let next = after.chain(&all).find(|m| !motions.contains(m));
+                motions.extend(next.or(motions.last()).cloned());
+            }
             _ => {}
         });
     });
-    if count < ae_gem_animation::MOST_MIXED {
+    if count < ae_gem_animation::MOST_MIXED || axes == 0 {
         rows.push(row("", vec![(-26.0, add)]));
     }
     rows

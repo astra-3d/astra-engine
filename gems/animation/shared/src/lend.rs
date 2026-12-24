@@ -83,6 +83,11 @@ fn frame(build: &Build, stands: &[Spot]) -> Option<Quat> {
     Some(Quat::from_mat3(&axes))
 }
 
+/// Where a body looks in its model.
+pub(crate) fn ahead(build: &Build, stands: &[Spot]) -> Option<Vec3> {
+    Some(frame(build, stands)? * Vec3::NEG_Z)
+}
+
 fn length(stands: &[Spot], limb: Limb) -> f32 {
     let [a, b, c] = [limb.upper, limb.lower, limb.end].map(|j| stands[j].translation);
     (a.distance(b) + b.distance(c)).max(1e-4)
@@ -419,11 +424,22 @@ impl<'a> Fit<'a> {
                 turn(foot(seen, ankles[1], other)),
             ],
         ];
+        let from = |spot: Spot, stands: Spot| spot.rotation * stands.rotation.inverse();
+        let ankle = crate::touch::spot(pose, self.to, ankles[0]);
+        let turns = [
+            from(ankle, stands[ankles[0]]),
+            body.turn * from(seen[ankles[1]], others[ankles[1]]) * body.turn.inverse(),
+        ];
         // How far the ankle goes from a flat foot to this one around the ball.
-        let ways = feet.map(|[flat, now]| {
+        let ways = [0, 1].map(|i| {
+            let [flat, now] = feet[i];
             let down = flat.dot(body.up);
-            let ahead = (now - body.up * now.dot(body.up)).normalize_or_zero();
-            let long = (flat - body.up * down).length();
+            let flat = flat - body.up * down;
+            // The axis of the ball stays level while the heel goes up, also when the toes point
+            // straight down and the foot itself says nothing about its direction any more.
+            let axis = turns[i] * flat.cross(body.up);
+            let ahead = body.up.cross(axis).normalize_or_zero();
+            let long = flat.length();
             (ahead * long + body.up * down - now, long)
         });
         let [_, [flat, turned]] = feet;

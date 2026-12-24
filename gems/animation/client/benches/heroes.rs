@@ -26,10 +26,22 @@ const GRAPH: &str = r#"{ "layers": [
       "states": [{ "name": "Up", "does": { "motion": "Pistol_Aim_Up" } }] }
 ] }"#;
 
+/// The same, but the body finds its movements by itself, among nearly six minutes of them.
+const CHOOSES: &str = r#"{ "layers": [
+    { "states": [{ "name": "Go", "does": { "choose": { "motions": ["walks:Stand", "walks:Walk",
+        "walks:Run", "walks:Back", "walks:Side", "walks:Side_Run", "walks:Turns"] } } }] },
+    { "joint": "DEF-spine.001", "much": 0.7,
+      "states": [{ "name": "Guard", "does": { "motion": "Sword_Idle" } }] },
+    { "joint": "DEF-spine.001", "added_to": "Pistol_Aim_Neutral", "much": 0.5,
+      "states": [{ "name": "Up", "does": { "motion": "Pistol_Aim_Up" } }] }
+] }"#;
+
 /// What the characters have to do with the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum World {
     None,
+    /// No world, but they choose their movements.
+    Chooses,
     /// Physics and a ground, but no feet that look for it.
     Ground,
     Feet,
@@ -71,10 +83,18 @@ fn main() {
     let view = texture.create_view(&Default::default());
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
     let folder = folder.join("../../../crates/ae-editor/examples/project");
-    let motions = Motions::read(folder.join("models/mannequin.glb")).unwrap();
+    let mut motions = Motions::read(folder.join("models/mannequin.glb")).unwrap();
+    motions
+        .borrow_file(&folder.join("models/walks.glb"))
+        .unwrap();
     let motions = Arc::new(motions);
-    let plan = Graph::from_text(GRAPH).unwrap();
-    let plan = plan.plan(Arc::clone(&motions)).unwrap();
+    let plans = [GRAPH, CHOOSES].map(|graph| {
+        let before = Instant::now();
+        let graph = Graph::from_text(graph).unwrap();
+        let plan = graph.plan(Arc::clone(&motions)).unwrap();
+        println!("  a plan in {:?}", before.elapsed());
+        plan
+    });
     println!("  milliseconds, the middle of 60 frames with one tick each");
     println!("  count   seen    world    tick   render   gpu bones");
     for (count, is_seen, around) in [
@@ -84,6 +104,10 @@ fn main() {
         (1000, true, World::None),
         (1000, false, World::None),
         (5000, true, World::None),
+        (100, true, World::Chooses),
+        (1000, true, World::Chooses),
+        (1000, false, World::Chooses),
+        (5000, true, World::Chooses),
         (100, true, World::Ground),
         (100, true, World::Feet),
         (1000, true, World::Ground),
@@ -96,7 +120,7 @@ fn main() {
             .add_gem(AnimationClientGem)
             .add_systems(FixedUpdate, step)
             .set_tick_rate(TickRate::new(60).unwrap());
-        if around != World::None {
+        if !matches!(around, World::None | World::Chooses) {
             app.add_gem(PhysicsGem);
         }
         Picture::set_up(&mut app, &gpu);
@@ -116,7 +140,7 @@ fn main() {
             scene.get_mut(id).unwrap().place = Place::at([x * 0.9, 0.0, 10.0 - z * 0.9]);
         }
         app.run_ticks(0).unwrap();
-        if around != World::None {
+        if !matches!(around, World::None | World::Chooses) {
             // Uneven, so that the feet have something to do.
             for i in 0..60 {
                 let size = Vec3::new(2.0, 1.0 + (i % 3) as f32 * 0.1, 60.0);
@@ -131,7 +155,7 @@ fn main() {
             .query_filtered::<Entity, With<MeshInstance>>();
         let all: Vec<Entity> = all.iter(app.world()).collect();
         for (i, entity) in all.into_iter().enumerate() {
-            let mut figure = Figure::new(Arc::clone(&plan));
+            let mut figure = Figure::new(Arc::clone(&plans[usize::from(around == World::Chooses)]));
             figure.set_feet(around == World::Feet);
             figure.play(Play {
                 motion: motions.find("Punch_Cross").unwrap(),
