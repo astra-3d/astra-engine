@@ -23,6 +23,16 @@ use std::time::Duration;
 /// How often it looks for what has changed outside.
 const LOOK: Duration = Duration::from_millis(250);
 
+/// Turns the lines that scripts draw on and off, for the scene and the game.
+fn sketches(document: Document) -> Element {
+    let sketch = document.sight.sketch;
+    changing(
+        move || (look::SKETCH, sketch.get()),
+        "Lines that scripts draw",
+        move |_| sketch.update(|v| *v = !*v),
+    )
+}
+
 pub fn root(document: Document, relay: Option<Relay>) -> Element {
     let is_over = relay.as_ref().map(|r| r.is_over);
     let panes = DockView::element(
@@ -66,16 +76,9 @@ pub fn root(document: Document, relay: Option<Relay>) -> Element {
                     "What the picture shows",
                     move |cx| Dropdown::new(untrack(|| bars::views(document))).open(cx),
                 );
-                vec![views, signs, grid, fit]
+                vec![views, sketches(document), signs, grid, fit]
             }
-            Pane::Game => {
-                let sketch = document.sight.sketch;
-                vec![changing(
-                    move || (look::SKETCH, sketch.get()),
-                    "Lines that scripts draw",
-                    move |_| sketch.update(|v| *v = !*v),
-                )]
-            }
+            Pane::Game => vec![sketches(document)],
             _ => vec![],
         },
     );

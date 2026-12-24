@@ -95,6 +95,9 @@ Places are in metres from the middle of the world. Very far away, use
 | [`is_hidden`](#is_hidden) | Whether it is hidden. |
 | [`set`](#set) | Changes anything that the inspector shows, while the game runs. |
 | [`setting`](#setting) | What a setting is now, as in `me.setting::<f32>("light", "strength")`. |
+| [`set_running`](#set_running) | Lets the updates of a script on the object rest, or go on. |
+| [`is_running`](#is_running) | Whether the object has a script of this kind that does not [rest](me.md#set_running). |
+| [`position_of`](#position_of) | Where another object is, in metres from the middle of the world. |
 | [`turn_off`](#turn_off) | Takes a part away until it is [turned on](me.md#turn_on) again, once the script has done what it does now. |
 | [`turn_on`](#turn_on) | Gives back a part that was turned off, as it was set. |
 | [`open_scene`](#open_scene) | Shows another scene of the project, such as `"scenes/cave.ascene"`, once all scripts have run. |
@@ -117,6 +120,7 @@ Places are in metres from the middle of the world. Very far away, use
 | [`send`](#send) | Says something to all scripts of an object that [listen](me.md#listen) to it. |
 | [`send_all`](#send_all) | Says something to everybody who listens to it, such as that the game is won. |
 | [`note`](#note) | Says something about this object, such as `me.note("fear", self.fear)`. |
+| [`is_selected`](#is_selected) | Whether it is selected in the editor, for lines that would be too many on all objects: `if me.is_selected()` in [`on_sketch`](script.md#on_sketch). |
 | [`draw_line`](#draw_line) | Draws a line that the editor shows over the running game, for so many seconds, or only now with 0. |
 | [`draw_ball`](#draw_ball) | Draws a ball of lines, as [`draw_line`](me.md#draw_line) does. |
 | [`save`](#save) | Keeps a value until the next time that the game runs: numbers, texts, lists, and types of your own that have `serde::Serialize`. |
@@ -1031,6 +1035,49 @@ What a setting is now, as in `me.setting::<f32>("light", "strength")`.
 
 **Returns** `Option<F>`
 
+### set_running
+
+```rust
+fn set_running<S: Script>(&mut self, runs: bool)
+```
+
+Lets the updates of a script on the object rest, or go on. It keeps all that it knows:
+`me.other(guard).set_running::<Guard>(false)`. It happens once the script that asks has done
+what it does now, and is told with [`on_disable`](script.md#on_disable) and
+[`on_enable`](script.md#on_enable).
+
+`update`, `late_update`, `fixed_update`, `crowd_update` and `on_sketch` rest. Touches,
+messages, timers and all else still reach it, so it can wake itself:
+`me.after(3.0, |_: &mut Self, me| me.set_running::<Self>(true))`.
+
+**Parameters**
+
+- `runs`: `bool`
+
+### is_running
+
+```rust
+fn is_running<S: Script>(&self) -> bool
+```
+
+Whether the object has a script of this kind that does not [rest](me.md#set_running).
+
+**Returns** `bool`
+
+### position_of
+
+```rust
+fn position_of(&self, other: Entity) -> Option<Vec3>
+```
+
+Where another object is, in metres from the middle of the world. Nothing if it is gone.
+
+**Parameters**
+
+- `other`: `Entity`
+
+**Returns** `Option<Vec3>`
+
 ### turn_off
 
 ```rust
@@ -1050,7 +1097,8 @@ what it does now. A script has the name of its type: `me.turn_off("Chaser")`.
 fn turn_on(&mut self, part: &str)
 ```
 
-Gives back a part that was turned off, as it was set. A script begins anew.
+Gives back a part that was turned off, as it was set. A script begins anew. To only let
+one rest, use [`set_running`](me.md#set_running).
 
 **Parameters**
 
@@ -1327,6 +1375,17 @@ the last of each name while the game runs and the object is selected.
 
 - `name`: `&str`
 - `text`: `impl Display`
+
+### is_selected
+
+```rust
+fn is_selected(&self) -> bool
+```
+
+Whether it is selected in the editor, for lines that would be too many on all objects:
+`if me.is_selected()` in [`on_sketch`](script.md#on_sketch). Never in a game.
+
+**Returns** `bool`
 
 ### draw_line
 

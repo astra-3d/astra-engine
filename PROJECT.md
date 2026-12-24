@@ -687,6 +687,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Movements are carried over to other bodies when a model is read, and not while the game runs | It costs nothing in a frame, and the crowd on the GPU has it too. The names of joints say what is what, so nobody has to set up a skeleton as in Unreal |
 | 2026-12-24 | Proposed | Movements are packed with our own simple form: 16 bits for a number, what stands still once, and fewer samples for slow ones. CPU and GPU read it without unpacking | 5.5 times smaller, and no slower. Better packing is known, but it needs a decoder with a state, or several reads for one joint |
 | 2026-12-24 | Proposed | Who is small in the picture has fewer joints and fewer poses in a second | The bones of 5,000 take 0.13 ms on the GPU and not 0.66 ms (`cargo bench -p ae-gem-animation-client`, M4) |
+| 2026-12-24 | Required | A script can rest and keep what it knows. Its updates wait, and touches, messages and timers still reach it | The user asked for it. `turn_off` still removes a script, as it does with every other part. Unity does the same with what reaches a disabled script |
+| 2026-12-24 | Required | `on_sketch` also draws in a scene that is edited, and gets `&self` and `&Me` | The user asked for it. No script has started there, and it must not change what is edited, so the compiler forbids it |
 
 ## Open items
 

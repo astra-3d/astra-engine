@@ -201,7 +201,7 @@ pub const MOVE: Icon = outline("\u{e0a5}");
 /// Around.
 pub const TURN: Icon = outline("\u{e037}");
 pub const SIZE: Icon = outline("\u{e6cf}");
-pub const SKETCH: Icon = outline("\u{e3b2}"); // pencil-line
+pub const SKETCH: Icon = outline("\u{e3b3}"); // pencil-line
 pub const GRID: Icon = outline("\u{e297}");
 pub const SIGNS: Icon = outline("\u{e2dd}"); // lightbulb
 pub const WORLD: Icon = outline("\u{e289}"); // globe

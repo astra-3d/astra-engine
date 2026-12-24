@@ -128,7 +128,8 @@ fn send<S: Script>(world: &mut World, entity: Entity, event: Event) {
         Event::CollisionStay(other) => s.on_collision_stay(me, other),
         Event::TriggerStay(other) => s.on_trigger_stay(me, other),
         Event::Bump(hit) => s.on_bump(me, &hit),
-        Event::Sketch => s.on_sketch(me),
+        // It has a way of its own.
+        Event::Sketch => {}
     });
     if is_unused {
         world.get_resource_or_init::<Unused<S>>().0 |= event.bit();
@@ -322,7 +323,26 @@ pub(crate) fn bump<S: Script>(world: &mut World, mut own: Local<Vec<(Entity, Col
 /// Lets the scripts of one kind draw their lines, if somebody shows them.
 pub(crate) fn sketch<S: Script>(world: &mut World) {
     if world.contains_resource::<Sketch>() {
-        send_all::<S>(world, Event::Sketch);
+        draw::<S>(world, |live| live.runs());
+    }
+}
+
+/// The same in a scene that is only looked at, where no script has started.
+pub(crate) fn sketch_still<S: Script>(world: &mut World) {
+    draw::<S>(world, |_| true);
+}
+
+fn draw<S: Script>(world: &mut World, does: fn(&Live<S>) -> bool) {
+    if !uses::<S>(world, Event::Sketch) {
+        return;
+    }
+    let mut all = world.query::<(Entity, &Live<S>)>();
+    let all = all.iter(world).filter(|(_, live)| does(live));
+    for entity in all.map(|(entity, _)| entity).collect::<Vec<_>>() {
+        if call::<S>(world, entity, false, "on_sketch", |s, me| s.on_sketch(me)) {
+            world.get_resource_or_init::<Unused<S>>().0 |= Event::Sketch.bit();
+            return;
+        }
     }
 }
 
@@ -596,23 +616,91 @@ mod tests {
     }
 
     script! {
-        struct Draws {}
+        struct Draws {
+            /// Where its line goes.
+            way: ae_world::glam::Vec3 = ae_world::glam::Vec3::X,
+        }
     }
     impl Script for Draws {
-        fn on_sketch(&mut self, me: &mut Me<'_>) {
-            say(me, "draws");
+        fn on_sketch(&self, me: &Me<'_>) {
+            let color = crate::Hue::hex(0xFF_FFFF);
+            me.draw_line(me.position(), me.position() + self.way, color, 0.0);
+        }
+        fn update(&mut self, me: &mut Me<'_>) {
+            say(me, "update");
+        }
+        fn fixed_update(&mut self, me: &mut Me<'_>) {
+            say(me, "tick");
+        }
+        fn on_enable(&mut self, me: &mut Me<'_>) {
+            say(me, "enable");
+        }
+        fn on_disable(&mut self, me: &mut Me<'_>) {
+            say(me, "disable");
+            // Its timers go on, so it can wake itself.
+            me.after(0.2, |_: &mut Self, me| me.set_running::<Self>(true));
+        }
+    }
+
+    /// The lengths of the lines that are there.
+    fn lines(app: &App) -> Vec<f32> {
+        let lines = app.world().resource::<Sketch>().lines();
+        let long = lines.iter().map(|l| (l.ends[1] - l.ends[0]).length());
+        long.collect()
+    }
+
+    #[test]
+    fn lines_are_drawn_while_it_runs_and_while_it_is_edited() {
+        let (mut app, [a, ..]) = game();
+        app.add_script::<Draws>();
+        ae_scene::add_part(app.world_mut(), a, Part::new("Draws"));
+        crate::sketch_still(app.world_mut());
+        assert!(!app.world().contains_resource::<Sketch>());
+        app.init_resource::<Sketch>();
+        // Nothing has started, and it is not started by that.
+        for _ in 0..2 {
+            crate::sketch_still(app.world_mut());
+            assert_eq!(lines(&app), [1.0]);
+        }
+        assert!(heard(&mut app).is_empty());
+        let long = Value::Vector([0.0, 3.0, 0.0]);
+        assert!(Me::new(app.world_mut(), a, false).set("Draws", "way", long));
+        crate::sketch_still(app.world_mut());
+        assert_eq!(lines(&app), [3.0]);
+        for _ in 0..2 {
+            frame(&mut app);
+            assert_eq!(lines(&app), [3.0]);
         }
     }
 
     #[test]
-    fn lines_are_only_worked_out_if_somebody_looks() {
-        let (mut app, [a, ..]) = game();
+    fn a_script_rests_and_goes_on_where_it_was() {
+        let (mut app, [a, b, _]) = game();
         app.add_script::<Draws>();
-        ae_scene::add_part(app.world_mut(), a, Part::new("Draws"));
-        frame(&mut app);
-        assert!(frame(&mut app).is_empty());
         app.init_resource::<Sketch>();
-        assert_eq!(frame(&mut app), ["A draws"]);
+        ae_scene::add_part(app.world_mut(), a, Part::new("Draws"));
+        app.run_ticks(1).unwrap();
+        frame(&mut app);
+        let mut me = Me::new(app.world_mut(), a, false);
+        me.script::<Draws>().unwrap().way.x = 7.0;
+        assert!(me.is_running::<Draws>());
+        for _ in 0..2 {
+            // The second time is nothing new.
+            me.set_running::<Draws>(false);
+        }
+        assert!(!me.other(b).is_running::<Draws>(), "it has none");
+        app.run_ticks(1).unwrap();
+        frame(&mut app);
+        let me = Me::new(app.world_mut(), a, false);
+        assert!(!me.is_running::<Draws>());
+        app.world_mut().resource_mut::<Heard>().0.clear();
+        app.run_ticks(1).unwrap();
+        assert!(frame(&mut app).is_empty() && lines(&app).is_empty());
+        app.run_ticks(30).unwrap();
+        let all = frame(&mut app);
+        assert_eq!(all.iter().filter(|t| *t == "A enable").count(), 1);
+        assert!(all.contains(&"A tick".into()) && all.contains(&"A update".into()));
+        assert_eq!(lines(&app), [7.0], "it remembers");
     }
 
     #[test]

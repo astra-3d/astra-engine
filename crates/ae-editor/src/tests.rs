@@ -307,6 +307,16 @@ impl Script for Counter {
     fn on_destroy(&mut self, _: &mut Me) {
         ENDED.store(true, Ordering::Relaxed);
     }
+    fn on_sketch(&self, me: &Me<'_>) {
+        if me.is_selected() {
+            me.draw_line(
+                me.position(),
+                me.position() + self.way,
+                Hue::hex(0xFFFFFF),
+                0.0,
+            );
+        }
+    }
 }
 
 #[test]
@@ -330,6 +340,25 @@ fn a_script_is_set_up_and_played() {
             p.settings
                 .insert("way".into(), Value::Vector([0.0, 2.0, 0.0]));
         });
+        // The scene shows its lines while it is edited, as it is set, and nothing starts by that.
+        let (eye, id) = (d.sight.eye.get_untracked(), h.id("Box"));
+        let long = |selected: &[ObjectId]| {
+            let lines = d.stage(|s| s.sketch_scene(eye, selected, 1.5));
+            let long = lines.iter().map(|([a, b], _)| (b[1] - a[1]).abs());
+            long.collect::<Vec<_>>()
+        };
+        assert!(long(&[]).is_empty());
+        let [two] = long(&[id])[..] else {
+            panic!("one line")
+        };
+        d.set_part("way 1", "Counter", |p| {
+            p.settings
+                .insert("way".into(), Value::Vector([0.0, 1.0, 0.0]));
+        });
+        let [one] = long(&[id])[..] else {
+            panic!("one line")
+        };
+        assert!(two > one * 1.5, "{two} {one}");
         d.play();
         assert_eq!(d.running.get_untracked(), Running::Yes);
         for _ in 0..3 {

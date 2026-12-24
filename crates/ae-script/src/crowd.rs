@@ -351,7 +351,7 @@ pub(crate) fn crowd_update<S: Script>(
     let Lists { jobs, crowd } = &mut *lists;
     crowd.clear();
     for (entity, mut live, sector, transform) in found.iter_mut(world) {
-        if !live.is_started {
+        if !live.runs() {
             continue;
         }
         let Some(script) = live.bypass_change_detection().script.take() else {

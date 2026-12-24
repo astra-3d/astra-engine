@@ -313,6 +313,19 @@ Draws lines between places, if somebody shows them. For gems that show what they
 - `seconds`: `f32`
 - `is_tick`: `bool`
 
+### sketch_still
+
+```rust
+fn sketch_still(world: &mut World)
+```
+
+Lets all scripts draw what they show in [`on_sketch`](script.md#on_sketch) although no game runs,
+in place of the lines that were there. For an editor that shows a scene.
+
+**Parameters**
+
+- `world`: `&mut World`
+
 ### tell
 
 ```rust

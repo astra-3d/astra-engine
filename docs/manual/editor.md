@@ -57,6 +57,10 @@ The half-filled circle on top of the scene opens a menu. It is in **View**, **Sh
 
 All but Light and Statistics are about models whose **LOD** is Regolith. Everything else is grey then. The scene `rocks` of the example project has 198 rocks of 109,114 triangles each to try it with.
 
+## Lines of scripts
+
+Scripts can draw lines in the scene and in the game, such as how far a guard sees. The pencil on top of both panels turns them on and off. [Scripts](scripts.md#seeing-what-a-script-does) tells how to draw them.
+
 ## Keys
 
 On Windows and Linux, `⌘` is `Ctrl`.

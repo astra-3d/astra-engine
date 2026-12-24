@@ -17,7 +17,7 @@ use astra_engine_client::scene::{
     FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem, Shown,
     Value, linear,
 };
-use astra_engine_client::script::{Controls, Saves, Sketch};
+use astra_engine_client::script::{Controls, Saves, Sketch, SketchLine};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -96,6 +96,37 @@ fn guard<R>(run: impl FnOnce() -> R) -> Result<R, String> {
         let text = text.or_else(|| e.downcast_ref::<&str>().copied());
         text.unwrap_or("the game failed without saying why").into()
     })
+}
+
+/// Where lines are in a picture of this shape, as far as they are in front of the camera.
+fn project(
+    lines: &[SketchLine],
+    camera: &Camera,
+    (sector, transform): (Sector, Transform),
+    width_by_height: f32,
+) -> Vec<([[f32; 2]; 2], Hue)> {
+    let eye = Position::new(sector, transform.translation);
+    let back = transform.rotation.inverse();
+    let spread = (camera.fov_y / 2.).tan();
+    let near = camera.near.max(0.01);
+    let place = |p: Vec3| {
+        let far = -p.z * spread;
+        [p.x / (far * width_by_height), p.y / far]
+    };
+    let seen = lines.iter().filter_map(|line| {
+        let [a, b] = line.ends.map(|p| back * (p - eye));
+        // Only the part in front of the eye can be drawn.
+        let [far_a, far_b] = [-a.z - near, -b.z - near];
+        let cut = |from: Vec3, to: Vec3, f: f32, t: f32| from.lerp(to, f / (f - t));
+        let ends = match (far_a > 0., far_b > 0.) {
+            (true, true) => [a, b],
+            (true, false) => [a, cut(a, b, far_a, far_b)],
+            (false, true) => [cut(a, b, far_a, far_b), b],
+            (false, false) => return None,
+        };
+        Some((ends.map(place), line.color))
+    });
+    seen.collect()
 }
 
 impl Engine {
@@ -404,7 +435,6 @@ impl Stage {
             return vec![];
         };
         let world = play.app.world();
-        let lines = world.get_resource::<Sketch>().map(Sketch::lines);
         let entity = world.entity(camera);
         let Ok((camera, sector, transform)) =
             entity.get_components::<(&Camera, &Sector, &Transform)>()
@@ -416,28 +446,27 @@ impl Stage {
         if let Some(smooth) = entity.get::<Smooth>() {
             at = smooth.seen(at, world.resource::<FrameTime>().fraction);
         }
-        let eye = Position::new(at.0, at.1.translation);
-        let back = at.1.rotation.inverse();
-        let spread = (camera.fov_y / 2.).tan();
-        let near = camera.near.max(0.01);
-        let place = |p: Vec3| {
-            let far = -p.z * spread;
-            [p.x / (far * width_by_height), p.y / far]
-        };
-        let seen = lines.unwrap_or_default().into_iter().filter_map(|line| {
-            let [a, b] = line.ends.map(|p| back * (p - eye));
-            // Only the part in front of the eye can be drawn.
-            let [far_a, far_b] = [-a.z - near, -b.z - near];
-            let cut = |from: Vec3, to: Vec3, f: f32, t: f32| from.lerp(to, f / (f - t));
-            let ends = match (far_a > 0., far_b > 0.) {
-                (true, true) => [a, b],
-                (true, false) => [a, cut(a, b, far_a, far_b)],
-                (false, true) => [cut(a, b, far_a, far_b), b],
-                (false, false) => return None,
-            };
-            Some((ends.map(place), line.color))
-        });
-        seen.collect()
+        let lines = world.get_resource::<Sketch>().map(Sketch::lines);
+        project(&lines.unwrap_or_default(), camera, at, width_by_height)
+    }
+    /// The same for the scene that is edited, where no script runs.
+    pub fn sketch_scene(
+        &mut self,
+        eye: Eye,
+        selected: &[ObjectId],
+        width_by_height: f32,
+    ) -> Vec<([[f32; 2]; 2], Hue)> {
+        let world = self.edit.app.world_mut();
+        let shown = world.get_resource::<Shown>();
+        let selected = selected.iter().filter_map(|id| shown?.entity(*id));
+        let selected = selected.collect();
+        world.get_resource_or_init::<Sketch>().selected = selected;
+        if let Err(e) = guard(|| astra_engine_client::script::sketch_still(world)) {
+            crate::log::say(crate::log::Level::ERROR, "editor", e);
+        }
+        let (camera, sector, transform) = eye.camera();
+        let lines = world.resource::<Sketch>().lines();
+        project(&lines, &camera, (sector, transform), width_by_height)
     }
     /// Tells the game that it waits, or that it goes on.
     pub fn hold(&mut self, waits: bool) {

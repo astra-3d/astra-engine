@@ -39,6 +39,8 @@ enum Until {
 pub struct Sketch {
     // Scripts of a crowd draw at the same time.
     lines: Mutex<Vec<(SketchLine, Until)>>,
+    /// What is selected, for scripts that draw more on that. Whoever shows the lines sets it.
+    pub selected: Vec<Entity>,
 }
 
 impl Sketch {
@@ -46,6 +48,11 @@ impl Sketch {
     pub fn lines(&self) -> Vec<SketchLine> {
         let lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
         lines.iter().map(|(line, _)| *line).collect()
+    }
+
+    /// Takes all lines away.
+    pub(crate) fn wipe(&mut self) {
+        self.keep(|_| false);
     }
 
     fn keep(&mut self, is_kept: impl Fn(Until) -> bool) {
@@ -107,6 +114,13 @@ fn at(place: Vec3) -> Position {
 }
 
 impl Me<'_> {
+    /// Whether it is selected in the editor, for lines that would be too many on all objects:
+    /// `if me.is_selected()` in [`on_sketch`](crate::Script::on_sketch). Never in a game.
+    pub fn is_selected(&self) -> bool {
+        let sketch = self.peek().get_resource::<Sketch>();
+        sketch.is_some_and(|s| s.selected.contains(&self.entity()))
+    }
+
     /// Draws a line that the editor shows over the running game, for so many seconds, or only
     /// now with 0. To see what a script does; players never see it.
     pub fn draw_line(&self, from: Vec3, to: Vec3, color: Hue, seconds: f32) {

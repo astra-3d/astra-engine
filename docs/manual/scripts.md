@@ -147,7 +147,8 @@ All of them are optional.
 | `on_focus` | The player goes to another window or comes back |
 | `on_pause` | The editor holds the game, or it goes on |
 | `on_quit` | The game ends, before the first script goes |
-| `on_sketch` | Every frame in the editor, to [draw lines](#seeing-what-a-script-does) |
+| `on_enable`, `on_disable` | Its updates go on after they [rested](#letting-a-script-rest), or begin to rest |
+| `on_sketch` | In the editor, to [draw lines](#seeing-what-a-script-does), also while the game does not run |
 | `on_destroy` | It goes away, or the game ends |
 
 A function that a script does not have costs nothing.
@@ -158,7 +159,8 @@ Most names are the same, only written in another way: `OnCollisionStay` is `on_c
 
 | In Unity | Here |
 |---|---|
-| `OnEnable`, `OnDisable` | `start` and `on_destroy`. A script that is turned off goes, and begins anew when it is turned on |
+| `enabled` | `me.set_running::<Self>(false)` and `me.is_running::<Self>()`, see [Letting a script rest](#letting-a-script-rest) |
+| `OnEnable`, `OnDisable` | `on_enable`, `on_disable`, but only when it goes on or rests. At its beginning and end there are `start` and `on_destroy` |
 | `Invoke`, `InvokeRepeating` | `me.after`, `me.every` |
 | `CancelInvoke`, `StopCoroutine`, `IsInvoking` | `me.cancel(timer)`, `me.is_waiting(timer)` |
 | `CancelInvoke()`, `StopAllCoroutines` | `me.cancel_all::<Self>()` |
@@ -171,7 +173,8 @@ Most names are the same, only written in another way: `OnCollisionStay` is `on_c
 | `OnBecameVisible`, `OnBecameInvisible` | `on_visible` with true or false |
 | `OnTransformChildrenChanged`, `OnTransformParentChanged` | `on_children_changed`, `on_parent_changed` |
 | `OnApplicationFocus`, `OnApplicationPause`, `OnApplicationQuit` | `on_focus`, `on_pause`, `on_quit` |
-| `OnDrawGizmos` | `on_sketch`, in the running game |
+| `OnDrawGizmos` | `on_sketch` |
+| `OnDrawGizmosSelected` | `on_sketch` with `if me.is_selected()` |
 | `OnGUI`, `OnRectTransformDimensionsChange` | The [interface](interface.md) is made of objects, which fit themselves to their place |
 | `OnAnimatorIK`, `OnAnimatorMove` | `reach`, `look_with_head` and `animation_travel` of [animation](animation.md), from `fixed_update` |
 | `OnParticleSystemStopped` | Listen to `EffectEnded` of the effects gem |
@@ -341,7 +344,7 @@ impl Script for Gun {
 | Finding others | `all::<Coin>()`, `nearest::<Enemy>(20.0)`, `parent`, `children`, `child("Hand")` |
 | Picking things up | `me.other(sword).set_parent(Some(hand))`, and `None` to let go |
 | Looks | `hide`, `show`, and `set` for everything that the inspector shows. The keys are in [Parts](parts.md) |
-| Turning parts off | `turn_off("light")`, `turn_on("light")`, also for scripts by the name of their type |
+| Turning parts off | `turn_off("light")`, `turn_on("light")`. A script that is turned off this way goes and begins anew. To keep what it knows, [let it rest](#letting-a-script-rest) |
 | Moving | `move_towards`, `turn_towards`, `look_at`, `distance_to` |
 | Chance | `random_in(1.0..=2.0)`, `random_whole(1..=6)`, `chance(0.3)`, `pick(&list)` |
 | The game | `set_game_speed(0.0)` to pause, `open_scene("scenes/cave.ascene")`, `restart_scene`, `quit` |
@@ -352,7 +355,76 @@ Gems have more functions: [physics](physics.md) for speeds, pushes, walking and 
 
 ## Seeing what a script does
 
-`me.draw_line(from, to, Hue::hex(0xFFCC00), 0.0)` and `me.draw_ball(middle, radius, color, seconds)` draw lines over the running game in the editor. The last number is how many seconds they stay, and 0 is only for now. Do it in `on_sketch`, which players' computers never run. They are also seen through walls. The pencil above the game turns them off, and players of the finished game never see them.
+`me.draw_line(from, to, Hue::hex(0xFFCC00), 0.0)` and `me.draw_ball(middle, radius, color, seconds)` draw lines in the editor. The last number is how many seconds they stay, and 0 is only for now.
+
+Do it in `on_sketch`. Then the lines are over the game while it runs, and over the scene while you edit it:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Watches what is around it.
+    pub struct Watcher {
+        /// How far it sees.
+        #[unit("m")]
+        sight: f32 = 6.0,
+    }
+}
+
+impl Script for Watcher {
+    fn on_sketch(&self, me: &Me) {
+        me.draw_ball(me.position(), self.sight, Hue::hex(0xFFCC00), 0.0);
+        if me.is_selected() {
+            // More, but only for the one that is selected.
+            me.draw_line(me.position(), me.position() + Vec3::Y * 3.0, Hue::hex(0xFFFFFF), 0.0);
+        }
+    }
+}
+```
+
+Change `sight` in the inspector, and the ball grows with it.
+
+- While you edit, the game does not run, so `start` was not called. Only what the inspector shows has its values.
+- `on_sketch` can look at everything and change nothing. That is why it has `&self` and `&Me`.
+- `me.is_selected()` is only true in the scene. In the running game it is always false.
+- The lines are also seen through walls. The pencil above the scene and the game turns them off.
+- Players of the finished game never see them, and their computers never run `on_sketch`.
+
+## Letting a script rest
+
+`me.set_running::<Self>(false)` lets a script rest, and `true` lets it go on. It keeps all that it knows. It works for other objects and other scripts too:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Goes up all the time. A click lets it rest for three seconds.
+    pub struct Balloon {
+        #[unit("m/s")]
+        speed: f32 = 0.5,
+    }
+}
+
+impl Script for Balloon {
+    fn fixed_update(&mut self, me: &mut Me) {
+        me.walk(Vec3::Y * self.speed);
+    }
+
+    fn on_mouse_click(&mut self, me: &mut Me) {
+        me.set_running::<Self>(false);
+        me.after(3.0, |_: &mut Self, me| me.set_running::<Self>(true));
+    }
+}
+```
+
+| While it rests | |
+|---|---|
+| Waits | `update`, `late_update`, `fixed_update`, `crowd_update`, `on_sketch` |
+| Goes on | Touches, the mouse, messages, timers and all other functions, so that it can wake itself |
+
+For another object, say which script: `me.other(guard).set_running::<Guard>(false)`. It happens once the script that asks has done what it does now. The script that rests hears it with `on_disable`, and with `on_enable` when it goes on. A script that rests is not saved as resting in the scene.
+
+`scenes/toys.ascene` of the example project has all of this: click a toy to hold it, pull the crate with the mouse, and walk against the wall. Select the crate before you press Play to see how far it can go.
 
 ## What the player does
 

@@ -1,5 +1,7 @@
 //! What a script can reach.
 
+use std::cell::Cell;
+
 use ae_app::{AppExit, ExitRequest, FrameTime, GameSpeed, TickTime};
 use ae_core::log;
 use ae_ecs::component::Mutable;
@@ -11,7 +13,7 @@ use ae_scene::{Child, Inside, ObjectId, PartKinds, Shown, Value};
 use ae_world::glam::{EulerRot, Quat, Vec3};
 use ae_world::{Position, Sector, Transform};
 
-use crate::run::{Live, Next, NextScene, Wish, Wishes};
+use crate::run::{self, Live, Next, NextScene, Wish, Wishes};
 use crate::{Field, Pattern, Script, Target};
 
 /// From the camera through the pointer, as [`Me::pointer_ray`] gives it. For gems.
@@ -35,7 +37,7 @@ pub struct Me<'w> {
     world: &'w mut World,
     entity: Entity,
     is_tick: bool,
-    is_unused: bool,
+    is_unused: Cell<bool>,
 }
 
 impl<'w> Me<'w> {
@@ -44,7 +46,7 @@ impl<'w> Me<'w> {
             world,
             entity,
             is_tick,
-            is_unused: false,
+            is_unused: Cell::new(false),
         }
     }
 
@@ -58,12 +60,12 @@ impl<'w> Me<'w> {
     }
 
     pub(crate) fn is_unused(&self) -> bool {
-        self.is_unused
+        self.is_unused.get()
     }
 
     /// Only the empty functions of [`Script`] say this, so that nobody calls them again.
-    pub(crate) fn mark_unused(&mut self) {
-        self.is_unused = true;
+    pub(crate) fn mark_unused(&self) {
+        self.is_unused.set(true);
     }
 
     /// The object.
@@ -497,6 +499,31 @@ impl<'w> Me<'w> {
         F::fits(&property.holds).then(|| F::read(&kind.read(part), key))
     }
 
+    /// Lets the updates of a script on the object rest, or go on. It keeps all that it knows:
+    /// `me.other(guard).set_running::<Guard>(false)`. It happens once the script that asks has done
+    /// what it does now, and is told with [`on_disable`](Script::on_disable) and
+    /// [`on_enable`](Script::on_enable).
+    ///
+    /// `update`, `late_update`, `fixed_update`, `crowd_update` and `on_sketch` rest. Touches,
+    /// messages, timers and all else still reach it, so it can wake itself:
+    /// `me.after(3.0, |_: &mut Self, me| me.set_running::<Self>(true))`.
+    pub fn set_running<S: Script>(&mut self, runs: bool) {
+        let wish = Wish::Run(self.entity, runs, run::set_running::<S>);
+        self.world.resource_mut::<Wishes>().0.push(wish);
+    }
+
+    /// Whether the object has a script of this kind that does not [rest](Self::set_running).
+    pub fn is_running<S: Script>(&self) -> bool {
+        self.get::<Live<S>>().is_some_and(|l| !l.is_resting)
+    }
+
+    /// Where another object is, in metres from the middle of the world. Nothing if it is gone.
+    pub fn position_of(&self, other: Entity) -> Option<Vec3> {
+        let other = self.world.get_entity(other).ok()?;
+        let (sector, transform) = other.get_components::<(&Sector, &Transform)>().ok()?;
+        Some(Position::new(*sector, transform.translation) - Position::default())
+    }
+
     /// Takes a part away until it is [turned on](Self::turn_on) again, once the script has done
     /// what it does now. A script has the name of its type: `me.turn_off("Chaser")`.
     pub fn turn_off(&mut self, part: &str) {
@@ -504,7 +531,8 @@ impl<'w> Me<'w> {
         self.world.resource_mut::<Wishes>().0.push(wish);
     }
 
-    /// Gives back a part that was turned off, as it was set. A script begins anew.
+    /// Gives back a part that was turned off, as it was set. A script begins anew. To only let
+    /// one rest, use [`set_running`](Self::set_running).
     pub fn turn_on(&mut self, part: &str) {
         let wish = Wish::TurnOn(self.entity, part.into());
         self.world.resource_mut::<Wishes>().0.push(wish);

@@ -35,7 +35,9 @@ kind comes first is not promised.
 | [`on_trigger_stay`](#on_trigger_stay) | Every tick while something stays in it, if it is a trigger, or while it is in one. |
 | [`on_trigger_exit`](#on_trigger_exit) | When it is out again. |
 | [`on_bump`](#on_bump) | Every tick in which it walks against something that it cannot go through, if it is a character. |
-| [`on_sketch`](#on_sketch) | Every frame, if somebody looks at what scripts draw, as in the editor. |
+| [`on_sketch`](#on_sketch) | Every frame, if somebody looks at what scripts draw: over the running game, and in the editor also over the scene while nothing runs. |
+| [`on_enable`](#on_enable) | When its updates go on after they [rested](me.md#set_running). |
+| [`on_disable`](#on_disable) | When its updates begin to [rest](me.md#set_running). |
 | [`on_joint_break`](#on_joint_break) | When what held it to something else was pulled too hard and broke. |
 | [`on_mouse_enter`](#on_mouse_enter) | When the pointer of the mouse comes over it, or over something inside of it. |
 | [`on_mouse_over`](#on_mouse_over) | Every frame while the pointer is over it. |
@@ -230,12 +232,39 @@ character. The ground does not count.
 ### on_sketch
 
 ```rust
-fn on_sketch(&mut self, me: &mut Me<'_>)
+fn on_sketch(&self, me: &Me<'_>)
 ```
 
-Every frame, if somebody looks at what scripts draw, as in the editor. For
-[`Me::draw_line`](me.md#draw_line) and [`Me::draw_ball`](me.md#draw_ball), so that a finished game does not even work out
-where the lines would be.
+Every frame, if somebody looks at what scripts draw: over the running game, and in the
+editor also over the scene while nothing runs. There, `start` was not called yet, and only
+settings have their values. For [`Me::draw_line`](me.md#draw_line) and [`Me::draw_ball`](me.md#draw_ball).
+
+It can look at everything and change nothing, as it must not change a scene that somebody
+edits. A finished game never calls it.
+
+**Parameters**
+
+- `me`: [`&Me<'_>`](me.md)
+
+### on_enable
+
+```rust
+fn on_enable(&mut self, me: &mut Me<'_>)
+```
+
+When its updates go on after they [rested](me.md#set_running). Not at its start.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_disable
+
+```rust
+fn on_disable(&mut self, me: &mut Me<'_>)
+```
+
+When its updates begin to [rest](me.md#set_running). Not at its end.
 
 **Parameters**
 

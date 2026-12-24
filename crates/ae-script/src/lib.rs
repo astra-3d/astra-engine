@@ -83,7 +83,7 @@ pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
 pub use me::{Me, pointer_ray};
 pub use message::tell;
 pub use note::{Notes, note};
-pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};
+pub use run::{AddScript, Answers, Late, Reactions, Scripts, end, sketch_still};
 pub use sketch::{Sketch, SketchLine, sketch};
 pub use state::{State, Stateful, StatefulOne, States};
 pub use store::Saves;
@@ -156,12 +156,21 @@ pub trait Script: Fields {
         me.mark_unused();
     }
 
-    /// Every frame, if somebody looks at what scripts draw, as in the editor. For
-    /// [`Me::draw_line`] and [`Me::draw_ball`], so that a finished game does not even work out
-    /// where the lines would be.
-    fn on_sketch(&mut self, me: &mut Me<'_>) {
+    /// Every frame, if somebody looks at what scripts draw: over the running game, and in the
+    /// editor also over the scene while nothing runs. There, `start` was not called yet, and only
+    /// settings have their values. For [`Me::draw_line`] and [`Me::draw_ball`].
+    ///
+    /// It can look at everything and change nothing, as it must not change a scene that somebody
+    /// edits. A finished game never calls it.
+    fn on_sketch(&self, me: &Me<'_>) {
         me.mark_unused();
     }
+
+    /// When its updates go on after they [rested](Me::set_running). Not at its start.
+    fn on_enable(&mut self, me: &mut Me<'_>) {}
+
+    /// When its updates begin to [rest](Me::set_running). Not at its end.
+    fn on_disable(&mut self, me: &mut Me<'_>) {}
 
     /// When what held it to something else was pulled too hard and broke.
     fn on_joint_break(&mut self, me: &mut Me<'_>) {}

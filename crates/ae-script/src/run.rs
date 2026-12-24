@@ -35,6 +35,8 @@ pub(crate) struct Live<S: Script> {
     pub born: u64,
     pub is_awake: bool,
     pub is_started: bool,
+    /// Its updates wait, and everything else goes on.
+    pub is_resting: bool,
     /// When it started.
     pub since: Tick,
     /// Whether it wants to know if it is seen.
@@ -63,13 +65,15 @@ type End = fn(&mut World);
 
 /// The kinds of scripts that an application has.
 #[derive(Resource, Default)]
-struct Ends(Vec<(TypeId, [End; 2])>);
+struct Ends(Vec<(TypeId, [End; 3])>);
 
 /// What a script has asked for that would pull the ground from under it.
 pub(crate) enum Wish {
     Destroy(Entity),
     TurnOff(Entity, String),
     TurnOn(Entity, String),
+    /// Lets the updates of a script rest or go on.
+    Run(Entity, bool, fn(&mut World, Entity, bool)),
 }
 
 /// These come true when the script has done what it does now.
@@ -125,6 +129,7 @@ pub(crate) fn settle(world: &mut World) {
     for wish in std::mem::take(&mut wishes.0) {
         match wish {
             Wish::Destroy(entity) => ae_scene::despawn(world, entity),
+            Wish::Run(entity, runs, set) => set(world, entity, runs),
             Wish::TurnOff(entity, kind) => {
                 if let Some(part) = ae_scene::take_part(world, entity, &kind)
                     && let Ok(mut entity) = world.get_entity_mut(entity)
@@ -211,6 +216,50 @@ pub(crate) fn call<S: Script>(
     is_unused
 }
 
+/// Lets the updates of a script rest or go on, and tells it.
+pub(crate) fn set_running<S: Script>(world: &mut World, entity: Entity, runs: bool) {
+    let Some(mut live) = world.get_mut::<Live<S>>(entity) else {
+        return;
+    };
+    if live.is_resting != runs {
+        return;
+    }
+    live.is_resting = !runs;
+    if !live.is_started {
+        return;
+    }
+    if runs {
+        call::<S>(world, entity, false, "on_enable", S::on_enable);
+    } else {
+        call::<S>(world, entity, false, "on_disable", S::on_disable);
+    }
+}
+
+/// Whether a script is still there and does not rest. Another one can have changed that since the
+/// list of all was made.
+fn is_running<S: Script>(world: &World, entity: Entity) -> bool {
+    world.get::<Live<S>>(entity).is_some_and(Live::runs)
+}
+
+impl<S: Script> Live<S> {
+    pub fn runs(&self) -> bool {
+        self.is_started && !self.is_resting
+    }
+}
+
+/// Lets all scripts draw what they show in [`on_sketch`](Script::on_sketch) although no game runs,
+/// in place of the lines that were there. For an editor that shows a scene.
+pub fn sketch_still(world: &mut World) {
+    let Some(mut sketch) = world.get_resource_mut::<crate::Sketch>() else {
+        return;
+    };
+    sketch.wipe();
+    let ends = world.get_resource::<Ends>().map(|e| e.0.clone());
+    for (_, [.., draw]) in ends.unwrap_or_default() {
+        draw(world);
+    }
+}
+
 type Found<'s, S> = &'s mut QueryState<(Entity, &'static Live<S>)>;
 
 fn wake<S: Script>(world: &mut World, found: Found<'_, S>, mut new: Local<Vec<Entity>>) {
@@ -255,9 +304,12 @@ fn update<S: Script>(
     if *is_unused {
         return;
     }
-    let ready = found.iter(world).filter(|(_, live)| live.is_started);
+    let ready = found.iter(world).filter(|(_, live)| live.runs());
     all.extend(ready.map(|(entity, _)| entity));
     for entity in all.drain(..) {
+        if !is_running::<S>(world, entity) {
+            continue;
+        }
         *is_unused |= call::<S>(world, entity, false, "update", S::update);
     }
 }
@@ -271,9 +323,12 @@ fn late_update<S: Script>(
     if *is_unused {
         return;
     }
-    let ready = found.iter(world).filter(|(_, live)| live.is_started);
+    let ready = found.iter(world).filter(|(_, live)| live.runs());
     all.extend(ready.map(|(entity, _)| entity));
     for entity in all.drain(..) {
+        if !is_running::<S>(world, entity) {
+            continue;
+        }
         *is_unused |= call::<S>(world, entity, false, "late_update", S::late_update);
         if !*is_unused {
             world.resource_mut::<IsLate>().0 = true;
@@ -290,13 +345,16 @@ fn fixed_update<S: Script>(
     if *is_unused {
         return;
     }
-    let ready = found.iter(world).filter(|(_, live)| live.is_started);
+    let ready = found.iter(world).filter(|(_, live)| live.runs());
     all.extend(ready.map(|(entity, _)| entity));
     let place = |world: &World, entity: Entity| {
         let sector = *world.get::<Sector>(entity)?;
         Some((sector, *world.get::<Transform>(entity)?))
     };
     for entity in all.drain(..) {
+        if !is_running::<S>(world, entity) {
+            continue;
+        }
         let before = place(world, entity);
         *is_unused |= call::<S>(world, entity, true, "fixed_update", S::fixed_update);
         // What moves in ticks is drawn between them, or it would stutter.
@@ -427,6 +485,7 @@ fn kind<S: Script>() -> PartKind {
                 born,
                 is_awake: false,
                 is_started: false,
+                is_resting: false,
                 since: Tick::new(0),
                 is_watching: false,
             });
@@ -467,7 +526,10 @@ impl AddScript for App {
             return self;
         }
         let is_first = ends.0.is_empty();
-        ends.0.push((id, [event::quit::<S>, finish_all::<S>]));
+        ends.0.push((
+            id,
+            [event::quit::<S>, finish_all::<S>, event::sketch_still::<S>],
+        ));
         if is_first {
             let tick = (Rings, Wakes, Starts, Scripts, Mail, Follow, Reactions);
             let frame = (Rings, Wakes, Starts, Answers, Scripts, Mail, Follow, Late);

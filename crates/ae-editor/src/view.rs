@@ -139,6 +139,10 @@ pub fn scene(document: Document) -> Element {
     };
     Element::new(over).children([
         Element::new(picture),
+        Element::new(Sketches {
+            document,
+            is_game: false,
+        }),
         hands(document),
         numbers(document, false),
     ])
@@ -239,7 +243,10 @@ pub fn game(document: Document) -> Element {
     };
     Element::new(over).children([
         picture.into(),
-        Element::new(Sketches(document)),
+        Element::new(Sketches {
+            document,
+            is_game: true,
+        }),
         numbers(document, true),
     ])
 }
@@ -441,23 +448,30 @@ fn key(key: &Key) -> Option<KeyCode> {
     })
 }
 
-/// A picture, with a line of text where there is nothing to see.
-/// Lines that scripts draw, over the game. The pointer goes through them.
-struct Sketches(Document);
+/// Lines that scripts draw, over the game or the scene. The pointer goes through them.
+struct Sketches {
+    document: Document,
+    is_game: bool,
+}
 impl Widget for Sketches {
     fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
         SizeHint::new(Extent::expanding(0., 0.), Extent::expanding(0., 0.))
     }
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
-        let document = self.0;
+        let document = self.document;
         let r = cx.rect();
         if r.is_empty() || !document.sight.sketch.get() {
             return;
         }
-        for round in [document.shown, document.frames] {
-            let _ = round.get();
-        }
-        let lines = document.stage(|s| s.sketch(r.width() / r.height()));
+        let _ = document.shown.get();
+        let shape = r.width() / r.height();
+        let lines = if self.is_game {
+            let _ = document.frames.get();
+            document.stage(|s| s.sketch(shape))
+        } else {
+            let (eye, selected) = (document.sight.eye.get(), document.selection.get());
+            document.stage(|s| s.sketch_scene(eye, &selected, shape))
+        };
         let middle = r.center();
         let at = |[x, y]: [f32; 2]| {
             Point::new(
