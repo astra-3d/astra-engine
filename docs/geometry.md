@@ -1,6 +1,6 @@
 # Geometry without levels
 
-The engine calls such meshes *seamless*; the system has no name of its own yet. [Stage 1](#stages) is built: solid things such as rocks and buildings. What is below about leaves, tiny triangles, streaming and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
+The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. [Stage 1](#stages) is built: solid things such as rocks and buildings. What is below about leaves, tiny triangles, streaming and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
 
 ## Why not levels
 
@@ -109,9 +109,9 @@ An experiment on the CPU of an Apple M4, 2026-12-24, with models of Poly Haven (
 
 ### In the engine
 
-`cargo bench -p ae-render --bench seamless` on an Apple M4, 2026-12-24: fields of the boulder at 2560 × 1440, milliseconds on the GPU, the middle of 40 frames. *Made* are the LODs of the engine, which allow 0.4 pixels.
+`cargo bench -p ae-render --bench regolith` on an Apple M4, 2026-12-24: fields of the boulder at 2560 × 1440, milliseconds on the GPU, the middle of 40 frames. *Made* are the LODs of the engine, which allow 0.4 pixels.
 
-| Rocks | All triangles | Made | Seamless | Triangles in files | Drawn | Off by |
+| Rocks | All triangles | Made | Regolith | Triangles in files | Drawn | Off by |
 |---|---|---|---|---|---|---|
 | 1 | 0.28 | 0.39 | 0.63 | 0.1 million | 0.04 million | 0.50 pixels |
 | 100 | 7.79 | 4.07 | 3.30 | 8.7 million | 0.78 million | 0.50 pixels |
@@ -120,7 +120,7 @@ An experiment on the CPU of an Apple M4, 2026-12-24, with models of Poly Haven (
 
 Triangles in files are those of rocks in the view. With 1,024 and more, there is not enough room for half a pixel, so more is allowed. That bounds the time and the memory, which is 200 MB then. Tiny triangles and hidden rocks are what costs most, and stage 2 is about both.
 
-**Jumps.** The camera goes away from a rock in 130 small steps, past the place where a level changes. The difference to all triangles changes by at most 1.5 of 255 from one picture to the next, the same all the time. With levels it is 0.6 most of the time and 5.7 at one moment. `tests/seamless.rs` checks it. The steady part is higher than with levels, because corners are always on their way: the light on them is a little off.
+**Jumps.** The camera goes away from a rock in 130 small steps, past the place where a level changes. The difference to all triangles changes by at most 1.5 of 255 from one picture to the next, the same all the time. With levels it is 0.6 most of the time and 5.7 at one moment. `tests/regolith.rs` checks it. The steady part is higher than with levels, because corners are always on their way: the light on them is a little off.
 
 **The light.** Pulling corners together only by distance made bumps vanish from the light long before they vanished from the outline. So how much the direction of the surface turns counts as an error as well.
 

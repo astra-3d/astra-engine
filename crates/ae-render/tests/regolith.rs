@@ -1,10 +1,10 @@
-//! Seamless meshes on the GPU, compared with all of their triangles.
+//! Regolith meshes on the GPU, compared with all of their triangles.
 
 use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_ecs::system::RunSystemOnce;
 use ae_render::{
-    Camera, Detail, Gpu, MeshInstance, Model, Picker, Picture, Scene, SceneGem, SeamlessStats,
+    Camera, Detail, Gpu, MeshInstance, Model, Picker, Picture, RegolithStats, Scene, SceneGem,
     Shows,
 };
 use ae_world::Transform;
@@ -144,7 +144,7 @@ fn it_looks_like_all_triangles_from_anywhere() {
     let Some(gpu) = Gpu::for_test() else { return };
     let directory = tempfile::tempdir().unwrap();
     let model = Model::read(rock(&directory, 150)).unwrap();
-    let mut seamless = app(&gpu, &model, Detail::Seamless);
+    let mut regolith = app(&gpu, &model, Detail::Regolith);
     let mut full = app(&gpu, &model, Detail::Full);
     let mut before = u32::MAX;
     let mut worst = Vec::new();
@@ -155,11 +155,11 @@ fn it_looks_like_all_triangles_from_anywhere() {
         (Vec3::new(100.0, 80.0, 400.0), Vec3::ZERO),
     ] {
         let place = Transform::at(from).looking_at(to);
-        look_from(&mut seamless, place);
+        look_from(&mut regolith, place);
         look_from(&mut full, place);
-        let (a, b) = (take(&mut seamless), take(&mut full));
+        let (a, b) = (take(&mut regolith), take(&mut full));
         if let Ok(folder) = std::env::var("AE_TEST_PICTURES") {
-            a.save(format!("{folder}/{}-seamless.png", from.z)).unwrap();
+            a.save(format!("{folder}/{}-regolith.png", from.z)).unwrap();
             b.save(format!("{folder}/{}-full.png", from.z)).unwrap();
         }
         // Tiny triangles flicker without any help: this is how much all of them do, if the
@@ -174,7 +174,7 @@ fn it_looks_like_all_triangles_from_anywhere() {
         );
         let [_, _, noise] = compare(&take(&mut full), &b);
         let [holes, drawn, other] = compare(&a, &b);
-        let stats = *seamless.world().resource::<SeamlessStats>();
+        let stats = *regolith.world().resource::<RegolithStats>();
         println!(
             "{from}: {drawn} pixels, {holes} missing, {other} off, {noise} by itself; {stats:?}"
         );
@@ -198,7 +198,7 @@ fn a_ray_meets_what_is_drawn() {
     let model = Model::read(rock(&directory, 60)).unwrap();
     let place = Transform::at(Vec3::new(0.0, 1.0, 5.0)).looking_at(Vec3::ZERO);
     let mut hits = Vec::new();
-    for detail in [Detail::Seamless, Detail::Full] {
+    for detail in [Detail::Regolith, Detail::Full] {
         let mut app = app(&gpu, &model, detail);
         look_from(&mut app, place);
         take(&mut app);
@@ -221,7 +221,7 @@ fn views_show_how_it_is_drawn() {
     let Some(gpu) = Gpu::for_test() else { return };
     let directory = tempfile::tempdir().unwrap();
     let model = Model::read(rock(&directory, 100)).unwrap();
-    let mut app = app(&gpu, &model, Detail::Seamless);
+    let mut app = app(&gpu, &model, Detail::Regolith);
     look_from(
         &mut app,
         Transform::at(Vec3::new(0.0, 1.0, 5.0)).looking_at(Vec3::ZERO),
@@ -251,7 +251,7 @@ fn nothing_is_missing_in_the_first_picture_of_very_many() {
     let Some(gpu) = Gpu::for_test() else { return };
     let directory = tempfile::tempdir().unwrap();
     let model = Model::read(rock(&directory, 150)).unwrap();
-    let pictures = [Detail::Seamless, Detail::Full].map(|detail| {
+    let pictures = [Detail::Regolith, Detail::Full].map(|detail| {
         let mut app = App::new();
         app.add_gem(SceneGem);
         Picture::set_up(&mut app, &gpu);
@@ -281,19 +281,19 @@ fn it_becomes_as_fine_as_there_is_room_for_and_then_rests() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("rock.mesh");
     let model = Model::read(rock(&directory, 150)).unwrap();
-    let mut app = app(&gpu, &model.kept_in(&file), Detail::Seamless);
+    let mut app = app(&gpu, &model.kept_in(&file), Detail::Regolith);
     assert!(file.is_file());
     look_from(
         &mut app,
         Transform::at(Vec3::new(0.0, 1.0, 5.0)).looking_at(Vec3::ZERO),
     );
     let mut frames = 0;
-    while !app.world().resource::<SeamlessStats>().is_settled {
+    while !app.world().resource::<RegolithStats>().is_settled {
         Picture::take(&mut app, SIZE);
         frames += 1;
         assert!(frames < 40);
     }
-    let stats = *app.world().resource::<SeamlessStats>();
+    let stats = *app.world().resource::<RegolithStats>();
     assert_eq!(stats.pixels, 0.5);
     look_from(
         &mut app,
@@ -302,7 +302,7 @@ fn it_becomes_as_fine_as_there_is_room_for_and_then_rests() {
     for _ in 0..4 {
         Picture::take(&mut app, SIZE);
     }
-    assert!(!app.world().resource::<SeamlessStats>().is_settled);
+    assert!(!app.world().resource::<RegolithStats>().is_settled);
 }
 
 /// How much the difference to all triangles changes from one picture to the next at most, in
@@ -347,9 +347,9 @@ fn nothing_jumps_while_the_camera_goes_away() {
     let Some(gpu) = Gpu::for_test() else { return };
     let directory = tempfile::tempdir().unwrap();
     let model = Model::read(rock(&directory, 150)).unwrap();
-    let ways = [Detail::Seamless, Detail::Made];
-    let [seamless, levels] = ways.map(|detail| largest_jump(&gpu, &model, detail));
-    println!("the largest jump: {seamless} seamless, {levels} with levels");
+    let ways = [Detail::Regolith, Detail::Made];
+    let [regolith, levels] = ways.map(|detail| largest_jump(&gpu, &model, detail));
+    println!("the largest jump: {regolith} regolith, {levels} with levels");
     // Levels jump at one moment; this never does.
-    assert!(seamless * 2 < levels, "{seamless} and {levels}");
+    assert!(regolith * 2 < levels, "{regolith} and {levels}");
 }

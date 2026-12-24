@@ -464,7 +464,7 @@ fn lines(counts: &Counts) -> Vec<(String, String)> {
             line(&name, format!("{:.2} ms", b - a))
         }));
     }
-    let s = &counts.seamless;
+    let s = &counts.regolith;
     if s.mesh_bytes > 0 {
         let whole = s.whole as f64;
         let drawn = f64::from(s.triangles);
@@ -472,7 +472,7 @@ fn lines(counts: &Counts) -> Vec<(String, String)> {
         if !all.is_empty() {
             all.push(line("", String::new()));
         }
-        all.push(line("Seamless models", short(f64::from(s.instances))));
+        all.push(line("Regolith models", short(f64::from(s.instances))));
         all.push(line("Triangles in files", short(whole)));
         all.push(line("Triangles drawn", short(drawn)));
         all.push(line("Cells drawn", short(f64::from(s.cells))));

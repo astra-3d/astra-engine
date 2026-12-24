@@ -24,7 +24,7 @@ the model is then a single instance.
 |---|---|
 | [`read`](#read) | Reads a `.gltf` or `.glb` file, and the files it names. |
 | [`with_detail`](#with_detail) | Chooses the versions with fewer triangles that it is drawn with. |
-| [`kept_in`](#kept_in) | Keeps what [`Detail::Seamless`](detail.md#seamless) has made ready in this file, and takes it from there the next time. |
+| [`kept_in`](#kept_in) | Keeps what [`Detail::Regolith`](detail.md#regolith) has made ready in this file, and takes it from there the next time. |
 | [`own_levels`](#own_levels) | How many versions with fewer triangles came with the file. |
 | [`rig`](#rig) | The bones, if something in the file can move. |
 | [`mesh`](#mesh) | The shape. |
@@ -70,7 +70,7 @@ Chooses the versions with fewer triangles that it is drawn with.
 fn kept_in(self, file: impl Into<PathBuf>) -> Self
 ```
 
-Keeps what [`Detail::Seamless`](detail.md#seamless) has made ready in this file, and takes it from there the
+Keeps what [`Detail::Regolith`](detail.md#regolith) has made ready in this file, and takes it from there the
 next time. It is written again if the model has changed.
 
 **Parameters**

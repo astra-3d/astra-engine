@@ -1,4 +1,4 @@
-// Finds the cells of seamless meshes to draw, puts their corners in place and lists the
+// Finds the cells of Regolith meshes to draw, puts their corners in place and lists the
 // triangles that are seen. Needs `scene.wgsl`. `cells.rs` has the same layouts.
 
 struct Mesh {

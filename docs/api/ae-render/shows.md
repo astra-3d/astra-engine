@@ -3,7 +3,7 @@ title: "Shows"
 description: "What the picture shows."
 kind: "resource"
 package: "ae-render"
-source: "crates/ae-render/src/scene/seamless.rs"
+source: "crates/ae-render/src/scene/regolith.rs"
 generated: true
 ---
 
@@ -13,7 +13,7 @@ generated: true
 use astra_engine_client::render::Shows;
 ```
 
-What the picture shows. Everything but [`Light`](shows.md#light) is for finding out how seamless
+What the picture shows. Everything but [`Light`](shows.md#light) is for finding out how Regolith
 meshes are drawn; others are grey then.
 
 ## Variants

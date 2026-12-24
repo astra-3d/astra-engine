@@ -54,7 +54,7 @@ The half-filled circle on top of the scene opens a menu. It is in **View**, **Sh
 | Moving | Orange is where corners are on their way to another one |
 | Statistics | Numbers over the scene and the game: how long the graphics card needs, how many triangles there are and how many are drawn, and memory |
 
-All but Light and Statistics are about models whose **LOD** is Seamless. Everything else is grey then. The scene `rocks` of the example project has 198 rocks of 109,114 triangles each to try it with.
+All but Light and Statistics are about models whose **LOD** is Regolith. Everything else is grey then. The scene `rocks` of the example project has 198 rocks of 109,114 triangles each to try it with.
 
 ## Keys
 

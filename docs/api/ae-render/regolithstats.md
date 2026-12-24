@@ -1,19 +1,19 @@
 ---
-title: "SeamlessStats"
-description: "What was drawn of seamless meshes in one of the last frames."
+title: "RegolithStats"
+description: "What was drawn of Regolith meshes in one of the last frames."
 kind: "resource"
 package: "ae-render"
-source: "crates/ae-render/src/scene/seamless.rs"
+source: "crates/ae-render/src/scene/regolith.rs"
 generated: true
 ---
 
-# SeamlessStats
+# RegolithStats
 
 ```rust
-use astra_engine_client::render::SeamlessStats;
+use astra_engine_client::render::RegolithStats;
 ```
 
-What was drawn of seamless meshes in one of the last frames.
+What was drawn of Regolith meshes in one of the last frames.
 
 ## Fields
 

@@ -43,7 +43,7 @@ struct VertexOut {
     @location(4) color: vec4f,
 }
 
-// A corner that `seamless.wgsl` has put in its place already.
+// A corner that `regolith.wgsl` has put in its place already.
 struct PlacedIn {
     @location(0) place: vec3f,
     @location(1) normal: vec2f,

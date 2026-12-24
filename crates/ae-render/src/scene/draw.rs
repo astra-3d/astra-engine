@@ -4,7 +4,7 @@ use ae_app::{App, FixedLast, FrameTime, Gem, GemInfo, Render, gem_info};
 use ae_ecs::prelude::*;
 use ae_world::{Sector, Settle, Transform, WorldGem};
 
-use super::seamless::{SEAMLESS_PASS, Seamless, SeamlessStats, Shows};
+use super::regolith::{REGOLITH_PASS, Regolith, RegolithStats, Shows};
 use super::sync::{self, Instances};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers, Smooth, smooth};
 use crate::lights::{self, Lamps};
@@ -56,7 +56,7 @@ impl Gem for SceneGem {
             .init_resource::<Instances>()
             .init_resource::<Lamps>()
             .init_resource::<Shows>()
-            .init_resource::<SeamlessStats>()
+            .init_resource::<RegolithStats>()
             .add_systems(RenderStartup, add_passes.in_set(SceneStartup))
             .add_systems(
                 Render,
@@ -79,10 +79,10 @@ fn send(
     gpu: Res<Gpu>,
     mut scene: ResMut<Scene>,
     mut buffers: ResMut<SceneBuffers>,
-    mut stats: ResMut<SeamlessStats>,
+    mut stats: ResMut<RegolithStats>,
 ) {
     buffers.update(&gpu, &mut scene);
-    stats.set_if_neq(buffers.seamless_stats());
+    stats.set_if_neq(buffers.regolith_stats());
 }
 
 impl View {
@@ -123,7 +123,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             usage,
         },
     );
-    // Without and with lamps, and without light: for meshes, and for seamless ones.
+    // Without and with lamps, and without light: for meshes, and for Regolith ones.
     let [plain, with_lamps] =
         [None, Some(&lights)].map(|l| pipelines(&gpu, &buffers, l, "fragment"));
     let shown = pipelines(&gpu, &buffers, None, "shown");
@@ -144,7 +144,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             }),
     );
     graph.add(
-        Pass::new(SEAMLESS_PASS)
+        Pass::new(REGOLITH_PASS)
             .after(CULL_PASS)
             .before(OPAQUE_PASS)
             .always()
@@ -153,7 +153,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                     let how = (&view, cx.size, *world.resource::<Shows>());
                     let timing = cx.compute_timing();
                     let buffers = world.resource::<SceneBuffers>();
-                    buffers.place_seamless(cx.gpu, cx.encoder, timing, how);
+                    buffers.place_regolith(cx.gpu, cx.encoder, timing, how);
                 }
             }),
     );
@@ -187,7 +187,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                     ..Default::default()
                 });
                 let lights = world.resource::<LocalLights>();
-                let [meshes, seamless] = if *world.resource::<Shows>() != Shows::Light {
+                let [meshes, regolith] = if *world.resource::<Shows>() != Shows::Light {
                     &shown
                 } else if lights.count() > 0 {
                     pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
@@ -198,7 +198,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                 pass.set_pipeline(meshes);
                 let buffers = world.resource::<SceneBuffers>();
                 buffers.draw(&mut pass);
-                buffers.draw_seamless(&mut pass, seamless);
+                buffers.draw_regolith(&mut pass, regolith);
             }),
     );
     tone::add_pass(&gpu, &mut graph);
@@ -207,7 +207,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
     commands.insert_resource(lights);
 }
 
-/// For meshes, and for seamless ones.
+/// For meshes, and for Regolith ones.
 fn pipelines(
     gpu: &Gpu,
     buffers: &SceneBuffers,
@@ -240,8 +240,8 @@ fn pipelines(
             immediate_size: 0,
         });
     let meshes = SceneBuffers::VERTEX_BUFFERS.map(Some);
-    let seamless = [Some(Seamless::VERTEX_BUFFER)];
-    let kinds: [(_, &[_]); 2] = [("vertex", &meshes), ("placed_vertex", &seamless)];
+    let regolith = [Some(Regolith::VERTEX_BUFFER)];
+    let kinds: [(_, &[_]); 2] = [("vertex", &meshes), ("placed_vertex", &regolith)];
     kinds.map(|(vertex, vertex_buffers)| {
         gpu.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {

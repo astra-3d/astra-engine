@@ -68,8 +68,8 @@ impl Scene {
 
     /// The nearest triangle of a mesh that a ray meets.
     fn meet(&self, mesh: u32, start: Vec3, ray: Vec3, reach: f32) -> Option<f32> {
-        if let Some(triangles) = self.seamless.triangles(mesh, start, ray) {
-            let places = triangles.map(|t| t.map(|i| self.seamless.position(i)));
+        if let Some(triangles) = self.regolith.triangles(mesh, start, ray) {
+            let places = triangles.map(|t| t.map(|i| self.regolith.position(i)));
             return places
                 .filter_map(|t| meet(t, start, ray, reach))
                 .min_by(f32::total_cmp);

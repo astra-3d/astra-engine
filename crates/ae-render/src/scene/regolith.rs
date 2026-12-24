@@ -1,4 +1,4 @@
-//! Seamless meshes: the cells of all of them, and how the GPU draws them.
+//! Regolith meshes: the cells of all of them, and how the GPU draws them.
 //!
 //! In each frame compute shaders go down the trees of cells of all visible instances, put the
 //! corners of the chosen cells in place and list the triangles that cover a pixel. One draw
@@ -19,14 +19,14 @@ use super::buffers::{Growing, entry};
 use super::cells::{CellRecord, Cells, CornerRecord};
 use crate::{Gpu, SHADE_WGSL, wgsl};
 
-/// The name of the pass that chooses the cells of seamless meshes and puts their corners in
+/// The name of the pass that chooses the cells of Regolith meshes and puts their corners in
 /// place.
-pub const SEAMLESS_PASS: &str = "seamless";
+pub const REGOLITH_PASS: &str = "regolith";
 
 /// How many pixels a surface may be off.
 const PIXELS: f32 = 0.5;
 
-/// What the picture shows. Everything but [`Light`](Self::Light) is for finding out how seamless
+/// What the picture shows. Everything but [`Light`](Self::Light) is for finding out how Regolith
 /// meshes are drawn; others are grey then.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Shows {
@@ -43,9 +43,9 @@ pub enum Shows {
     Moving,
 }
 
-/// What was drawn of seamless meshes in one of the last frames.
+/// What was drawn of Regolith meshes in one of the last frames.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
-pub struct SeamlessStats {
+pub struct RegolithStats {
     /// Instances in the view.
     pub instances: u32,
     /// The triangles that these have in their files.
@@ -78,9 +78,9 @@ struct Part {
     cells: Range<usize>,
 }
 
-/// The seamless meshes of a scene.
+/// The Regolith meshes of a scene.
 #[derive(Debug, Default)]
-pub(super) struct SeamlessMeshes {
+pub(super) struct RegolithMeshes {
     corners: Vec<CornerRecord>,
     words: Vec<u32>,
     cells: Vec<CellRecord>,
@@ -90,7 +90,7 @@ pub(super) struct SeamlessMeshes {
     is_new: bool,
 }
 
-impl SeamlessMeshes {
+impl RegolithMeshes {
     /// Returns the place of the cell with the whole mesh.
     pub fn add(&mut self, mesh: u32, ready: Cells, materials: impl Iterator<Item = u32>) -> u32 {
         let corner = self.corners.len() as u32;
@@ -122,7 +122,7 @@ impl SeamlessMeshes {
         self.cells.len() as u32 - 1
     }
 
-    /// The triangles that a ray may meet, or none for a mesh that is not seamless.
+    /// The triangles that a ray may meet, or none for a mesh of another kind.
     pub fn triangles(
         &self,
         mesh: u32,
@@ -144,7 +144,7 @@ impl SeamlessMeshes {
     }
 }
 
-/// The counts as `seamless.wgsl` writes them.
+/// The counts as `regolith.wgsl` writes them.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 struct Counts {
@@ -271,7 +271,7 @@ struct Pipelines {
     finish: wgpu::ComputePipeline,
 }
 
-/// Buffers that are there once a scene has seamless meshes.
+/// Buffers that are there once a scene has Regolith meshes.
 struct Work {
     open: wgpu::Buffer,
     chosen: wgpu::Buffer,
@@ -282,8 +282,8 @@ struct Work {
     groups: [wgpu::BindGroup; 4],
 }
 
-/// The GPU's copy of the seamless meshes, and what it works with.
-pub(super) struct Seamless {
+/// The GPU's copy of the Regolith meshes, and what it works with.
+pub(super) struct Regolith {
     corners: Growing,
     words: Growing,
     cells: Growing,
@@ -306,10 +306,10 @@ pub(super) struct Seamless {
     strain: f32,
     /// Frames since something was adapted last.
     calm: u32,
-    stats: SeamlessStats,
+    stats: RegolithStats,
 }
 
-impl Seamless {
+impl Regolith {
     pub fn new(gpu: &Gpu) -> Self {
         use wgpu::BufferUsages as Usage;
         let storage = Usage::STORAGE | Usage::COPY_DST;
@@ -330,7 +330,7 @@ impl Seamless {
                 .collect();
             gpu.device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some(SEAMLESS_PASS),
+                    label: Some(REGOLITH_PASS),
                     entries: &entries,
                 })
         };
@@ -345,8 +345,8 @@ impl Seamless {
             bound(&[write]),
         ];
         let module = gpu.shader(
-            SEAMLESS_PASS,
-            &[SCENE_WGSL, SHADE_WGSL, wgsl!("seamless.wgsl")],
+            REGOLITH_PASS,
+            &[SCENE_WGSL, SHADE_WGSL, wgsl!("regolith.wgsl")],
         );
         let pipeline = |name: &str, used: [bool; 3]| {
             let last = used.iter().rposition(|u| *u).map_or(0, |i| i + 1);
@@ -378,7 +378,7 @@ impl Seamless {
             finish: pipeline("finish", [true, false, true]),
         };
         let counts = size_of::<Counts>() as u64;
-        let no_counts = buffer("seamless empty counts", counts, storage | Usage::COPY_SRC);
+        let no_counts = buffer("regolith empty counts", counts, storage | Usage::COPY_SRC);
         let nothing = Counts {
             strain: 1.0,
             ..Counts::default()
@@ -386,19 +386,19 @@ impl Seamless {
         gpu.queue
             .write_buffer(&no_counts, 0, bytemuck::bytes_of(&nothing));
         Self {
-            corners: Growing::new(gpu, "seamless corners", storage),
-            words: Growing::new(gpu, "seamless words", storage),
-            cells: Growing::new(gpu, "seamless cells", storage),
-            materials: Growing::new(gpu, "seamless materials", storage),
+            corners: Growing::new(gpu, "regolith corners", storage),
+            words: Growing::new(gpu, "regolith words", storage),
+            cells: Growing::new(gpu, "regolith cells", storage),
+            materials: Growing::new(gpu, "regolith materials", storage),
             settings: buffer(
-                "seamless settings",
+                "regolith settings",
                 size_of::<Settings>() as u64,
                 Usage::UNIFORM | Usage::COPY_DST,
             ),
-            counts: buffer("seamless counts", counts, storage | Usage::COPY_SRC),
+            counts: buffer("regolith counts", counts, storage | Usage::COPY_SRC),
             no_counts,
-            dispatch: buffer("seamless dispatch", 12, storage | Usage::INDIRECT),
-            draw: buffer("seamless draw", 20, storage | Usage::INDIRECT),
+            dispatch: buffer("regolith dispatch", 12, storage | Usage::INDIRECT),
+            draw: buffer("regolith draw", 20, storage | Usage::INDIRECT),
             layouts,
             pipelines,
             work: None,
@@ -408,22 +408,22 @@ impl Seamless {
             reader: None,
             strain: 1.0,
             calm: 0,
-            stats: SeamlessStats::default(),
+            stats: RegolithStats::default(),
         }
     }
 
     /// Sends the meshes if there are new ones. Returns whether something has to be bound again.
-    pub fn fill(&mut self, gpu: &Gpu, meshes: &mut SeamlessMeshes, sent: &mut u64) {
+    pub fn fill(&mut self, gpu: &Gpu, meshes: &mut RegolithMeshes, sent: &mut u64) {
         if !std::mem::take(&mut meshes.is_new) {
             return;
         }
         let new = [
             self.corners
-                .fill(gpu, "seamless corners", &meshes.corners, sent),
-            self.words.fill(gpu, "seamless words", &meshes.words, sent),
-            self.cells.fill(gpu, "seamless cells", &meshes.cells, sent),
+                .fill(gpu, "regolith corners", &meshes.corners, sent),
+            self.words.fill(gpu, "regolith words", &meshes.words, sent),
+            self.cells.fill(gpu, "regolith cells", &meshes.cells, sent),
             self.materials
-                .fill(gpu, "seamless materials", &meshes.materials, sent),
+                .fill(gpu, "regolith materials", &meshes.materials, sent),
         ];
         if new.contains(&true) {
             self.work = None;
@@ -454,7 +454,7 @@ impl Seamless {
             let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ;
             self.reader = Some(self.readers.len());
             self.readers.push(Reader {
-                buffer: buffer(gpu, "seamless counts for the CPU", size, usage),
+                buffer: buffer(gpu, "regolith counts for the CPU", size, usage),
                 strain: 1.0,
                 room: self.room,
                 state: Arc::default(),
@@ -494,7 +494,7 @@ impl Seamless {
             return;
         };
         let before = self.stats;
-        self.stats = SeamlessStats {
+        self.stats = RegolithStats {
             instances: counts.instances,
             whole: u64::from(counts.whole),
             tested: counts.tested,
@@ -528,7 +528,7 @@ impl Seamless {
             }
         }
         if room != self.room {
-            log::debug!(?room, "more room for seamless meshes");
+            log::debug!(?room, "more room for regolith meshes");
             self.room = room;
             self.work = None;
         }
@@ -549,10 +549,10 @@ impl Seamless {
         let (open, chosen, placed, indices) = match old {
             Some(old) => (old.open, old.chosen, old.placed, old.indices),
             None => (
-                make("seamless open cells", open * 2, 8, Usage::empty()),
-                make("seamless chosen cells", cells, 8, Usage::empty()),
-                make("seamless places", corners, 32, Usage::VERTEX),
-                make("seamless indices", indices, 4, Usage::INDEX),
+                make("regolith open cells", open * 2, 8, Usage::empty()),
+                make("regolith chosen cells", cells, 8, Usage::empty()),
+                make("regolith places", corners, 32, Usage::VERTEX),
+                make("regolith indices", indices, 4, Usage::INDEX),
             ),
         };
         self.stats.frame_bytes = [&open, &chosen, &placed, &indices]
@@ -565,7 +565,7 @@ impl Seamless {
                 .map(|(i, buffer)| entry(i, buffer.as_entire_binding()))
                 .collect();
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(SEAMLESS_PASS),
+                label: Some(REGOLITH_PASS),
                 layout: &self.layouts[layout],
                 entries: &entries,
             })
@@ -633,7 +633,7 @@ impl Seamless {
             .write_buffer(&self.settings, 0, bytemuck::bytes_of(&settings));
         encoder.copy_buffer_to_buffer(&self.no_counts, 0, &self.counts, 0, None);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(SEAMLESS_PASS),
+            label: Some(REGOLITH_PASS),
             timestamp_writes: timing,
         });
         let [scene, corners, dispatch, draw] = &work.groups;
@@ -687,7 +687,7 @@ impl Seamless {
         pass.draw_indexed_indirect(&self.draw, 0);
     }
 
-    pub fn stats(&self) -> SeamlessStats {
+    pub fn stats(&self) -> RegolithStats {
         self.stats
     }
 

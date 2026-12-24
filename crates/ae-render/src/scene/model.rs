@@ -169,7 +169,7 @@ impl Model {
         Self { detail, ..self }
     }
 
-    /// Keeps what [`Detail::Seamless`] has made ready in this file, and takes it from there the
+    /// Keeps what [`Detail::Regolith`] has made ready in this file, and takes it from there the
     /// next time. It is written again if the model has changed.
     #[must_use]
     pub fn kept_in(self, file: impl Into<PathBuf>) -> Self {
@@ -674,7 +674,7 @@ impl Scene {
         }
         let (mut skins, own) = (model.skins, model.own);
         let has_own = !own.levels.is_empty();
-        if model.detail == Detail::Seamless
+        if model.detail == Detail::Regolith
             && model.rig.bones.is_empty()
             && mesh.primitives.len() <= PARTS
         {
@@ -699,7 +699,7 @@ impl Scene {
                 mesh.primitives.extend(more);
                 levels
             }
-            Detail::Auto | Detail::Made | Detail::Seamless => self.fewer(&mesh, &skins),
+            Detail::Auto | Detail::Made | Detail::Regolith => self.fewer(&mesh, &skins),
             Detail::Own | Detail::Full => Vec::new(),
         };
         let id = self

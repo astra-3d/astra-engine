@@ -10,7 +10,7 @@ mod draw;
 mod model;
 mod pick;
 mod pose;
-mod seamless;
+mod regolith;
 mod smooth;
 mod sync;
 mod texture;
@@ -26,7 +26,7 @@ use bytemuck::{Pod, Zeroable};
 
 use cells::Cells;
 use detail::Level;
-use seamless::SeamlessMeshes;
+use regolith::RegolithMeshes;
 
 pub use buffers::SceneBuffers;
 pub use detail::Detail;
@@ -36,7 +36,7 @@ pub use draw::{
 pub use model::{Model, ModelError};
 pub use pick::{Hit, Picker};
 pub use pose::{Bone, Posed, Rig, Skin};
-pub use seamless::{SEAMLESS_PASS, SeamlessStats, Shows};
+pub use regolith::{REGOLITH_PASS, RegolithStats, Shows};
 pub use smooth::Smooth;
 pub use sync::{Hidden, Instances, MeshInstance};
 pub(crate) use texture::MAX_TEXTURES;
@@ -214,7 +214,7 @@ struct MeshRecord {
     bucket_count: u32,
     /// How many meshes with fewer triangles there are. Their buckets come after its own.
     levels: u32,
-    /// The cell of the whole mesh and 1, or 0 for one that is not seamless. Then `levels` is the
+    /// The cell of the whole mesh and 1, or 0 for one of another kind. Then `levels` is the
     /// number of its triangles.
     cells: u32,
     /// How far each of them is from the mesh, in metres.
@@ -287,7 +287,7 @@ pub struct Scene {
     texture_count: u32,
     meshes: Vec<MeshRecord>,
     buckets: Vec<Bucket>,
-    seamless: SeamlessMeshes,
+    regolith: RegolithMeshes,
     /// Live instances of each mesh.
     counts: Vec<u32>,
     instances: Vec<InstanceRecord>,
@@ -342,7 +342,7 @@ impl Default for Scene {
             texture_count: 1,
             meshes: Vec::new(),
             buckets: Vec::new(),
-            seamless: SeamlessMeshes::default(),
+            regolith: RegolithMeshes::default(),
             counts: Vec::new(),
             instances: Vec::new(),
             free: Vec::new(),
@@ -505,7 +505,7 @@ impl Scene {
         Ok(MeshId(id))
     }
 
-    /// Adds a mesh that is drawn without levels, see [`Detail::Seamless`].
+    /// Adds a mesh that is drawn without levels, see [`Detail::Regolith`].
     fn add_cells(&mut self, mesh: &Mesh, cells: Cells) -> Result<MeshId, MeshError> {
         self.check(mesh)?;
         if cells.cells.is_empty() {
@@ -519,7 +519,7 @@ impl Scene {
         let count: usize = mesh.primitives.iter().map(|p| p.indices.len() / 3).sum();
         let id = self.meshes.len() as u32;
         let materials = mesh.primitives.iter().map(|p| p.material.0);
-        let root = self.seamless.add(id, cells, materials);
+        let root = self.regolith.add(id, cells, materials);
         self.meshes.push(MeshRecord {
             center: center.into(),
             radius,

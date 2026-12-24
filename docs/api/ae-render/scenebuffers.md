@@ -36,7 +36,7 @@ The vertices, and for each instance its slot and material.
 | [`poses`](#poses) | The bones of all entities with [`Posed`](posed.md), as rows of matrices. |
 | [`seen`](#seen) | The buffers with the `View`, the array of `Instance` and the ways to the sectors, as [`SCENE_WGSL`](index.md#scene_wgsl) describes them, for passes that look at instances. |
 | [`cull`](#cull) | Records the culling: the GPU finds the visible instances and prepares the draws. |
-| [`seamless_stats`](#seamless_stats) | What was drawn of seamless meshes some frames ago. |
+| [`regolith_stats`](#regolith_stats) | What was drawn of Regolith meshes some frames ago. |
 | [`draw`](#draw) | Records the draws that culling prepared. |
 | [`draw_layouts`](#draw_layouts) | The groups of pipelines that draw the scene. |
 | [`bytes_sent`](#bytes_sent) | Bytes of scene data sent to the GPU so far. |
@@ -137,15 +137,15 @@ Records the culling: the GPU finds the visible instances and prepares the draws.
 - `encoder`: `&mut CommandEncoder`
 - `timing`: `Option<ComputePassTimestampWrites<'_>>`
 
-### seamless_stats
+### regolith_stats
 
 ```rust
-fn seamless_stats(&self) -> SeamlessStats
+fn regolith_stats(&self) -> RegolithStats
 ```
 
-What was drawn of seamless meshes some frames ago.
+What was drawn of Regolith meshes some frames ago.
 
-**Returns** [`SeamlessStats`](seamlessstats.md)
+**Returns** [`RegolithStats`](regolithstats.md)
 
 ### draw
 

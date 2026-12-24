@@ -72,7 +72,7 @@ pub(crate) const LODS: &[&str] = &[
     "Automatic",
     "From the model",
     "Made by the engine",
-    "Seamless",
+    "Regolith",
     "Off",
 ];
 
@@ -80,7 +80,7 @@ fn detail(name: &str) -> Detail {
     match name {
         "From the model" => Detail::Own,
         "Made by the engine" => Detail::Made,
-        "Seamless" => Detail::Seamless,
+        "Regolith" => Detail::Regolith,
         "Off" => Detail::Full,
         _ => Detail::Auto,
     }
@@ -160,7 +160,7 @@ impl Meshes {
         }
         let read = Model::read(&source.0).and_then(|model| {
             let shape = Arc::new(model.mesh().clone());
-            // Seamless ones take a while to get ready, so this is done once.
+            // Regolith ones take a while to get ready, so this is done once.
             let kept = name.replace(['/', '\\', ':'], "__") + ".mesh";
             let model = model.kept_in(folder.join(".astra/meshes").join(kept));
             Ok((scene.add_model(model.with_detail(detail))?, shape))

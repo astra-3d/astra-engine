@@ -29,9 +29,9 @@ pub use picture::Picture;
 pub use scene::{
     Bone, COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, Detail, Hidden, Hit, Image,
     ImageError, ImageKind, InstanceId, Instances, LIGHT_WGSL, Material, MaterialId, Mesh,
-    MeshError, MeshId, MeshInstance, Model, ModelError, OPAQUE_PASS, Picker, Posed, Primitive, Rig,
-    SCENE_WGSL, SEAMLESS_PASS, Scene, SceneBuffers, SceneGem, SceneStartup, SeamlessStats, Shows,
-    Skin, Smooth, TextureId, Vertex,
+    MeshError, MeshId, MeshInstance, Model, ModelError, OPAQUE_PASS, Picker, Posed, Primitive,
+    REGOLITH_PASS, RegolithStats, Rig, SCENE_WGSL, Scene, SceneBuffers, SceneGem, SceneStartup,
+    Shows, Skin, Smooth, TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, Screen, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};

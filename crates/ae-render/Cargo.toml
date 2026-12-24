@@ -27,7 +27,7 @@ name = "scene"
 harness = false
 
 [[bench]]
-name = "seamless"
+name = "regolith"
 harness = false
 
 [[bench]]

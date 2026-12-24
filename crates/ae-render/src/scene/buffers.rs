@@ -5,7 +5,7 @@ use ae_world::Sector;
 use bytemuck::Pod;
 use wgpu::util::DrawIndexedIndirectArgs;
 
-use super::seamless::{Seamless, SeamlessStats, Shows};
+use super::regolith::{Regolith, RegolithStats, Shows};
 use super::texture::{self, MAX_TEXTURES};
 use super::{InstanceRecord, MaterialRecord, SCENE_WGSL, Scene, Vertex};
 use crate::view::{View, ViewUniform};
@@ -97,7 +97,7 @@ pub struct SceneBuffers {
     /// Apart from the rest, because a group cannot have both a table and a uniform buffer.
     texture_layout: wgpu::BindGroupLayout,
     texture_group: Option<wgpu::BindGroup>,
-    seamless: Seamless,
+    regolith: Regolith,
 }
 
 impl SceneBuffers {
@@ -200,7 +200,7 @@ impl SceneBuffers {
                     ],
                 }),
             texture_group: None,
-            seamless: Seamless::new(gpu),
+            regolith: Regolith::new(gpu),
         }
     }
 
@@ -212,7 +212,7 @@ impl SceneBuffers {
         let sent = &mut self.sent;
         if scene.changes.geometry {
             self.vertices.fill(gpu, "vertices", &scene.vertices, sent);
-            self.seamless.fill(gpu, &mut scene.seamless, sent);
+            self.regolith.fill(gpu, &mut scene.regolith, sent);
             if !scene.skins.is_empty() {
                 new |= self.skins.fill(gpu, "skins", &scene.skins, sent);
             }
@@ -271,7 +271,7 @@ impl SceneBuffers {
             &self.meshes.buffer,
             &self.sector_ways.buffer,
         ];
-        self.seamless.update(gpu, of_scene, new);
+        self.regolith.update(gpu, of_scene, new);
         if new_textures {
             self.bind_textures(gpu);
         }
@@ -460,9 +460,9 @@ impl SceneBuffers {
         pass.dispatch_workgroups(self.instance_count.div_ceil(64), 1, 1);
     }
 
-    /// Records how the GPU finds what to draw of seamless meshes. After
+    /// Records how the GPU finds what to draw of Regolith meshes. After
     /// [`set_view`](Self::set_view).
-    pub(super) fn place_seamless(
+    pub(super) fn place_regolith(
         &self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
@@ -470,12 +470,12 @@ impl SceneBuffers {
         (view, size, shows): (&View, [u32; 2], Shows),
     ) {
         let how = (view.uniform.detail, size, shows);
-        self.seamless
+        self.regolith
             .place(gpu, encoder, timing, how, self.instance_count);
     }
 
-    /// Records the draw of seamless meshes, with a pipeline of its own.
-    pub(super) fn draw_seamless(
+    /// Records the draw of Regolith meshes, with a pipeline of its own.
+    pub(super) fn draw_regolith(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         pipeline: &wgpu::RenderPipeline,
@@ -483,17 +483,17 @@ impl SceneBuffers {
         let (Some(group), Some(textures)) = (&self.draw_group, &self.texture_group) else {
             return;
         };
-        if self.seamless.is_used() {
+        if self.regolith.is_used() {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.set_bind_group(1, textures, &[]);
-            self.seamless.draw(pass);
+            self.regolith.draw(pass);
         }
     }
 
-    /// What was drawn of seamless meshes some frames ago.
-    pub fn seamless_stats(&self) -> SeamlessStats {
-        self.seamless.stats()
+    /// What was drawn of Regolith meshes some frames ago.
+    pub fn regolith_stats(&self) -> RegolithStats {
+        self.regolith.stats()
     }
 
     /// Records the draws that culling prepared. The pass has a pipeline made with

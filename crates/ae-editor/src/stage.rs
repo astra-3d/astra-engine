@@ -11,7 +11,7 @@ use astra_engine_client::ecs::system::SystemState;
 use astra_engine_client::math::Affine3A;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    self, Hidden, Picture, SceneGem, Screen, SeamlessStats, Shows, wgpu,
+    self, Hidden, Picture, RegolithStats, SceneGem, Screen, Shows, wgpu,
 };
 use astra_engine_client::scene::{
     FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem, Shown,
@@ -52,7 +52,7 @@ pub struct Shot {
 pub struct Counts {
     /// When each pass began and ended on the GPU, in milliseconds.
     pub passes: Vec<(&'static str, [f64; 2])>,
-    pub seamless: SeamlessStats,
+    pub regolith: RegolithStats,
 }
 
 type Make = Arc<dyn Fn() -> App + Send + Sync>;
@@ -406,17 +406,17 @@ impl Stage {
     pub fn counts(&self, is_game: bool) -> Counts {
         let engine = self.play.as_ref().filter(|_| is_game);
         let engine = engine.unwrap_or(&self.edit);
-        let seamless = engine.app.world().get_resource::<SeamlessStats>();
+        let regolith = engine.app.world().get_resource::<RegolithStats>();
         Counts {
             passes: engine.passes.clone(),
-            seamless: seamless.copied().unwrap_or_default(),
+            regolith: regolith.copied().unwrap_or_default(),
         }
     }
     /// Whether the same picture of the scene would be finer, or its numbers newer, if it was
-    /// drawn again. Seamless models adapt from one picture to the next. Each time it is asked
+    /// drawn again. Regolith models adapt from one picture to the next. Each time it is asked
     /// counts, so this ends even if the scene is behind another panel and is not drawn at all.
     pub fn is_settling(&mut self) -> bool {
-        let counts = self.counts(false).seamless;
+        let counts = self.counts(false).regolith;
         let is_new = self.again < 8 || (!counts.is_settled && self.again < FINER);
         let goes_on = self.last.is_some() && counts.mesh_bytes > 0 && is_new;
         self.again += u32::from(goes_on);

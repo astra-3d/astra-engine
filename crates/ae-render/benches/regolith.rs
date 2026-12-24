@@ -1,7 +1,7 @@
-//! What seamless meshes cost, compared with levels and with all triangles.
+//! What Regolith meshes cost, compared with levels and with all triangles.
 //!
 //! ```sh
-//! cargo bench -p ae-render --bench seamless
+//! cargo bench -p ae-render --bench regolith
 //! ```
 //!
 //! Draws a field of a scanned boulder of 109,114 triangles at 2560 x 1440. Milliseconds on the
@@ -13,8 +13,8 @@ use std::time::Instant;
 use ae_app::{App, Render};
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Detail, Gpu, MeshInstance, Model, OPAQUE_PASS, Picture, RenderGraph, SEAMLESS_PASS,
-    Scene, SceneGem, Screen, SeamlessStats, wgpu,
+    Camera, Detail, Gpu, MeshInstance, Model, OPAQUE_PASS, Picture, REGOLITH_PASS, RegolithStats,
+    RenderGraph, Scene, SceneGem, Screen, wgpu,
 };
 use ae_world::Transform;
 use ae_world::glam::{Quat, Vec3};
@@ -54,10 +54,10 @@ fn main() {
     let pictures = std::env::var("AE_BENCH_PICTURES").ok();
     println!("  count  how        ready s   choose    draw     cpu   million triangles");
     for (side, details) in [
-        (1_u16, &[Detail::Full, Detail::Made, Detail::Seamless][..]),
-        (10, &[Detail::Full, Detail::Made, Detail::Seamless]),
-        (32, &[Detail::Made, Detail::Seamless]),
-        (100, &[Detail::Made, Detail::Seamless]),
+        (1_u16, &[Detail::Full, Detail::Made, Detail::Regolith][..]),
+        (10, &[Detail::Full, Detail::Made, Detail::Regolith]),
+        (32, &[Detail::Made, Detail::Regolith]),
+        (100, &[Detail::Made, Detail::Regolith]),
     ] {
         for &detail in details {
             let mut app = App::new();
@@ -116,18 +116,18 @@ fn main() {
                 }
                 for (name, [from, to]) in passes {
                     match name {
-                        SEAMLESS_PASS => times[0].push(to - from),
+                        REGOLITH_PASS => times[0].push(to - from),
                         OPAQUE_PASS => times[1].push(to - from),
                         _ => {}
                     }
                 }
             }
             let [choose, draw, cpu] = times.each_mut().map(|t| middle(t));
-            let stats = *app.world().resource::<SeamlessStats>();
+            let stats = *app.world().resource::<RegolithStats>();
             let count = side * side;
             print!("  {count:>5}  {:<9} {ready:>8.2}", format!("{detail:?}"));
             print!(" {choose:>8.2} {draw:>8.2} {cpu:>7.2}");
-            if detail == Detail::Seamless {
+            if detail == Detail::Regolith {
                 print!(
                     "   {:.1} in files, {:.2} in {} cells, {:.2} drawn, off by {:.2} pixels, {} MB",
                     stats.whole as f64 / 1e6,

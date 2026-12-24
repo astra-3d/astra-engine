@@ -127,7 +127,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -158,7 +158,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -189,7 +189,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -220,7 +220,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -251,7 +251,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -282,7 +282,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -313,7 +313,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -344,7 +344,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -375,7 +375,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -406,7 +406,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -437,7 +437,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -468,7 +468,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -499,7 +499,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -530,7 +530,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -561,7 +561,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -592,7 +592,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -623,7 +623,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -654,7 +654,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -685,7 +685,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -716,7 +716,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -747,7 +747,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -778,7 +778,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -809,7 +809,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -840,7 +840,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -871,7 +871,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -902,7 +902,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -933,7 +933,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -964,7 +964,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -995,7 +995,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1026,7 +1026,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1057,7 +1057,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1088,7 +1088,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1119,7 +1119,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1150,7 +1150,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1181,7 +1181,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1212,7 +1212,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1243,7 +1243,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1274,7 +1274,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1305,7 +1305,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1336,7 +1336,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1367,7 +1367,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1398,7 +1398,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1429,7 +1429,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1460,7 +1460,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1491,7 +1491,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1522,7 +1522,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1553,7 +1553,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1584,7 +1584,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1615,7 +1615,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1646,7 +1646,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1677,7 +1677,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1708,7 +1708,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1739,7 +1739,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1770,7 +1770,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1801,7 +1801,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1832,7 +1832,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1863,7 +1863,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1894,7 +1894,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1925,7 +1925,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1956,7 +1956,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -1987,7 +1987,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2018,7 +2018,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2049,7 +2049,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2080,7 +2080,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2111,7 +2111,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2142,7 +2142,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2173,7 +2173,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2204,7 +2204,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2235,7 +2235,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2266,7 +2266,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2297,7 +2297,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2328,7 +2328,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2359,7 +2359,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2390,7 +2390,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2421,7 +2421,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2452,7 +2452,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2483,7 +2483,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2514,7 +2514,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2545,7 +2545,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2576,7 +2576,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2607,7 +2607,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2638,7 +2638,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2669,7 +2669,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2700,7 +2700,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2731,7 +2731,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2762,7 +2762,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2793,7 +2793,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2824,7 +2824,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2855,7 +2855,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2886,7 +2886,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2917,7 +2917,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2948,7 +2948,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -2979,7 +2979,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3010,7 +3010,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3041,7 +3041,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3072,7 +3072,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3103,7 +3103,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3134,7 +3134,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3165,7 +3165,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3196,7 +3196,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3227,7 +3227,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3258,7 +3258,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3289,7 +3289,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3320,7 +3320,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3351,7 +3351,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3382,7 +3382,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3413,7 +3413,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3444,7 +3444,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3475,7 +3475,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3506,7 +3506,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3537,7 +3537,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3568,7 +3568,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3599,7 +3599,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3630,7 +3630,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3661,7 +3661,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3692,7 +3692,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3723,7 +3723,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3754,7 +3754,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3785,7 +3785,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3816,7 +3816,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3847,7 +3847,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3878,7 +3878,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3909,7 +3909,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3940,7 +3940,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -3971,7 +3971,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4002,7 +4002,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4033,7 +4033,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4064,7 +4064,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4095,7 +4095,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4126,7 +4126,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4157,7 +4157,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4188,7 +4188,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4219,7 +4219,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4250,7 +4250,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4281,7 +4281,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4312,7 +4312,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4343,7 +4343,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4374,7 +4374,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4405,7 +4405,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4436,7 +4436,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4467,7 +4467,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4498,7 +4498,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4529,7 +4529,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4560,7 +4560,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4591,7 +4591,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4622,7 +4622,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4653,7 +4653,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4684,7 +4684,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4715,7 +4715,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4746,7 +4746,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4777,7 +4777,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4808,7 +4808,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4839,7 +4839,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4870,7 +4870,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4901,7 +4901,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4932,7 +4932,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4963,7 +4963,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -4994,7 +4994,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5025,7 +5025,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5056,7 +5056,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5087,7 +5087,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5118,7 +5118,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5149,7 +5149,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5180,7 +5180,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5211,7 +5211,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5242,7 +5242,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5273,7 +5273,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5304,7 +5304,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5335,7 +5335,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5366,7 +5366,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5397,7 +5397,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5428,7 +5428,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5459,7 +5459,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5490,7 +5490,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5521,7 +5521,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5552,7 +5552,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5583,7 +5583,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5614,7 +5614,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5645,7 +5645,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5676,7 +5676,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5707,7 +5707,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5738,7 +5738,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5769,7 +5769,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5800,7 +5800,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5831,7 +5831,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5862,7 +5862,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5893,7 +5893,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5924,7 +5924,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5955,7 +5955,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -5986,7 +5986,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -6017,7 +6017,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -6048,7 +6048,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -6079,7 +6079,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -6110,7 +6110,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -6141,7 +6141,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -6172,7 +6172,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -6203,7 +6203,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]
@@ -6234,7 +6234,7 @@
           "settings": {
             "form": "Model",
             "model": "models/boulder.glb",
-            "lod": "Seamless"
+            "lod": "Regolith"
           }
         }
       ]

@@ -33,7 +33,7 @@ pub enum Detail {
     /// No versions at all: every corner moves by itself to where it is not missed, so that no
     /// change is ever seen. For models with very many triangles, such as scanned rocks. Models
     /// with bones are drawn like [`Made`](Self::Made) for now.
-    Seamless,
+    Regolith,
     /// The engine makes them, whatever is in the file.
     Made,
     /// None. All triangles are drawn at any distance.

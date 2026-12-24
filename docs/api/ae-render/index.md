@@ -50,6 +50,7 @@ that add passes to the graph.
 | [`Posed`](posed.md) | Where the bones of an entity are in [`SceneBuffers::poses`](scenebuffers.md#poses), for an entity whose mesh has a [`Rig`](rig.md). |
 | [`Primitive`](primitive.md) | The part of a mesh that has one material. |
 | [`Rays`](rays.md) | The directions in which the pixels of a picture look, for passes that cover the screen. |
+| [`RegolithStats`](regolithstats.md) | What was drawn of Regolith meshes in one of the last frames. |
 | [`RenderGraph`](rendergraph.md) | The passes of a frame. |
 | [`RenderStartup`](renderstartup.md) | Runs once, when [`Gpu`](gpu.md) and [`RenderGraph`](rendergraph.md) have just been created and before the first frame is drawn. |
 | [`Rig`](rig.md) | The bones of a model that can move. |
@@ -58,7 +59,6 @@ that add passes to the graph.
 | [`SceneGem`](scenegem.md) | Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity with a [`Camera`](camera.md), in the light of the [`Sun`](sun.md) and of all entities with a [`PointLight`](pointlight.md) or a [`SpotLight`](spotlight.md). |
 | [`SceneStartup`](scenestartup.md) | The part of [`RenderStartup`](renderstartup.md) that adds the passes and the depth texture of the scene. |
 | [`Screen`](screen.md) | What the next frame is drawn on. |
-| [`SeamlessStats`](seamlessstats.md) | What was drawn of seamless meshes in one of the last frames. |
 | [`ShadeArea`](shadearea.md) | The part of the world that a [`SunShade`](sunshade.md) is for. |
 | [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
 | [`Skin`](skin.md) | How a corner hangs on bones: up to four of them, and how much each counts, in parts of 255. |
@@ -191,6 +191,15 @@ const OPAQUE_PASS: &str = "opaque";
 
 The name of the pass that draws solid surfaces.
 
+### REGOLITH_PASS
+
+```rust
+const REGOLITH_PASS: &str = "regolith";
+```
+
+The name of the pass that chooses the cells of Regolith meshes and puts their corners in
+place.
+
 ### SCENE_WGSL
 
 ```rust
@@ -199,15 +208,6 @@ const SCENE_WGSL: Wgsl = _;
 
 The structs `View` and `Instance`, and how to place a point of an instance, for shaders
 that draw the scene. It needs [`SHADE_WGSL`](index.md#shade_wgsl).
-
-### SEAMLESS_PASS
-
-```rust
-const SEAMLESS_PASS: &str = "seamless";
-```
-
-The name of the pass that chooses the cells of seamless meshes and puts their corners in
-place.
 
 ### SHADE_WGSL
 

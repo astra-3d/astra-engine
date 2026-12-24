@@ -51,7 +51,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
     let mesh = meshes[instance.mesh];
     if mesh.bucket_count == 0u {
-        // It has cells, see `seamless.wgsl`.
+        // It has cells, see `regolith.wgsl`.
         return;
     }
     let center = place(instance, sectors[instance.sector], mesh.center, view.camera);

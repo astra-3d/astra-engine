@@ -26,7 +26,7 @@ Those in its file, and if there are none, the engine makes them.
 
 Only those in its file.
 
-### Seamless
+### Regolith
 
 No versions at all: every corner moves by itself to where it is not missed, so that no
 change is ever seen. For models with very many triangles, such as scanned rocks. Models
