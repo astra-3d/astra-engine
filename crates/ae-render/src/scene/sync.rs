@@ -2,19 +2,15 @@
 
 use ae_ecs::entity::EntityHashMap;
 use ae_ecs::prelude::*;
+use ae_look::{Hidden, PointLight, SpotLight};
 use ae_world::{Sector, Transform};
 
 use super::{InstanceId, MeshId, Scene};
-use crate::{PointLight, SpotLight};
 
 /// Draws a mesh at the entity's [`Transform`].
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(Transform)]
 pub struct MeshInstance(pub MeshId);
-
-/// On an entity that is not drawn for now. Its mesh and its lamps come back when it is removed.
-#[derive(Component, Clone, Copy, Debug, Default)]
-pub struct Hidden;
 
 pub(super) fn hide(
     hidden: On<Insert<Hidden>>,

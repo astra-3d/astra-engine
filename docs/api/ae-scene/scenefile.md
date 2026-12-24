@@ -10,7 +10,7 @@ generated: true
 # SceneFile
 
 ```rust
-use astra_engine_client::scene::SceneFile;
+use astra_engine::scene::SceneFile;
 ```
 
 A scene: objects, in the order in which people see them.

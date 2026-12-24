@@ -672,6 +672,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Settings can be lists and groups, in each other as well. A copy of an object that changes one item has the whole list for its own | Merging lists item by item has no clear meaning once one was removed or moved |
 | 2026-12-24 | Proposed | Ways are found on cells that are measured with the questions of physics, and all who go to one goal share a search from the goal | Nothing has to be prepared or stored, doors can open, and it is always what characters collide with. 10,000 walkers take 2.3 to 2.6 ms in a tick on an M4 |
 | 2026-12-24 | Proposed | Crowds are one more function of ordinary scripts and no other kind of script. Each sees the world before the tick and changes only itself | Nothing new to learn or to register, and the compiler keeps the rules. 10,000 are 3.7 times as fast on an M4 with ten cores |
+| 2026-12-24 | Proposed | Scenes and scripts run on a server. `ae-input` and `ae-look` hold as data what they share with window and renderer, and `ae-scene-client` has the meshes | The same script is the rule on the server and the behaviour in a game for one player. The facades stay two crates, so nothing of the GPU can get in |
+| 2026-12-24 | Proposed | Keys and buttons have names of our own, and no longer those of `winit` and `gilrs` | A server cannot have those crates, and a new version of them is no longer a change of our interface |
+| 2026-12-24 | Proposed | Physics and navigation are one gem each, for both sides. Their client crates are gone | They had nothing that needs a GPU. One gem is easier to choose than two |
+| 2026-12-24 | Proposed | `gltf` in `ae-gem-physics` | A server needs the triangles of models that others collide with. The renderer and the animation gem use it already |
 
 ## Open items
 

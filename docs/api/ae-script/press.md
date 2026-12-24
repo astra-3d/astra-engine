@@ -10,7 +10,7 @@ generated: true
 # Press
 
 ```rust
-use astra_engine_client::script::Press;
+use astra_engine::script::Press;
 ```
 
 Something that a player can press or push.
@@ -21,19 +21,19 @@ Something that a player can press or push.
 
 A key, by its place on a US keyboard.
 
-- `KeyCode`
+- [`KeyCode`](../ae-input/keycode.md)
 
 ### Mouse
 
 A button of the mouse.
 
-- `MouseButton`
+- [`MouseButton`](../ae-input/mousebutton.md)
 
 ### Pad
 
 A button of any gamepad, by its place.
 
-- `GamepadButton`
+- [`GamepadButton`](../ae-input/gamepadbutton.md)
 
 ### Stick
 

@@ -10,7 +10,7 @@ generated: true
 # Saves
 
 ```rust
-use astra_engine_client::script::Saves;
+use astra_engine::script::Saves;
 ```
 
 What [`Me::save`](me.md#save) has kept, and the file in which it is.

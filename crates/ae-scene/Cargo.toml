@@ -15,7 +15,7 @@ workspace = true
 ae-app.workspace = true
 ae-core.workspace = true
 ae-ecs.workspace = true
-ae-render.workspace = true
+ae-look.workspace = true
 ae-world.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

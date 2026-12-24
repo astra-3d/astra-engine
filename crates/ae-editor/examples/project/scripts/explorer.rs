@@ -1,5 +1,5 @@
 use ae_gem_audio_client::{Audible, Sound};
-use ae_gem_physics_client::Physical;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 /// Said to the player by whoever catches them.

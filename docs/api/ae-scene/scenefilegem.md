@@ -10,7 +10,7 @@ generated: true
 # SceneFileGem
 
 ```rust
-use astra_engine_client::scene::SceneFileGem;
+use astra_engine::scene::SceneFileGem;
 ```
 
 Lets an application use scene files, and shows one when it starts.

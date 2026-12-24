@@ -10,7 +10,7 @@ generated: true
 # Settings
 
 ```rust
-use astra_engine_client::scene::Settings;
+use astra_engine::scene::Settings;
 ```
 
 What a part is set to. Values that are missing, of the wrong kind or out of range become the

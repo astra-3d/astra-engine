@@ -7,7 +7,7 @@ use std::{fmt, fs, io};
 
 use ae_core::log;
 use ae_ecs::prelude::*;
-use ae_platform::{GamepadButton, Input, KeyCode, MouseButton};
+use ae_input::{GamepadButton, Input, KeyCode, MouseButton};
 use ae_scene::Shown;
 use ae_world::glam::Vec3;
 use serde::{Deserialize, Serialize};

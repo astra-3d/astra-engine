@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use ae_app::App;
 use ae_ecs::prelude::*;
-use ae_platform::{Input, KeyCode};
-use ae_render::{SceneGem, Smooth};
+use ae_input::{Input, KeyCode};
+use ae_look::Smooth;
 use ae_scene::{Holds, Part, PartKinds, Place, SceneFile, SceneFileGem, Shown, Value, show};
 use ae_world::Transform;
 use ae_world::glam::Vec3;
@@ -105,7 +105,7 @@ impl Script for Walks {
 
 fn app() -> App {
     let mut app = App::new();
-    app.add_gem(SceneFileGem::default()).add_gem(SceneGem);
+    app.add_gem(SceneFileGem::default());
     app.insert_resource(Saves::nowhere());
     app.add_script::<Speaks>().add_script::<Walks>();
     app.run_ticks(0).unwrap();

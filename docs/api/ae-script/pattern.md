@@ -10,7 +10,7 @@ generated: true
 # Pattern
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 An object with a file of its own, which is chosen in the editor, for

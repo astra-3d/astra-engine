@@ -454,10 +454,12 @@ pub struct Offer {
 }
 
 impl PartKinds {
-    /// Adds a kind, instead of one with the same key.
+    /// Adds a kind, or puts it in the place of the one with the same key.
     pub fn add(&mut self, kind: PartKind) {
-        self.0.retain(|k| k.key != kind.key);
-        self.0.push(kind);
+        match self.0.iter_mut().find(|k| k.key == kind.key) {
+            Some(old) => *old = kind,
+            None => self.0.push(kind),
+        }
     }
 
     /// Adds everything of others.

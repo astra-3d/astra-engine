@@ -10,7 +10,7 @@ generated: true
 # ObjectId
 
 ```rust
-use astra_engine_client::scene::ObjectId;
+use astra_engine::scene::ObjectId;
 ```
 
 Names an object within its file. It stays the same when the object is renamed or moved.

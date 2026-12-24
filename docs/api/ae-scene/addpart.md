@@ -10,7 +10,7 @@ generated: true
 # AddPart
 
 ```rust
-use astra_engine_client::scene::AddPart;
+use astra_engine::scene::AddPart;
 ```
 
 Adds kinds of parts to an application.

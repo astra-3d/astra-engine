@@ -10,7 +10,7 @@ generated: true
 # Field
 
 ```rust
-use astra_engine_client::script::Field;
+use astra_engine::script::Field;
 ```
 
 A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`,

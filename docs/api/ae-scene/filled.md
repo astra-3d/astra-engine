@@ -10,7 +10,7 @@ generated: true
 # Filled
 
 ```rust
-use astra_engine_client::scene::Filled;
+use astra_engine::scene::Filled;
 ```
 
 A scene in which every link to a pattern has become the objects of that pattern.

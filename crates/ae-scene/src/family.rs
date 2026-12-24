@@ -6,7 +6,7 @@ use ae_ecs::lifecycle::HookContext;
 use ae_ecs::prelude::*;
 use ae_ecs::system::SystemParam;
 use ae_ecs::world::DeferredWorld;
-use ae_render::Smooth;
+use ae_look::Smooth;
 use ae_world::glam::Affine3A;
 use ae_world::{Position, Sector, Transform};
 
@@ -414,7 +414,7 @@ mod tests {
     use crate::{LIGHT, Part, Place, SceneFileGem, show};
     use ae_app::{App, FixedUpdate};
     use ae_ecs::name::Name;
-    use ae_render::{PointLight, SceneGem};
+    use ae_look::PointLight;
     use ae_world::glam::{Quat, Vec3};
     use std::path::Path;
 
@@ -424,7 +424,7 @@ mod tests {
     /// A house at 10 m with a lamp 2 m to its right, which has a bulb 1 m above.
     fn start() -> (App, [ObjectId; 3]) {
         let mut app = App::new();
-        app.add_gem(SceneFileGem::default()).add_gem(SceneGem);
+        app.add_gem(SceneFileGem::default());
         let turn = |mut all: Query<&mut Transform, With<Turns>>| {
             for mut transform in &mut all {
                 transform.rotation *= Quat::from_rotation_y(90_f32.to_radians());

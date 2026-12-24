@@ -289,6 +289,27 @@ impl Book {
                     read(id, true);
                 }
             }
+            // Modules that gather several crates, such as `scene`.
+            for module in modules
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|i| package.get(i))
+            {
+                if module["name"] == "prelude" {
+                    continue;
+                }
+                for id in list(&module["inner"]["module"]["items"]) {
+                    let of = &package.get(id).unwrap_or(&Value::Null)["inner"]["use"];
+                    let (source, name) = (text(&of["source"]), text(&of["name"]));
+                    if of["is_glob"] == true || name.is_empty() {
+                        continue;
+                    }
+                    let from = source.split("::").next().unwrap_or_default().to_owned();
+                    let path = format!("{krate}::{}::{name}", text(&module["name"]));
+                    let key = (from, name.to_owned());
+                    self.facade.preludes.entry(key).or_insert(path);
+                }
+            }
         }
     }
 

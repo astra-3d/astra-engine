@@ -10,7 +10,7 @@ generated: true
 # Controls
 
 ```rust
-use astra_engine_client::script::Controls;
+use astra_engine::script::Controls;
 ```
 
 The controls of the game, and those that the player has chosen instead.

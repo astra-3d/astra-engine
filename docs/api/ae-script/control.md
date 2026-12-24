@@ -10,7 +10,7 @@ generated: true
 # Control
 
 ```rust
-use astra_engine_client::script::Control;
+use astra_engine::script::Control;
 ```
 
 Something that the player can do, and what it is done with.

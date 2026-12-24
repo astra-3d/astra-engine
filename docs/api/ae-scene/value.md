@@ -10,7 +10,7 @@ generated: true
 # Value
 
 ```rust
-use astra_engine_client::scene::Value;
+use astra_engine::scene::Value;
 ```
 
 What a part can be set to.

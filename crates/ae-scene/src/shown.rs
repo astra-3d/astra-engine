@@ -8,7 +8,7 @@ use ae_app::{App, FixedUpdate, Gem, GemInfo, Startup, Update, gem_info};
 use ae_core::log;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
-use ae_render::Sun;
+use ae_look::Sun;
 use ae_world::glam::{Affine3A, Vec3};
 use ae_world::{Sector, Transform, WorldGem};
 
@@ -381,12 +381,12 @@ impl Gem for SceneFileGem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CAMERA, LIGHT, Meshes, Place, SHAPE, SUN, Value};
-    use ae_render::{Camera, MeshInstance, PointLight, Scene, SceneGem, SpotLight};
+    use crate::{CAMERA, Form, LIGHT, Place, SHAPE, SUN, Value};
+    use ae_look::{Camera, PointLight, SpotLight};
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_gem(SceneFileGem::default()).add_gem(SceneGem);
+        app.add_gem(SceneFileGem::default()).init_resource::<Sun>();
         app.build().unwrap();
         app
     }
@@ -403,7 +403,7 @@ mod tests {
         show(world, &file, Path::new(""));
         let entity = |world: &World, id| world.resource::<Shown>().entity(id);
         let (h, l) = (entity(world, house).unwrap(), entity(world, lamp).unwrap());
-        assert!(world.get::<MeshInstance>(h).is_some());
+        assert_eq!(world.get::<Form>(h), Some(&Form::Box));
         assert_eq!(*world.get::<Sector>(l).unwrap(), Sector::new(2, 0));
         assert_eq!(world.get::<Transform>(l).unwrap().translation.y, 3.0);
 
@@ -417,23 +417,6 @@ mod tests {
         file.get_mut(house).unwrap().off = true;
         show(world, &file, Path::new(""));
         assert!(entity(world, lamp).is_none() && world.get_entity(h).is_err());
-    }
-
-    #[test]
-    fn changing_a_colour_does_not_make_meshes_without_end() {
-        let mut app = app();
-        let world = app.world_mut();
-        let mut file = SceneFile::default();
-        let id = file.add("Box", None, vec![Part::new(SHAPE)]);
-        file.add("Other", None, vec![Part::new(SHAPE)]);
-        for i in 0..50 {
-            let color = Value::Vector([i as f32 / 50.0, 0.0, 0.0]);
-            file.get_mut(id).unwrap().parts[0] = Part::new(SHAPE).with("color", color);
-            show(world, &file, Path::new(""));
-        }
-        assert_eq!(world.resource::<Scene>().draw_count(), 2);
-        let entity = world.resource::<Shown>().entity(id).unwrap();
-        assert!(world.resource::<Meshes>().shape(entity).is_some());
     }
 
     #[test]

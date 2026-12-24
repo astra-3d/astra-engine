@@ -10,7 +10,7 @@ generated: true
 # Late
 
 ```rust
-use astra_engine_client::script::Late;
+use astra_engine::script::Late;
 ```
 
 The part of [`Update`](../ae-app/update.md) for scripts that need to see where everything is in this frame, such

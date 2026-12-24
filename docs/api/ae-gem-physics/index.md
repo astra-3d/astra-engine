@@ -40,6 +40,48 @@ let place = app.world().get::<Transform>(ball).unwrap().translation;
 assert!((place.y - 0.5).abs() < 0.02);
 ```
 
+## In a scene
+
+The gem adds the parts `Body`, `Collider`, `Character` and `Joint`, and new shapes get a collider
+by themselves. A collider or a joint belongs to the body of the nearest object above it that has
+one. Scripts are told when their object touches another one, and [`Physical`](physical.md) gives them speed,
+pushes and rays. All of this is the same on a server.
+
+```rust
+use ae_gem_physics::{Physical, PhysicsGem};
+use astra_engine::prelude::*;
+
+script! {
+    /// Jumps, and dies in lava.
+    pub struct Hero {
+        #[unit("m")]
+        jump: f32 = 1.2,
+    }
+}
+
+impl Script for Hero {
+    fn update(&mut self, me: &mut Me) {
+        let ahead = f32::from(u8::from(me.key(KeyCode::KeyW)));
+        me.go(Vec3::NEG_Z * ahead * 4.0);
+        if me.key_pressed(KeyCode::Space) {
+            me.jump(self.jump);
+        }
+    }
+
+    fn on_trigger_enter(&mut self, me: &mut Me, other: Entity) {
+        if me.other(other).name() == "Lava" {
+            me.destroy();
+        }
+    }
+}
+
+let mut app = App::new();
+app.add_gem(PhysicsGem).add_script::<Hero>();
+```
+
+A game for one player is best with 60 ticks in a second
+(`App::set_tick_rate`), because keys then reach bodies sooner.
+
 ## Time
 
 Everything happens in [`FixedUpdate`](../ae-app/fixedupdate.md), in the set [`Simulate`](simulate.md). A tick is divided into steps
@@ -78,10 +120,11 @@ result to the last digit.
 | [`Layers`](layers.md) | Which colliders meet: both have to be in a layer that the other one looks at. |
 | [`Locks`](locks.md) | Axes of the world along and around which a free body does not move. |
 | [`Look`](look.md) | What a question looks at. |
+| [`ModelError`](modelerror.md) | Why the triangles of a model could not be read. |
 | [`Motor`](motor.md) | Turns or moves a [`Joint`](joint.md) by itself. |
 | [`PartOf`](partof.md) | Makes the [`Collider`](collider.md) of this entity belong to the [`Body`](body.md) of another one. |
 | [`Physics`](physics.md) | Everything that is simulated in this application. |
-| [`PhysicsGem`](physicsgem.md) | Lets everything with a [`Body`](body.md) or a [`Collider`](collider.md) move and collide. |
+| [`PhysicsGem`](physicsgem.md) | Lets everything with a [`Body`](body.md) or a [`Collider`](collider.md) move and collide, in scenes and for scripts too. |
 | [`Pushes`](pushes.md) | What acts on a free body in the next tick. |
 | [`Simulate`](simulate.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which bodies move. |
 | [`Touch`](touch.md) | Two colliders that began or stopped to touch in the last tick. |
@@ -96,3 +139,44 @@ result to the last digit.
 | [`Link`](link.md) | The way in which a [`Joint`](joint.md) holds a body. |
 | [`Moves`](moves.md) | What moves a body. |
 | [`Shape`](shape.md) | The form of a [`Collider`](collider.md), around the place of its entity. |
+
+## Traits
+
+| Name | What it is |
+|---|---|
+| [`Physical`](physical.md) | Physics for [`Me`](../ae-script/me.md). |
+| [`PhysicalOne`](physicalone.md) | What of [`Physical`](physical.md) there is for [`One`](../ae-script/one.md) of a crowd. |
+
+## Constants
+
+### BODY
+
+```rust
+const BODY: &str = "body";
+```
+
+The key of the part that lets an object move.
+
+### CHARACTER
+
+```rust
+const CHARACTER: &str = "character";
+```
+
+The key of the part that lets an object walk.
+
+### COLLIDER
+
+```rust
+const COLLIDER: &str = "collider";
+```
+
+The key of the part that others cannot pass.
+
+### JOINT
+
+```rust
+const JOINT: &str = "joint";
+```
+
+The key of the part that holds a body to another one.

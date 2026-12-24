@@ -9,8 +9,8 @@ use ae_app::{App, FixedUpdate, GameSpeed, Update};
 use ae_core::log;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
-use ae_platform::Input;
-use ae_render::Smooth;
+use ae_input::Input;
+use ae_look::Smooth;
 use ae_scene::{AddPart, Follow, Part, PartKind, SceneFile, Shown};
 use ae_world::{Sector, Transform};
 

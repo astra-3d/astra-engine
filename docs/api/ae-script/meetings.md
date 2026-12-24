@@ -10,7 +10,7 @@ generated: true
 # Meetings
 
 ```rust
-use astra_engine_client::script::Meetings;
+use astra_engine::script::Meetings;
 ```
 
 Who is told what in this tick. Whoever notices touches fills it before

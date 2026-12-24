@@ -10,7 +10,7 @@ generated: true
 # Place
 
 ```rust
-use astra_engine_client::scene::Place;
+use astra_engine::scene::Place;
 ```
 
 Where an object is, relative to its parent.

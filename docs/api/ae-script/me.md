@@ -10,7 +10,7 @@ generated: true
 # Me
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 The object that a script is on, and through it the whole world.
@@ -655,7 +655,7 @@ fn input(&self) -> &Input
 Keys, the mouse and gamepads. Keys that were just pressed belong into
 [`update`](script.md#update), as there can be frames without a tick.
 
-**Returns** [`&Input`](../ae-platform/input.md)
+**Returns** [`&Input`](../ae-input/input.md)
 
 ### key
 
@@ -667,7 +667,7 @@ Whether a key is held.
 
 **Parameters**
 
-- `key`: `KeyCode`
+- `key`: [`KeyCode`](../ae-input/keycode.md)
 
 **Returns** `bool`
 
@@ -681,7 +681,7 @@ Whether a key was pressed in this frame.
 
 **Parameters**
 
-- `key`: `KeyCode`
+- `key`: [`KeyCode`](../ae-input/keycode.md)
 
 **Returns** `bool`
 
@@ -695,7 +695,7 @@ Whether a key was let go in this frame.
 
 **Parameters**
 
-- `key`: `KeyCode`
+- `key`: [`KeyCode`](../ae-input/keycode.md)
 
 **Returns** `bool`
 
@@ -709,8 +709,8 @@ fn axis(&self, less: KeyCode, more: KeyCode) -> f32
 
 **Parameters**
 
-- `less`: `KeyCode`
-- `more`: `KeyCode`
+- `less`: [`KeyCode`](../ae-input/keycode.md)
+- `more`: [`KeyCode`](../ae-input/keycode.md)
 
 **Returns** `f32`
 
@@ -798,7 +798,7 @@ of the interface; [`input`](me.md#input) also knows about those.
 
 **Parameters**
 
-- `button`: `MouseButton`
+- `button`: [`MouseButton`](../ae-input/mousebutton.md)
 
 **Returns** `bool`
 
@@ -812,7 +812,7 @@ Whether a mouse button was let go in this frame.
 
 **Parameters**
 
-- `button`: `MouseButton`
+- `button`: [`MouseButton`](../ae-input/mousebutton.md)
 
 **Returns** `bool`
 
@@ -826,7 +826,7 @@ Whether a mouse button is held.
 
 **Parameters**
 
-- `button`: `MouseButton`
+- `button`: [`MouseButton`](../ae-input/mousebutton.md)
 
 **Returns** `bool`
 

@@ -10,7 +10,7 @@ generated: true
 # One
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 One of many scripts that run at the same time, in [`Script::crowd_update`](script.md#crowd_update).

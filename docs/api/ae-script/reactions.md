@@ -10,7 +10,7 @@ generated: true
 # Reactions
 
 ```rust
-use astra_engine_client::script::Reactions;
+use astra_engine::script::Reactions;
 ```
 
 The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). Everything has

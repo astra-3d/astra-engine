@@ -16,24 +16,23 @@ mod present;
 
 pub use ae_platform as platform;
 pub use ae_render as render;
-pub use ae_scene as scene;
-pub use ae_script as script;
 pub use astra_engine::*;
 pub use present::ClientGem;
+
+/// Scene files, and how they are drawn: everything in [`ae_scene`], with a [`SceneFileGem`](scene::SceneFileGem)
+/// that gives shapes their meshes.
+pub mod scene {
+    pub use ae_scene::*;
+    pub use ae_scene_client::{Meshes, SceneFileGem};
+}
 
 /// What clients usually need.
 pub mod prelude {
     pub use crate::ClientGem;
-    pub use ae_platform::{
-        Gamepad, GamepadButton, Input, KeyCode, MainWindow, MouseButton, WindowGem,
-    };
+    pub use ae_platform::{MainWindow, WindowGem};
     pub use ae_render::{
-        Camera, Detail, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, Picker, PointLight,
-        RenderGraph, RenderStartup, Scene, Smooth, SpotLight, Sun,
-    };
-    pub use ae_script::{
-        AddScript, Collision, Hue, Me, ModelPath, One, Pattern, ScenePath, Script, Target, Timer,
-        choices, ease, group, script,
+        Detail, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, Picker, RenderGraph,
+        RenderStartup, Scene,
     };
     pub use astra_engine::prelude::*;
 }

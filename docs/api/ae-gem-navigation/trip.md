@@ -60,7 +60,7 @@ To a place.
 fn after(entity: Entity, speed: f32) -> Self
 ```
 
-After somebody, until it is 1 m away.
+After somebody, until it is 1 m away or touches them.
 
 **Parameters**
 

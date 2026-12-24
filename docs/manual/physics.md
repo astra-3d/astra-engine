@@ -8,15 +8,15 @@ description: "Things that fall and collide, characters, and rays."
 Physics is a gem, so a game has it only if it asks for it:
 
 ```rust
-use ae_gem_physics_client::PhysicsClientGem;
+use ae_gem_physics::PhysicsGem;
 use astra_engine_client::prelude::*;
 
 let mut app = App::new();
-app.add_gem(PhysicsClientGem)
+app.add_gem(PhysicsGem)
     .set_tick_rate(TickRate::new(60).unwrap());
 ```
 
-A game for one player is best with 60 ticks in a second, as here. A server without graphics uses `PhysicsGem` from [`ae-gem-physics`](../api/ae-gem-physics/index.md).
+A game for one player is best with 60 ticks in a second, as here. The same gem runs on a server without graphics.
 
 ## Three parts
 
@@ -34,10 +34,10 @@ A collider inside of an object with a body belongs to that body. So a table is o
 
 ## Pushing and throwing
 
-[`Physical`](../api/ae-gem-physics-client/physical.md) gives `me` the functions for physics:
+[`Physical`](../api/ae-gem-physics/physical.md) gives `me` the functions for physics:
 
 ```rust
-use ae_gem_physics_client::Physical;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 script! {
@@ -66,7 +66,7 @@ impl Script for Rocket {
 ## Touching
 
 ```rust
-use ae_gem_physics_client::Physical;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 script! {
@@ -96,7 +96,7 @@ At least one of the two needs a body. With **Trigger** turned on in its collider
 A character has the form of its collider, usually a capsule. It walks over steps and slopes, slides along walls, stands on lifts, and pushes light things away. It does not know where to go, so a script tells it:
 
 ```rust
-use ae_gem_physics_client::Physical;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 script! {
@@ -149,7 +149,7 @@ With a **Strength**, a hinge or slider has a motor. Without a speed it is a brak
 A script can use them too:
 
 ```rust
-use ae_gem_physics_client::Physical;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 script! {
@@ -202,7 +202,7 @@ cargo run --release -p ae-gem-terrain-client --features physics --example walk
 A ray finds the first thing on a way: what a shot hits, or whether a guard sees the player.
 
 ```rust
-use ae_gem_physics_client::Physical;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 script! {

@@ -10,7 +10,7 @@ generated: true
 # Holds
 
 ```rust
-use astra_engine_client::scene::Holds;
+use astra_engine::scene::Holds;
 ```
 
 What a property holds, with its default.

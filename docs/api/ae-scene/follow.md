@@ -10,7 +10,7 @@ generated: true
 # Follow
 
 ```rust
-use astra_engine_client::scene::Follow;
+use astra_engine::scene::Follow;
 ```
 
 The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which

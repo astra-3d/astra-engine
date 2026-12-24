@@ -15,6 +15,9 @@ workspace = true
 ae-gem-physics.workspace = true
 astra-engine.workspace = true
 
+[dev-dependencies]
+astra-engine-client.workspace = true
+
 [[bench]]
 name = "crowd"
 harness = false

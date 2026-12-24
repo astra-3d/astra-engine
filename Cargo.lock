@@ -172,8 +172,8 @@ version = "0.0.0"
 dependencies = [
  "ae-gem-animation-client",
  "ae-gem-audio-client",
- "ae-gem-navigation-client",
- "ae-gem-physics-client",
+ "ae-gem-navigation",
+ "ae-gem-physics",
  "ae-gem-strategic-camera-client",
  "ae-gem-ui-client",
  "astra",
@@ -245,14 +245,6 @@ version = "0.0.0"
 dependencies = [
  "ae-gem-physics",
  "astra-engine",
-]
-
-[[package]]
-name = "ae-gem-navigation-client"
-version = "0.0.0"
-dependencies = [
- "ae-gem-navigation",
- "ae-gem-physics-client",
  "astra-engine-client",
 ]
 
@@ -274,16 +266,11 @@ name = "ae-gem-physics"
 version = "0.0.0"
 dependencies = [
  "astra-engine",
+ "astra-engine-client",
+ "gltf",
  "rapier3d",
  "stats_alloc",
-]
-
-[[package]]
-name = "ae-gem-physics-client"
-version = "0.0.0"
-dependencies = [
- "ae-gem-physics",
- "astra-engine-client",
+ "tempfile",
 ]
 
 [[package]]
@@ -403,12 +390,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-input"
+version = "0.0.0"
+dependencies = [
+ "ae-ecs",
+]
+
+[[package]]
+name = "ae-look"
+version = "0.0.0"
+dependencies = [
+ "ae-ecs",
+ "ae-world",
+]
+
+[[package]]
 name = "ae-platform"
 version = "0.0.0"
 dependencies = [
  "ae-app",
  "ae-core",
  "ae-ecs",
+ "ae-input",
  "gilrs",
  "winit",
 ]
@@ -420,6 +423,7 @@ dependencies = [
  "ae-app",
  "ae-core",
  "ae-ecs",
+ "ae-look",
  "ae-world",
  "bytemuck",
  "gltf",
@@ -436,11 +440,23 @@ dependencies = [
  "ae-app",
  "ae-core",
  "ae-ecs",
- "ae-render",
+ "ae-look",
  "ae-world",
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "ae-scene-client"
+version = "0.0.0"
+dependencies = [
+ "ae-app",
+ "ae-core",
+ "ae-ecs",
+ "ae-render",
+ "ae-scene",
+ "ae-world",
 ]
 
 [[package]]
@@ -450,8 +466,8 @@ dependencies = [
  "ae-app",
  "ae-core",
  "ae-ecs",
- "ae-platform",
- "ae-render",
+ "ae-input",
+ "ae-look",
  "ae-scene",
  "ae-world",
  "serde",
@@ -702,6 +718,10 @@ dependencies = [
  "ae-app",
  "ae-core",
  "ae-ecs",
+ "ae-input",
+ "ae-look",
+ "ae-scene",
+ "ae-script",
  "ae-world",
  "serde_json",
 ]
@@ -717,7 +737,7 @@ dependencies = [
  "ae-platform",
  "ae-render",
  "ae-scene",
- "ae-script",
+ "ae-scene-client",
  "astra-engine",
 ]
 

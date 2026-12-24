@@ -10,7 +10,7 @@ generated: true
 # Object
 
 ```rust
-use astra_engine_client::scene::Object;
+use astra_engine::scene::Object;
 ```
 
 A thing in a scene.

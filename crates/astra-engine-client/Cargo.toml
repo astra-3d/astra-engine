@@ -22,7 +22,7 @@ ae-ecs.workspace = true
 ae-platform.workspace = true
 ae-render.workspace = true
 ae-scene.workspace = true
-ae-script.workspace = true
+ae-scene-client.workspace = true
 astra-engine.workspace = true
 
 [dev-dependencies]

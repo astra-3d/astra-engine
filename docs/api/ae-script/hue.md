@@ -10,7 +10,7 @@ generated: true
 # Hue
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 A colour that is chosen in the editor: red, green and blue from 0 to 1, as people write

@@ -2,26 +2,21 @@
 //!
 //! # Owns
 //!
-//! The main window, the state of keyboard, mouse and gamepads, and the loop that turns the system's
-//! events into frames.
+//! The main window, and the loop that turns the system's events into frames and into [`Input`].
 //!
 //! # Does not own
 //!
-//! Drawing. A renderer takes the window from [`MainWindow`].
+//! Drawing. A renderer takes the window from [`MainWindow`]. What input is belongs to
+//! [`ae_input`], which servers have too.
 //!
-//! `winit` provides the windows. [`KeyCode`] and [`MouseButton`] are its types. `gilrs` provides
-//! the gamepads and [`GamepadButton`].
+//! `winit` provides the windows, and `gilrs` the gamepads.
 
 mod gamepad;
-mod input;
+mod key;
 mod pace;
 mod runner;
 
-pub use gamepad::Gamepad;
-pub use gilrs::Button as GamepadButton;
-pub use input::{Input, Stride, Typed};
+pub use ae_input::{Gamepad, GamepadButton, Input, KeyCode, MouseButton, Stride, Typed};
 pub use pace::Pace;
 pub use runner::{MainWindow, WindowGem};
 pub use winit;
-pub use winit::event::MouseButton;
-pub use winit::keyboard::KeyCode;

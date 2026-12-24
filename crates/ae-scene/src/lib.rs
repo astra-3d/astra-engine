@@ -8,7 +8,8 @@
 //!
 //! # Does not own
 //!
-//! Changing files by hand or mouse, which is the editor's, and the components themselves.
+//! Changing files by hand or mouse, which is the editor's, and drawing. `ae-scene-client` gives
+//! shapes their meshes. A server opens the same files without it.
 //!
 //! # In a game
 //!
@@ -30,13 +31,12 @@
 mod builtin;
 mod family;
 mod file;
+mod form;
 mod kind;
 mod pattern;
-mod pool;
-mod shapes;
 mod shown;
 
-pub use builtin::{CAMERA, LIGHT, SHAPE, SUN};
+pub use builtin::{CAMERA, LIGHT, SHAPE, SUN, shape};
 pub use family::{
     Child, Follow, Inside, Loose, Objects, despawn, entity_of, put_in, spawn, spawn_pattern,
     with_inside,
@@ -44,9 +44,9 @@ pub use family::{
 #[doc(hidden)]
 pub use family::{follow as __follow, is_needed as __is_needed};
 pub use file::{Branch, Object, ObjectId, Part, Place, SceneError, SceneFile, Value};
+pub use form::Form;
 pub use kind::{AddPart, Holds, Offer, PartKind, PartKinds, Property, Settings};
 pub use pattern::{Filled, Patterns};
-pub use pool::Meshes;
 pub use shown::{
     FromScene, Order, SceneFileGem, Shown, add_part, open, part, set, show, take_part,
 };

@@ -33,6 +33,29 @@ app.run_ticks(60 * 10).unwrap();
 assert!(app.world().get::<Way>(walker).unwrap().has_arrived());
 ```
 
+## In a script
+
+```rust
+use ae_gem_navigation::Travels;
+use astra_engine::prelude::*;
+
+script! {
+    /// Hunts the player, round every corner.
+    pub struct Hunter {
+        /// How fast it runs.
+        speed: f32 = 3.5,
+    }
+}
+
+impl Script for Hunter {
+    fn start(&mut self, me: &mut Me) {
+        if let Some(player) = me.find("Player") {
+            me.go_after(player, self.speed);
+        }
+    }
+}
+```
+
 ## How it works
 
 There is nothing to prepare. Where somebody walks, the gem measures the ground: it looks down
@@ -68,3 +91,10 @@ Nothing replicates or persists. The server finds the ways, and clients see chara
 |---|---|
 | [`Destination`](destination.md) | Where a [`Trip`](trip.md) leads. |
 | [`Going`](going.md) | How a [`Trip`](trip.md) goes on. |
+
+## Traits
+
+| Name | What it is |
+|---|---|
+| [`Travels`](travels.md) | Finding ways, for [`Me`](../ae-script/me.md). |
+| [`TravelsOne`](travelsone.md) | What of [`Travels`](travels.md) there is for [`One`](../ae-script/one.md) of a crowd. |

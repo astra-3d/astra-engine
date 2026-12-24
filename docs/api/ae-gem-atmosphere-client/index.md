@@ -24,7 +24,7 @@ App::new()
     .run();
 ```
 
-The game moves `Sun::direction`, and this gem sets the other values of the [`Sun`](../ae-render/sun.md) from
+The game moves `Sun::direction`, and this gem sets the other values of the [`Sun`](../ae-look/sun.md) from
 it: the colour of the sun and the light of the sky. By [`Atmosphere::adapt`](atmosphere.md#adapt) it also sets
 `Look::exposure`, as eyes get used to the dark.
 
@@ -37,7 +37,7 @@ sends the time and calls [`sun_direction`](index.md#sun_direction) with it.
 
 | Name | What it is |
 |---|---|
-| [`AirLight`](airlight.md) | The part of `RenderSet::Prepare` that sets the [`Sun`](../ae-render/sun.md) and the exposure. |
+| [`AirLight`](airlight.md) | The part of `RenderSet::Prepare` that sets the [`Sun`](../ae-look/sun.md) and the exposure. |
 | [`AirOnGpu`](airongpu.md) | What this gem computes for each frame, for passes of other gems. |
 | [`AirStartup`](airstartup.md) | The part of `RenderStartup` that creates [`AirOnGpu`](airongpu.md). |
 | [`Atmosphere`](atmosphere.md) | What the air is like. |

@@ -10,7 +10,7 @@ generated: true
 # Fields
 
 ```rust
-use astra_engine_client::script::Fields;
+use astra_engine::script::Fields;
 ```
 
 What [`script!`](index.md#script) knows about a script. It writes this by itself.

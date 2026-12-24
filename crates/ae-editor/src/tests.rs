@@ -420,13 +420,13 @@ fn an_editor_goes_on_when_the_next_one_does_not_start() {
 
 #[test]
 fn parts_bring_along_what_goes_with_them() {
-    use ae_gem_physics_client::{BODY, COLLIDER, PhysicsClientGem};
+    use ae_gem_physics::{BODY, COLLIDER, PhysicsGem};
     let folder = tempfile::tempdir().unwrap();
     let scope = Scope::new();
     scope.run(|| {
         let game = || {
             let mut app = App::new();
-            app.add_gem(PhysicsClientGem);
+            app.add_gem(PhysicsGem);
             app
         };
         let d = Document::new(&Project::new(folder.path(), game), None, None);

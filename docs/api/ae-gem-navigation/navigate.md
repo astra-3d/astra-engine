@@ -13,8 +13,8 @@ generated: true
 use ae_gem_navigation::Navigate;
 ```
 
-The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which ways are found. It runs before
-[`Simulate`](../ae-gem-physics/simulate.md).
+The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which ways are found. It runs after
+scripts and before [`Simulate`](../ae-gem-physics/simulate.md).
 
 ## Traits
 

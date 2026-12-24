@@ -8,7 +8,6 @@ use std::path::Path;
 use std::time::Instant;
 
 use ae_app::{App, Update};
-use ae_render::SceneGem;
 use ae_scene::{Part, Place, SceneFile, SceneFileGem, show};
 use ae_script::{AddScript, Me, One, Script, script};
 use ae_world::glam::{Quat, Vec3};
@@ -118,7 +117,7 @@ fn main() {
     for kind in ["Idle", "Waits", "Rings", "Moves", "Crowd", "Swarm", "Hears"] {
         for count in [1_000_u16, 10_000, 50_000] {
             let mut app = App::new();
-            app.add_gem(SceneFileGem::default()).add_gem(SceneGem);
+            app.add_gem(SceneFileGem::default());
             app.add_script::<Idle>()
                 .add_script::<Moves>()
                 .add_script::<Waits>()

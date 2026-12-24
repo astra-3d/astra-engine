@@ -1,6 +1,6 @@
 use super::explorer::{Caught, Explorer};
-use ae_gem_navigation_client::Travels;
-use ae_gem_physics_client::Physical;
+use ae_gem_navigation::Travels;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 choices! {

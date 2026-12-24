@@ -10,7 +10,7 @@ generated: true
 # PartKind
 
 ```rust
-use astra_engine_client::scene::PartKind;
+use astra_engine::scene::PartKind;
 ```
 
 A kind of part: what it is called, what it can be set to and what it becomes.

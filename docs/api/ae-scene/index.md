@@ -7,7 +7,7 @@ generated: true
 
 # ae-scene
 
-In games it is `astra_engine_client::scene`.
+In games it is `astra_engine::scene`.
 
 Scene files: what the editor writes and games open.
 
@@ -19,7 +19,8 @@ entities of a world in step with a file.
 
 ## Does not own
 
-Changing files by hand or mouse, which is the editor's, and the components themselves.
+Changing files by hand or mouse, which is the editor's, and drawing. `ae-scene-client` gives
+shapes their meshes. A server opens the same files without it.
 
 ## In a game
 
@@ -49,7 +50,6 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 | [`FromScene`](fromscene.md) | The object of the scene file that an entity is. |
 | [`Inside`](inside.md) | What is directly inside of an entity, kept in step with every [`Child`](child.md). |
 | [`Loose`](loose.md) | On a child that goes its own way and does not follow its parent, such as a crate that falls out of a cart. |
-| [`Meshes`](meshes.md) | The meshes that the shapes of a scene use. |
 | [`Object`](object.md) | A thing in a scene. |
 | [`ObjectId`](objectid.md) | Names an object within its file. |
 | [`Objects`](objects.md) | The same as [`entity_of`](index.md#entity_of) for systems. |
@@ -70,6 +70,7 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 
 | Name | What it is |
 |---|---|
+| [`Form`](form.md) | The form of an entity that has a [shape](index.md#shape). |
 | [`Holds`](holds.md) | What a property holds, with its default. |
 | [`SceneError`](sceneerror.md) | Why a scene cannot be used. |
 | [`Value`](value.md) | What a part can be set to. |
@@ -207,6 +208,25 @@ scene itself stays as it is. False if the entity has no such part or setting.
 - `value`: [`Value`](value.md)
 
 **Returns** `bool`
+
+### shape
+
+```rust
+fn shape(
+    build: impl Fn(&mut World, Entity, &Settings<'_>, &Path) + Send + Sync + 'static,
+    remove: impl Fn(&mut World, Entity) + Send + Sync + 'static,
+) -> PartKind
+```
+
+The part [`SHAPE`](index.md#shape): it gives an entity its [`Form`](form.md), and then does what else is to be done. This
+is for whoever draws.
+
+**Parameters**
+
+- `build`: [`impl Fn(&mut World, Entity, &Settings<'_>, &Path) + Send + Sync + 'static`](settings.md)
+- `remove`: `impl Fn(&mut World, Entity) + Send + Sync + 'static`
+
+**Returns** [`PartKind`](partkind.md)
 
 ### show
 

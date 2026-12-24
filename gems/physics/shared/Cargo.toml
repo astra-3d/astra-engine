@@ -13,12 +13,20 @@ workspace = true
 
 [dependencies]
 astra-engine.workspace = true
+# The triangles of models that something collides with. The renderer reads the same files.
+gltf = { version = "1.4.1", default-features = false, features = ["extensions", "import", "names", "utils"] }
 # Eight contacts at a time halved the time of a pile, and all cores that of a crowd (M4).
 rapier3d = { version = "0.36.1", features = ["simd8", "parallel"] }
 
 [dev-dependencies]
+astra-engine-client.workspace = true
+tempfile = "3.27.0"
 stats_alloc = "0.1.10"
 
 [[bench]]
 name = "bodies"
+harness = false
+
+[[bench]]
+name = "horde"
 harness = false

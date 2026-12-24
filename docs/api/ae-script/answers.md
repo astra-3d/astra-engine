@@ -10,7 +10,7 @@ generated: true
 # Answers
 
 ```rust
-use astra_engine_client::script::Answers;
+use astra_engine::script::Answers;
 ```
 
 The part of [`Update`](../ae-app/update.md) in which scripts are told about [`Signals`](signals.md), before their `update`.

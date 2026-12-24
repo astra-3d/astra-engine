@@ -10,7 +10,7 @@ generated: true
 # Patterns
 
 ```rust
-use astra_engine_client::scene::Patterns;
+use astra_engine::scene::Patterns;
 ```
 
 The files of patterns that were read. They stay in memory, so that making thousands of

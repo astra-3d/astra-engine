@@ -10,7 +10,7 @@ generated: true
 # AddScript
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 Adds scripts to an application.

@@ -8,12 +8,12 @@ description: "Characters that go somewhere by themselves, alone or by the thousa
 A guard should walk through the door and not against the wall. The gem for that needs the one for physics:
 
 ```rust
-use ae_gem_navigation_client::NavigationClientGem;
-use ae_gem_physics_client::PhysicsClientGem;
+use ae_gem_navigation::NavigationGem;
+use ae_gem_physics::PhysicsGem;
 use astra_engine_client::prelude::*;
 
 let mut app = App::new();
-app.add_gem(PhysicsClientGem).add_gem(NavigationClientGem);
+app.add_gem(PhysicsGem).add_gem(NavigationGem);
 ```
 
 There is nothing to prepare in the editor. Whatever has a **Collider** and does not move freely is in the way or can be walked on. The object that walks needs the parts **Character** and **Collider**.
@@ -23,7 +23,7 @@ There is nothing to prepare in the editor. Whatever has a **Collider** and does 
 `me.go_to` sends an object to a place, and `me.go_after` after another object. Both go on by themselves, so once is enough. It does no harm to say it again in every tick.
 
 ```rust
-use ae_gem_navigation_client::Travels;
+use ae_gem_navigation::Travels;
 use astra_engine_client::prelude::*;
 
 script! {

@@ -24,6 +24,29 @@
 //! assert!(app.world().get::<Way>(walker).unwrap().has_arrived());
 //! ```
 //!
+//! # In a script
+//!
+//! ```
+//! use ae_gem_navigation::Travels;
+//! use astra_engine::prelude::*;
+//!
+//! script! {
+//!     /// Hunts the player, round every corner.
+//!     pub struct Hunter {
+//!         /// How fast it runs.
+//!         speed: f32 = 3.5,
+//!     }
+//! }
+//!
+//! impl Script for Hunter {
+//!     fn start(&mut self, me: &mut Me) {
+//!         if let Some(player) = me.find("Player") {
+//!             me.go_after(player, self.speed);
+//!         }
+//!     }
+//! }
+//! ```
+//!
 //! # How it works
 //!
 //! There is nothing to prepare. Where somebody walks, the gem measures the ground: it looks down
@@ -48,6 +71,7 @@ mod steer;
 #[cfg(test)]
 mod tests;
 mod tile;
+mod travel;
 mod walk;
 mod watch;
 
@@ -56,12 +80,14 @@ use std::sync::Arc;
 
 use ae_gem_physics::{Character, PhysicsGem, Simulate};
 use astra_engine::prelude::*;
+use astra_engine::script::Scripts;
 
 use goal::{Goal, Tiles};
 use tile::{Size, TileId};
+pub use travel::{Travels, TravelsOne};
 
-/// The part of [`FixedUpdate`] in which ways are found. It runs before
-/// [`Simulate`](ae_gem_physics::Simulate).
+/// The part of [`FixedUpdate`] in which ways are found. It runs after
+/// scripts and before [`Simulate`](ae_gem_physics::Simulate).
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Navigate;
 
@@ -80,7 +106,7 @@ impl Gem for NavigationGem {
 
     fn build(&self, app: &mut App) {
         app.init_resource::<Paths>()
-            .configure_sets(FixedUpdate, Navigate.before(Simulate))
+            .configure_sets(FixedUpdate, Navigate.after(Scripts).before(Simulate))
             .add_systems(
                 FixedUpdate,
                 (watch::watch, walk::think, walk::search, steer::steer)
@@ -121,7 +147,7 @@ impl Trip {
         }
     }
 
-    /// After somebody, until it is 1 m away.
+    /// After somebody, until it is 1 m away or touches them.
     pub fn after(entity: Entity, speed: f32) -> Self {
         Self {
             to: Destination::Entity(entity),
@@ -239,4 +265,11 @@ impl Paths {
         self.is_wanted.remove(&tile);
         self.tiles.0.insert(tile, Arc::new(made));
     }
+}
+
+/// The code in the manual has to work.
+#[cfg(doctest)]
+mod manual {
+    #[doc = include_str!("../../../../docs/manual/navigation.md")]
+    struct Navigation;
 }

@@ -14,8 +14,8 @@ use astra_engine_client::render::SceneGem;
 ```
 
 Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity
-with a [`Camera`](camera.md), in the light of the [`Sun`](sun.md) and of all entities with a
-[`PointLight`](pointlight.md) or a [`SpotLight`](spotlight.md).
+with a [`Camera`](../ae-look/camera.md), in the light of the [`Sun`](../ae-look/sun.md) and of all entities with a
+[`PointLight`](../ae-look/pointlight.md) or a [`SpotLight`](../ae-look/spotlight.md).
 
 ## Traits
 

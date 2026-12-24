@@ -58,9 +58,9 @@ The view of a camera on a screen of this size.
 
 **Parameters**
 
-- `camera`: [`&Camera`](camera.md)
+- `camera`: [`&Camera`](../ae-look/camera.md)
 - `(sector, transform)`: [`(Sector, &Transform)`](../ae-world/sector.md)
-- `sun`: [`&Sun`](sun.md)
+- `sun`: [`&Sun`](../ae-look/sun.md)
 - `size`: `[u32; 2]`
 
 **Returns** `Self`

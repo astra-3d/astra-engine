@@ -10,7 +10,7 @@ generated: true
 # Stick
 
 ```rust
-use astra_engine_client::script::Stick;
+use astra_engine::script::Stick;
 ```
 
 A stick and the direction in which it is pushed.

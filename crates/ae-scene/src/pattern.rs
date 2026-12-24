@@ -321,7 +321,7 @@ mod tests {
     use super::*;
     use crate::{FromScene, LIGHT, Place, SHAPE, SceneFileGem, Shown, Value, entity_of, show};
     use ae_app::App;
-    use ae_render::{PointLight, SceneGem};
+    use ae_look::PointLight;
     use ae_world::glam::Vec3;
     use ae_world::{Sector, Transform};
 
@@ -345,7 +345,7 @@ mod tests {
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_gem(SceneFileGem::default()).add_gem(SceneGem);
+        app.add_gem(SceneFileGem::default());
         app.build().unwrap();
         app
     }

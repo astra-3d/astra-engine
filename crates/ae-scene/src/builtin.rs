@@ -1,11 +1,12 @@
 //! The parts that come with the engine.
 
+use std::path::Path;
+
 use ae_app::App;
 use ae_ecs::prelude::*;
-use ae_render::{Camera, PointLight, SpotLight};
+use ae_look::{Camera, PointLight, SpotLight};
 
-use crate::pool::{self, Form};
-use crate::{AddPart, Holds, PartKind, Property, linear};
+use crate::{AddPart, Form, Holds, PartKind, Property, Settings, linear};
 
 /// The key of the part that has a shape.
 pub const SHAPE: &str = "shape";
@@ -40,7 +41,13 @@ const SHAPE_PROPERTIES: &[Property] = &[
          by one, so that nobody sees a change. It is for rocks, buildings and other solid things \
          with very many triangles, not for leaves or for models with bones. Off always draws all \
          triangles.",
-        Holds::Choice(pool::LODS),
+        Holds::Choice(&[
+            "Automatic",
+            "From the model",
+            "Made by the engine",
+            "Regolith",
+            "Off",
+        ]),
     )
     .only("form", &["Model"]),
     Property::new(
@@ -176,15 +183,37 @@ pub(crate) struct SunPart {
     pub sky: [f32; 3],
 }
 
-pub(crate) fn add(app: &mut App) {
-    app.add_part(PartKind::with(
+/// The part [`SHAPE`]: it gives an entity its [`Form`], and then does what else is to be done. This
+/// is for whoever draws.
+pub fn shape(
+    build: impl Fn(&mut World, Entity, &Settings<'_>, &Path) + Send + Sync + 'static,
+    remove: impl Fn(&mut World, Entity) + Send + Sync + 'static,
+) -> PartKind {
+    PartKind::with(
         SHAPE,
         "Shape",
         "Gives it a form that is seen.",
         SHAPE_PROPERTIES,
-        pool::dress,
-        pool::undress,
-    ));
+        move |world, entity, set, folder| {
+            match Form::read(set, folder) {
+                // The file of a model can have changed.
+                Some(form) if form.is_model() || world.get(entity) != Some(&form) => {
+                    world.entity_mut(entity).insert(form);
+                }
+                Some(_) => {}
+                None => _ = world.entity_mut(entity).remove::<Form>(),
+            }
+            build(world, entity, set, folder);
+        },
+        move |world, entity| {
+            world.entity_mut(entity).remove::<Form>();
+            remove(world, entity);
+        },
+    )
+}
+
+pub(crate) fn add(app: &mut App) {
+    app.add_part(shape(|_, _, _, _| {}, |_, _| {}));
     app.add_part(PartKind::with(
         LIGHT,
         "Light",

@@ -19,6 +19,10 @@ hot-patching = ["ae-app/hot-patching"]
 ae-app.workspace = true
 ae-core.workspace = true
 ae-ecs.workspace = true
+ae-input.workspace = true
+ae-look.workspace = true
+ae-scene.workspace = true
+ae-script.workspace = true
 ae-world.workspace = true
 
 [dev-dependencies]

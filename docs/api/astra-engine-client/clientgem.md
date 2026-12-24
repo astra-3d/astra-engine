@@ -16,7 +16,7 @@ use astra_engine_client::ClientGem;
 The window and the renderer of a client.
 
 It draws entities with a [`MeshInstance`](../ae-render/meshinstance.md), seen by the entity with
-a [`Camera`](../ae-render/camera.md).
+a [`Camera`](../ae-look/camera.md).
 
 Other gems add their passes in the [`RenderStartup`](../ae-render/renderstartup.md) schedule.
 

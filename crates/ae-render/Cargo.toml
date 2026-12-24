@@ -15,6 +15,7 @@ workspace = true
 ae-app.workspace = true
 ae-core.workspace = true
 ae-ecs.workspace = true
+ae-look.workspace = true
 ae-world.workspace = true
 bytemuck = { version = "1.25.2", features = ["derive"] }
 gltf = { version = "1.4.1", default-features = false, features = ["extensions", "import", "names", "utils"] }

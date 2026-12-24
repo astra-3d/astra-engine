@@ -41,10 +41,8 @@ all = { level = "warn", priority = -1 }
 [workspace.dependencies]
 ae-gem-atmosphere-client = { path = "gems/atmosphere/client", version = "0.0.0" }
 ae-gem-clouds-client = { path = "gems/clouds/client", version = "0.0.0" }
-ae-gem-physics-client = { path = "gems/physics/client", version = "0.0.0" }
 ae-gem-physics = { path = "gems/physics/shared", version = "0.0.0" }
 ae-gem-navigation = { path = "gems/navigation/shared", version = "0.0.0" }
-ae-gem-navigation-client = { path = "gems/navigation/client", version = "0.0.0" }
 ae-gem-animation = { path = "gems/animation/shared", version = "0.0.0" }
 ae-gem-animation-client = { path = "gems/animation/client", version = "0.0.0" }
 ae-gem-audio-client = { path = "gems/audio/client", version = "0.0.0" }
@@ -63,9 +61,12 @@ ae-gem-water = { path = "gems/water/shared", version = "0.0.0" }
 ae-app = { path = "crates/ae-app", version = "0.0.0" }
 ae-core = { path = "crates/ae-core", version = "0.0.0" }
 ae-ecs = { path = "crates/ae-ecs", version = "0.0.0" }
+ae-input = { path = "crates/ae-input", version = "0.0.0" }
+ae-look = { path = "crates/ae-look", version = "0.0.0" }
 ae-platform = { path = "crates/ae-platform", version = "0.0.0" }
 ae-render = { path = "crates/ae-render", version = "0.0.0" }
 ae-scene = { path = "crates/ae-scene", version = "0.0.0" }
+ae-scene-client = { path = "crates/ae-scene-client", version = "0.0.0" }
 ae-script = { path = "crates/ae-script", version = "0.0.0" }
 ae-world = { path = "crates/ae-world", version = "0.0.0" }
 astra-engine = { path = "crates/astra-engine", version = "0.0.0" }

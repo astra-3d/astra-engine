@@ -10,7 +10,7 @@ generated: true
 # FromScene
 
 ```rust
-use astra_engine_client::scene::FromScene;
+use astra_engine::scene::FromScene;
 ```
 
 The object of the scene file that an entity is.

@@ -10,7 +10,7 @@ generated: true
 # Meeting
 
 ```rust
-use astra_engine_client::script::Meeting;
+use astra_engine::script::Meeting;
 ```
 
 Something that scripts on an object are told.

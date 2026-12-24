@@ -10,7 +10,7 @@ generated: true
 # Target
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 Another object of the scene, which is chosen in the editor. Unlike a name, it stays right

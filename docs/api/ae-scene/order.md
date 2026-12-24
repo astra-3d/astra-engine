@@ -10,7 +10,7 @@ generated: true
 # Order
 
 ```rust
-use astra_engine_client::scene::Order;
+use astra_engine::scene::Order;
 ```
 
 Which place an entity has among all objects of its scene, from top to bottom as the editor

@@ -10,7 +10,7 @@ generated: true
 # Branch
 
 ```rust
-use astra_engine_client::scene::Branch;
+use astra_engine::scene::Branch;
 ```
 
 An object of [`SceneFile::tree`](scenefile.md#tree).

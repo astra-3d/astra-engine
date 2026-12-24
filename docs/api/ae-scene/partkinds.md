@@ -10,7 +10,7 @@ generated: true
 # PartKinds
 
 ```rust
-use astra_engine_client::scene::PartKinds;
+use astra_engine::scene::PartKinds;
 ```
 
 All kinds of parts that a project has.
@@ -19,7 +19,7 @@ All kinds of parts that a project has.
 
 | Name | What it does |
 |---|---|
-| [`add`](#add) | Adds a kind, instead of one with the same key. |
+| [`add`](#add) | Adds a kind, or puts it in the place of the one with the same key. |
 | [`offers`](#offers) | What the editor offers besides the objects that it knows itself. |
 | [`get`](#get) | The kind with a key. |
 | [`company`](#company) | Those that [go along with](partkind.md#along_with) a part. |
@@ -31,7 +31,7 @@ All kinds of parts that a project has.
 fn add(&mut self, kind: PartKind)
 ```
 
-Adds a kind, instead of one with the same key.
+Adds a kind, or puts it in the place of the one with the same key.
 
 **Parameters**
 

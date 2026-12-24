@@ -31,6 +31,48 @@
 //! assert!((place.y - 0.5).abs() < 0.02);
 //! ```
 //!
+//! # In a scene
+//!
+//! The gem adds the parts `Body`, `Collider`, `Character` and `Joint`, and new shapes get a collider
+//! by themselves. A collider or a joint belongs to the body of the nearest object above it that has
+//! one. Scripts are told when their object touches another one, and [`Physical`] gives them speed,
+//! pushes and rays. All of this is the same on a server.
+//!
+//! ```
+//! use ae_gem_physics::{Physical, PhysicsGem};
+//! use astra_engine::prelude::*;
+//!
+//! script! {
+//!     /// Jumps, and dies in lava.
+//!     pub struct Hero {
+//!         #[unit("m")]
+//!         jump: f32 = 1.2,
+//!     }
+//! }
+//!
+//! impl Script for Hero {
+//!     fn update(&mut self, me: &mut Me) {
+//!         let ahead = f32::from(u8::from(me.key(KeyCode::KeyW)));
+//!         me.go(Vec3::NEG_Z * ahead * 4.0);
+//!         if me.key_pressed(KeyCode::Space) {
+//!             me.jump(self.jump);
+//!         }
+//!     }
+//!
+//!     fn on_trigger_enter(&mut self, me: &mut Me, other: Entity) {
+//!         if me.other(other).name() == "Lava" {
+//!             me.destroy();
+//!         }
+//!     }
+//! }
+//!
+//! let mut app = App::new();
+//! app.add_gem(PhysicsGem).add_script::<Hero>();
+//! ```
+//!
+//! A game for one player is best with 60 ticks in a second
+//! ([`App::set_tick_rate`]), because keys then reach bodies sooner.
+//!
 //! # Time
 //!
 //! Everything happens in [`FixedUpdate`], in the set [`Simulate`]. A tick is divided into steps
@@ -61,9 +103,11 @@ mod cook;
 mod facet;
 mod joint;
 mod physics;
+mod scene;
 mod step;
 #[cfg(test)]
 mod tests;
+mod triangles;
 
 use astra_engine::prelude::*;
 
@@ -73,13 +117,16 @@ pub use body::{
 pub use character::{Character, Footing, Walk};
 pub use joint::{Joint, Link, Motor};
 pub use physics::{Hit, Look, Physics, Touch};
+pub use scene::{BODY, CHARACTER, COLLIDER, JOINT, Physical, PhysicalOne};
+pub use triangles::ModelError;
 
 /// The part of [`FixedUpdate`] in which bodies move. What pushes them runs before it, and what
 /// reacts to [touches](Physics::touches) after it.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Simulate;
 
-/// Lets everything with a [`Body`] or a [`Collider`] move and collide.
+/// Lets everything with a [`Body`] or a [`Collider`] move and collide, in scenes and for scripts
+/// too.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PhysicsGem;
 
@@ -90,6 +137,7 @@ impl Gem for PhysicsGem {
 
     fn build(&self, app: &mut App) {
         WorldGem.build(app);
+        scene::add(app);
         app.init_resource::<Physics>().add_systems(
             FixedUpdate,
             (
@@ -103,4 +151,13 @@ impl Gem for PhysicsGem {
                 .in_set(Simulate),
         );
     }
+}
+
+/// The code in the manual has to work.
+#[cfg(doctest)]
+mod manual {
+    #[doc = include_str!("../../../../docs/manual/scripts.md")]
+    struct Scripts;
+    #[doc = include_str!("../../../../docs/manual/physics.md")]
+    struct Physics;
 }

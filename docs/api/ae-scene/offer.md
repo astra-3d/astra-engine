@@ -10,7 +10,7 @@ generated: true
 # Offer
 
 ```rust
-use astra_engine_client::scene::Offer;
+use astra_engine::scene::Offer;
 ```
 
 Something that the editor offers to add, ready to use: an object with some parts.

@@ -1,64 +1,12 @@
 //! Where the picture is taken from, and the light.
 
-use ae_ecs::prelude::*;
+use ae_look::{Camera, Sun};
 use ae_world::glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use ae_world::glam::{Mat4, Vec3, Vec4};
 use ae_world::{Position, Sector, Transform};
 use bytemuck::{Pod, Zeroable};
 
 use crate::{ShadeUniform, SunShade};
-
-/// Takes the picture, from the place of its [`Transform`] along its negative z axis.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct Camera {
-    /// The angle between the bottom and the top of the picture, in radians.
-    pub fov_y: f32,
-    /// Anything closer is not drawn, in metres. There is no far limit.
-    pub near: f32,
-}
-
-impl Default for Camera {
-    fn default() -> Self {
-        Self {
-            fov_y: 45_f32.to_radians(),
-            near: 0.1,
-        }
-    }
-}
-
-impl Camera {
-    /// The direction in which a pixel of the picture is seen, relative to the camera. Turn
-    /// it by the camera's rotation to get one in the world. `pixel` counts from the top
-    /// left corner.
-    pub fn ray(&self, size: [u32; 2], pixel: [f32; 2]) -> Vec3 {
-        let [width, height] = size.map(|side| side.max(1) as f32);
-        let up = (self.fov_y / 2.0).tan();
-        let x = (2.0 * pixel[0] / width - 1.0) * up * width / height;
-        let y = (1.0 - 2.0 * pixel[1] / height) * up;
-        Vec3::new(x, y, -1.0).normalize()
-    }
-}
-
-/// The light of the sun and the sky.
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct Sun {
-    /// The direction from the ground to the sun. Its length does not matter.
-    pub direction: Vec3,
-    /// Linear red, green and blue.
-    pub color: [f32; 3],
-    /// Light that comes from everywhere.
-    pub ambient: [f32; 3],
-}
-
-impl Default for Sun {
-    fn default() -> Self {
-        Self {
-            direction: Vec3::new(0.4, 1.0, 0.3),
-            color: [1.0, 0.96, 0.88],
-            ambient: [0.10, 0.13, 0.18],
-        }
-    }
-}
 
 /// What a camera sees.
 #[derive(Clone, Copy, Debug)]

@@ -249,7 +249,9 @@ impl ApplicationHandler for Handler<'_> {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(key) = event.physical_key {
+                if let PhysicalKey::Code(key) = event.physical_key
+                    && let Some(key) = crate::key::key(key)
+                {
                     self.input()
                         .set_key(key, event.state == ElementState::Pressed);
                 }
@@ -271,7 +273,7 @@ impl ApplicationHandler for Handler<'_> {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 self.input()
-                    .set_button(button, state == ElementState::Pressed);
+                    .set_button(crate::key::button(button), state == ElementState::Pressed);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.input()
@@ -332,6 +334,7 @@ fn typed(event: &KeyEvent, held: ModifiersState) -> Option<Typed> {
             event.logical_key,
             Key::Named(NamedKey::Enter | NamedKey::Escape | NamedKey::Tab)
         );
+        let key = crate::key::key(key)?;
         return (!is_once || !event.repeat).then_some(Typed::Key { key, shift, stride });
     }
     if command {

@@ -10,7 +10,7 @@ use ae_ecs::component::Mutable;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_ecs::tasks::{ComputeTaskPool, TaskPool};
-use ae_render::Smooth;
+use ae_look::Smooth;
 use ae_world::glam::{Quat, Vec3};
 use ae_world::{Position, Sector, Transform};
 

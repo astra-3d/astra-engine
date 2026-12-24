@@ -10,7 +10,7 @@ generated: true
 # Script
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 What an object does. All times are optional.

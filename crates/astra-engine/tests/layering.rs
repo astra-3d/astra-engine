@@ -13,19 +13,22 @@ const CRATES: &[(&str, u32, bool)] = &[
     ("ae-ecs", 2, true),
     ("ae-app", 3, true),
     ("ae-world", 4, true),
+    ("ae-input", 4, true),
+    ("ae-look", 5, true),
     ("ae-platform", 5, false),
-    ("ae-render", 5, false),
-    ("ae-scene", 6, false),
-    ("ae-script", 7, false),
-    // Gems are layer 6.
-    ("astra-engine", 7, true),
-    ("astra-engine-client", 8, false),
-    ("ae-cli", 9, false),
-    ("ae-editor", 9, false),
+    ("ae-render", 6, false),
+    ("ae-scene", 6, true),
+    ("ae-script", 7, true),
+    ("ae-scene-client", 7, false),
+    // Gems are layer 7.
+    ("astra-engine", 8, true),
+    ("astra-engine-client", 9, false),
+    ("ae-cli", 10, false),
+    ("ae-editor", 10, false),
 ];
 
 /// The gems use the facades, as gems from outside do, so those cannot use them.
-const GEM_LAYER: u32 = 6;
+const GEM_LAYER: u32 = 7;
 const FACADES: &[&str] = &["astra-engine", "astra-engine-client"];
 
 /// Beginnings of package names that have no place on a server: graphics, windows, audio,
@@ -46,8 +49,7 @@ const NOT_ON_A_SERVER: &[&str] = &[
     "astra-render",
     "ae-platform",
     "ae-render",
-    "ae-scene",
-    "ae-script",
+    "ae-scene-client",
     "ae-editor",
     // Patching code belongs only in development builds that ask for it.
     "dioxus",

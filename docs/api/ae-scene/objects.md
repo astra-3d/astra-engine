@@ -10,7 +10,7 @@ generated: true
 # Objects
 
 ```rust
-use astra_engine_client::scene::Objects;
+use astra_engine::scene::Objects;
 ```
 
 The same as [`entity_of`](index.md#entity_of) for systems.

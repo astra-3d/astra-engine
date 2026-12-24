@@ -10,7 +10,7 @@ generated: true
 # Part
 
 ```rust
-use astra_engine_client::scene::Part;
+use astra_engine::scene::Part;
 ```
 
 Something that an object is or does, such as a shape or a light.

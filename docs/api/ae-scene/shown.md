@@ -10,7 +10,7 @@ generated: true
 # Shown
 
 ```rust
-use astra_engine_client::scene::Shown;
+use astra_engine::scene::Shown;
 ```
 
 Which entities [`show`](index.md#show) has made, and from what.

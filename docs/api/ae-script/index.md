@@ -7,7 +7,7 @@ generated: true
 
 # ae-script
 
-In games it is `astra_engine_client::script`.
+In games it is `astra_engine::script`.
 
 Scripts: behaviour that is put on single objects of a scene, in ordinary Rust.
 

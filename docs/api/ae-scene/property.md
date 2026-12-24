@@ -10,7 +10,7 @@ generated: true
 # Property
 
 ```rust
-use astra_engine_client::scene::Property;
+use astra_engine::scene::Property;
 ```
 
 Something that a part can be set to.

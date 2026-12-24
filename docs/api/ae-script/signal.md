@@ -10,7 +10,7 @@ generated: true
 # Signal
 
 ```rust
-use astra_engine_client::script::Signal;
+use astra_engine::script::Signal;
 ```
 
 What the player has done with something of the interface of a game.

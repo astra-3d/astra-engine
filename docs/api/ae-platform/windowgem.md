@@ -13,7 +13,7 @@ generated: true
 use astra_engine_client::prelude::*;
 ```
 
-Opens the main window, collects [`Input`](input.md), and runs frames.
+Opens the main window, collects [`Input`](../ae-input/input.md), and runs frames.
 
 The environment variable `AE_EXIT_AFTER_FRAMES` ends the application after that many
 frames, for smoke tests and measurements.

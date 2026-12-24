@@ -6,7 +6,7 @@ use std::path::Path;
 
 use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
-use ae_gem_physics_client::PhysicsClientGem;
+use ae_gem_physics::PhysicsGem;
 use ae_gem_ui_client::UiClientGem;
 use astra_engine_client::prelude::*;
 use astra_engine_client::scene::{Holds, PartKind, PartKinds, Property, SceneFileGem};
@@ -78,7 +78,7 @@ fn row(kind: &PartKind, property: &Property) -> String {
 fn the_manual_has_all_parts() {
     let mut app = App::new();
     app.add_gem(SceneFileGem::default())
-        .add_gem(PhysicsClientGem)
+        .add_gem(PhysicsGem)
         .add_gem(UiClientGem)
         .add_gem(AnimationClientGem)
         .add_gem(AudioClientGem::silent());

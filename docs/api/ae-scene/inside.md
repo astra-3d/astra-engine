@@ -10,7 +10,7 @@ generated: true
 # Inside
 
 ```rust
-use astra_engine_client::scene::Inside;
+use astra_engine::scene::Inside;
 ```
 
 What is directly inside of an entity, kept in step with every [`Child`](child.md).

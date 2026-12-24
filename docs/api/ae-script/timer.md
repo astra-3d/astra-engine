@@ -10,7 +10,7 @@ generated: true
 # Timer
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 Something that a script does later. The default one is of nothing.

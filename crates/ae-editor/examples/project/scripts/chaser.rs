@@ -1,4 +1,4 @@
-use ae_gem_navigation_client::Travels;
+use ae_gem_navigation::Travels;
 use astra_engine_client::prelude::*;
 
 script! {

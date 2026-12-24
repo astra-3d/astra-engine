@@ -13,7 +13,7 @@ generated: true
 use ae_gem_atmosphere_client::AirLight;
 ```
 
-The part of `RenderSet::Prepare` that sets the [`Sun`](../ae-render/sun.md) and the exposure.
+The part of `RenderSet::Prepare` that sets the [`Sun`](../ae-look/sun.md) and the exposure.
 
 ## Traits
 

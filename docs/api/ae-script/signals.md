@@ -10,7 +10,7 @@ generated: true
 # Signals
 
 ```rust
-use astra_engine_client::script::Signals;
+use astra_engine::script::Signals;
 ```
 
 What the player has done in this frame, and with which entity. Whoever draws the interface

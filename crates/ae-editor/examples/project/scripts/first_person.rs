@@ -1,5 +1,5 @@
 use ae_gem_audio_client::{Audible, Sound};
-use ae_gem_physics_client::{Body, Physical};
+use ae_gem_physics::{Body, Physical};
 use ae_gem_ui_client::Interface;
 use astra_engine_client::prelude::*;
 

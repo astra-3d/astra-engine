@@ -10,7 +10,7 @@ generated: true
 # Child
 
 ```rust
-use astra_engine_client::scene::Child;
+use astra_engine::scene::Child;
 ```
 
 Moves along with another entity. [`Follow`](follow.md) keeps it in its place, and what moves the

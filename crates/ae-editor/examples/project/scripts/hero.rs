@@ -1,5 +1,5 @@
 use ae_gem_animation_client::{Act, Animated};
-use ae_gem_physics_client::Physical;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 script! {

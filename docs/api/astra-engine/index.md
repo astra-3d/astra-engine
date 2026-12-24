@@ -20,6 +20,10 @@ has no code of its own.
 | `core` | `ae-core` | Time and logging |
 | `ecs` | `ae-ecs` | Entities, components, systems |
 | `world` | `ae-world` | Places in the world |
+| `scene` | `ae-scene` | Scene files, and what they become |
+| `script` | `ae-script` | Behaviour of single objects |
+| `input` | `ae-input` | What the player presses, which nobody does on a server |
+| `look` | `ae-look` | Cameras, lamps and smooth movement, as data |
 | `math` | `glam` | Vectors, matrices, rotations |
 
 ```rust
@@ -42,4 +46,4 @@ app.run_ticks(10).unwrap();
 
 ## Status
 
-Headless only. Windows and drawing arrive in M1; see the roadmap in `PROJECT.md`.
+Windows and drawing are in `astra-engine-client`. See the roadmap in `PROJECT.md`.

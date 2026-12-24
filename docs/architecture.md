@@ -10,16 +10,19 @@ How the engine is built today. `PROJECT.md` has the goals and what is planned; t
 | 2 | `ae-ecs` | The choice and version of `bevy_ecs`, re-exported | yes |
 | 3 | `ae-app` | `App`, the `Gem` contract, schedules, headless runner, time per gem | yes |
 | 4 | `ae-world` | `Transform`, `Sector`, `Position` | yes |
-| 5 | `ae-platform` | The main window, keyboard and mouse, the event loop | no |
-| 5 | `ae-render` | GPU device, render graph, scene | no |
-| 6 | `ae-scene` | Scene files, the kinds of parts, the entities that a scene becomes | no |
-| 6 | `samples/*` | Small games that show how to use the engine. Like gems, they use the facades, and gems too | unless the name ends in `-client` |
-| 6 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
-| 7 | `ae-script` | Scripts: behaviour for single objects, with `start`, `update` and `fixed_update` | no |
-| 7 | `astra-engine` | Facade: what games and gems depend on | yes |
-| 8 | `astra-engine-client` | Facade for programs with a window; connects window and renderer | no |
-| 9 | `ae-cli` | The `ae` command | no |
-| 9 | `ae-editor` | The editor library, built with Astra | no |
+| 4 | `ae-input` | What the player presses, as data. It stays empty on a server | yes |
+| 5 | `ae-look` | Cameras, lamps, what is hidden and what moves smoothly, as data | yes |
+| 5 | `ae-platform` | The main window, the devices that fill in `Input`, the event loop | no |
+| 6 | `ae-render` | GPU device, render graph, scene | no |
+| 6 | `ae-scene` | Scene files, the kinds of parts, the entities that a scene becomes | yes |
+| 7 | `ae-script` | Scripts: behaviour for single objects, with `start`, `update` and `fixed_update` | yes |
+| 7 | `ae-scene-client` | The meshes of the shapes and models of a scene | no |
+| 7 | `samples/*` | Small games that show how to use the engine. Like gems, they use the facades, and gems too | unless the name ends in `-client` |
+| 7 | `gems/*` | Optional features | unless the name ends in `-client` or `-editor` |
+| 8 | `astra-engine` | Facade: what games and gems depend on | yes |
+| 9 | `astra-engine-client` | Facade for programs with a window; connects window and renderer | no |
+| 10 | `ae-cli` | The `ae` command | no |
+| 10 | `ae-editor` | The editor library, built with Astra | no |
 
 `ae-asset` of layer 4 is planned and does not exist yet. `crates/astra-engine/tests/layering.rs` enforces the table:
 
@@ -529,9 +532,10 @@ Playback owns optional checked parameters and entity sockets. The client records
 
 ## Physics
 
-`gems/physics/shared` moves bodies, also on a server. `gems/physics/client` brings them into scenes, the editor and scripts.
+`gems/physics/shared` moves bodies, and brings them into scenes, the editor and scripts, also on a server.
 
 - **Rapier is inside.** It finds and solves contacts. Nothing of it is public: `Body`, `Collider`, `Velocity`, `Pushes` and the resource `Physics` are our own. So it can be replaced, and its version is not part of our interface.
+- **The shape of a model** is read by the gem itself (`triangles.rs`), without its pictures, so a server and a client collide with the same triangles. A test compares them with those that the renderer draws from near.
 - **Only what changed goes in, and only what is awake comes out.** Change detection finds bodies and colliders that somebody has changed. After the tick, places are written for the bodies that Rapier has awake. A place that differs from the last one that was written was set by the game: a free body is put there, and one that moves by rules goes there within the tick and pushes what is in its way.
 - **Steps.** A tick is divided into steps of at most 1/60 s.
 - **Far away.** Rapier counts in `f32` from an origin, which is the middle of a sector. It follows the awake bodies in whole sectors, so a result a million kilometres away is the same to the last bit. Things in one `App` should be within some 10 km of each other.
@@ -552,13 +556,13 @@ Measured on an M4 on 2026-12-24, in ticks of 1/60 s, with bodies that all run to
 
 With characters instead of bodies, 1,000 take 0.8 ms, 5,000 take 4.6 ms and 10,000 take 8.8 ms. A thousand chains of ten links that swing take 3.3 ms.
 
-About a tenth of the time of bodies is ours and the rest Rapier. One core needs 10.9 ms for the last row, so it uses all of them (`parallel`), and eight contacts at a time (`simd8`). Run `cargo bench -p ae-gem-physics`; `cargo bench -p ae-gem-physics-client` is the same with a script on each. 1,000 bodies that sleep cost 0.005 ms, and a ray into them 0.2 µs. The scene `horde` of the editor's example shows 5,000 monsters with scripts.
+About a tenth of the time of bodies is ours and the rest Rapier. One core needs 10.9 ms for the last row, so it uses all of them (`parallel`), and eight contacts at a time (`simd8`). Run `cargo bench -p ae-gem-physics`; `cargo bench -p ae-gem-physics` is the same with a script on each. 1,000 bodies that sleep cost 0.005 ms, and a ray into them 0.2 µs. The scene `horde` of the editor's example shows 5,000 monsters with scripts.
 
 What is missing: ropes that are drawn as ropes, and vehicles.
 
 ## Navigation
 
-`gems/navigation/shared` lets characters find ways, also on a server, and `gems/navigation/client` lets scripts send them. It uses only the public questions of `Physics`.
+`gems/navigation/shared` lets characters find ways and scripts send them, also on a server. It uses only the public questions of `Physics`.
 
 - **Ground** (`tile.rs`). A tile has 32 × 32 cells, of 0.5 m for people and up to 2 m for giants. For each cell, rays look for floors from the top down, and a capsule of the size of the character tests whether it has room there. If the middle has none, a place a third of a cell aside may, which finds doors that are hardly wider than the character. Two cells are linked if a step or a slope leads from one to the other. So the ground is exactly what characters collide with, and no triangles have to be read. Each size of character has tiles of its own, made when somebody comes there: one for each core in a tick.
 - **Gates.** Up to 8 cells at the edge of a tile that lead to the next one are a gate. A tile knows how far it is from each of its gates to each other.
@@ -601,7 +605,7 @@ Things to know before changing it:
 - Places are made relative to the camera in the shader, translation first. Depth is reversed, 1 close by and 0 at infinity.
 - **Detail.** `add_mesh` makes up to four versions with fewer triangles of each mesh that has at least 400, in `detail.rs`. All of them share its corners, so bones and textures stay right. The culling shader takes the one with the fewest triangles whose error is below 0.4 pixels. That needs no work from whoever makes a model. The mannequin has 13,743 triangles, then 4,535, 1,497, 492 and 162, and making them takes 39 ms on an M4 when the model is loaded. The asset pipeline will do it once and keep them.
 - **LODs of a file.** A model that brings versions with fewer triangles keeps them, and none are made. They are known by the extension `MSFT_lod`, or by names that have `_LOD0`, `_LOD1` and so on. At most four are used besides the first; of more, the last one stays. `Detail` chooses: `Auto`, `Own`, `Made`, `Regolith` or `Full`. How far off each one is gets measured from 1,000 points of the surface, so that the culling shader treats all alike. Cards with a picture of a tree are far from its leaves, so every level is used at the latest when the model is `8 × √triangles` pixels large, between 50 and 800.
-- **Regolith meshes** have no levels. `cells.rs` gets them ready, `regolith.wgsl` goes down the tree of cells and puts corners in place in a pass between culling and drawing, and one indirect draw shows all of them. How and why is in [geometry without levels](geometry.md). If there is no room for what was chosen, the same frame chooses again and coarser, up to four times, so nothing is missing. The buffers and the allowed error adapt over the next frames; who only draws when something changes has to go on until `RegolithStats::is_settled`. `Model::kept_in` names a file for what was made ready. `ae-scene` puts it into `.astra/meshes` of the project, and it is made again when the model is another one.
+- **Regolith meshes** have no levels. `cells.rs` gets them ready, `regolith.wgsl` goes down the tree of cells and puts corners in place in a pass between culling and drawing, and one indirect draw shows all of them. How and why is in [geometry without levels](geometry.md). If there is no room for what was chosen, the same frame chooses again and coarser, up to four times, so nothing is missing. The buffers and the allowed error adapt over the next frames; who only draws when something changes has to go on until `RegolithStats::is_settled`. `Model::kept_in` names a file for what was made ready. `ae-scene-client` puts it into `.astra/meshes` of the project, and it is made again when the model is another one.
 - Culling is by view only. Hidden objects are still drawn. Slots are stable, so that culling against the depth of earlier frames can be added.
 - Matrices that mirror are not supported yet.
 - All textures are in one table of 1,024 places, bound once, and a material names its place. White fills the empty places, because Metal does not allow empty ones. The table has a bind group of its own, because wgpu does not allow one next to a uniform buffer. This needs `TEXTURE_BINDING_ARRAY` and non-uniform indexing; a device without them is refused.
@@ -668,6 +672,7 @@ They do share it: the window asks Astra for the GPU features of the engine (`Gpu
 
 ## Scripts
 
+- **On a server.** Scenes and scripts know components as data and never who draws them. `ae-scene` gives an object with a shape its `Form`, and `ae-scene-client` adds the mesh. A server has no frames, so `start`, `fixed_update`, `crowd_update`, touches, timers and messages run there, and `update` does not. `gems/navigation/shared/tests/server.rs` lets a hunter run round a wall with nothing of a window in the program.
 - **Calling.** A script is taken out of its entity while it runs, so it can have the whole world. What would pull the ground from under it, such as destroying its object, happens when it returns; opening a scene happens once all have run.
 - **Times that a script does not have.** The empty functions of the trait say that they are empty, and that kind is not asked again. 10,000 scripts without an `update` cost 0.01 ms in a frame.
 - **Timers** (`timer.rs`) are in one heap by tick, so waiting is free. They belong to one script, not only to its entity: each has a number, and one that was turned off and on is another. 10,000 that ring ten times in a second take 0.9 ms in a tick.
@@ -717,7 +722,7 @@ Files are read by one thread. Those of more than a megabyte are read while they 
 
 `docs/index.md` is the beginning. There are three kinds of pages, all Markdown with a title and a description at the top, so that a site can be made of them later:
 
-- `docs/manual` is written by hand. The code in the pages about scripts and physics is compiled and run by the tests of `ae-gem-physics-client`, and the pages about the interface and sound by those of their gems.
+- `docs/manual` is written by hand. The code in the pages about scripts and physics is compiled and run by the tests of `ae-gem-physics`, and the pages about the interface and sound by those of their gems.
 - `docs/manual/parts.md` lists every part and its settings. A test of `ae-editor` fails if it is old, and says how to write it again.
 - `docs/api` has a page for every public type. `ae docs` makes it from the comments in the code: `cargo run -p ae-cli -- docs`. It lets rustdoc write JSON and makes pages of that. The format of the JSON is not stable, so `docs.rs` says for which version it was written and warns about another one. It works in the project of a game too, and never deletes a page that it has not made.
 

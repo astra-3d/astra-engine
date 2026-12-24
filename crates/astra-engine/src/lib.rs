@@ -9,6 +9,10 @@
 //! | [`core`] | `ae-core` | Time and logging |
 //! | [`ecs`] | `ae-ecs` | Entities, components, systems |
 //! | [`world`] | `ae-world` | Places in the world |
+//! | [`scene`] | `ae-scene` | Scene files, and what they become |
+//! | [`script`] | `ae-script` | Behaviour of single objects |
+//! | [`input`] | `ae-input` | What the player presses, which nobody does on a server |
+//! | [`look`] | `ae-look` | Cameras, lamps and smooth movement, as data |
 //! | [`math`] | `glam` | Vectors, matrices, rotations |
 //!
 //! ```
@@ -31,11 +35,15 @@
 //!
 //! # Status
 //!
-//! Headless only. Windows and drawing arrive in M1; see the roadmap in `PROJECT.md`.
+//! Windows and drawing are in `astra-engine-client`. See the roadmap in `PROJECT.md`.
 
 pub use ae_app as app;
 pub use ae_core as core;
 pub use ae_ecs as ecs;
+pub use ae_input as input;
+pub use ae_look as look;
+pub use ae_scene as scene;
+pub use ae_script as script;
 pub use ae_world as world;
 pub use ae_world::glam as math;
 
@@ -48,6 +56,12 @@ pub mod prelude {
     pub use ae_core::log;
     pub use ae_core::time::TickRate;
     pub use ae_ecs::prelude::*;
+    pub use ae_input::{Gamepad, GamepadButton, Input, KeyCode, MouseButton};
+    pub use ae_look::{Camera, PointLight, Smooth, SpotLight, Sun};
+    pub use ae_script::{
+        AddScript, Collision, Hue, Me, ModelPath, One, Pattern, ScenePath, Script, Target, Timer,
+        choices, ease, group, script,
+    };
     pub use ae_world::glam::{Quat, Vec2, Vec3};
     pub use ae_world::{Position, Sector, Transform, WorldGem};
 }

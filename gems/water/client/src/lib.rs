@@ -45,6 +45,8 @@ mod wake;
 mod wash;
 
 pub use ae_gem_water::*;
+// The engine has something else with this name.
+pub use ae_gem_water::Detail;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::RenderSet;
 

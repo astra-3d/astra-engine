@@ -245,7 +245,7 @@ All three give a `Timer`, which `me.cancel(timer)` stops. They end by themselves
 Any type of your own can be a message. Who sends it need not know who listens.
 
 ```rust
-use ae_gem_physics_client::Physical;
+use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 /// Something hurts.
@@ -442,4 +442,43 @@ Because all run at the same time, there are three rules, and the compiler sees t
 - It can change only itself: its place, its own fields, and its components with `me.put(..)`.
 - Everything else waits until all have run: `me.later(|me| me.destroy())` gives the ordinary `me`, one after the other. This is for what is rare.
 
-A script can have both functions, and timers and messages as well. The gem for physics has `PhysicalOne` with `go`, `velocity` and `ray` for crowds.
+A script can have both functions, and timers and messages as well. The gem for physics has `PhysicalOne` with `go`, `velocity` and `ray` for crowds, and the one for navigation has `TravelsOne` with `go_to` and `go_after`.
+
+## On a server
+
+The same scripts and scenes run on a server, which has no window and no graphics card. There, take everything from `astra_engine` in place of `astra_engine_client`:
+
+```rust
+use ae_gem_physics::PhysicsGem;
+use astra_engine::prelude::*;
+use astra_engine::scene::SceneFileGem;
+
+script! {
+    /// Goes up and down.
+    pub struct Lift {
+        #[unit("m")]
+        height: f32 = 4.0,
+    }
+}
+
+impl Script for Lift {
+    fn fixed_update(&mut self, me: &mut Me) {
+        let share = (me.time() as f32 * 0.5).sin() * 0.5 + 0.5;
+        me.set_position(me.position().with_y(share * self.height));
+    }
+}
+
+fn server() -> App {
+    let mut app = App::new();
+    app.add_gem(SceneFileGem::open("scenes/town.ascene"))
+        .add_gem(PhysicsGem)
+        .add_script::<Lift>();
+    app
+}
+```
+
+A script that both sides use belongs in a crate that depends on `astra-engine` only. Three things are different on a server:
+
+- It has ticks and no frames. `start`, `fixed_update`, `crowd_update`, touches, timers and messages run, and `update` and `late_update` do not. So rules belong in `fixed_update`, and what is only for the eye in `update`.
+- Nobody presses anything there. `me.pressed("Jump")` is always false. What players do comes over the network, as [`ae-gem-replication`](../api/ae-gem-replication/index.md) describes.
+- Scenes do not travel by themselves. Both sides open the same file, and the game says which things the server sends to the players.

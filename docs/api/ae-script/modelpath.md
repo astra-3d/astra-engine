@@ -10,7 +10,7 @@ generated: true
 # ModelPath
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 A model of the project, which is chosen in the editor. It is empty until then.

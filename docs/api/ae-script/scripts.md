@@ -10,7 +10,7 @@ generated: true
 # Scripts
 
 ```rust
-use astra_engine_client::script::Scripts;
+use astra_engine::script::Scripts;
 ```
 
 The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which scripts run. Children follow their

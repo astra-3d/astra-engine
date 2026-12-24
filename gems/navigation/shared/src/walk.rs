@@ -41,6 +41,8 @@ pub(crate) struct Walker {
     pub size: Option<Size>,
     /// From its place down to its feet.
     pub leg: f32,
+    /// How near it can get to the one that it goes after, or 0 for a place.
+    pub touch: f32,
     /// Where the trip leads now.
     pub goal: Option<Position>,
     /// Where it stood when it had arrived.
@@ -127,6 +129,7 @@ pub(crate) fn think(
                 layers: collider.layers.meets,
             };
             way.walk.size = Some(size);
+            way.walk.touch = 0.0;
             let goal = match trip.to {
                 Destination::Place(place) => Some(place),
                 Destination::Entity(entity) => places.get(entity).ok().map(|(sector, at)| {
@@ -136,9 +139,11 @@ pub(crate) fn think(
                         local,
                     };
                     // What can be hit has feet, and its middle is above them.
-                    let low = physics
-                        .bounds(entity)
-                        .map_or(0.0, |[low, _]| (low - place).y);
+                    let bounds = physics.bounds(entity);
+                    let around = bounds.map_or(Vec3::ZERO, |[low, high]| high - low);
+                    // Two that touch cannot get nearer, however wide they are.
+                    way.walk.touch = way.walk.radius + around.x.max(around.z) * 0.5 + TOUCH;
+                    let low = bounds.map_or(0.0, |[low, _]| (low - place).y);
                     place + Vec3::Y * low
                 }),
             };
@@ -182,12 +187,15 @@ pub(crate) fn think(
     }
 }
 
+/// Those who are this near to each other, in metres, count as touching.
+const TOUCH: f32 = 0.1;
+
 pub(crate) fn is_there(trip: &Trip, way: &Way, goal: Position, feet: Position) -> bool {
     let rest = goal - feet;
     let is_level = rest.y.abs() < 1.5;
     // Whoever has arrived does not go back for a few centimetres.
     let slack = if way.going == Going::There { 0.3 } else { 0.0 };
-    is_level && rest.with_y(0.0).length() <= trip.near + slack
+    is_level && rest.with_y(0.0).length() <= trip.near.max(way.walk.touch) + slack
 }
 
 pub(crate) fn stop(way: &mut Way, walk: &mut Walk, going: Going) {

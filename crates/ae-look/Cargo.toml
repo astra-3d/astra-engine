@@ -1,0 +1,16 @@
+[package]
+name = "ae-look"
+description = "How things are seen, as plain data for Astra Engine: cameras, light and smooth movement."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-ecs.workspace = true
+ae-world.workspace = true

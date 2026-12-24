@@ -26,10 +26,8 @@ that add passes to the graph.
 | Name | What it is |
 |---|---|
 | [`Bone`](bone.md) | A bone of a model, seen from its shape. |
-| [`Camera`](camera.md) | Takes the picture, from the place of its [`Transform`](../ae-world/transform.md) along its negative z axis. |
 | [`Frame`](frame.md) | A picture to draw into, to be handed back with [`Frame::present`](frame.md#present). |
 | [`Gpu`](gpu.md) | The GPU instance, adapter, device and queue. |
-| [`Hidden`](hidden.md) | On an entity that is not drawn for now. |
 | [`Hit`](hit.md) | An entity that a ray meets. |
 | [`Image`](image.md) | A picture for a surface, row by row from the top. |
 | [`InstanceId`](instanceid.md) | An instance of a [`Scene`](scene.md). |
@@ -46,7 +44,6 @@ that add passes to the graph.
 | [`PassContext`](passcontext.md) | What a running pass has at hand. |
 | [`Picker`](picker.md) | Finds what is under the pointer, in the places where the last frame showed it. |
 | [`Picture`](picture.md) | A finished picture, four bytes per pixel, row by row from the top left. |
-| [`PointLight`](pointlight.md) | A lamp that shines to all sides from the place of its [`Transform`](../ae-world/transform.md). |
 | [`Posed`](posed.md) | Where the bones of an entity are in [`SceneBuffers::poses`](scenebuffers.md#poses), for an entity whose mesh has a [`Rig`](rig.md). |
 | [`Primitive`](primitive.md) | The part of a mesh that has one material. |
 | [`Rays`](rays.md) | The directions in which the pixels of a picture look, for passes that cover the screen. |
@@ -56,15 +53,12 @@ that add passes to the graph.
 | [`Rig`](rig.md) | The bones of a model that can move. |
 | [`Scene`](scene.md) | Everything there is to draw. |
 | [`SceneBuffers`](scenebuffers.md) | The GPU's copy of a [`Scene`](scene.md), and the lists that culling writes. |
-| [`SceneGem`](scenegem.md) | Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity with a [`Camera`](camera.md), in the light of the [`Sun`](sun.md) and of all entities with a [`PointLight`](pointlight.md) or a [`SpotLight`](spotlight.md). |
+| [`SceneGem`](scenegem.md) | Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity with a [`Camera`](../ae-look/camera.md), in the light of the [`Sun`](../ae-look/sun.md) and of all entities with a [`PointLight`](../ae-look/pointlight.md) or a [`SpotLight`](../ae-look/spotlight.md). |
 | [`SceneStartup`](scenestartup.md) | The part of [`RenderStartup`](renderstartup.md) that adds the passes and the depth texture of the scene. |
 | [`Screen`](screen.md) | What the next frame is drawn on. |
 | [`ShadeArea`](shadearea.md) | The part of the world that a [`SunShade`](sunshade.md) is for. |
 | [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
 | [`Skin`](skin.md) | How a corner hangs on bones: up to four of them, and how much each counts, in parts of 255. |
-| [`Smooth`](smooth.md) | Draws an entity between its places in the last two ticks, so that what moves 20 times a second looks smooth at any frame rate. |
-| [`SpotLight`](spotlight.md) | A lamp that shines in a cone, along the negative z axis of its [`Transform`](../ae-world/transform.md), as a camera looks. |
-| [`Sun`](sun.md) | The light of the sun and the sky. |
 | [`SunShade`](sunshade.md) | How much sunlight gets to places under something that floats. |
 | [`TargetId`](targetid.md) | A texture as the graph sees it, before one is created. |
 | [`TextureDescription`](texturedescription.md) | A texture that lives for one frame, at the size of the screen. |

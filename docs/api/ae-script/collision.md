@@ -10,7 +10,7 @@ generated: true
 # Collision
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 What an object has met.

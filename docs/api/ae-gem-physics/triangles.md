@@ -29,6 +29,27 @@ The corners.
 
 Three corners for each triangle, against the clock as seen from outside.
 
+## Functions
+
+### read
+
+```rust
+fn read(path: impl AsRef<Path>) -> Result<Self, ModelError>
+```
+
+Reads those of a `.gltf` or `.glb` file, as the renderer draws them from near: of several
+versions it takes the one with the most. Bones do not move them.
+
+#### Errors
+
+If the file cannot be read, is damaged or has something other than triangles.
+
+**Parameters**
+
+- `path`: `impl AsRef<Path>`
+
+**Returns** [`Result<Self, ModelError>`](modelerror.md)
+
 ## Traits
 
 `Clone`, `Debug`, `Default`, `PartialEq`

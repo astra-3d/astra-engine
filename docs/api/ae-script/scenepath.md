@@ -10,7 +10,7 @@ generated: true
 # ScenePath
 
 ```rust
-use astra_engine_client::prelude::*;
+use astra_engine::prelude::*;
 ```
 
 A scene of the project, which is chosen in the editor, for

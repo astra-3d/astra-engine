@@ -10,7 +10,7 @@ generated: true
 # SceneError
 
 ```rust
-use astra_engine_client::scene::SceneError;
+use astra_engine::scene::SceneError;
 ```
 
 Why a scene cannot be used.
