@@ -10,9 +10,9 @@ use astra_engine_client::ecs::query::QueryState;
 use astra_engine_client::ecs::system::SystemState;
 use astra_engine_client::math::Affine3A;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{self, Picture, SceneGem, Screen, wgpu};
+use astra_engine_client::render::{self, Hidden, Picture, SceneGem, Screen, wgpu};
 use astra_engine_client::scene::{
-    FromScene, Meshes, Object, ObjectId, PartKinds, SceneFile, SceneFileGem, Shown, linear,
+    FromScene, Meshes, Object, ObjectId, PartKinds, SceneFile, SceneFileGem, Shown, Value, linear,
 };
 use astra_engine_client::script::Saves;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -379,15 +379,46 @@ impl Stage {
             engine.app.world_mut().remove_resource::<Over>();
         }
         // Over the scene it would be in the way, except while somebody works on it.
-        let is_chosen = |o: &Object| {
-            let above = o.parent.is_some_and(|p| shot.selected.contains(&p));
-            above || shot.selected.contains(&o.id)
+        let mut chosen = shot.selected.iter().filter_map(|id| self.scene.get(*id));
+        let has_overlay =
+            shot.eye.is_none() || chosen.any(|o| crate::hands::is_interface(&self.scene, o));
+        if shot.eye.is_some() || self.play.is_none() {
+            self.open_menus(&shot.selected);
+        }
+        let engine = match (&shot.eye, &mut self.play) {
+            (None, Some(play)) => play,
+            _ => &mut self.edit,
         };
-        let mut objects = self.scene.objects().iter();
-        let has_overlay = shot.eye.is_none()
-            || !shot.selected.is_empty()
-                && objects.any(|o| is_chosen(o) && crate::hands::is_on_screen(o));
         guard(|| engine.draw(frame, shot.eye, has_overlay))?
+    }
+
+    /// Shows those parts of the interface that a game begins without only while they, or something
+    /// inside of them, are selected. Otherwise all menus would lie on top of each other.
+    fn open_menus(&mut self, selected: &[ObjectId]) {
+        let is_closed = |o: &&Object| {
+            let place = o.part(crate::hands::PLACE);
+            place.is_some_and(|p| p.settings.get("hidden") == Some(&Value::Switch(true)))
+        };
+        let world = self.edit.app.world_mut();
+        for object in self.scene.objects().iter().filter(is_closed) {
+            let above = |id: &ObjectId| self.scene.get(*id)?.parent;
+            let mut ways = selected.iter();
+            let is_open = ways.any(|id| {
+                std::iter::successors(Some(*id), above)
+                    .take(64)
+                    .any(|id| id == object.id)
+            });
+            let entity = world.get_resource::<Shown>();
+            let Some(entity) = entity.and_then(|s| s.entity(object.id)) else {
+                continue;
+            };
+            let is_hidden = world.get::<Hidden>(entity).is_some();
+            if is_open && is_hidden {
+                world.entity_mut(entity).remove::<Hidden>();
+            } else if !is_open && !is_hidden {
+                world.entity_mut(entity).insert(Hidden);
+            }
+        }
     }
 
     /// Lines that the parts of an object want to show, seen from its place.

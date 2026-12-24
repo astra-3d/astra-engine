@@ -37,6 +37,10 @@ A width or height of 0 is as large as what is inside. **Fills** takes all the ro
 
 An object inside of a panel is put into its column or row, in the order of the hierarchy.
 
+## Menus that open later
+
+Turn on **Hidden at first** in the place of a menu, and the game begins without it. A script opens it with `me.show()` and closes it with `me.hide()`. In the editor it is only seen while it or something inside of it is selected, so menus do not lie on top of each other.
+
 ## Clicks
 
 A script on a menu hears about everything inside of it, so one script is enough for all its buttons:
@@ -51,10 +55,6 @@ script! {
 }
 
 impl Script for PauseMenu {
-    fn start(&mut self, me: &mut Me) {
-        me.hide();
-    }
-
     fn update(&mut self, me: &mut Me) {
         if me.key_pressed(KeyCode::Escape) {
             me.set_game_speed(0.0);

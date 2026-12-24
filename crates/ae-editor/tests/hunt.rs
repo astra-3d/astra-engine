@@ -7,6 +7,7 @@ use ae_gem_audio_client::AudioClientGem;
 use ae_gem_physics_client::PhysicsClientGem;
 use ae_gem_ui_client::{Text, UiClientGem};
 use astra_engine_client::prelude::*;
+use astra_engine_client::render::Hidden;
 use astra_engine_client::render::SceneGem;
 use astra_engine_client::scene::{SceneFile, SceneFileGem, Shown, show};
 use astra_engine_client::script::Saves;
@@ -148,12 +149,19 @@ fn a_paused_game_stands_still() {
         input.set_key(KeyCode::KeyP, false);
         play(app, 0.05);
     };
+    let is_open = |app: &App| {
+        let menu = entity(app, "Menu");
+        !app.world().entity(menu).contains::<Hidden>()
+    };
+    assert!(!is_open(&app));
     press(&mut app);
+    assert!(is_open(&app));
     let guard = entity(&app, "Guard 1");
     let before = place(&app, guard);
     play(&mut app, 2.0);
     assert_eq!(place(&app, guard), before);
     press(&mut app);
+    assert!(!is_open(&app));
     play(&mut app, 2.0);
     assert_ne!(place(&app, guard), before);
 }

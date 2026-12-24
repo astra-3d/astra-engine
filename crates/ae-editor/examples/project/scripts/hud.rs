@@ -90,11 +90,6 @@ impl Script for Hud {
         me.listen(Self::count);
         me.listen(Self::win);
         self.tell(me);
-        for menu in ["Menu", "End"] {
-            if let Some(menu) = me.child(menu) {
-                me.other(menu).hide();
-            }
-        }
         if let Some(best) = me.saved::<f32>("hunt best") {
             write(me, "Best", format!("Best {best:.1}"));
         }

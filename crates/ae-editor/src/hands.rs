@@ -16,11 +16,13 @@ use astra::widgets::{Dropdown, TextCache};
 use astra::{Color, CursorIcon, Key, NamedKey, Point, PointerButton, Rect, Vec2};
 use astra_engine_client::math::{Affine3A, Quat};
 use astra_engine_client::prelude::Vec3;
-use astra_engine_client::scene::{CAMERA, LIGHT, Object, ObjectId, Place, SHAPE, SUN};
+use astra_engine_client::scene::{CAMERA, LIGHT, Object, ObjectId, Place, SHAPE, SUN, SceneFile};
 use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::TAU;
 use std::time::Duration;
 
+/// The key of the part of the interface gem that says where something is on the screen.
+pub const PLACE: &str = "place";
 const ALONG: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 const NAMES: [&str; 3] = ["X", "Y", "Z"];
 /// Length of a handle, and how near the pointer has to be to it, in pixels.
@@ -129,7 +131,7 @@ impl Thing {
     fn selected(document: Document) -> Option<Self> {
         let id = document.active()?;
         let scene = document.scene();
-        if scene.get(id).is_some_and(is_on_screen) {
+        if (scene.get(id)).is_some_and(|o| is_interface(&scene, o) && !is_over(o)) {
             return None;
         }
         let world = scene.in_world(id);
@@ -231,13 +233,25 @@ fn balls(eye: Eye, r: Rect) -> [(Point, usize, bool); 6] {
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     all.map(|(_, ball)| ball)
 }
-fn has_sign(object: &Object) -> bool {
-    object.part(SHAPE).is_none() && !is_on_screen(object)
+/// Whether an object is a part of the interface, or only has scripts and holds nothing but such
+/// parts. Then it has no place in the world, except if it is [`over`](is_over) one.
+pub fn is_interface(scene: &SceneFile, object: &Object) -> bool {
+    if object.part(PLACE).is_some() {
+        return true;
+    }
+    // Types have capital letters, and only scripts are types.
+    let mut parts = object.parts.iter();
+    if !parts.all(|p| p.kind.starts_with(char::is_uppercase)) {
+        return false;
+    }
+    let inside = scene.objects().iter();
+    let mut inside = inside.filter(|o| o.parent == Some(object.id)).peekable();
+    inside.peek().is_some() && inside.all(|o| o.part(PLACE).is_some() && !is_over(o))
 }
-/// A part of the interface at a side of the screen has no place in the world.
-pub fn is_on_screen(object: &Object) -> bool {
-    let place = object.part("place");
-    place.is_some_and(|p| !p.settings.contains_key("on"))
+/// Whether it is a part of the interface over a place in the world, like a name.
+fn is_over(object: &Object) -> bool {
+    let place = object.part(PLACE);
+    place.is_some_and(|p| p.settings.contains_key("on"))
 }
 impl Hands {
     fn lens(&self, area: Rect) -> Lens {
@@ -402,13 +416,18 @@ impl Hands {
         }
         let scene = self.document.scene();
         let tree = scene.tree();
-        let signs = tree.iter().filter(|b| b.is_on && has_sign(b.object));
+        let signs = tree
+            .iter()
+            .filter(|b| b.is_on && b.object.part(SHAPE).is_none());
         // Empty objects are many, and only matter while one works with them.
         let active = self.document.active();
         let signs = signs.filter(|b| !b.object.parts.is_empty() || active == Some(b.object.id));
         let signs = signs.filter_map(|b| {
             let place = Vec3::from(b.world.translation);
             let at = lens.at(place).filter(|p| lens.area.contains(*p))?;
+            if is_interface(&scene, b.object) {
+                return None;
+            }
             let kind = b.object.parts.first().map(|p| p.kind.clone());
             Some((b.object.id, kind, at, lens.depth(place)))
         });

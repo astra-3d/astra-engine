@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use astra_engine_client::prelude::*;
+use astra_engine_client::render::Hidden;
 use astra_engine_client::scene::{
     AddPart, Holds, Offer, Part, PartKind, Property, Settings, Value,
 };
@@ -58,6 +59,10 @@ impl Default for Place {
         }
     }
 }
+
+/// On what has got its place from a scene. A panel has one of its own before that.
+#[derive(Component)]
+struct Begun;
 
 /// How the things in a [`Panel`] are arranged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -273,6 +278,13 @@ const PLACE_PROPERTIES: &[Property] = &[
             default: 0,
             range: (-1000, 1000),
         },
+    ),
+    Property::new(
+        "hidden",
+        "Hidden at first",
+        "The game begins without it, until a script shows it. In the editor it is only seen while \
+         it or something inside of it is selected.",
+        Holds::Switch(false),
     ),
 ];
 
@@ -573,12 +585,22 @@ impl Images {
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<Images>();
     let kinds = [
-        PartKind::new(
+        PartKind::with(
             PLACE,
             "Place on the screen",
             "Where a part of the interface is.",
             PLACE_PROPERTIES,
-            place,
+            |world, entity, set, _| {
+                let mut entity = world.entity_mut(entity);
+                // Later changes do not close a menu that is open.
+                if set.switch("hidden") && !entity.contains::<Begun>() {
+                    entity.insert(Hidden);
+                }
+                entity.insert((place(set), Begun));
+            },
+            |world, entity| {
+                world.entity_mut(entity).remove::<(Place, Begun)>();
+            },
         )
         .along_with(&[PANEL, TEXT, BUTTON, BAR, SLIDER, SWITCH, PICTURE]),
         PartKind::new(

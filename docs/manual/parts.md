@@ -169,6 +169,7 @@ Where a part of the interface is. (`place`)
 | Fills | `fills` | It takes all the room of the screen, or of its panel. | Nothing, The width, The height, Everything | Nothing |
 | Seen up to | `reach` | From further away it is not shown. Only if Where is Over its object. | 0 to 10000 m | 30 |
 | Layer | `layer` | What has a higher number is in front. | -1000 to 1000 | 0 |
+| Hidden at first | `hidden` | The game begins without it, until a script shows it. In the editor it is only seen while it or something inside of it is selected. | On or off | Off |
 
 ## Panel
 
