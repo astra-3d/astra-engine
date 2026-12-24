@@ -32,7 +32,7 @@ pub mod prelude {
         RenderGraph, RenderStartup, Scene, Smooth, SpotLight, Sun,
     };
     pub use ae_script::{
-        AddScript, Collision, Hue, Me, ModelPath, Pattern, ScenePath, Script, Target, Timer,
+        AddScript, Collision, Hue, Me, ModelPath, One, Pattern, ScenePath, Script, Target, Timer,
         choices, ease, group, script,
     };
     pub use astra_engine::prelude::*;

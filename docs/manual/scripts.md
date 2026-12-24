@@ -398,4 +398,48 @@ All values are in one file, `save.json`, in the folder that the system has for d
 
 ## Many objects
 
-Scripts are made for ease and are still quick: 10,000 that move something in every tick take about 2 ms, and scripts that wait for a timer or a message cost almost nothing. So let things that need not be done all the time happen with `me.every(0.2, ..)`, such as looking for the player. For much work in each of very many things, write a system instead, which can use all cores. [`App`](../api/ae-app/app.md) says how to add one.
+Scripts are made for ease and are still quick: 10,000 that move something in every tick take about 1.4 ms on an Apple M4, and scripts that wait for a timer or a message cost almost nothing. So let things that need not be done all the time happen with `me.every(0.2, ..)`, such as looking for the player.
+
+For thousands that do something in every tick, write `crowd_update` in place of `fixed_update`. All scripts of that kind then run at the same time, on all cores: 10,000 take 0.4 ms, and 50,000 take 1.8 ms.
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// A player, from whom fish swim away.
+    pub struct Diver {}
+}
+impl Script for Diver {}
+
+script! {
+    /// Swims with the others, and away from divers.
+    pub struct Fish {
+        /// How fast it swims.
+        #[unit("m/s")]
+        speed: f32 = 2.0,
+        way: Vec3,
+    }
+}
+
+impl Script for Fish {
+    fn crowd_update(&mut self, me: &mut One) {
+        // Not too near to each other.
+        let mut away = Vec3::ZERO;
+        me.each_near(1.0, |_, way| away -= way);
+        if let Some(diver) = me.nearest::<Diver>(5.0) {
+            away -= me.way_to(diver).unwrap_or_default();
+        }
+        self.way = (self.way + away * 0.1 + me.forward() * 0.1).normalize_or_zero();
+        me.look_along(self.way);
+        me.walk(self.way * self.speed * me.delta());
+    }
+}
+```
+
+Because all run at the same time, there are three rules, and the compiler sees to them:
+
+- `One` can look at everything, but sees it as it was before this tick.
+- It can change only itself: its place, its own fields, and its components with `me.put(..)`.
+- Everything else waits until all have run: `me.later(|me| me.destroy())` gives the ordinary `me`, one after the other. This is for what is rare.
+
+A script can have both functions, and timers and messages as well. The gem for physics has `PhysicalOne` with `go`, `velocity` and `ray` for crowds.

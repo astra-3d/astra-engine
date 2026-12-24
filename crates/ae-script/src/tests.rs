@@ -13,8 +13,8 @@ use ae_world::Transform;
 use ae_world::glam::Vec3;
 
 use crate::{
-    AddScript, Control, Controls, Hue, Me, Press, Saves, Script, Signal, Signals, Target, Timer,
-    choices, group, script,
+    AddScript, Control, Controls, Hue, Me, One, Press, Saves, Script, Signal, Signals, Target,
+    Timer, choices, group, script,
 };
 
 /// What scripts have said, with a name for each test, as tests run at the same time.
@@ -773,4 +773,70 @@ fn settings_can_be_lists_and_groups() {
     let friends = chest.friends.clone();
     assert_eq!(friends.len(), 1, "one was removed from the scene");
     assert_eq!(hero.target(friends[0]), Some(friend));
+}
+
+script! {
+    /// Runs from the hero, and tells when it is caught.
+    struct Sheep {
+        near: i32,
+        luck: f32,
+    }
+}
+impl Script for Sheep {
+    fn crowd_update(&mut self, me: &mut One<'_>) {
+        self.near = 0;
+        me.each_near(1.5, |_, _| self.near += 1);
+        self.luck = me.random();
+        if let Some(wolf) = me.nearest::<Wolf>(100.0)
+            && let Some(way) = me.way_to(wolf)
+        {
+            me.walk(-way.normalize_or_zero() * me.delta());
+            me.look_along(-way);
+            if way.length() < 1.0 {
+                me.put(Name::new("Lost"));
+                me.later(|me| me.destroy());
+            }
+        }
+    }
+}
+script! {
+    /// Hunts sheep.
+    struct Wolf {}
+}
+impl Script for Wolf {}
+
+#[test]
+fn a_crowd_runs_at_the_same_time() {
+    let run = |count: u16| {
+        let mut app = app();
+        app.add_script::<Sheep>().add_script::<Wolf>();
+        let mut file = SceneFile::default();
+        let mut put = |kind: &str, x: f32| {
+            let id = file.add(kind, None, vec![Part::new(kind)]);
+            file.get_mut(id).unwrap().place = ae_scene::Place::at([x, 0.0, 0.0]);
+            id
+        };
+        // The first one stands before the wolf.
+        let wolf = put("Wolf", -0.5);
+        let sheep: Vec<_> = (0..count).map(|i| put("Sheep", f32::from(i))).collect();
+        show(app.world_mut(), &file, Path::new(""));
+        app.world_mut().get_resource_or_init::<crate::dice::Dice>();
+        let hero = app.world().resource::<Shown>().entity(wolf).unwrap();
+        me(&mut app, hero).set_seed(5);
+        app.run_ticks(10).unwrap();
+        let entity = |app: &App, i: usize| app.world().resource::<Shown>().entity(sheep[i]);
+        let caught = entity(&app, 0).unwrap();
+        assert!(app.world().get_entity(caught).is_err(), "it is gone");
+        let second = entity(&app, 2).unwrap();
+        let mut one = me(&mut app, second);
+        assert!(one.position().x > 2.1 && one.forward().x > 0.99);
+        assert_eq!(one.script::<Sheep>().unwrap().near, 2);
+        let last = entity(&app, sheep.len() - 1).unwrap();
+        let mut one = me(&mut app, last);
+        assert_eq!(one.script::<Sheep>().unwrap().near, 1);
+        one.script::<Sheep>().unwrap().luck
+    };
+    // On one thread and on all.
+    run(10);
+    assert!(run(300) == run(300), "chance does not depend on threads");
 }

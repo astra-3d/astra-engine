@@ -46,7 +46,8 @@
 //!
 //! A script is asked one object at a time, and can do anything in the world while it is. That
 //! is easy to write, and costs about as much as a function call and a few look-ups. For
-//! thousands of equal things, a system is faster, as it goes through memory in order.
+//! thousands of equal things there is [`Script::crowd_update`], which uses all cores. A system
+//! is faster still, as it goes through memory in order.
 //!
 //! # Limits
 //!
@@ -56,6 +57,7 @@
 
 mod choice;
 mod controls;
+mod crowd;
 mod dice;
 mod field;
 mod me;
@@ -69,6 +71,7 @@ mod touch;
 
 use ae_ecs::prelude::Entity;
 pub use controls::{Control, Controls, Press, Stick};
+pub use crowd::One;
 pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
 pub use me::Me;
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};
@@ -99,6 +102,13 @@ pub trait Script: Fields {
     /// Every tick, which always takes the same time. For rules and movement that must not
     /// depend on how fast the computer is.
     fn fixed_update(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
+
+    /// Every tick, for thousands: all scripts of this kind run at the same time, on all cores.
+    /// Each can look at everything and change only itself, with [`One`] in place of [`Me`]. It
+    /// comes after [`fixed_update`](Self::fixed_update).
+    fn crowd_update(&mut self, me: &mut One<'_>) {
         me.mark_unused();
     }
 

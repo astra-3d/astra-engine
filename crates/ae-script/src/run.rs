@@ -15,6 +15,7 @@ use ae_scene::{AddPart, Follow, Part, PartKind, SceneFile, Shown};
 use ae_world::{Sector, Transform};
 
 use crate::controls::{self, Controls};
+use crate::crowd;
 use crate::dice::Dice;
 use crate::field::{List, sentence, words};
 use crate::message::{self, Ears, Post, deliver};
@@ -30,7 +31,7 @@ pub(crate) struct Live<S: Script> {
     pub script: Option<S>,
     /// Tells it from others that were on the same entity before.
     pub born: u64,
-    is_started: bool,
+    pub is_started: bool,
 }
 
 /// The part of [`FixedUpdate`] and [`Update`] in which scripts run. Children follow their
@@ -103,7 +104,7 @@ pub(crate) fn birth<S: Script>(world: &World, entity: Entity) -> Option<(Entity,
     world.get::<Live<S>>(entity).map(|l| (entity, l.born))
 }
 
-fn settle(world: &mut World) {
+pub(crate) fn settle(world: &mut World) {
     let Some(mut wishes) = world.get_resource_mut::<Wishes>() else {
         return;
     };
@@ -437,7 +438,12 @@ impl AddScript for App {
         }
         self.add_part(kind::<S>())
             .add_systems(FixedUpdate, start::<S>.in_set(Starts))
-            .add_systems(FixedUpdate, fixed_update::<S>.in_set(Scripts))
+            .add_systems(
+                FixedUpdate,
+                (fixed_update::<S>, crowd::crowd_update::<S>)
+                    .chain()
+                    .in_set(Scripts),
+            )
             .add_systems(FixedUpdate, react::<S>.in_set(Reactions))
             .add_systems(Update, start::<S>.in_set(Starts))
             .add_systems(Update, answer::<S>.in_set(Answers))

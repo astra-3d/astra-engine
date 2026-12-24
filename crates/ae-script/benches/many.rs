@@ -10,8 +10,8 @@ use std::time::Instant;
 use ae_app::{App, Update};
 use ae_render::SceneGem;
 use ae_scene::{Part, Place, SceneFile, SceneFileGem, show};
-use ae_script::{AddScript, Me, Script, script};
-use ae_world::glam::Vec3;
+use ae_script::{AddScript, Me, One, Script, script};
+use ae_world::glam::{Quat, Vec3};
 
 struct Nudge(f32);
 
@@ -31,6 +31,45 @@ impl Script for Moves {
     fn fixed_update(&mut self, me: &mut Me) {
         me.turn(Vec3::Y * self.speed * me.delta());
         me.walk_ahead(Vec3::NEG_Z * me.delta());
+    }
+}
+
+script! {
+    /// The same, all at once.
+    struct Crowd {
+        speed: f32 = 90.0,
+    }
+}
+impl Script for Crowd {
+    fn crowd_update(&mut self, me: &mut One) {
+        let turn = Quat::from_rotation_y((self.speed * me.delta()).to_radians());
+        me.set_rotation(turn * me.rotation());
+        me.walk_ahead(Vec3::NEG_Z * me.delta());
+    }
+}
+
+/// Keeps away from those that are near, and goes where they go.
+fn flock(at: Vec3, way: Vec3, others: impl Fn(&mut dyn FnMut(Vec3))) -> Vec3 {
+    let mut away = Vec3::ZERO;
+    others(&mut |to| away -= to / to.length_squared().max(0.01));
+    (way + away * 0.2 - at * 0.001)
+        .with_y(0.0)
+        .normalize_or(Vec3::X)
+}
+
+script! {
+    /// A swarm in which each looks at those around it.
+    struct Swarm {
+        way: Vec3,
+    }
+}
+impl Script for Swarm {
+    fn crowd_update(&mut self, me: &mut One) {
+        self.way = flock(me.position(), self.way, |add| {
+            me.each_near(3.0, |_, to| add(to))
+        });
+        me.walk(self.way * me.delta());
+        me.look_along(self.way);
     }
 }
 
@@ -76,14 +115,16 @@ impl Script for Hears {
 }
 
 fn main() {
-    for kind in ["Idle", "Waits", "Rings", "Moves", "Hears"] {
-        for count in [1_000_u16, 5_000, 10_000] {
+    for kind in ["Idle", "Waits", "Rings", "Moves", "Crowd", "Swarm", "Hears"] {
+        for count in [1_000_u16, 10_000, 50_000] {
             let mut app = App::new();
             app.add_gem(SceneFileGem::default()).add_gem(SceneGem);
             app.add_script::<Idle>()
                 .add_script::<Moves>()
                 .add_script::<Waits>()
                 .add_script::<Rings>()
+                .add_script::<Crowd>()
+                .add_script::<Swarm>()
                 .add_script::<Hears>();
             app.run_ticks(0).unwrap();
             let mut file = SceneFile::default();

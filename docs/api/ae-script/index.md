@@ -57,7 +57,8 @@ App::new().add_script::<Floats>();
 
 A script is asked one object at a time, and can do anything in the world while it is. That
 is easy to write, and costs about as much as a function call and a few look-ups. For
-thousands of equal things, a system is faster, as it goes through memory in order.
+thousands of equal things there is [`Script::crowd_update`](script.md#crowd_update), which uses all cores. A system
+is faster still, as it goes through memory in order.
 
 ## Limits
 
@@ -78,6 +79,7 @@ that gets its first by hot patching has to be started again.
 | [`Me`](me.md) | The object that a script is on, and through it the whole world. |
 | [`Meetings`](meetings.md) | Who is told what in this tick. |
 | [`ModelPath`](modelpath.md) | A model of the project, which is chosen in the editor. |
+| [`One`](one.md) | One of many scripts that run at the same time, in [`Script::crowd_update`](script.md#crowd_update). |
 | [`Pattern`](pattern.md) | An object with a file of its own, which is chosen in the editor, for [`Me::spawn_pattern`](me.md#spawn_pattern). |
 | [`Reactions`](reactions.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). |
 | [`Saves`](saves.md) | What [`Me::save`](me.md#save) has kept, and the file in which it is. |

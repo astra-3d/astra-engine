@@ -2,6 +2,7 @@
 
 use ae_gem_physics::{Footing, Hit, Joint, Link, Look, Physics, Pushes, Velocity, Walk};
 use astra_engine_client::prelude::*;
+use astra_engine_client::script::One;
 
 use crate::joints::Fastened;
 
@@ -150,5 +151,45 @@ impl Physical for Me<'_> {
         let look = Look::except(self.entity());
         let physics = self.resource::<Physics>();
         physics.map_or(vec![], |p| p.around(self.place(), radius, &look))
+    }
+}
+
+/// What of [`Physical`] there is for [`One`] of a crowd. All of them can ask at the same time.
+pub trait PhysicalOne {
+    /// How fast it moves, in m/s along the axes of the world.
+    fn velocity(&self) -> Vec3;
+    /// Gives it another speed.
+    fn set_velocity(&mut self, velocity: Vec3);
+    /// Lets a [`Character`](crate::Character) walk, in m/s along the axes of the world.
+    fn go(&mut self, velocity: Vec3);
+    /// The first thing on a way from its place, without itself, up to a distance.
+    fn ray(&self, way: Vec3, reach: f32) -> Option<Hit>;
+}
+
+impl PhysicalOne for One<'_> {
+    fn velocity(&self) -> Vec3 {
+        self.get::<Velocity>().map_or(Vec3::ZERO, |v| v.linear)
+    }
+
+    fn set_velocity(&mut self, velocity: Vec3) {
+        if let Some(now) = self.get::<Velocity>().copied() {
+            self.put(Velocity {
+                linear: velocity,
+                ..now
+            });
+        }
+    }
+
+    fn go(&mut self, velocity: Vec3) {
+        if let Some(mut walk) = self.get::<Walk>().copied() {
+            walk.velocity = velocity;
+            self.put(walk);
+        }
+    }
+
+    fn ray(&self, way: Vec3, reach: f32) -> Option<Hit> {
+        let look = Look::except(self.entity());
+        self.resource::<Physics>()?
+            .ray(self.place(), way, reach, &look)
     }
 }

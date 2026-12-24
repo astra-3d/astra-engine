@@ -63,7 +63,7 @@ use astra_engine_client::script::{Meeting, Meetings, Reactions, Scripts};
 
 pub use joints::JOINT;
 pub use parts::{BODY, CHARACTER, COLLIDER};
-pub use physical::Physical;
+pub use physical::{Physical, PhysicalOne};
 
 /// [`PhysicsGem`], with everything that scenes, the editor and scripts need. It takes its place.
 #[derive(Clone, Copy, Debug, Default)]

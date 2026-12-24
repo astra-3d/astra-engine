@@ -21,8 +21,18 @@ impl Default for Dice {
 }
 
 impl Dice {
+    /// One of many that have nothing to do with each other.
+    pub(crate) fn of(roll: u64, index: u64) -> Self {
+        Self(roll ^ index.wrapping_mul(0xD6E8_FEB8_6659_FD93))
+    }
+
+    /// From 0 up to, but not, 1. It has as many digits as an f32.
+    pub(crate) fn part(&mut self) -> f32 {
+        (self.roll() >> 40) as f32 / (1_u64 << 24) as f32
+    }
+
     /// SplitMix64, by Sebastiano Vigna, in the public domain.
-    fn roll(&mut self) -> u64 {
+    pub(crate) fn roll(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -48,8 +58,7 @@ impl Me<'_> {
 
     /// Any number from 0 up to, but not, 1.
     pub fn random(&mut self) -> f32 {
-        // As many digits as an f32 has.
-        (self.dice().roll() >> 40) as f32 / (1_u64 << 24) as f32
+        self.dice().part()
     }
 
     /// Any number in a range, as in `me.random_in(0.5..=2.0)`.

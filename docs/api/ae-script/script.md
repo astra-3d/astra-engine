@@ -26,6 +26,7 @@ kind comes first is not promised.
 | [`update`](#update) | Every frame. |
 | [`late_update`](#late_update) | Every frame, after everything has moved and children have followed their parents. |
 | [`fixed_update`](#fixed_update) | Every tick, which always takes the same time. |
+| [`crowd_update`](#crowd_update) | Every tick, for thousands: all scripts of this kind run at the same time, on all cores. |
 | [`on_collision_enter`](#on_collision_enter) | When the object, or a part of its body, begins to touch something solid. |
 | [`on_collision_exit`](#on_collision_exit) | When it no longer touches something solid, which may be gone already. |
 | [`on_trigger_enter`](#on_trigger_enter) | When something comes into it, if it is a trigger, or when it goes into one. |
@@ -85,6 +86,20 @@ depend on how fast the computer is.
 **Parameters**
 
 - `me`: [`&mut Me<'_>`](me.md)
+
+### crowd_update
+
+```rust
+fn crowd_update(&mut self, me: &mut One<'_>)
+```
+
+Every tick, for thousands: all scripts of this kind run at the same time, on all cores.
+Each can look at everything and change only itself, with [`One`](one.md) in place of [`Me`](me.md). It
+comes after [`fixed_update`](script.md#fixed_update).
+
+**Parameters**
+
+- `me`: [`&mut One<'_>`](one.md)
 
 ### on_collision_enter
 

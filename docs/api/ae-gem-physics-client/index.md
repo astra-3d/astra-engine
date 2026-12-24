@@ -70,6 +70,7 @@ It also has everything of [ae-gem-physics](../ae-gem-physics/index.md).
 | Name | What it is |
 |---|---|
 | [`Physical`](physical.md) | Physics for [`Me`](../ae-script/me.md). |
+| [`PhysicalOne`](physicalone.md) | What of [`Physical`](physical.md) there is for [`One`](../ae-script/one.md) of a crowd. |
 
 ## Constants
 
