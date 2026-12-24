@@ -13,11 +13,21 @@ const EXAMPLE: &str = concat!(
 const GRAPH: &str = "materials/old-metal.amaterial";
 const HOLES: &str = "Nothing is drawn where the opacity is below 0.5";
 const LOOK: &str = "materials/copper.amaterial";
+const LAYERS: &str = "materials/puddles.amaterial";
+const PART: &str = "nodes/where-snow-lies.amaterial";
+const CODE: &str = "nodes/raindrops.wgsl";
 
 /// What the window says, and the file on the disk after it is closed.
 fn clicked(file: &str, clicks: &[&str]) -> (Vec<String>, Contents, String) {
     let folder = tempfile::tempdir().unwrap();
-    for file in [GRAPH, LOOK] {
+    for file in [
+        GRAPH,
+        LOOK,
+        LAYERS,
+        PART,
+        CODE,
+        "materials/cobbles.amaterial",
+    ] {
         let to = folder.path().join(file);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::copy(Path::new(EXAMPLE).join(file), to).unwrap();
@@ -104,4 +114,33 @@ fn a_surface_gets_holes_with_a_click() {
     let graph = graph(contents);
     let surface = graph.nodes.iter().find(|n| n.kind == "surface").unwrap();
     assert_eq!(surface.values.get("holes"), Some(&"yes".into()));
+}
+
+#[test]
+fn other_files_are_nodes_with_values_of_their_own() {
+    let (said, _, text) = clicked(LAYERS, &["Raindrops", "wait:2"]);
+    for wanted in [
+        "cobbles",
+        "Raindrops",
+        "By height",
+        "Strength",
+        "Open this file",
+    ] {
+        has(&said, wanted);
+    }
+    assert_eq!(text, original(LAYERS));
+
+    let add = [
+        "Add a node",
+        "type:where-snow",
+        "wait:2",
+        "where-snow-lies",
+        "wait:2",
+    ];
+    let (said, contents, _) = clicked(LAYERS, &add);
+    has(&said, "Size of patches");
+    let graph = graph(contents);
+    let new = graph.nodes.last().unwrap();
+    assert_eq!(new.kind, "part");
+    assert_eq!(new.values.get("file"), Some(&PART.into()));
 }

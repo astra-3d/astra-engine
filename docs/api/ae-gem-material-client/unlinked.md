@@ -27,13 +27,13 @@ This number in every part, or the one in the file.
 
 These numbers, or those in the file.
 
-- `&'static [f32]`
+- `&'a [f32]`
 
 ### Code
 
 This WGSL, such as the texture coordinates of the mesh.
 
-- `&'static str`
+- `&'a str`
 
 ### Nothing
 

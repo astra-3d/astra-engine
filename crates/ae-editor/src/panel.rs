@@ -94,6 +94,11 @@ impl Desk {
         });
     }
 
+    /// Opens a file of the project in the program that the user writes code with.
+    pub fn open_code(self, path: &str) {
+        self.document.open_code(&self.folder().join(path), 1);
+    }
+
     /// The files of the project with one of these endings. They are followed.
     pub fn files(self, endings: &[&str]) -> Vec<String> {
         let _ = self.document.files_round.get();

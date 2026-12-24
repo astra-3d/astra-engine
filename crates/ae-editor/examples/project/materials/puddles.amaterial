@@ -1,0 +1,340 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "part",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "file": "materials/cobbles.amaterial"
+      }
+    },
+    {
+      "id": 2,
+      "kind": "code",
+      "at": [
+        0.0,
+        300.0
+      ],
+      "values": {
+        "file": "nodes/raindrops.wgsl"
+      }
+    },
+    {
+      "id": 3,
+      "kind": "look",
+      "at": [
+        300.0,
+        260.0
+      ],
+      "values": {
+        "metallic": 0.0
+      }
+    },
+    {
+      "id": 13,
+      "kind": "look-parts",
+      "at": [
+        -460.0,
+        120.0
+      ]
+    },
+    {
+      "id": 14,
+      "kind": "multiply",
+      "at": [
+        -230.0,
+        160.0
+      ],
+      "values": {
+        "b": [
+          0.3,
+          0.31,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "kind": "number",
+      "at": [
+        0.0,
+        440.0
+      ],
+      "values": {
+        "value": 0.05
+      }
+    },
+    {
+      "id": 4,
+      "kind": "place",
+      "at": [
+        0.0,
+        560.0
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "noise",
+      "at": [
+        230.0,
+        560.0
+      ],
+      "values": {
+        "size": 1.9,
+        "layers": 2.0
+      }
+    },
+    {
+      "id": 6,
+      "kind": "own-number",
+      "at": [
+        230.0,
+        700.0
+      ],
+      "values": {
+        "name": "Rain",
+        "value": 0.62
+      }
+    },
+    {
+      "id": 7,
+      "kind": "one-minus",
+      "at": [
+        460.0,
+        700.0
+      ]
+    },
+    {
+      "id": 8,
+      "kind": "step",
+      "at": [
+        690.0,
+        560.0
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "add",
+      "at": [
+        690.0,
+        700.0
+      ],
+      "values": {
+        "b": 0.12
+      }
+    },
+    {
+      "id": 10,
+      "kind": "by-height",
+      "at": [
+        920.0,
+        360.0
+      ],
+      "values": {
+        "above": 0.45,
+        "soft": 0.15
+      }
+    },
+    {
+      "id": 11,
+      "kind": "layers",
+      "at": [
+        1150.0,
+        60.0
+      ]
+    },
+    {
+      "id": 12,
+      "kind": "surface",
+      "at": [
+        1380.0,
+        0.0
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        1,
+        "look"
+      ],
+      "to": [
+        3,
+        "look"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "look"
+      ],
+      "to": [
+        13,
+        "look"
+      ]
+    },
+    {
+      "from": [
+        13,
+        "color"
+      ],
+      "to": [
+        14,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        14,
+        "out"
+      ],
+      "to": [
+        3,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        15,
+        "out"
+      ],
+      "to": [
+        3,
+        "roughness"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "look"
+      ],
+      "to": [
+        11,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        11,
+        "above"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "out"
+      ],
+      "to": [
+        3,
+        "normal"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "out"
+      ],
+      "to": [
+        5,
+        "place"
+      ]
+    },
+    {
+      "from": [
+        6,
+        "out"
+      ],
+      "to": [
+        7,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        8,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        7,
+        "out"
+      ],
+      "to": [
+        8,
+        "from"
+      ]
+    },
+    {
+      "from": [
+        7,
+        "out"
+      ],
+      "to": [
+        9,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        9,
+        "out"
+      ],
+      "to": [
+        8,
+        "to"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "out"
+      ],
+      "to": [
+        10,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "Height"
+      ],
+      "to": [
+        10,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        10,
+        "out"
+      ],
+      "to": [
+        11,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        11,
+        "out"
+      ],
+      "to": [
+        12,
+        "look"
+      ]
+    }
+  ]
+}

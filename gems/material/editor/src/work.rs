@@ -1,18 +1,22 @@
 //! The material that is open, and everything that the parts of the panel share.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::time::SystemTime;
 
 use ae_editor::astra::canvas::{Camera, Selection};
 use ae_editor::astra::nodegraph;
 use ae_editor::astra::reactive::{Signal, batch, effect, signal, untrack};
 use ae_editor::astra::{Point, Rect};
 use ae_editor::{Desk, Opened, Preview, Saved};
-use ae_gem_material_client::{Compiled, Contents, Graph, Look, Materials, Mistake, Value, compile};
+use ae_gem_material_client::{
+    Compiled, Contents, Graph, Library, Look, Materials, Mistake, Value, compile,
+};
 use astra_engine_client::prelude::{Mut, Scene, Vec3, World};
 
-use crate::{ENDING, cards, tried};
+use crate::cards::Choice;
+use crate::{ENDING, USED, cards, tried};
 
 /// The endings of files of models.
 pub const MODELS: &[&str] = &["glb", "gltf"];
@@ -22,6 +26,13 @@ const FOLDER: &str = "materials";
 const DEEP: usize = 8;
 /// So many older versions are searched for what is pasted.
 const KEPT: usize = 256;
+
+/// After so many pictures of the preview, files with WGSL are looked at again, as other programs
+/// change them.
+const LOOKED: u32 = 60;
+
+/// When files were changed. The name "" is there after gems have come.
+type Seen = HashMap<String, Option<SystemTime>>;
 
 /// A material as the file of a panel.
 #[derive(Clone, PartialEq)]
@@ -69,6 +80,14 @@ pub struct Work {
     pub chosen: Signal<Selection>,
     pub made: Signal<Rc<Result<Compiled, Mistake>>>,
     pub base: Signal<Rc<Base>>,
+    /// Everything that the graph can use: the files of the project, and what gems have.
+    pub library: Signal<Rc<Library>>,
+    /// What can be added to the graph.
+    pub choices: Signal<Rc<Vec<Choice>>>,
+    /// What gems have, as soon as the preview is there.
+    given: Signal<Option<Rc<Library>>>,
+    seen: Signal<Rc<RefCell<Seen>>>,
+    steps: Signal<u32>,
     /// Whether things behind it are seen, so that the preview needs some.
     clear: Signal<bool>,
     /// Older graphs, for what is pasted: the clipboard has only cards.
@@ -88,18 +107,94 @@ impl Work {
             chosen: signal(Selection::new()),
             made: signal(Rc::new(compile(&Graph::default()))),
             base: signal(Rc::default()),
+            library: signal(Rc::default()),
+            choices: signal(Rc::new(cards::choices(&Library::default()))),
+            given: signal(None),
+            seen: signal(Rc::default()),
+            steps: signal(0),
             clear: signal(false),
             before: signal(Rc::default()),
         };
+        effect(move || {
+            let files = work.desk.files(USED);
+            let given = work.given.get();
+            untrack(|| work.read_files(&files, given.as_deref()));
+        });
         // Whatever has changed the file, everything follows.
         effect(move || {
             let doc = work.open.get();
+            let _ = work.library.get();
             untrack(|| work.follow(&doc.0));
         });
         work
     }
 
+    /// Reads the files that have changed.
+    fn read_files(self, files: &[String], given: Option<&Library>) {
+        let seen = self.seen.get_untracked();
+        let mut seen = seen.borrow_mut();
+        // From the beginning if files are gone, or gems have come.
+        let is_same = given.is_none_or(|_| seen.contains_key("")) && {
+            let known = seen.keys().filter(|name| !name.is_empty());
+            known.into_iter().all(|name| files.contains(name))
+        };
+        let mut library = if is_same {
+            (*self.library.get_untracked()).clone()
+        } else {
+            seen.clear();
+            given.cloned().unwrap_or_default()
+        };
+        let mut is_new = !is_same;
+        if given.is_some() {
+            seen.insert(String::new(), None);
+        }
+        let folder = self.desk.folder();
+        for file in files {
+            let path = folder.join(file);
+            let now = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            if seen.get(file) != Some(&now)
+                && let Ok(text) = std::fs::read_to_string(path)
+            {
+                library.put(file, &text);
+                seen.insert(file.clone(), now);
+                is_new = true;
+            }
+        }
+        if is_new {
+            let choices = cards::choices(&library);
+            batch(|| {
+                if *self.choices.get_untracked() != choices {
+                    self.choices.set(Rc::new(choices));
+                }
+                self.library.set(Rc::new(library));
+            });
+        }
+    }
+
+    /// After each picture of the preview.
+    pub fn go_on(self, preview: &Preview) {
+        let steps = self.steps.get_untracked().wrapping_add(1);
+        self.steps.set(steps);
+        if steps.is_multiple_of(LOOKED) {
+            let files = untrack(|| self.desk.files(USED));
+            self.read_files(&files, self.given.get_untracked().as_deref());
+        }
+        if self.given.get_untracked().is_some() {
+            return;
+        }
+        // Which nodes the gems of the project bring along.
+        let ask = |world: &mut World| {
+            let mut library = world.get_resource::<Materials>()?.library().clone();
+            library.clear();
+            Some(library)
+        };
+        if let Some(Some(library)) = preview.world(ask) {
+            self.given.set(Some(Rc::new(library)));
+        }
+    }
+
     fn follow(self, contents: &Contents) {
+        let library = self.library.get_untracked();
         let base = match contents {
             Contents::Graph(_) => Base::default(),
             Contents::Look(look) => self.base_of(look),
@@ -108,12 +203,12 @@ impl Work {
             Contents::Graph(graph) => graph,
             Contents::Look(_) => &base.graph,
         };
-        let made = compile(graph);
+        let made = library.compile(graph);
         let is_there =
             |id: &u64| graph.node(*id).is_some() || graph.notes.iter().any(|note| note.id == *id);
         let chosen = self.chosen.get_untracked();
         let left: Selection = chosen.iter().copied().filter(is_there).collect();
-        let cards = Rc::new(cards::of(graph));
+        let cards = Rc::new(cards::of(graph, &library));
         if matches!(contents, Contents::Graph(_)) {
             let before = self.before.get_untracked();
             let mut before = before.borrow_mut();
@@ -165,7 +260,7 @@ impl Work {
                     from = look.from;
                 }
                 Ok(Contents::Graph(graph)) => {
-                    if let Err(mistake) = compile(&graph) {
+                    if let Err(mistake) = self.library.get_untracked().compile(&graph) {
                         base.trouble = Some(format!("{from}: {mistake}"));
                     }
                     base.graph = graph;

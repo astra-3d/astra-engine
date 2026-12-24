@@ -6,7 +6,10 @@ use std::fmt::Write;
 use astra_engine_client::render::SURFACE_WGSL;
 use astra_engine_client::render::wgpu::naga;
 
-use crate::nodes::{Corner, Holds, Input, MOVED, NodeKind, Role, Unlinked, node_kind};
+use crate::code::Code;
+use crate::flat::{Flat, INNER};
+use crate::library::{Item, Library, file_of, name_of, width_of};
+use crate::nodes::{Corner, Holds, Input, MOVED, NodeKind, Output, Role, Unlinked, node_kind};
 use crate::{End, Graph, Mistake, Node, Value};
 
 /// What a graph becomes.
@@ -63,30 +66,104 @@ pub enum Preset {
 }
 
 /// Stands in for what the renderer has, to check a graph without a renderer.
-const FRAME_WGSL: &str = include_str!("frame.wgsl");
+pub(crate) const FRAME_WGSL: &str = include_str!("frame.wgsl");
 
-const LIBRARY: &str = include_str!("library.wgsl");
+pub(crate) const LIBRARY: &str = include_str!("library.wgsl");
 
-/// Checks a graph and writes its shader.
+/// Checks a graph and writes its shader. One that uses other files needs [`Library::compile`].
 ///
 /// # Errors
 ///
 /// Tells the first mistake that keeps it from being drawn.
 pub fn compile(graph: &Graph) -> Result<Compiled, Mistake> {
-    write(graph, false)
+    write(graph, &Library::default(), false)
 }
 
 /// The same for somebody who edits it. Its numbers are words of the material too, so that another
 /// number needs no other shader. That is slower to draw.
-pub(crate) fn compile_live(graph: &Graph) -> Result<Compiled, Mistake> {
-    write(graph, true)
+pub(crate) fn compile_live(graph: &Graph, library: &Library) -> Result<Compiled, Mistake> {
+    write(graph, library, true)
 }
 
-fn write(graph: &Graph, is_live: bool) -> Result<Compiled, Mistake> {
+/// A file with WGSL as it is in this shader.
+struct Called<'a> {
+    code: &'a Code,
+    /// Before its names, as other files can have the same.
+    prefix: String,
+    inputs: Vec<Input<'a>>,
+    outputs: Vec<Output<'a>>,
+    body: String,
+}
+
+/// The kind that a node with a file has.
+fn kind_of<'a>(called: &'a [(&'a str, Called<'a>)], node: &Node) -> Option<NodeKind<'a>> {
+    let file = file_of(node)?;
+    let (_, called) = called.iter().find(|(name, _)| *name == file)?;
+    Some(NodeKind {
+        key: "code",
+        name: &called.code.name,
+        group: "",
+        about: "",
+        inputs: &called.inputs,
+        outputs: &called.outputs,
+        body: &called.body,
+        jumps: "",
+        smooth: "",
+        corner: if called.code.is_for_corners {
+            Corner::Same
+        } else {
+            Corner::Never
+        },
+        needs: &called.code.needs,
+        role: Role::Plain,
+    })
+}
+
+pub(crate) fn write(graph: &Graph, library: &Library, is_live: bool) -> Result<Compiled, Mistake> {
+    let Some(flat) = Flat::of(graph, library)? else {
+        return write_flat(graph, library, is_live);
+    };
+    let made = write_flat(&flat.graph, library, is_live);
+    let mut made = made.map_err(|mistake| flat.told(mistake))?;
+    for parameter in &mut made.parameters {
+        parameter.node = flat.top(parameter.node);
+    }
+    Ok(made)
+}
+
+fn write_flat(graph: &Graph, library: &Library, is_live: bool) -> Result<Compiled, Mistake> {
+    let mut called: Vec<(&str, Called<'_>)> = Vec::new();
+    for node in graph.nodes.iter().filter(|node| node.kind == "code") {
+        let Some(file) = file_of(node) else {
+            return Err(Mistake::at(node.id, "it needs a file"));
+        };
+        if called.iter().any(|(known, _)| *known == file) {
+            continue;
+        }
+        let item = library.item(file);
+        let Item::Code(code) = item.map_err(|m| Mistake::at(node.id, m.text))? else {
+            return Err(Mistake::at(node.id, format!("{file} is no WGSL")));
+        };
+        let prefix = format!("own{}_", called.len());
+        let own = Called {
+            code,
+            inputs: code.inputs(),
+            outputs: code.outputs(),
+            body: code.call(&prefix),
+            prefix,
+        };
+        called.push((file, own));
+    }
+    let own_kinds: Vec<Option<NodeKind<'_>>> = graph
+        .nodes
+        .iter()
+        .map(|node| kind_of(&called, node))
+        .collect();
     let mut nodes = HashMap::with_capacity(graph.nodes.len());
     let mut ends = Vec::new();
-    for node in &graph.nodes {
-        let Some(kind) = node_kind(&node.kind) else {
+    for (node, own) in graph.nodes.iter().zip(&own_kinds) {
+        let kind: Option<&NodeKind<'_>> = own.as_ref().or(node_kind(&node.kind));
+        let Some(kind) = kind else {
             let text = format!("there is no kind of node called \"{}\"", node.kind);
             return Err(Mistake::at(node.id, text));
         };
@@ -148,6 +225,7 @@ fn write(graph: &Graph, is_live: bool) -> Result<Compiled, Mistake> {
             .map(|l| (l.from.0, l.from.1.as_str()))
             .collect(),
         needs: BTreeSet::new(),
+        files: BTreeSet::new(),
         parameters: Vec::new(),
         words: 0,
         live: is_live.then(Live::default),
@@ -164,14 +242,21 @@ fn write(graph: &Graph, is_live: bool) -> Result<Compiled, Mistake> {
         writer.done.clear();
         wgsl += &writer.function(end)?;
     }
-    writer.finish(end, &wgsl, moves)
+    // Only the files that something leads to.
+    let mut own = String::new();
+    for (file, called) in &called {
+        if writer.files.contains(file) {
+            own += &called.code.text(&called.prefix);
+        }
+    }
+    writer.finish(end, &(own + &wgsl), moves)
 }
 
 /// Where the numbers of a graph are among the words of a material.
 #[derive(Default)]
-struct Live {
+struct Live<'a> {
     /// The first word of each number or direction, by node and key.
-    places: HashMap<(u64, &'static str), u32>,
+    places: HashMap<(u64, &'a str), u32>,
     end: u32,
     fixed: Vec<(u32, f32)>,
 }
@@ -192,26 +277,28 @@ struct Made {
 }
 
 struct Writer<'a> {
-    nodes: HashMap<u64, (&'a Node, &'static NodeKind)>,
+    nodes: HashMap<u64, (&'a Node, &'a NodeKind<'a>)>,
     links: HashMap<&'a End, &'a End>,
     body: String,
     /// The variable that holds something, by its WGSL, so that nothing is worked out twice.
     known: HashMap<String, String>,
-    done: HashMap<(u64, &'static str), Made>,
+    done: HashMap<(u64, &'a str), Made>,
     /// The outputs that have a link.
     used: HashSet<(u64, &'a str)>,
     needs: BTreeSet<&'static str>,
+    /// The files with WGSL that something uses.
+    files: BTreeSet<&'a str>,
     parameters: Vec<Parameter>,
     words: u32,
     /// Only while somebody edits it.
-    live: Option<Live>,
+    live: Option<Live<'a>>,
     /// It writes the function that moves corners, and not the one for pixels.
     is_corner: bool,
     /// The surface is see-through.
     is_clear: bool,
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
     /// Every number that the graph can have gets words, by the numbers of the nodes. So neither
     /// links nor new nodes move them while the last shader still reads them.
     fn place_fixed(&mut self) {
@@ -221,13 +308,13 @@ impl Writer<'_> {
             .iter()
             .map(|(id, (_, kind))| (*id, *kind))
             .collect();
-        nodes.sort_unstable_by_key(|(id, _)| *id);
+        nodes.sort_unstable_by_key(|(id, _)| (*id < INNER, *id));
         let own = nodes
             .iter()
             .filter(|(_, kind)| kind.role == Role::Parameter);
         live.end = (own.count() as u32 * 3).next_multiple_of(ROOM);
         for (id, kind) in nodes {
-            let own = (kind.role == Role::Fixed).then_some("value");
+            let own = matches!(kind.role, Role::Fixed | Role::Taken).then_some("value");
             for key in own.into_iter().chain(kind.inputs.iter().map(|i| i.key)) {
                 live.places.insert((id, key), live.end);
                 live.end += 4;
@@ -236,7 +323,7 @@ impl Writer<'_> {
     }
 
     /// The WGSL of numbers of the graph.
-    fn fixed(&mut self, id: u64, key: &'static str, numbers: &[f32]) -> String {
+    fn fixed(&mut self, id: u64, key: &'a str, numbers: &[f32]) -> String {
         let place = self.live.as_mut().and_then(|live| {
             let at = *live.places.get(&(id, key))?;
             live.fixed.extend((at..).zip(numbers.iter().copied()));
@@ -299,10 +386,24 @@ impl Writer<'_> {
             return Err(Mistake::at(id, text));
         }
         self.needs.extend(kind.needs);
+        if node.kind == "code" {
+            self.files.extend(file_of(node));
+        }
         match kind.role {
-            Role::Surface => return Ok(()),
-            Role::Fixed => {
-                let output = kind.outputs[0];
+            // The others are gone, unless nothing leads to them.
+            Role::Surface | Role::Given | Role::Part | Role::Code => return Ok(()),
+            Role::Look => {
+                let name = format!("look{id}");
+                let look = self.look(node, kind, &name)?;
+                self.body += &look;
+                self.keep(id, kind.outputs[0].key, name, None, Holds::Look);
+                return Ok(());
+            }
+            Role::Fixed | Role::Taken => {
+                let mut output = kind.outputs[0];
+                if kind.role == Role::Taken {
+                    output.holds = Holds::Wide(width_of(node));
+                }
                 let Holds::Wide(wide) = output.holds else {
                     return Err(Mistake::at(id, "it cannot have a fixed value"));
                 };
@@ -345,6 +446,7 @@ impl Writer<'_> {
         let corner = self.is_corner.then_some(kind.corner);
         let fill = |code: &str, it: &str, all: &[(&str, String)]| {
             let mut code = code.replace("over(", &format!("over{wide}("));
+            code = code.replace("{wide}", &wide.to_string());
             if let Some(Corner::Calls(from, to)) = corner {
                 code = code.replace(from, to);
             }
@@ -391,7 +493,7 @@ impl Writer<'_> {
         Ok(())
     }
 
-    fn parameter(&mut self, node: &Node, kind: &'static NodeKind) -> Result<(), Mistake> {
+    fn parameter(&mut self, node: &Node, kind: &NodeKind<'a>) -> Result<(), Mistake> {
         let output = kind.outputs[0];
         let name = match node.values.get("name") {
             Some(Value::Text(name)) if !name.trim().is_empty() => name.trim().to_owned(),
@@ -454,14 +556,7 @@ impl Writer<'_> {
     }
 
     /// Remembers an output, in a variable.
-    fn keep(
-        &mut self,
-        id: u64,
-        key: &'static str,
-        code: String,
-        smooth: Option<String>,
-        holds: Holds,
-    ) {
+    fn keep(&mut self, id: u64, key: &'a str, code: String, smooth: Option<String>, holds: Holds) {
         let code = self.variable(code);
         let smooth = smooth.map(|smooth| self.variable(smooth));
         let made = Made {
@@ -489,20 +584,20 @@ impl Writer<'_> {
         name
     }
 
-    fn made(&self, node: &Node, input: &Input) -> Option<&Made> {
+    fn made(&self, node: &Node, input: &Input<'_>) -> Option<&Made> {
         let from = self.links.get(&End(node.id, input.key.into()))?;
         // Shorter lives fit in place of 'static here.
         let done: &HashMap<(u64, &str), Made> = &self.done;
         done.get(&(from.0, from.1.as_str()))
     }
 
-    fn width(&self, node: &Node, input: &Input) -> Result<u8, Mistake> {
+    fn width(&self, node: &Node, input: &Input<'_>) -> Result<u8, Mistake> {
         if let Some(made) = self.made(node, input) {
             return match made.holds {
                 Holds::Wide(wide) => Ok(wide),
                 _ => Err(Mistake::at(
                     node.id,
-                    format!("\"{}\" needs numbers and not a texture", input.name),
+                    format!("\"{}\" needs numbers and nothing else", input.name),
                 )),
             };
         }
@@ -513,7 +608,7 @@ impl Writer<'_> {
     }
 
     /// The WGSL of an input that has to hold this.
-    fn input(&mut self, node: &Node, input: &Input, holds: Holds) -> Result<String, Mistake> {
+    fn input(&mut self, node: &Node, input: &Input<'a>, holds: Holds) -> Result<String, Mistake> {
         if let Some(made) = self.made(node, input) {
             return match (made.holds, holds) {
                 (a, b) if a == b => Ok(made.code.clone()),
@@ -522,11 +617,11 @@ impl Writer<'_> {
                 }
                 (Holds::Wide(a), Holds::Wide(b)) => Err(Mistake::at(
                     node.id,
-                    format!("\"{}\" needs {b} numbers and gets {a}", input.name),
+                    format!("\"{}\" needs {b} numbers and gets {a}", name(node, input)),
                 )),
                 _ => Err(Mistake::at(
                     node.id,
-                    format!("numbers and textures are mixed up at \"{}\"", input.name),
+                    format!("what comes in does not fit at \"{}\"", name(node, input)),
                 )),
             };
         }
@@ -555,31 +650,52 @@ impl Writer<'_> {
         // Parameters first, by their numbers, and they need nothing before them. So a new node
         // does not move the words of older ones, which the last shader still reads for a moment.
         order.sort_by_key(|id| match self.nodes[id].1.role {
-            Role::Parameter => (0, *id),
-            _ => (1, 0),
+            Role::Parameter => (0, *id < INNER, *id),
+            _ => (1, false, 0),
         });
         for id in order {
             self.node(id)?;
         }
         let (node, kind) = self.nodes[&end];
-        let mut ends = String::new();
+        if self.is_corner {
+            let moved = kind.inputs.iter().find(|input| input.key == MOVED);
+            let moved = moved.expect("a surface can be moved");
+            let value = self.input(node, moved, moved.holds)?;
+            let body = &self.body;
+            return Ok(format!(
+                "fn moved(at: Pixel) -> vec3f {{\n{body}    return {value};\n}}\n"
+            ));
+        }
+        let look = self.look(node, kind, "out")?;
+        let body = &self.body;
+        Ok(format!(
+            "fn surface(at: Pixel) -> Surface {{\n{body}{look}    return out;\n}}\n"
+        ))
+    }
+
+    /// The lines that make a variable with everything that a surface looks like.
+    fn look(&mut self, node: &Node, kind: &NodeKind<'a>, name: &str) -> Result<String, Mistake> {
+        let base = kind.inputs.iter().find(|input| input.holds == Holds::Look);
+        let base = base.filter(|input| self.made(node, input).is_some());
+        let mut text = match base {
+            Some(base) => {
+                let value = self.input(node, base, Holds::Look)?;
+                format!("    var {name} = {value};\n")
+            }
+            None => format!("    var {name}: Surface;\n"),
+        };
         for input in kind.inputs {
-            if (input.key == MOVED) != self.is_corner {
+            if input.holds == Holds::Look || input.key == MOVED {
+                continue;
+            }
+            // What has no link is already in what it begins with.
+            if base.is_some() && self.made(node, input).is_none() {
                 continue;
             }
             let value = self.input(node, input, input.holds)?;
-            if self.is_corner {
-                let body = &self.body;
-                return Ok(format!(
-                    "fn moved(at: Pixel) -> vec3f {{\n{body}    return {value};\n}}\n"
-                ));
-            }
-            _ = writeln!(ends, "    out.{} = {value};", input.key);
+            _ = writeln!(text, "    {name}.{} = {value};", input.key);
         }
-        let body = &self.body;
-        Ok(format!(
-            "fn surface(at: Pixel) -> Surface {{\n{body}    var out: Surface;\n{ends}    return out;\n}}\n"
-        ))
+        Ok(text)
     }
 
     fn finish(self, end: u64, functions: &str, moves: bool) -> Result<Compiled, Mistake> {
@@ -654,6 +770,15 @@ fn numbers(node: &Node, key: &str, wide: u8, default: &[f32]) -> Result<Vec<f32>
             let text = format!("\"{key}\" needs {wide} numbers and has {}", all.len());
             Err(Mistake::at(node.id, text))
         }
+    }
+}
+
+/// What people call an input. Between graphs, that is its name in the inner one.
+fn name<'a>(node: &'a Node, input: &Input<'a>) -> &'a str {
+    if input.name.is_empty() {
+        name_of(node)
+    } else {
+        input.name
     }
 }
 

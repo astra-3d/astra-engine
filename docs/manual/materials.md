@@ -85,6 +85,43 @@ Nothing has to be sorted: a hundred panes, a hologram inside of a shield, and sp
 - **Scatter a picture** puts it down many times, each somewhere else, turned and of another size: leaves, stains, footprints. This is also called texture bombing.
 - **Texture from three sides** is for things without good coordinates, such as rocks.
 
+## Layers
+
+A whole material can be a layer in another one: snow on bricks, puddles between stones. **Add a node** lists every material of the project under *Materials*, each with a pin **Look** for all that it looks like. **One over the other** mixes two looks, as much as a number says, and the result goes into **Look** of the node *Surface*. The scene `layers.ascene` shows it.
+
+- **By height** lets a layer fill the low places first. A material can give its height with a node *Output*.
+- The pins on the left of a layer are the *own* values of that material. Set them there, or wire something to them. **Coordinates** moves and scales everything in it.
+- **Look** makes a layer from colours and numbers, or changes a few things of another look. **Out of a look** takes one apart.
+
+Only what is seen in the end is worked out, but each layer costs as much as its material does alone.
+
+## Parts to use again
+
+What you need in many materials can be a graph of its own. Give it one or more nodes **Output**, each with a name, and it is in the menu of all other graphs under *Own parts*. What goes in are its *own* values and nodes **Input**, from top to bottom. A change of the part reaches every material that uses it, also while a game runs. By itself, it shows its first output.
+
+## Your own WGSL
+
+If there is no node for something, write one. Put a file that ends with `.wgsl` into the project, and it is in the menu under *Own WGSL*. The last function of the file is the node; what it takes and gives are its pins.
+
+```wgsl
+// Rings that go out from the middle.
+//= size 0.1
+
+fn rings(at: Pixel, uv: vec2f, size: f32) -> f32 {
+    return sin(length(uv - 0.5) / size - at.time * 4.0) * 0.5 + 0.5;
+}
+```
+
+- The comment at the top is what the menu says. `//= size 0.1` is what a pin has without a wire.
+- Pins are `f32`, `vec2f`, `vec3f`, `vec4f`, `Surface` for a look, and `u32` for a texture, which `look_up(texture, uv)` reads. If the function gives a struct, each member is a pin.
+- `at: Pixel` is no pin. It has everything about the pixel: `world`, `own`, `eye`, `far`, `normal`, `uv`, `time`.
+- `uv`, `normal` and `place` are those of the pixel without a wire.
+- The file can have more functions, structs and constants. Their names do not get in the way of other files. `noise(place, layers)` and the other functions of the nodes are there too.
+
+A mistake is told with its line, and the last version that worked stays.
+
+A gem brings nodes along in the same way, with `Materials::give("snow/sparkle.wgsl", text)` in its `build`.
+
 ## From scripts
 
 ```rust,no_run

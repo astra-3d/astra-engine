@@ -35,6 +35,9 @@ use crate::work::{MODELS, Work};
 /// The endings of files of materials.
 const ENDING: &[&str] = &["amaterial"];
 
+/// The endings of files that a graph can use.
+const USED: &[&str] = &["amaterial", "wgsl"];
+
 /// The panel, for [`Project::panel`](ae_editor::Project::panel).
 pub fn panel() -> Panel {
     Panel::new("Material", icons::PALETTE, body).opens(ENDING)
@@ -43,7 +46,7 @@ pub fn panel() -> Panel {
 fn body(desk: Desk) -> Element {
     let work = Work::new(desk);
     let preview = work.preview.get_untracked();
-    let picture = preview.element("Material preview", |_| {});
+    let picture = preview.element("Material preview", move |preview| work.go_on(preview));
     let sizes = [signal(860.0), signal(300.0)];
     let right = Splitter::new(Axis::Vertical, sizes[1])
         .minimum(120.0, 120.0)
@@ -88,7 +91,7 @@ fn bar(work: Work) -> Element {
     });
     let add = kit::button(icons::PLUS, "Add a node", move |cx| {
         let at = work.middle();
-        cards::pick(cx, work, cards::all(at), None);
+        cards::pick(cx, work, cards::all(work, at), None);
     });
     let group = kit::button(icons::PART, "Put the nodes in a group", move |_| {
         cards::act(

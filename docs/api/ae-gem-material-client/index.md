@@ -50,9 +50,11 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 |---|---|
 | [`Compiled`](compiled.md) | What a graph becomes. |
 | [`End`](end.md) | One end of a [`Link`](link.md): a node, and the key of its input or output. |
+| [`Form`](form.md) | How a node looks from outside. |
 | [`Graph`](graph.md) | What a material is made of: nodes, and links between them. |
 | [`Group`](group.md) | Nodes in a frame with a name. |
 | [`Input`](input.md) | Something that goes into a node. |
+| [`Library`](library.md) | Files that graphs use: other graphs, and WGSL. |
 | [`Link`](link.md) | Brings what a node gives to an input of another one. |
 | [`Look`](look.md) | A material that is another one with other values. |
 | [`MaterialGem`](materialgem.md) | Gives things in scenes the materials of files, with the part "Material" ([`Wears`](wears.md)). |
@@ -64,6 +66,7 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 | [`Output`](output.md) | Something that comes out of a node. |
 | [`OwnValues`](ownvalues.md) | Values that an entity has for itself, by the names of parameters. |
 | [`Parameter`](parameter.md) | Something that each material of a kind can set. |
+| [`Port`](port.md) | An input or an output of a [`Form`](form.md). |
 | [`Wears`](wears.md) | The materials of an entity with a [`MeshInstance`](../ae-render/meshinstance.md), in place of those of its mesh. |
 
 ## Enums
@@ -92,7 +95,7 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 fn compile(graph: &Graph) -> Result<Compiled, Mistake>
 ```
 
-Checks a graph and writes its shader.
+Checks a graph and writes its shader. One that uses other files needs [`Library::compile`](library.md#compile).
 
 #### Errors
 
@@ -107,7 +110,7 @@ Tells the first mistake that keeps it from being drawn.
 ### node_kind
 
 ```rust
-fn node_kind(key: &str) -> Option<&'static NodeKind>
+fn node_kind(key: &str) -> Option<&'static NodeKind<'static>>
 ```
 
 The kind with this key.
@@ -116,7 +119,7 @@ The kind with this key.
 
 - `key`: `&str`
 
-**Returns** [`Option<&'static NodeKind>`](nodekind.md)
+**Returns** [`Option<&'static NodeKind<'static>>`](nodekind.md)
 
 ## Constants
 
@@ -131,7 +134,7 @@ The key of the part for materials.
 ### NODES
 
 ```rust
-const NODES: &[NodeKind] = _;
+const NODES: &[NodeKind<'static>] = _;
 ```
 
 All kinds, in the order of the menu.

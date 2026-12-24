@@ -131,6 +131,17 @@
       "values": {
         "roughness": 0.85
       }
+    },
+    {
+      "id": 90,
+      "kind": "output",
+      "at": [
+        1340.0,
+        520.0
+      ],
+      "values": {
+        "name": "Height"
+      }
     }
   ],
   "links": [
@@ -262,6 +273,16 @@
       "to": [
         12,
         "normal"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "green"
+      ],
+      "to": [
+        90,
+        "a"
       ]
     }
   ]

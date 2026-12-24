@@ -719,6 +719,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Smaller versions of pictures with holes keep as many solid pixels as the first | Leaves do not get thinner and vanish with the distance |
 | 2026-12-24 | Proposed | See-through surfaces are drawn without an order: lost light is summed up at four depths in each pixel | The GPU goes on drawing all of a kind at once, and nothing jumps where things cross. 10,000 boxes of glass take 3.3 ms, and the CPU does the same for one (`cargo bench -p ae-gem-material-client --bench surfaces`, Apple M4) |
 | 2026-12-24 | Proposed | Still no depth pass before the solid surfaces | Solid scenes with many kinds are as fast as before see-through ones came. It is worth another look when plants are drawn in masses, whose holes cost a third more |
+| 2026-12-24 | Proposed | Graphs inside of graphs are put in the place of their nodes, and are not functions in WGSL | Equal steps of layers are shared and unused ones fall away, and mistakes, live numbers and moved corners work as in one graph |
+| 2026-12-24 | Proposed | Own nodes are WGSL files whose last function gives the pins. Gems use the same way | One way for people, projects and gems, written in any editor. The editor itself has none for code |
 
 ## Open items
 

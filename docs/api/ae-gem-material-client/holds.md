@@ -31,6 +31,10 @@ As many numbers as the widest input of the node that also fits.
 
 A texture.
 
+### Look
+
+Everything that a surface looks like at a place: colour, roughness, normal and the rest.
+
 ## Traits
 
 `Clone`, `Copy`, `Debug`, `Eq`, `PartialEq`

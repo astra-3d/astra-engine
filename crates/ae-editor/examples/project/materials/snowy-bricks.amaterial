@@ -1,0 +1,158 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "part",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "file": "materials/bricks.amaterial"
+      }
+    },
+    {
+      "id": 2,
+      "kind": "part",
+      "at": [
+        0.0,
+        260.0
+      ],
+      "values": {
+        "file": "materials/snow.amaterial"
+      }
+    },
+    {
+      "id": 3,
+      "kind": "own-number",
+      "at": [
+        0.0,
+        520.0
+      ],
+      "values": {
+        "name": "Snow",
+        "value": 0.6
+      }
+    },
+    {
+      "id": 4,
+      "kind": "part",
+      "at": [
+        230.0,
+        520.0
+      ],
+      "values": {
+        "file": "nodes/where-snow-lies.amaterial"
+      }
+    },
+    {
+      "id": 5,
+      "kind": "by-height",
+      "at": [
+        460.0,
+        360.0
+      ],
+      "values": {
+        "soft": 0.3
+      }
+    },
+    {
+      "id": 6,
+      "kind": "layers",
+      "at": [
+        690.0,
+        120.0
+      ]
+    },
+    {
+      "id": 7,
+      "kind": "surface",
+      "at": [
+        920.0,
+        60.0
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        1,
+        "look"
+      ],
+      "to": [
+        6,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "look"
+      ],
+      "to": [
+        6,
+        "above"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        4,
+        "How much"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "Snow"
+      ],
+      "to": [
+        5,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "Height"
+      ],
+      "to": [
+        5,
+        "below"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "Height"
+      ],
+      "to": [
+        5,
+        "above"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        6,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        6,
+        "out"
+      ],
+      "to": [
+        7,
+        "look"
+      ]
+    }
+  ]
+}

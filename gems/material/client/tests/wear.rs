@@ -275,3 +275,69 @@ fn looks_that_lead_in_a_circle_are_refused() {
     let materials = app.world().resource::<Materials>();
     assert!(materials.mistake("a.amaterial").is_some());
 }
+
+/// A surface that sends out what a node with a file gives.
+fn shining(kind: &str, file: &str, output: &str) -> String {
+    let mut graph = Graph::default();
+    let surface = graph.add("surface");
+    graph.set(surface, "color", 0.0.into());
+    let node = graph.add(kind);
+    graph.set(node, "file", file.into());
+    graph.link((node, output), (surface, "light"));
+    graph.to_json()
+}
+
+#[test]
+fn files_that_graphs_use_are_watched_and_gems_bring_their_own() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    let code = "fn light() -> vec3f { return vec3f(1.0, 0.0, 0.0); }";
+    let part = |color: [f32; 3]| {
+        let mut graph = Graph::default();
+        let light = graph.add("direction");
+        graph.set(light, "value", color.into());
+        let out = graph.add("output");
+        graph.set(out, "name", "Light".into());
+        graph.link((light, "out"), (out, "a"));
+        graph
+    };
+    let green = part([0.0, 1.0, 0.0]);
+    write(folder, "light.wgsl", code, 0);
+    write(folder, "part.amaterial", &green.to_json(), 0);
+    let file = |name: &str, text: String| write(folder, name, &text, 0);
+    file("a.amaterial", shining("code", "light.wgsl", "out"));
+    file("b.amaterial", shining("part", "part.amaterial", "Light"));
+    file("c.amaterial", shining("code", "lamps/blue.wgsl", "out"));
+    let files = ["a.amaterial", "b.amaterial", "c.amaterial"];
+    let (mut app, _) = app(&gpu, folder, files);
+    let blue = "fn blue() -> vec3f { return vec3f(0.0, 0.0, 1.0); }";
+    app.world_mut()
+        .resource_mut::<Materials>()
+        .give("lamps/blue.wgsl", blue);
+    assert_eq!(seen(&mut app), [RED, GREEN, BLUE]);
+
+    write(
+        folder,
+        "light.wgsl",
+        &code.replace("1.0, 0.0", "0.0, 1.0"),
+        1,
+    );
+    wait(&mut app);
+    assert_eq!(seen(&mut app), [GREEN, GREEN, BLUE]);
+    // A mistake leaves what worked.
+    write(folder, "light.wgsl", "fn light() -> vec3f { return 1; }", 2);
+    wait(&mut app);
+    assert_eq!(seen(&mut app), [GREEN, GREEN, BLUE]);
+    let materials = app.world().resource::<Materials>();
+    let mistake = materials.mistake("a.amaterial").unwrap();
+    assert!(mistake.text.contains("light.wgsl: line 1"), "{mistake}");
+    // Somebody edits the inner graph.
+    app.world_mut()
+        .resource_scope(|world, mut materials: Mut<Materials>| {
+            let red = Contents::Graph(part([1.0, 0.0, 0.0]));
+            let mut scene = world.resource_mut::<Scene>();
+            materials.change(&mut scene, "part.amaterial", &red);
+        });
+    assert_eq!(seen(&mut app), [GREEN, RED, BLUE]);
+}

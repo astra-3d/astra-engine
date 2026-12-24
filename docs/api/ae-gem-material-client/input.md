@@ -19,13 +19,13 @@ Something that goes into a node.
 
 ### key
 
-`&'static str`
+`&'a str`
 
 What the file calls it.
 
 ### name
 
-`&'static str`
+`&'a str`
 
 What people see.
 
@@ -37,7 +37,7 @@ What fits.
 
 ### unlinked
 
-[`Unlinked`](unlinked.md)
+[`Unlinked<'a>`](unlinked.md)
 
 What it is without a link.
 

@@ -1,6 +1,6 @@
 //! The kinds of nodes. Each is only data: its inputs, and the WGSL that it becomes.
 
-use Holds::{Fit, Texture, Wide};
+use Holds::{Fit, Look, Texture, Wide};
 
 /// What goes through a port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,73 +11,75 @@ pub enum Holds {
     Fit,
     /// A texture.
     Texture,
+    /// Everything that a surface looks like at a place: colour, roughness, normal and the rest.
+    Look,
 }
 
 /// What an input has without a link.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Unlinked {
+pub enum Unlinked<'a> {
     /// This number in every part, or the one in the file.
     Number(f32),
     /// These numbers, or those in the file.
-    Numbers(&'static [f32]),
+    Numbers(&'a [f32]),
     /// This WGSL, such as the texture coordinates of the mesh.
-    Code(&'static str),
+    Code(&'a str),
     /// It has to have a link.
     Nothing,
 }
 
 /// Something that goes into a node.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Input {
+pub struct Input<'a> {
     /// What the file calls it.
-    pub key: &'static str,
+    pub key: &'a str,
     /// What people see.
-    pub name: &'static str,
+    pub name: &'a str,
     /// What fits.
     pub holds: Holds,
     /// What it is without a link.
-    pub unlinked: Unlinked,
+    pub unlinked: Unlinked<'a>,
 }
 
 /// Something that comes out of a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Output {
+pub struct Output<'a> {
     /// What the file calls it.
-    pub key: &'static str,
+    pub key: &'a str,
     /// What people see.
-    pub name: &'static str,
+    pub name: &'a str,
     /// What it is.
     pub holds: Holds,
     /// WGSL. `{key}` is an input, `{it}` the [`body`](NodeKind::body).
-    pub code: &'static str,
+    pub code: &'a str,
 }
 
 /// A kind of node.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct NodeKind {
+pub struct NodeKind<'a> {
     /// What the file calls it.
-    pub key: &'static str,
+    pub key: &'a str,
     /// What people see.
-    pub name: &'static str,
+    pub name: &'a str,
     /// The group in the menu.
-    pub group: &'static str,
+    pub group: &'a str,
     /// What it does, in a sentence.
-    pub about: &'static str,
+    pub about: &'a str,
     /// What goes in.
-    pub inputs: &'static [Input],
+    pub inputs: &'a [Input<'a>],
     /// What comes out.
-    pub outputs: &'static [Output],
+    pub outputs: &'a [Output<'a>],
     /// WGSL that is worked out once for all outputs, or nothing.
-    pub body: &'static str,
+    pub body: &'a str,
     /// The body for coordinates that jump from pixel to pixel, or nothing if it is the same.
     /// `{smooth}` are those of the input `uv` without jumps.
-    pub jumps: &'static str,
+    pub jumps: &'a str,
     /// What an output with two numbers is without jumps, if the node makes some.
-    pub smooth: &'static str,
+    pub smooth: &'a str,
     /// How it works where corners are moved.
     pub corner: Corner,
     /// The names of the functions in `library.wgsl` that it calls.
-    pub needs: &'static [&'static str],
+    pub needs: &'a [&'static str],
     /// What makes it more than WGSL.
     pub role: Role,
 }
@@ -106,9 +108,19 @@ pub enum Role {
     Parameter,
     /// Where everything ends: how the surface looks.
     Surface,
+    /// The same as something that goes on, to be mixed with others.
+    Look,
+    /// What another graph puts in that uses this one, called by the value `name`.
+    Taken,
+    /// What another graph gets from this one, called by the value `name`.
+    Given,
+    /// Another graph, from the file in its value `file`.
+    Part,
+    /// WGSL, from the file in its value `file`.
+    Code,
 }
 
-const NODE: NodeKind = NodeKind {
+const NODE: NodeKind<'static> = NodeKind {
     key: "",
     name: "",
     group: "",
@@ -123,7 +135,7 @@ const NODE: NodeKind = NodeKind {
     role: Role::Plain,
 };
 
-const fn input(key: &'static str, name: &'static str, holds: Holds, number: f32) -> Input {
+const fn input(key: &'static str, name: &'static str, holds: Holds, number: f32) -> Input<'static> {
     let unlinked = Unlinked::Number(number);
     Input {
         key,
@@ -133,7 +145,12 @@ const fn input(key: &'static str, name: &'static str, holds: Holds, number: f32)
     }
 }
 
-const fn from(key: &'static str, name: &'static str, holds: Holds, code: &'static str) -> Input {
+const fn from(
+    key: &'static str,
+    name: &'static str,
+    holds: Holds,
+    code: &'static str,
+) -> Input<'static> {
     let unlinked = Unlinked::Code(code);
     Input {
         key,
@@ -143,7 +160,12 @@ const fn from(key: &'static str, name: &'static str, holds: Holds, code: &'stati
     }
 }
 
-const fn output(key: &'static str, name: &'static str, holds: Holds, code: &'static str) -> Output {
+const fn output(
+    key: &'static str,
+    name: &'static str,
+    holds: Holds,
+    code: &'static str,
+) -> Output<'static> {
     Output {
         key,
         name,
@@ -152,33 +174,55 @@ const fn output(key: &'static str, name: &'static str, holds: Holds, code: &'sta
     }
 }
 
-const UV: Input = from("uv", "Coordinates", Wide(2), "at.uv");
-const TEXTURE: Input = Input {
+const UV: Input<'static> = from("uv", "Coordinates", Wide(2), "at.uv");
+const TEXTURE: Input<'static> = Input {
     key: "texture",
     name: "Texture",
     holds: Texture,
     unlinked: Unlinked::Nothing,
 };
-const NORMAL: Input = from("normal", "Normal", Wide(3), "at.normal");
+const NORMAL: Input<'static> = from("normal", "Normal", Wide(3), "at.normal");
+/// What a surface begins with. Links to the other inputs change it.
+const LOOK: Input<'static> = Input {
+    key: "look",
+    name: "Look",
+    holds: Look,
+    unlinked: Unlinked::Nothing,
+};
+const COLOR: Input<'static> = Input {
+    key: "color",
+    name: "Colour",
+    holds: Wide(3),
+    unlinked: Unlinked::Numbers(&[0.8, 0.8, 0.8]),
+};
+const ROUGHNESS: Input<'static> = input("roughness", "Roughness", Wide(1), 0.7);
+const METALLIC: Input<'static> = input("metallic", "Metal", Wide(1), 0.0);
+const LIGHT: Input<'static> = input("light", "Own light", Wide(3), 0.0);
+const OPACITY: Input<'static> = input("opacity", "Opacity", Wide(1), 1.0);
+// These are only for see-through ones.
+const THROUGH: Input<'static> = input("through", "Lets through", Wide(3), 0.0);
+const BEND: Input<'static> = input("bend", "Bends light", Wide(1), 0.0);
+const THICK: Input<'static> = input("thick", "Metres thick", Wide(1), 0.1);
+const BLUR: Input<'static> = input("blur", "Blurs", Wide(1), 0.0);
 /// The parts of a colour of a texture.
-const SAMPLED: &[Output] = &[
+const SAMPLED: &[Output<'static>] = &[
     output("color", "Colour", Wide(3), "{it}.rgb"),
     output("red", "Red", Wide(1), "{it}.r"),
     output("green", "Green", Wide(1), "{it}.g"),
     output("blue", "Blue", Wide(1), "{it}.b"),
     output("alpha", "Opacity", Wide(1), "{it}.a"),
 ];
-const A: Input = input("a", "A", Fit, 0.0);
-const B: Input = input("b", "B", Fit, 0.0);
+const A: Input<'static> = input("a", "A", Fit, 0.0);
+const B: Input<'static> = input("b", "B", Fit, 0.0);
 
 /// A node of the group "Numbers" with one output that is as wide as its inputs.
 const fn math(
     key: &'static str,
     name: &'static str,
     about: &'static str,
-    inputs: &'static [Input],
-    outputs: &'static [Output],
-) -> NodeKind {
+    inputs: &'static [Input<'static>],
+    outputs: &'static [Output<'static>],
+) -> NodeKind<'static> {
     NodeKind {
         key,
         name,
@@ -195,8 +239,8 @@ const fn known(
     key: &'static str,
     name: &'static str,
     about: &'static str,
-    outputs: &'static [Output],
-) -> NodeKind {
+    outputs: &'static [Output<'static>],
+) -> NodeKind<'static> {
     NodeKind {
         key,
         name,
@@ -217,29 +261,24 @@ macro_rules! fits {
 pub(crate) const MOVED: &str = "moved";
 
 /// All kinds, in the order of the menu.
-pub const NODES: &[NodeKind] = &[
+pub const NODES: &[NodeKind<'static>] = &[
     NodeKind {
         key: "surface",
         name: "Surface",
         group: "Result",
         about: "How the surface looks. A graph has one of these",
         inputs: &[
-            Input {
-                key: "color",
-                name: "Colour",
-                holds: Wide(3),
-                unlinked: Unlinked::Numbers(&[0.8, 0.8, 0.8]),
-            },
-            input("roughness", "Roughness", Wide(1), 0.7),
-            input("metallic", "Metal", Wide(1), 0.0),
+            LOOK,
+            COLOR,
+            ROUGHNESS,
+            METALLIC,
             NORMAL,
-            input("light", "Own light", Wide(3), 0.0),
-            input("opacity", "Opacity", Wide(1), 1.0),
-            // These are only for see-through ones.
-            input("through", "Lets through", Wide(3), 0.0),
-            input("bend", "Bends light", Wide(1), 0.0),
-            input("thick", "Metres thick", Wide(1), 0.1),
-            input("blur", "Blurs", Wide(1), 0.0),
+            LIGHT,
+            OPACITY,
+            THROUGH,
+            BEND,
+            THICK,
+            BLUR,
             // Without a link there is no function for it.
             from(MOVED, "Moved by", Wide(3), "vec3f()"),
         ],
@@ -824,9 +863,174 @@ pub const NODES: &[NodeKind] = &[
         needs: &["divide", "noise", "cells"],
         ..NODE
     },
+    NodeKind {
+        key: "look",
+        name: "Look",
+        group: "Layers",
+        about: "How a surface looks, to be mixed with others. With a link to its first input, it changes only what else has one",
+        inputs: &[
+            LOOK, COLOR, ROUGHNESS, METALLIC, NORMAL, LIGHT, OPACITY, THROUGH, BEND, THICK, BLUR,
+        ],
+        outputs: &[output("out", "Look", Look, "")],
+        role: Role::Look,
+        ..NODE
+    },
+    NodeKind {
+        key: "layers",
+        name: "One over the other",
+        group: "Layers",
+        about: "One look over another one, as much as a number from 0 to 1 says",
+        inputs: &[
+            Input {
+                key: "below",
+                name: "Below",
+                ..LOOK
+            },
+            Input {
+                key: "above",
+                name: "Above",
+                ..LOOK
+            },
+            input("part", "How much", Wide(1), 0.5),
+        ],
+        outputs: &[output(
+            "out",
+            "Look",
+            Look,
+            "laid({below}, {above}, {part})",
+        )],
+        needs: &["layers"],
+        ..NODE
+    },
+    NodeKind {
+        key: "by-height",
+        name: "By height",
+        group: "Layers",
+        about: "How much of a layer is seen if it fills the low places first, as sand between stones",
+        inputs: &[
+            input("part", "How much", Wide(1), 0.5),
+            input("below", "Height below", Wide(1), 0.5),
+            input("above", "Height above", Wide(1), 0.5),
+            input("soft", "Soft", Wide(1), 0.1),
+        ],
+        outputs: &[output(
+            "out",
+            "How much",
+            Wide(1),
+            "by_height({part}, {below}, {above}, {soft})",
+        )],
+        needs: &["layers"],
+        ..NODE
+    },
+    NodeKind {
+        key: "look-parts",
+        name: "Out of a look",
+        group: "Layers",
+        about: "The colour, roughness and the rest of a look",
+        inputs: &[LOOK],
+        outputs: &[
+            output("color", "Colour", Wide(3), "{look}.color"),
+            output("roughness", "Roughness", Wide(1), "{look}.roughness"),
+            output("metallic", "Metal", Wide(1), "{look}.metallic"),
+            output("normal", "Normal", Wide(3), "{look}.normal"),
+            output("light", "Own light", Wide(3), "{look}.light"),
+            output("opacity", "Opacity", Wide(1), "{look}.opacity"),
+            output("through", "Lets through", Wide(3), "{look}.through"),
+        ],
+        ..NODE
+    },
+    NodeKind {
+        key: "input",
+        name: "Input",
+        group: "Other files",
+        about: "Numbers that a graph gets from another one that uses it. The value here is for when it gets none",
+        outputs: &[output("out", "Numbers", Fit, "")],
+        role: Role::Taken,
+        ..NODE
+    },
+    NodeKind {
+        key: "output",
+        name: "Output",
+        group: "Other files",
+        about: "Something that other graphs get when they use this one",
+        inputs: &[A],
+        role: Role::Given,
+        ..NODE
+    },
+    NodeKind {
+        key: "part",
+        name: "Another graph",
+        group: "Other files",
+        about: "Another graph of the project, or a whole material as a layer",
+        role: Role::Part,
+        ..NODE
+    },
+    NodeKind {
+        key: "code",
+        name: "Own WGSL",
+        group: "Other files",
+        about: "The last function of a WGSL file of the project",
+        role: Role::Code,
+        ..NODE
+    },
+];
+
+/// Passes numbers on. These take the place of what is between graphs.
+const fn passes(
+    key: &'static str,
+    inputs: &'static [Input<'static>],
+    outputs: &'static [Output<'static>],
+) -> NodeKind<'static> {
+    NodeKind {
+        key,
+        inputs,
+        outputs,
+        ..NODE
+    }
+}
+
+/// Kinds that nobody can add, and that no file has.
+const HIDDEN: &[NodeKind<'static>] = &[
+    passes(
+        "as-1",
+        &[input("a", "", Wide(1), 0.0)],
+        &[output("out", "", Wide(1), "{a}")],
+    ),
+    passes(
+        "as-2",
+        &[input("a", "", Wide(2), 0.0)],
+        &[output("out", "", Wide(2), "{a}")],
+    ),
+    passes(
+        "as-3",
+        &[input("a", "", Wide(3), 0.0)],
+        &[output("out", "", Wide(3), "{a}")],
+    ),
+    passes(
+        "as-4",
+        &[input("a", "", Wide(4), 0.0)],
+        &[output("out", "", Wide(4), "{a}")],
+    ),
+    passes(
+        "as-texture",
+        &[Input {
+            key: "a",
+            ..TEXTURE
+        }],
+        &[output("out", "", Texture, "{a}")],
+    ),
+    NodeKind {
+        needs: &["shown"],
+        ..passes(
+            "shown",
+            &[A],
+            &[output("out", "", Wide(3), "shown{wide}({a})")],
+        )
+    },
 ];
 
 /// The kind with this key.
-pub fn node_kind(key: &str) -> Option<&'static NodeKind> {
-    NODES.iter().find(|kind| kind.key == key)
+pub fn node_kind(key: &str) -> Option<&'static NodeKind<'static>> {
+    let mut all = NODES.iter().chain(HIDDEN);
+    all.find(|kind| kind.key == key)
 }

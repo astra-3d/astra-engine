@@ -272,3 +272,33 @@ fn wind(at: Pixel, high: f32, blows: vec3f, speed: f32, gust: f32, flutter: f32)
     let lower = vec3f(0.0, -0.5 * dot(bend, bend) / max(up, 0.05), 0.0);
     return bend + lower + shakes * min(up, 1.0);
 }
+//# layers
+// One look over another one.
+fn laid(below: Surface, above: Surface, how_much: f32) -> Surface {
+    let part = saturate(how_much);
+    var out: Surface;
+    out.color = mix(below.color, above.color, part);
+    out.roughness = mix(below.roughness, above.roughness, part);
+    out.metallic = mix(below.metallic, above.metallic, part);
+    let normal = mix(below.normal, above.normal, part);
+    out.normal = normal * inverseSqrt(max(dot(normal, normal), 1e-30));
+    out.light = mix(below.light, above.light, part);
+    out.opacity = mix(below.opacity, above.opacity, part);
+    out.through = mix(below.through, above.through, part);
+    out.bend = mix(below.bend, above.bend, part);
+    out.thick = mix(below.thick, above.thick, part);
+    out.blur = mix(below.blur, above.blur, part);
+    return out;
+}
+// Nothing at 0 and everything at 1, whatever the heights are. In between, it is there where it
+// stands out above the other.
+fn by_height(part: f32, below: f32, above: f32, soft: f32) -> f32 {
+    let edge = max(soft, 0.0001);
+    let lift = (saturate(part) * 2.0 - 1.0) * (1.0 + edge);
+    return saturate((saturate(above) - saturate(below) + lift) / edge * 0.5 + 0.5);
+}
+//# shown
+fn shown1(a: f32) -> vec3f { return vec3f(a); }
+fn shown2(a: vec2f) -> vec3f { return vec3f(a, 0.0); }
+fn shown3(a: vec3f) -> vec3f { return a; }
+fn shown4(a: vec4f) -> vec3f { return a.rgb; }

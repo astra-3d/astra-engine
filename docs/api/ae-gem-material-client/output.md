@@ -19,13 +19,13 @@ Something that comes out of a node.
 
 ### key
 
-`&'static str`
+`&'a str`
 
 What the file calls it.
 
 ### name
 
-`&'static str`
+`&'a str`
 
 What people see.
 
@@ -37,7 +37,7 @@ What it is.
 
 ### code
 
-`&'static str`
+`&'a str`
 
 WGSL. `{key}` is an input, `{it}` the [`body`](nodekind.md#body).
 

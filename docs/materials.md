@@ -1,6 +1,6 @@
 # The material graph: the plan
 
-Stages 1 to 4 are built (2026-12-24); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
+Stages 1 to 5 are built (2026-12-24); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
 
 It is not a language for the rules of a game. Those stay in Rust.
 
@@ -23,6 +23,10 @@ It is not a language for the rules of a game. Those stay in Rust.
 `surface` gets the place, the direction to the eye, normal, texture coordinates, time, and what the instance brings. It returns colour, roughness, metal, normal, light of its own, and opacity. A second function may move corners.
 
 **Textures** stay in the one table, so kinds do not need groups of their own. **Tangents** for normal maps are worked out from the picture, so meshes do not have to carry them.
+
+**Graphs inside of graphs** are put in the place of their nodes before anything else (`flat.rs`), so there is one graph again. A step that two layers share is done once, and what nobody asks for falls away. Its own values become pins of the node; textures stay something that the finished material can set, by a name such as `bricks: Colour`. A mistake inside names the outer node, the file and the inner node.
+
+**Own WGSL** is read by `naga` once to find the pins and mistakes, with their lines. The names in a file get a number in front, so files do not get in each other's way. A file cannot bind anything or have entry points, so it sees only what other nodes see.
 
 ## How it is drawn
 
@@ -51,7 +55,7 @@ On an Apple M4 at 2560 × 1440, with a benchmark for each:
 - 10,000 objects with 1,000 materials of 16 kinds take at most 0.1 ms more on the CPU than with one.
 - A change in the editor is seen within 100 ms. Another number is, in 0.5 ms; another node takes 150 ms, while the old picture goes on (`cargo bench -p ae-gem-material-client --bench change`).
 
-What stages 3 and 4 cost, measured there with `cargo bench -p ae-gem-material-client --bench surfaces`:
+What stages 3 to 5 cost, measured there with `cargo bench -p ae-gem-material-client --bench surfaces`:
 
 | | GPU, ms |
 |---|---|
@@ -62,5 +66,7 @@ What stages 3 and 4 cost, measured there with `cargo bench -p ae-gem-material-cl
 | the same with bumps and depth | 1.08 |
 | 10,000 boxes of glass, one behind the other | 3.3 |
 | A wall of glass that fills the picture | 1.5 |
+| A wall of cobbles without repeats, with scattered leaves | 2.0 |
+| the same with puddles and rings of rain over it, as two layers | 4.3 |
 
 Most of the ferns' time is their triangles, not their material: leaves lose few triangles with the distance. That is for the stage of Regolith that takes on plants.

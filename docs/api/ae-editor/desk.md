@@ -25,6 +25,7 @@ drawn again when it changes.
 | [`folder`](#folder) | The folder of the project. |
 | [`file`](#file) | The file that is open in the panel, by its path in the project. |
 | [`open`](#open) | Opens another file in the panel, or none, and brings the panel to the front. |
+| [`open_code`](#open_code) | Opens a file of the project in the program that the user writes code with. |
 | [`files`](#files) | The files of the project with one of these endings. |
 | [`write`](#write) | Writes a file of the project. |
 | [`tell`](#tell) | Says something in the bar at the bottom, until something else happens. |
@@ -70,6 +71,18 @@ Opens another file in the panel, or none, and brings the panel to the front.
 **Parameters**
 
 - `path`: `Option<&str>`
+
+### open_code
+
+```rust
+fn open_code(self, path: &str)
+```
+
+Opens a file of the project in the program that the user writes code with.
+
+**Parameters**
+
+- `path`: `&str`
 
 ### files
 

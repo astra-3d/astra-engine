@@ -19,56 +19,56 @@ A kind of node.
 
 ### key
 
-`&'static str`
+`&'a str`
 
 What the file calls it.
 
 ### name
 
-`&'static str`
+`&'a str`
 
 What people see.
 
 ### group
 
-`&'static str`
+`&'a str`
 
 The group in the menu.
 
 ### about
 
-`&'static str`
+`&'a str`
 
 What it does, in a sentence.
 
 ### inputs
 
-[`&'static [Input]`](input.md)
+[`&'a [Input<'a>]`](input.md)
 
 What goes in.
 
 ### outputs
 
-[`&'static [Output]`](output.md)
+[`&'a [Output<'a>]`](output.md)
 
 What comes out.
 
 ### body
 
-`&'static str`
+`&'a str`
 
 WGSL that is worked out once for all outputs, or nothing.
 
 ### jumps
 
-`&'static str`
+`&'a str`
 
 The body for coordinates that jump from pixel to pixel, or nothing if it is the same.
 `{smooth}` are those of the input `uv` without jumps.
 
 ### smooth
 
-`&'static str`
+`&'a str`
 
 What an output with two numbers is without jumps, if the node makes some.
 
@@ -80,7 +80,7 @@ How it works where corners are moved.
 
 ### needs
 
-`&'static [&'static str]`
+`&'a [&'static str]`
 
 The names of the functions in `library.wgsl` that it calls.
 
@@ -92,4 +92,4 @@ What makes it more than WGSL.
 
 ## Traits
 
-`Clone`, `Copy`, `Debug`, `PartialEq`
+`Clone`, `Copy`, `Debug`, `From`, `PartialEq`

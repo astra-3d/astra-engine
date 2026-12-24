@@ -10,7 +10,7 @@ use astra_engine_client::scene::Shown;
 use serde::{Deserialize, Serialize};
 
 use crate::compile::compile_live;
-use crate::{Compiled, Graph, Mistake, Preset, Value, compile};
+use crate::{Compiled, Graph, Library, Mistake, Preset, Value};
 
 /// A material that is another one with other values.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -85,6 +85,9 @@ struct GraphFile {
 struct File {
     seen: Seen,
     inside: Inside,
+    /// The newest graph, and the other files that it uses.
+    graph: Option<Box<Graph>>,
+    uses: BTreeSet<String>,
     /// Why the newest version is not used.
     mistake: Option<Mistake>,
     /// The kind stays when a file has a mistake for a while.
@@ -107,6 +110,9 @@ pub struct Materials {
     files: BTreeMap<String, File>,
     /// Files that somebody edits. Their numbers do not need a new shader.
     live: BTreeSet<String>,
+    /// What graphs use, and when it was changed.
+    library: Library,
+    used: BTreeMap<String, Seen>,
     own: HashMap<MaterialId, Own>,
     /// Materials that nobody has any more.
     free: Vec<MaterialId>,
@@ -131,10 +137,57 @@ impl Materials {
     /// Shows a file as if it had this in it, until it changes on the disk. That is for programs
     /// that edit it. Nothing happens if the file is not in use.
     pub fn change(&mut self, scene: &mut Scene, file: &str, contents: &Contents) {
-        if self.files.contains_key(file) {
+        let is_used = self.library.has(file);
+        if is_used {
+            self.library.put_contents(file, contents.clone());
+            self.make_again(scene, file);
+        }
+        let is_worn = self.files.contains_key(file);
+        if is_worn {
             self.live.insert(file.to_owned());
             self.take(scene, file, Ok(contents.clone()));
+        }
+        if is_used || is_worn {
             self.refresh(scene);
+        }
+    }
+
+    /// Brings a node along, or a graph, for every project with this gem: the text of a `.wgsl` or
+    /// an `.amaterial` file, under a name like a path that no project has. The last function of
+    /// WGSL is the node.
+    ///
+    /// ```
+    /// # use ae_gem_material_client::{MaterialGem, Materials};
+    /// # use astra_engine_client::prelude::*;
+    /// # let mut app = App::new();
+    /// // In `build` of the gem:
+    /// let mut materials = app.world_mut().get_resource_or_init::<Materials>();
+    /// materials.give("snow/sparkle.wgsl", "
+    ///     // Single grains that catch the light.
+    ///     //= size 0.01
+    ///     fn sparkle(at: Pixel, size: f32) -> f32 {
+    ///         return step(0.98, noise(at.world / size + at.eye * 9.0, 1.0));
+    ///     }
+    /// ");
+    /// ```
+    pub fn give(&mut self, name: &str, text: &str) {
+        self.library.give(name, text);
+        if let Some(mistake) = self.library.mistake(name) {
+            log::error!(name, "{mistake}");
+        }
+    }
+
+    /// What graphs here can use.
+    pub fn library(&self) -> &Library {
+        &self.library
+    }
+
+    /// Makes the graphs again that use a file.
+    fn make_again(&mut self, scene: &mut Scene, used: &str) {
+        let all = self.files.iter().filter(|(_, f)| f.uses.contains(used));
+        let all = all.filter_map(|(name, f)| Some((name.clone(), f.graph.as_deref()?.clone())));
+        for (name, graph) in all.collect::<Vec<_>>() {
+            self.take(scene, &name, Ok(Contents::Graph(graph)));
         }
     }
 
@@ -145,6 +198,8 @@ impl Materials {
             self.files.clear();
             self.live.clear();
             self.textures.clear();
+            self.library.clear();
+            self.used.clear();
         }
     }
 
@@ -272,10 +327,22 @@ impl Materials {
 
     fn take(&mut self, scene: &mut Scene, name: &str, contents: Result<Contents, Mistake>) {
         let is_live = self.live.contains(name);
+        let (mut source, mut uses) = (None, BTreeSet::new());
         let result = contents.and_then(|contents| {
             Ok(match contents {
-                Contents::Graph(graph) if is_live => Read::Graph(compile_live(&graph)?),
-                Contents::Graph(graph) => Read::Graph(compile(&graph)?),
+                Contents::Graph(graph) => {
+                    let graph = source.insert(Box::new(graph));
+                    uses = self.library.gather(graph, |file| {
+                        let path = self.folder.join(file);
+                        self.used.insert(file.to_owned(), changed(&path));
+                        std::fs::read_to_string(path).map_err(|error| error.to_string())
+                    });
+                    Read::Graph(if is_live {
+                        compile_live(graph, &self.library)?
+                    } else {
+                        self.library.compile(graph)?
+                    })
+                }
                 Contents::Look(look) => Read::Look(look),
             })
         });
@@ -283,11 +350,14 @@ impl Materials {
         let file = known.or_insert_with(|| File {
             seen: None,
             inside: Inside::Nothing,
+            graph: None,
+            uses: BTreeSet::new(),
             mistake: None,
             kind: None,
             material: None,
         });
         let old = file.mistake.take();
+        (file.graph, file.uses) = (source, uses);
         let result = result.and_then(|read| {
             file.inside = match read {
                 Read::Look(look) => Inside::Look(look),
@@ -438,7 +508,7 @@ impl Materials {
 
     /// Looks at one file, and reads it if it has changed.
     fn look_at_next(&mut self, scene: &mut Scene) {
-        let count = self.files.len() + self.textures.len();
+        let count = self.files.len() + self.textures.len() + self.used.len();
         if count == 0 {
             return;
         }
@@ -459,6 +529,22 @@ impl Materials {
             if now.is_some() && now != *seen {
                 let key = key.clone();
                 self.textures.remove(&key);
+                self.refresh(scene);
+            }
+            return;
+        }
+        let next = next - self.textures.len();
+        let Some((name, seen)) = self.used.iter_mut().nth(next) else {
+            return;
+        };
+        let path = self.folder.join(name.as_str());
+        let now = changed(&path);
+        if now.is_some() && now != *seen {
+            *seen = now;
+            let name = name.clone();
+            if let Ok(text) = std::fs::read_to_string(path) {
+                self.library.put(&name, &text);
+                self.make_again(scene, &name);
                 self.refresh(scene);
             }
         }

@@ -11,11 +11,11 @@ use ae_editor::astra::nodegraph::{
 use ae_editor::astra::reactive::untrack;
 use ae_editor::astra::style::{GraphStyle, Styles, Theme};
 use ae_editor::astra::ui::{Element, EventCx};
-use ae_editor::astra::widgets::{Dropdown, MenuEntry};
+use ae_editor::astra::widgets::{Dropdown, Dynamic, MenuEntry};
 use ae_editor::astra::{Color, Point, Rect, Size, Vec2};
 use ae_editor::kit::{self, hex};
 use ae_gem_material_client::{
-    Contents, Graph, Holds, Input, NODES, Node, NodeKind, Note, Output, Role, Value, node_kind,
+    Contents, Form, Graph, Holds, Library, NODES, Node, Note, Port as Own, Role, Value, node_kind,
 };
 
 use crate::edit;
@@ -28,21 +28,53 @@ const ASIDE: Vec2 = Vec2::new(32.0, 32.0);
 /// The names of what goes through wires, for their colours.
 const NUMBERS: &str = "numbers";
 const TEXTURE: &str = "texture";
+const LOOK: &str = "look";
 
-fn port(holds: Holds, name: &str) -> Port {
-    let kind = if holds == Holds::Texture {
-        TEXTURE
-    } else {
-        NUMBERS
-    };
-    Port::named(kind, name)
+/// The kind of what goes through a port, for Astra.
+fn sort(holds: Holds) -> &'static str {
+    match holds {
+        Holds::Texture => TEXTURE,
+        Holds::Look => LOOK,
+        Holds::Wide(_) | Holds::Fit => NUMBERS,
+    }
 }
 
-fn ports(kind: &NodeKind) -> (Vec<Port>, Vec<Port>) {
-    let input = |i: &Input| port(i.holds, i.name);
-    let output = |o: &Output| port(o.holds, o.name);
-    let inputs = kind.inputs.iter().map(input).collect();
-    (inputs, kind.outputs.iter().map(output).collect())
+fn ports(form: &Form) -> (Vec<Port>, Vec<Port>) {
+    let port = |port: &Own| Port::named(sort(port.holds), port.name.clone());
+    let inputs = form.inputs.iter().map(port).collect();
+    (inputs, form.outputs.iter().map(port).collect())
+}
+
+/// Something that can be added.
+#[derive(Clone, PartialEq)]
+pub struct Choice {
+    kind: &'static str,
+    /// For a node that is in another file.
+    file: Option<String>,
+    form: Form,
+}
+
+/// Every kind of node, and then the files of the project and of gems.
+pub fn choices(library: &Library) -> Vec<Choice> {
+    let kinds = NODES.iter().map(|kind| Choice {
+        kind: kind.key,
+        file: None,
+        form: kind.into(),
+    });
+    let files = library.names().filter_map(|file| {
+        let form = library.form_of(file)?;
+        let kind = if form.role == Role::Code {
+            "code"
+        } else {
+            "part"
+        };
+        let file = Some(file.to_owned());
+        // A graph without a result is of no use to others.
+        (!form.outputs.is_empty()).then_some(Choice { kind, file, form })
+    });
+    let mut files: Vec<_> = files.collect();
+    files.sort_by(|a, b| (&a.form.group, &a.form.name).cmp(&(&b.form.group, &b.form.name)));
+    kinds.chain(files).collect()
 }
 
 /// The colour of a group of nodes, or of what goes through a wire.
@@ -50,7 +82,11 @@ fn color(name: &str) -> Option<Color> {
     Some(match name {
         NUMBERS => hex(0x9FB4BC),
         TEXTURE => hex(0xE0A040),
+        LOOK => hex(0xC4607A),
         "Result" => hex(0x8C3A48),
+        "Layers" | "Materials" => hex(0x7A3E58),
+        "Own parts" => hex(0x4E6A33),
+        "Other files" | "Own WGSL" => hex(0x5D5A3A),
         "Values" => hex(0x2C6E55),
         "Textures" => hex(0x80591F),
         "Known" => hex(0x35638F),
@@ -97,13 +133,20 @@ fn size(title: &str, inputs: &[Port], outputs: &[Port], has_picture: bool) -> Si
 }
 
 /// What a card says: its own name or number if it has one.
-pub fn title(node: &Node) -> String {
+pub fn title(node: &Node, form: Option<&Form>) -> String {
     let Some(kind) = node_kind(&node.kind) else {
         return format!("{}?", node.kind);
     };
-    match (kind.role, node.values.get("value")) {
-        (Role::Parameter, _) => edit::name_of(node).unwrap_or(kind.name).to_owned(),
-        (Role::Fixed, Some(Value::Number(number))) => format!("{number}"),
+    match (kind.role, node.values.get("value"), form) {
+        (Role::Parameter | Role::Taken | Role::Given, ..) => {
+            edit::name_of(node).unwrap_or(kind.name).to_owned()
+        }
+        (Role::Fixed, Some(Value::Number(number)), _) => format!("{number}"),
+        (Role::Part | Role::Code, _, None) => match node.values.get("file") {
+            Some(Value::Text(file)) => format!("{file}?"),
+            _ => kind.name.to_owned(),
+        },
+        (_, _, Some(form)) => form.name.clone(),
         _ => kind.name.to_owned(),
     }
 }
@@ -118,20 +161,20 @@ pub fn empty() -> Rc<Cards> {
 }
 
 /// The cards and wires of a graph. What makes no sense in it is left out: the compiler tells.
-pub fn of(graph: &Graph) -> Cards {
+pub fn of(graph: &Graph, library: &Library) -> Cards {
     let mut known = BTreeSet::new();
     let nodes = graph.nodes.iter().filter(|n| known.insert(n.id));
     let nodes: Vec<Card> = nodes
         .map(|node| {
-            let kind = node_kind(&node.kind);
-            let (inputs, outputs) = kind.map(ports).unwrap_or_default();
-            let title = title(node);
+            let form = library.form(node);
+            let (inputs, outputs) = form.as_ref().map(ports).unwrap_or_default();
+            let title = title(node, form.as_ref());
             let size = size(&title, &inputs, &outputs, is_color(node));
             Card {
                 id: node.id,
                 rect: Rect::from_xywh(node.at[0], node.at[1], size.width, size.height),
                 title,
-                category: kind.map_or("", |kind| kind.group).into(),
+                category: form.map_or(String::new(), |form| form.group),
                 inputs,
                 outputs,
                 folded: !is_color(node),
@@ -142,7 +185,7 @@ pub fn of(graph: &Graph) -> Cards {
     let mut routes = Vec::new();
     let mut links = Vec::new();
     for link in &graph.links {
-        let Some(wire) = wire(graph, link) else {
+        let Some(wire) = wire(graph, library, link) else {
             continue;
         };
         if taken.insert((wire.to.node, wire.to.port)) {
@@ -179,13 +222,12 @@ pub fn of(graph: &Graph) -> Cards {
 }
 
 /// A link as a wire, if both ends are there and fit.
-fn wire(graph: &Graph, link: &ae_gem_material_client::Link) -> Option<Wire> {
-    let kind = |id| node_kind(&graph.node(id)?.kind);
-    let (from, to) = (kind(link.from.0)?, kind(link.to.0)?);
+fn wire(graph: &Graph, library: &Library, link: &ae_gem_material_client::Link) -> Option<Wire> {
+    let form = |id| library.form(graph.node(id)?);
+    let (from, to) = (form(link.from.0)?, form(link.to.0)?);
     let output = from.outputs.iter().position(|o| o.key == link.from.1)?;
     let input = to.inputs.iter().position(|i| i.key == link.to.1)?;
-    let is_texture = |holds| holds == Holds::Texture;
-    if is_texture(from.outputs[output].holds) != is_texture(to.inputs[input].holds) {
+    if sort(from.outputs[output].holds) != sort(to.inputs[input].holds) {
         return None;
     }
     let socket = |node, port| Socket { node, port };
@@ -196,25 +238,29 @@ fn wire(graph: &Graph, link: &ae_gem_material_client::Link) -> Option<Wire> {
 }
 
 /// The keys of the ports at the ends of a wire.
-fn keys(graph: &Graph, wire: Wire) -> Option<(&'static str, &'static str)> {
-    let kind = |id| node_kind(&graph.node(id)?.kind);
-    let from = kind(wire.from.node)?.outputs.get(wire.from.port)?;
-    let to = kind(wire.to.node)?.inputs.get(wire.to.port)?;
-    Some((from.key, to.key))
+fn keys(graph: &Graph, library: &Library, wire: Wire) -> Option<(String, String)> {
+    let form = |id| library.form(graph.node(id)?);
+    let from = form(wire.from.node)?
+        .outputs
+        .get(wire.from.port)?
+        .key
+        .clone();
+    let to = form(wire.to.node)?.inputs.get(wire.to.port)?.key.clone();
+    Some((from, to))
 }
 
-fn connect(graph: &mut Graph, wire: Wire) {
-    if let Some((from, to)) = keys(graph, wire) {
-        graph.link((wire.from.node, from), (wire.to.node, to));
+fn connect(graph: &mut Graph, library: &Library, wire: Wire) {
+    if let Some((from, to)) = keys(graph, library, wire) {
+        graph.link((wire.from.node, &from), (wire.to.node, &to));
     }
 }
 
-fn types() -> Vec<NodeType> {
-    let types = NODES.iter().map(|kind| {
-        let (inputs, outputs) = ports(kind);
+fn types(choices: &[Choice]) -> Vec<NodeType> {
+    let types = choices.iter().map(|choice| {
+        let (inputs, outputs) = ports(&choice.form);
         NodeType {
-            category: kind.group.into(),
-            title: kind.name.into(),
+            category: choice.form.group.clone(),
+            title: choice.form.name.clone(),
             inputs,
             outputs,
         }
@@ -222,7 +268,14 @@ fn types() -> Vec<NodeType> {
     types.collect()
 }
 
+/// The graph. It is made again when there is something else to add to it; where one looks and what
+/// is chosen stays.
 pub fn cards(work: Work) -> Element {
+    let choices = move || work.choices.get();
+    Dynamic::new(choices, move |choices| editor(work, choices)).into()
+}
+
+fn editor(work: Work, choices: &[Choice]) -> Element {
     let swatch = move |list: &mut ae_editor::astra::render::DisplayList, card: &Card, r: Rect| {
         if let Some(color) = untrack(|| work.color(card.id)) {
             list.fill_rounded_rect(r, 2.0, color);
@@ -237,7 +290,7 @@ pub fn cards(work: Work) -> Element {
         .status(move |card| (work.wrong() == Some(card.id)).then_some(Status::Failed))
         .view(work.view)
         .without_dialogs()
-        .node_types(types())
+        .node_types(types(choices))
         .custom_picker(move |cx, found| {
             let at = cx.pointer().unwrap_or(cx.rect().center());
             let anchor = Rect::from_xywh(at.x, at.y, 1.0, 1.0);
@@ -247,29 +300,37 @@ pub fn cards(work: Work) -> Element {
 }
 
 /// Every kind of node, to be added there.
-pub fn all(at: Point) -> Vec<(usize, Edit)> {
-    let all = (0..NODES.len()).map(|kind| (kind, Edit::Add(kind, at)));
+pub fn all(work: Work, at: Point) -> Vec<(usize, Edit)> {
+    let count = work.choices.get_untracked().len();
+    let all = (0..count).map(|kind| (kind, Edit::Add(kind, at)));
     all.collect()
 }
 
 /// A menu of nodes, below what was clicked or at a place of the window.
 pub fn pick(cx: &mut EventCx<'_>, work: Work, found: Vec<(usize, Edit)>, at: Option<Rect>) {
-    let is_surface = |kind: Option<&NodeKind>| kind.is_some_and(|k| k.role == Role::Surface);
-    let has_surface =
-        untrack(|| work.with_graph(|g| g.nodes.iter().any(|n| is_surface(node_kind(&n.kind)))));
+    let has_surface = untrack(|| work.with_graph(|g| g.nodes.iter().any(|n| n.kind == "surface")));
+    let choices = work.choices.get_untracked();
+    let own = untrack(|| work.open.path());
     let mut group = "";
     let mut entries = Vec::new();
-    for (kind, edit) in found {
-        let kind = &NODES[kind];
-        if has_surface && kind.role == Role::Surface {
+    for (index, edit) in found {
+        let Some(choice) = choices.get(index) else {
+            continue;
+        };
+        // Neither a second result nor the graph inside of itself.
+        if has_surface && choice.kind == "surface" || choice.file.is_some() && choice.file == own {
             continue;
         }
-        if kind.group != group {
-            group = kind.group;
+        if choice.form.group != group {
+            group = &choice.form.group;
             entries.push(MenuEntry::heading(group));
         }
         let add = move |_: &mut EventCx<'_>| act(work, edit.clone());
-        entries.push(MenuEntry::item(kind.name, None, add).detail(kind.about));
+        let about = match &choice.file {
+            Some(file) if choice.form.about.is_empty() => file.clone(),
+            _ => choice.form.about.clone(),
+        };
+        entries.push(MenuEntry::item(choice.form.name.clone(), None, add).detail(about));
     }
     let menu = Dropdown::new(entries).width(340.0);
     let menu = menu.searchable("Search nodes", "There is no such node.");
@@ -293,19 +354,22 @@ pub fn act(work: Work, edit: Edit) {
         );
         return;
     }
+    let library = work.library.get_untracked();
+    let choices = work.choices.get_untracked();
+    let library = &*library;
     let mut chosen = None;
     match edit {
         Edit::Move(ids, by) => work.edit("", |g| edit::shift(g, &ids, [by.x, by.y])),
-        Edit::Connect(wire) => work.edit("", |g| connect(g, wire)),
+        Edit::Connect(wire) => work.edit("", |g| connect(g, library, wire)),
         Edit::Disconnect(wire) => work.edit("", |g| {
-            if let Some((_, to)) = keys(g, wire) {
+            if let Some((_, to)) = keys(g, library, wire) {
                 let is_it =
                     |end: &ae_gem_material_client::End| end.0 == wire.to.node && end.1 == to;
                 g.links.retain(|link| !is_it(&link.to));
             }
         }),
         Edit::Route(route) => work.edit("", |g| {
-            let Some((_, to)) = keys(g, route.link) else {
+            let Some((_, to)) = keys(g, library, route.link) else {
                 return;
             };
             let id = route.link.to.node;
@@ -321,7 +385,7 @@ pub fn act(work: Work, edit: Edit) {
         }),
         Edit::Paste(fragment, at) => chosen = paste(work, &fragment, at),
         Edit::Add(kind, at) => work.edit("", |g| {
-            chosen = Some([add(g, &NODES[kind], at)].into());
+            chosen = choices.get(kind).map(|kind| [add(g, kind, at)].into());
         }),
         Edit::AddConnected {
             kind,
@@ -330,10 +394,13 @@ pub fn act(work: Work, edit: Edit) {
             input,
             port,
         } => work.edit("", |g| {
-            let node = add(g, &NODES[kind], at);
+            let Some(kind) = choices.get(kind) else {
+                return;
+            };
+            let node = add(g, kind, at);
             let own = Socket { node, port };
             let (from, to) = if input { (own, socket) } else { (socket, own) };
-            connect(g, Wire { from, to });
+            connect(g, library, Wire { from, to });
             chosen = Some([node].into());
         }),
         Edit::Group(ids, name) => {
@@ -364,21 +431,30 @@ pub fn act(work: Work, edit: Edit) {
 }
 
 /// Adds a node with its middle there.
-fn add(graph: &mut Graph, kind: &NodeKind, at: Point) -> u64 {
-    let (inputs, outputs) = ports(kind);
-    let size = size(kind.name, &inputs, &outputs, kind.key.ends_with("color"));
+fn add(graph: &mut Graph, choice: &Choice, at: Point) -> u64 {
+    let (inputs, outputs) = ports(&choice.form);
+    let has_picture = matches!(choice.kind, "color" | "own-color");
+    let size = size(&choice.form.name, &inputs, &outputs, has_picture);
     let at = [at.x - size.width / 2.0, at.y - size.height / 2.0];
-    edit::add(graph, kind, at.map(f32::round))
+    let id = edit::add(graph, choice.kind, at.map(f32::round));
+    if let Some(file) = &choice.file {
+        graph.set(id, "file", Value::Text(file.clone()));
+    }
+    id
 }
 
 /// The clipboard has only cards. What they were is in the older graphs.
 fn paste(work: Work, fragment: &Fragment, at: Point) -> Option<Selection> {
+    let library = work.library.get_untracked();
     let older = work.older();
     let older = older.borrow();
     let was = |graph: &&Graph| {
         let node = |card: &Card| {
             let node = graph.node(card.id);
-            node.is_some_and(|n| n.at == [card.rect.x(), card.rect.y()] && title(n) == card.title)
+            node.is_some_and(|n| {
+                let title = title(n, library.form(n).as_ref());
+                n.at == [card.rect.x(), card.rect.y()] && title == card.title
+            })
         };
         let note = |own: &Comment| {
             graph

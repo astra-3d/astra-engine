@@ -22,7 +22,10 @@ fn fails(graph: &Graph, node: Option<u64>, part: &str) {
 /// Every output of every node, with numbers and with links of each width that fits.
 #[test]
 fn every_node_becomes_a_shader() {
-    for kind in NODES.iter().filter(|kind| kind.role != Role::Surface) {
+    for kind in NODES
+        .iter()
+        .filter(|kind| ![Role::Surface, Role::Part, Role::Code].contains(&kind.role))
+    {
         for output in kind.outputs {
             for wide in ["number", "uv", "color"] {
                 let mut graph = graph();
@@ -34,10 +37,20 @@ fn every_node_becomes_a_shader() {
                         let texture = graph.add("own-texture");
                         graph.set(texture, "name", text("Picture"));
                         graph.link((texture, "out"), (node, input.key));
+                    } else if input.holds == Holds::Look {
+                        let look = graph.add("look");
+                        graph.link((look, "out"), (node, input.key));
                     } else if input.holds == Holds::Fit {
                         let from = graph.add(wide);
                         graph.link((from, "out"), (node, input.key));
                     }
+                }
+                if output.holds == Holds::Look {
+                    graph.link((node, output.key), (1, "look"));
+                    if let Err(mistake) = compile(&graph) {
+                        panic!("{} {}: {mistake}", kind.key, output.key);
+                    }
+                    continue;
                 }
                 let mut from = (node, output.key);
                 if output.holds == Holds::Texture {
@@ -206,10 +219,14 @@ fn a_new_parameter_leaves_the_words_of_the_others() {
 #[test]
 fn corners_are_moved_by_a_function_of_their_own() {
     for kind in NODES.iter().filter(|k| k.role == Role::Plain) {
-        for output in kind.outputs {
+        for output in kind.outputs.iter().filter(|o| o.holds != Holds::Look) {
             let mut graph = graph();
             let node = graph.add(kind.key);
             for input in kind.inputs {
+                if input.holds == Holds::Look {
+                    let look = graph.add("look");
+                    graph.link((look, "out"), (node, input.key));
+                }
                 if input.holds == Holds::Texture {
                     let texture = graph.add("own-texture");
                     graph.set(texture, "name", text("Picture"));

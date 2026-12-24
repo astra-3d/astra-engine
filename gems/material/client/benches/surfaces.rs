@@ -99,6 +99,18 @@ fn main() {
         ),
         ("wall of glass", true, "materials/glass.amaterial", &[]),
         (
+            "wall of cobbles with leaves",
+            true,
+            "materials/cobbles.amaterial",
+            &[],
+        ),
+        (
+            "wall with rain on cobbles",
+            true,
+            "materials/puddles.amaterial",
+            &[],
+        ),
+        (
             "wall with bumps and depth",
             true,
             "materials/bricks.amaterial",
@@ -123,6 +135,11 @@ fn main() {
         }
         if what.contains("without holes") {
             graph.set(8, "holes", "no".into());
+        }
+        for used in ["materials/cobbles.amaterial", "nodes/raindrops.wgsl"] {
+            let to = folder.path().join(used);
+            std::fs::create_dir_all(to.parent().expect("a folder")).expect("a folder");
+            std::fs::copy(format!("{PROJECT}/{used}"), to).expect("a file of the example");
         }
         std::fs::write(folder.path().join("bench.amaterial"), graph.to_json()).expect("a file");
         let mut app = App::new();

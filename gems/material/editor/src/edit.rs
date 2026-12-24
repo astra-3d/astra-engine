@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ae_gem_material_client::{End, Graph, Group, Link, Node, NodeKind, Role, Value, node_kind};
+use ae_gem_material_client::{End, Graph, Group, Link, Node, Role, Value, node_kind};
 
 /// A name that nothing in the graph has yet.
 fn free_name(graph: &Graph, wish: &str) -> String {
@@ -26,14 +26,17 @@ pub fn name_of(node: &Node) -> Option<&str> {
 }
 
 fn is_parameter(node: &Node) -> bool {
-    node_kind(&node.kind).is_some_and(|kind| kind.role == Role::Parameter)
+    let kind = node_kind(&node.kind);
+    kind.is_some_and(|kind| matches!(kind.role, Role::Parameter | Role::Taken | Role::Given))
 }
 
 /// Adds a node of a kind, with a name if it needs one.
-pub fn add(graph: &mut Graph, kind: &NodeKind, at: [f32; 2]) -> u64 {
-    let id = graph.add(kind.key);
-    if kind.role == Role::Parameter {
-        let wish = match kind.key {
+pub fn add(graph: &mut Graph, kind: &str, at: [f32; 2]) -> u64 {
+    let id = graph.add(kind);
+    if graph.node(id).is_some_and(is_parameter) {
+        let wish = match kind {
+            "input" => "Input",
+            "output" => "Output",
             "own-color" => "Colour",
             "own-texture" => "Texture",
             _ => "Number",
@@ -202,14 +205,10 @@ pub fn set(graph: &mut Graph, id: u64, key: &str, value: Option<Value>) {
 mod tests {
     use super::*;
 
-    fn kind(key: &str) -> &'static NodeKind {
-        node_kind(key).unwrap()
-    }
-
     #[test]
     fn new_parameters_have_names_of_their_own() {
         let mut graph = Graph::default();
-        let all = [(); 2].map(|()| add(&mut graph, kind("own-color"), [0.0; 2]));
+        let all = [(); 2].map(|()| add(&mut graph, "own-color", [0.0; 2]));
         let names = all.map(|id| name_of(graph.node(id).unwrap()).unwrap().to_owned());
         assert_eq!(names, ["Colour", "Colour 2"]);
     }
@@ -217,7 +216,7 @@ mod tests {
     #[test]
     fn nodes_with_one_name_stay_the_same() {
         let mut graph = Graph::default();
-        let a = add(&mut graph, kind("own-number"), [0.0; 2]);
+        let a = add(&mut graph, "own-number", [0.0; 2]);
         set(&mut graph, a, "value", Some(2.0.into()));
         let copied = {
             let from = graph.clone();
@@ -239,8 +238,8 @@ mod tests {
     #[test]
     fn copies_have_links_and_frames_and_no_second_surface() {
         let mut graph = Graph::default();
-        let surface = add(&mut graph, kind("surface"), [0.0; 2]);
-        let [a, b] = [(); 2].map(|()| add(&mut graph, kind("add"), [0.0; 2]));
+        let surface = add(&mut graph, "surface", [0.0; 2]);
+        let [a, b] = [(); 2].map(|()| add(&mut graph, "add", [0.0; 2]));
         graph.link((a, "out"), (b, "a"));
         graph.link((b, "out"), (surface, "color"));
         group(&mut graph, &[a, b].into(), "Both");

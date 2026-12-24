@@ -1,0 +1,143 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "own-color",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "name": "Colour",
+        "value": [
+          0.82,
+          0.87,
+          0.95
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "kind": "place",
+      "at": [
+        0.0,
+        160.0
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "noise",
+      "at": [
+        230.0,
+        160.0
+      ],
+      "values": {
+        "size": 0.35,
+        "layers": 4.0
+      }
+    },
+    {
+      "id": 4,
+      "kind": "multiply",
+      "at": [
+        460.0,
+        160.0
+      ],
+      "values": {
+        "b": 0.05
+      }
+    },
+    {
+      "id": 5,
+      "kind": "bumps",
+      "at": [
+        690.0,
+        160.0
+      ]
+    },
+    {
+      "id": 6,
+      "kind": "surface",
+      "at": [
+        920.0,
+        0.0
+      ],
+      "values": {
+        "roughness": 0.55
+      }
+    },
+    {
+      "id": 7,
+      "kind": "output",
+      "at": [
+        920.0,
+        360.0
+      ],
+      "values": {
+        "name": "Height"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        1,
+        "out"
+      ],
+      "to": [
+        6,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "out"
+      ],
+      "to": [
+        3,
+        "place"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        4,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "out"
+      ],
+      "to": [
+        5,
+        "height"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        6,
+        "normal"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        7,
+        "a"
+      ]
+    }
+  ]
+}

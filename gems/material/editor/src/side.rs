@@ -7,9 +7,7 @@ use ae_editor::astra::reactive::{Signal, untrack};
 use ae_editor::astra::ui::Element;
 use ae_editor::astra::widgets::{Dynamic, Flex, ScrollArea};
 use ae_editor::kit::{self, icons, named, row, title};
-use ae_gem_material_client::{
-    Contents, Holds, Look, Node, NodeKind, REACH, Role, Unlinked, Value, node_kind,
-};
+use ae_gem_material_client::{Contents, Form, Holds, Look, Node, Preset, REACH, Role, Value};
 use astra_engine_client::scene::linear;
 
 use crate::edit;
@@ -72,7 +70,7 @@ pub fn side(work: Work) -> Element {
         let parts = match chosen[..] {
             [] => parameters(work)
                 .into_iter()
-                .map(|p| format!("{p:?}"))
+                .map(|own| format!("{} {} {:?}", own.name, own.node, own.sort))
                 .collect(),
             _ => work.with_graph(|g| {
                 let own = |id| chosen.contains(&id);
@@ -82,6 +80,13 @@ pub fn side(work: Work) -> Element {
                 let groups = groups.filter(|(_, group)| group.nodes.iter().any(|id| own(*id)));
                 links
                     .chain(groups.map(|(i, _)| format!("in {i}")))
+                    .chain(chosen.iter().filter_map(|id| {
+                        // Its file and what comes from outside decide about the rows.
+                        let node = g.node(*id)?;
+                        let form = work.library.with(|library| library.form(node))?;
+                        let is_other = [Role::Part, Role::Code, Role::Taken].contains(&form.role);
+                        is_other.then(|| format!("{:?} {form:?}", node.values.get("file")))
+                    }))
                     .chain(chosen.iter().filter_map(|id| {
                         let is_clear = g.node(*id)?.values.contains_key("see-through");
                         is_clear.then(|| "see-through".to_owned())
@@ -118,10 +123,20 @@ enum Sort {
     Texture,
 }
 
-/// Read from the nodes, so that a mistake somewhere does not take the fields away.
-fn parameters(work: Work) -> Vec<(String, u64, Sort)> {
+/// Something that the material can set.
+#[derive(Clone, Debug)]
+struct Own {
+    name: String,
+    node: u64,
+    sort: Sort,
+    preset: Option<Value>,
+}
+
+/// Read from the nodes, so that a mistake somewhere does not take the fields away. Textures of
+/// graphs that are inside of it come from the finished one.
+fn parameters(work: Work) -> Vec<Own> {
+    let mut all: Vec<Own> = Vec::new();
     work.with_graph(|graph| {
-        let mut all: Vec<(String, u64, Sort)> = Vec::new();
         for node in &graph.nodes {
             let sort = match node.kind.as_str() {
                 "own-number" => Sort::Number,
@@ -130,35 +145,61 @@ fn parameters(work: Work) -> Vec<(String, u64, Sort)> {
                 _ => continue,
             };
             let name = edit::name_of(node).unwrap_or_default();
-            if !all.iter().any(|(known, ..)| known == name) {
-                all.push((name.to_owned(), node.id, sort));
+            if !all.iter().any(|known| known.name == name) {
+                all.push(Own {
+                    name: name.to_owned(),
+                    node: node.id,
+                    sort,
+                    preset: node.values.get("value").cloned(),
+                });
             }
         }
-        all.sort_by_key(|(_, id, _)| *id);
-        all
-    })
+    });
+    all.sort_by_key(|own| own.node);
+    if !work.is_graph() {
+        work.made.with(|made| {
+            let made = made.as_ref().as_ref().map(|made| &*made.parameters);
+            for own in made.unwrap_or_default() {
+                if let Preset::Texture { file, .. } = &own.default
+                    && !all.iter().any(|known| known.name == own.name)
+                {
+                    all.push(Own {
+                        name: own.name.clone(),
+                        node: own.node,
+                        sort: Sort::Texture,
+                        preset: Some(Value::Text(file.clone())),
+                    });
+                }
+            }
+        });
+    }
+    all
 }
 
 /// The value of a node, or of a file with other values.
 #[derive(Clone)]
 enum Spot {
-    Node(u64, &'static str),
-    /// With what the file is made from, the name, and the node.
-    Own(Signal<Rc<Base>>, String, u64),
+    Node(u64, Rc<str>),
+    /// With what the file is made from, the name, and what the graph has.
+    Own(Signal<Rc<Base>>, String, Option<Value>),
 }
 
 impl Spot {
+    fn node(id: u64, key: &str) -> Self {
+        Self::Node(id, key.into())
+    }
+
     fn read(&self, doc: &Doc) -> Option<Value> {
         match (self, &doc.0) {
             (Self::Node(id, key), Contents::Graph(graph)) => {
-                graph.node(*id)?.values.get(*key).cloned()
+                graph.node(*id)?.values.get(&**key).cloned()
             }
-            (Self::Own(base, name, node), Contents::Look(look)) => {
+            (Self::Own(base, name, preset), Contents::Look(look)) => {
                 let own = look.values.get(name).cloned();
                 own.or_else(|| {
                     base.with(|base| {
                         let value = base.values.get(name).cloned();
-                        value.or_else(|| base.graph.node(*node)?.values.get("value").cloned())
+                        value.or_else(|| preset.clone())
                     })
                 })
             }
@@ -236,13 +277,11 @@ fn color(work: Work, name: &str, spot: &Spot, default: &[f32]) -> Element {
 /// The colours of the graph and of this file.
 fn swatches(work: Work) -> Vec<Color> {
     let mut found: Vec<Color> = Vec::new();
-    for (name, id, sort) in parameters(work) {
-        if sort != Sort::Color {
+    for own in parameters(work) {
+        if own.sort != Sort::Color {
             continue;
         }
-        let value = work
-            .own_value(&name)
-            .or_else(|| work.with_graph(|g| g.node(id)?.values.get("value").cloned()));
+        let value = work.own_value(&own.name).or(own.preset);
         let color = shown(numbers(value.as_ref(), 3, &[1.0]));
         if !found.contains(&color) {
             found.push(color);
@@ -290,11 +329,12 @@ fn values(work: Work, is_graph: bool, rows: &mut Rows) {
         );
         rows.extend(named("Made from", from));
     }
-    for (name, id, sort) in parameters(work) {
+    for own in parameters(work) {
+        let (name, sort) = (own.name, own.sort);
         let spot = if is_graph {
-            Spot::Node(id, "value")
+            Spot::node(own.node, "value")
         } else {
-            Spot::Own(work.base, name.clone(), id)
+            Spot::Own(work.base, name.clone(), own.preset)
         };
         let mut field = match sort {
             Sort::Number => fields(work, &name, &spot, 1, &[0.0]),
@@ -357,12 +397,16 @@ fn one(work: Work, id: u64, rows: &mut Rows) {
         note(work, id, rows);
         return;
     };
-    let kind = node_kind(&node.kind);
-    let name = kind.map_or("A node that is not known", |kind| kind.name);
+    let form = work.library.with(|library| library.form(&node));
+    let name = form.as_ref().map(|form| form.name.clone());
+    let name = name.unwrap_or("A node that is not known".into());
     rows.push(title(name, buttons(work)));
-    if let Some(kind) = kind {
-        own(work, &node, kind, rows);
-        inputs(work, id, kind, rows);
+    if matches!(node.kind.as_str(), "part" | "code") {
+        file(work, &node, rows);
+    }
+    if let Some(form) = form {
+        own(work, &node, &form, rows);
+        inputs(work, id, &form, rows);
     }
     group(work, rows);
 }
@@ -387,10 +431,10 @@ fn note(work: Work, id: u64, rows: &mut Rows) {
 }
 
 /// The name and the value of a node that has them.
-fn own(work: Work, node: &Node, kind: &'static NodeKind, rows: &mut Rows) {
+fn own(work: Work, node: &Node, kind: &Form, rows: &mut Rows) {
     let id = node.id;
-    if kind.role == Role::Parameter {
-        let spot = Spot::Node(id, "name");
+    if matches!(kind.role, Role::Parameter | Role::Taken | Role::Given) {
+        let spot = Spot::node(id, "name");
         let from = spot.clone();
         let name = work.open.line(
             "Name of the value",
@@ -402,15 +446,15 @@ fn own(work: Work, node: &Node, kind: &'static NodeKind, rows: &mut Rows) {
         );
         rows.extend(named("Name", name));
     }
-    if !matches!(kind.role, Role::Parameter | Role::Fixed) {
+    if !matches!(kind.role, Role::Parameter | Role::Fixed | Role::Taken) {
         return;
     }
-    let value = Spot::Node(id, "value");
+    let value = Spot::node(id, "value");
     let holds = kind.outputs.first().map_or(Holds::Fit, |o| o.holds);
     match holds {
         Holds::Texture => {
             rows.extend(named("Picture", picture(work, &value)));
-            let holds = Spot::Node(id, "holds");
+            let holds = Spot::node(id, "holds");
             let from = holds.clone();
             let data = work.open.switch(
                 "It holds numbers and no colours",
@@ -419,7 +463,7 @@ fn own(work: Work, node: &Node, kind: &'static NodeKind, rows: &mut Rows) {
             );
             rows.extend(named("Numbers", data));
         }
-        _ if kind.key.ends_with("color") => {
+        _ if node.kind.ends_with("color") => {
             let default: &[f32] = if kind.role == Role::Fixed {
                 &[0.0]
             } else {
@@ -433,42 +477,118 @@ fn own(work: Work, node: &Node, kind: &'static NodeKind, rows: &mut Rows) {
         Holds::Wide(wide) => {
             let fields = fields(work, "Value", &value, wide.into(), &[0.0]);
             rows.push(row("Value", fields));
+            if kind.role == Role::Taken {
+                rows.extend(named("How many", width(work, id)));
+            }
         }
-        Holds::Fit => {}
+        Holds::Fit | Holds::Look => {}
     }
+}
+
+/// How many numbers a graph gets there from outside.
+fn width(work: Work, id: u64) -> Option<Element> {
+    let spot = Spot::node(id, "value");
+    let from = spot.clone();
+    work.open.one_of(
+        "How many numbers",
+        ["1", "2", "3", "4"].map(String::from).into(),
+        "1",
+        move |d| match from.read(d) {
+            Some(Value::Numbers(all)) => Some(all.len().to_string()),
+            _ => Some("1".into()),
+        },
+        move |d, count| {
+            let count = count.parse().unwrap_or(1);
+            let all = numbers(spot.read(d).as_ref(), count, &[0.0]);
+            let value = match all[..] {
+                [one] => Value::Number(one),
+                _ => Value::Numbers(all),
+            };
+            spot.write(d, Some(value));
+        },
+    )
+}
+
+/// The file that a node gets everything from, and a button that opens it.
+fn file(work: Work, node: &Node, rows: &mut Rows) {
+    let spot = Spot::node(node.id, "file");
+    let is_code = node.kind == "code";
+    let own = work.open.path();
+    let mut files: Vec<String> = work.library.with(|library| {
+        let names = library.names().filter(|n| n.ends_with(".wgsl") == is_code);
+        names.map(String::from).collect()
+    });
+    files.retain(|file| Some(file) != own.as_ref());
+    let (from, to) = (spot.clone(), spot.clone());
+    let pick = work.open.one_of(
+        "File of the node",
+        files,
+        "Nothing",
+        move |d| match from.read(d) {
+            Some(Value::Text(file)) => Some(file),
+            _ => Some(String::new()),
+        },
+        move |d, file| to.write(d, Some(Value::Text(file))),
+    );
+    let now = match node.values.get("file") {
+        Some(Value::Text(file)) => file.clone(),
+        _ => String::new(),
+    };
+    let mut fields: Vec<_> = pick.map(|pick| (1.0, pick)).into_iter().collect();
+    // What a gem has is in no file of the project.
+    if work.desk.folder().join(&now).is_file() {
+        let open = kit::button(icons::OPEN, "Open this file", move |_| {
+            if is_code {
+                work.desk.open_code(&now);
+            } else {
+                work.desk.open(Some(&now));
+            }
+        });
+        fields.push((BUTTON, open));
+    }
+    rows.push(row("File", fields));
 }
 
 /// The inputs of the surface that only matter if it is see-through.
 const CLEAR: [&str; 4] = ["through", "bend", "thick", "blur"];
 
-fn node_says_yes(work: Work, id: u64, key: &'static str) -> bool {
-    let spot = Spot::Node(id, key);
+fn node_says_yes(work: Work, id: u64, key: &str) -> bool {
+    let spot = Spot::node(id, key);
     work.open.with(|d| spot.read(d)) == Some(Value::Text("yes".into()))
 }
 
 /// What the inputs have that nothing leads to.
-fn inputs(work: Work, id: u64, kind: &'static NodeKind, rows: &mut Rows) {
+fn inputs(work: Work, id: u64, kind: &Form, rows: &mut Rows) {
     let linked: Vec<String> = work.with_graph(|g| {
         let links = g.links.iter().filter(|l| l.to.0 == id);
         links.map(|l| l.to.1.clone()).collect()
     });
-    for input in kind.inputs {
-        if linked.iter().any(|key| key == input.key) {
+    // What a surface begins with has everything that is not linked.
+    let has_look = linked.iter().any(|key| key == "look");
+    for input in &kind.inputs {
+        if linked.contains(&input.key) || has_look {
             continue;
         }
         let is_clear = node_says_yes(work, id, "see-through");
-        if CLEAR.contains(&input.key) && kind.role == Role::Surface && !is_clear {
+        if CLEAR.contains(&&*input.key) && kind.role == Role::Surface && !is_clear {
             continue;
         }
-        let spot = Spot::Node(id, input.key);
-        let default: Vec<f32> = match input.unlinked {
-            Unlinked::Number(number) => vec![number],
-            Unlinked::Numbers(all) => all.to_vec(),
-            Unlinked::Code(_) | Unlinked::Nothing => continue,
+        let spot = Spot::node(id, &input.key);
+        let Some(preset) = &input.preset else {
+            continue;
         };
-        if kind.role == Role::Surface && ["color", "through"].contains(&input.key) {
-            let field = color(work, input.name, &spot, &default);
-            rows.push(row(input.name, vec![(1.0, field)]));
+        if input.holds == Holds::Texture {
+            rows.extend(named(&input.name, picture(work, &spot)));
+            continue;
+        }
+        let default = match preset {
+            Value::Number(number) => vec![*number],
+            Value::Numbers(all) => all.clone(),
+            Value::Text(_) => continue,
+        };
+        if input.is_color {
+            let field = color(work, &input.name, &spot, &default);
+            rows.push(row(input.name.clone(), vec![(1.0, field)]));
             continue;
         }
         let wide = match input.holds {
@@ -478,10 +598,10 @@ fn inputs(work: Work, id: u64, kind: &'static NodeKind, rows: &mut Rows) {
                 Some(Value::Numbers(all)) => all.len(),
                 _ => 1,
             },
-            Holds::Texture => continue,
+            Holds::Texture | Holds::Look => continue,
         };
-        let fields = fields(work, input.name, &spot, wide, &default);
-        rows.push(row(input.name, fields));
+        let fields = fields(work, &input.name, &spot, wide, &default);
+        rows.push(row(input.name.clone(), fields));
     }
     if kind.role == Role::Surface {
         for (key, name, about) in [
@@ -493,7 +613,7 @@ fn inputs(work: Work, id: u64, kind: &'static NodeKind, rows: &mut Rows) {
             ("both-sides", "Both sides", "It is seen from behind as well"),
             ("see-through", "See-through", "Things behind it are seen"),
         ] {
-            let (from, to) = (Spot::Node(id, key), Spot::Node(id, key));
+            let (from, to) = (Spot::node(id, key), Spot::node(id, key));
             let switch = work.open.switch(
                 about,
                 move |d| Some(from.read(d) == Some(Value::Text("yes".into()))),
@@ -502,7 +622,7 @@ fn inputs(work: Work, id: u64, kind: &'static NodeKind, rows: &mut Rows) {
             rows.extend(named(name, switch));
         }
         if linked.iter().any(|key| key == "moved") {
-            let spot = Spot::Node(id, "reach");
+            let spot = Spot::node(id, "reach");
             let fields = fields(work, "Moves at most, in metres", &spot, 1, &[REACH]);
             rows.push(row("Moves at most", fields));
         }
