@@ -13,7 +13,7 @@ use ae_editor::astra::reactive::{signal, untrack};
 use ae_editor::astra::ui::{
     ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget,
 };
-use ae_editor::astra::widgets::{Dropdown, MenuEntry, ScrollArea, Splitter, TextCache};
+use ae_editor::astra::widgets::{Dropdown, MenuEntry, ScrollArea, Splitter};
 use ae_editor::astra::{Key, NamedKey, Point, Rect};
 use ae_editor::kit::{self, Pictured, icons};
 use ae_editor::timeline::Act;
@@ -40,11 +40,11 @@ fn body(desk: Desk) -> Element {
     ]);
     let preview = work.preview.get_untracked();
     let picture = preview.element("Movement preview", move |preview| work.watch(preview));
-    let picture = Element::new(Over).children([picture, grips::grips(work)]);
+    let picture = kit::over([picture, grips::grips(work)]);
     let sizes = [signal(230.0), signal(560.0), signal(420.0)];
     let above = Splitter::new(Axis::Horizontal, sizes[1])
         .minimum(240.0, 330.0)
-        .with(picture, Element::new(Ground).child(side::side(work)));
+        .with(picture, kit::plain(side::side(work)));
     let timeline = work.sheet.element(
         "Keys",
         move || work.seconds(),
@@ -106,95 +106,19 @@ fn bar(work: Work) -> Element {
         "Play or pause the movement",
         move |_| work.act(Act::Play),
     );
-    let top = Top {
-        work,
-        texts: Default::default(),
-    };
-    Element::new(top).children([files, undo, redo, shift, turn, feet, key, play])
-}
-
-struct Top {
-    work: Work,
-    texts: [TextCache; 2],
-}
-impl Top {
-    fn name(&self) -> String {
-        let path = self.work.open.path();
-        let name = path.as_deref().and_then(|p| p.rsplit('/').next());
-        name.unwrap_or("Open a movement").to_owned()
-    }
-}
-impl Widget for Top {
-    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
-        // The name has to be asked here too, so that the buttons move along with it.
-        let _ = self.name();
-        SizeHint::new(Extent::expanding(0.0, 0.0), Extent::fixed(crate::BAR))
-    }
-    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
-        let r = cx.rect();
-        let is_open = self.work.open.path().is_some();
-        let mut x = r.x() + 8.0;
-        for i in 0..cx.child_count() {
-            let place = Rect::from_xywh(x, r.center().y - 13.0, 26.0, 26.0);
-            let is_seen = i == 0 || is_open;
-            cx.place_child(i, if is_seen { place } else { Rect::ZERO });
-            x += 28.0;
-            // Gaps between what belongs together.
-            match i {
-                0 => x += 2.0 + kit::width(&self.name()) + 14.0,
-                2 | 4 | 6 => x += 12.0,
-                _ => {}
-            }
-        }
-    }
-    fn paint(&mut self, cx: &mut PaintCx<'_>) {
-        let r = cx.rect();
-        cx.list().fill_rect(r, kit::BAR);
-        let middle = r.center().y;
-        let name = self.name();
-        let left = r.x() + 38.0;
-        let [title, trouble] = &mut self.texts;
-        kit::line(cx, title, &name, [left, r.max.x], middle, kit::TITLE);
-        if let Some(text) = self.work.trouble.get() {
-            let left = left + kit::width(&name) + 14.0 + 7.0 * 28.0 + 48.0;
-            kit::line(
-                cx,
-                trouble,
-                &text,
-                [left, r.max.x - 10.0],
-                middle,
-                kit::WRONG,
-            );
-        }
-    }
-}
-
-/// Two things over each other.
-struct Over;
-impl Widget for Over {
-    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
-        SizeHint::new(Extent::expanding(0.0, 0.0), Extent::expanding(0.0, 0.0))
-    }
-    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
-        let r = cx.rect();
-        (0..cx.child_count()).for_each(|i| cx.place_child(i, r));
-    }
-}
-
-/// The ground below settings.
-struct Ground;
-impl Widget for Ground {
-    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
-        SizeHint::new(Extent::expanding(0.0, 0.0), Extent::expanding(0.0, 0.0))
-    }
-    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
-        let r = cx.rect();
-        cx.place_child(0, r);
-    }
-    fn paint(&mut self, cx: &mut PaintCx<'_>) {
-        let r = cx.rect();
-        cx.list().fill_rect(r, kit::BAR);
-    }
+    let groups = vec![
+        vec![undo, redo],
+        vec![shift, turn],
+        vec![feet, key],
+        vec![play],
+    ];
+    kit::bar(
+        files,
+        move || work.open.path(),
+        "Open a movement",
+        groups,
+        move || work.trouble.get(),
+    )
 }
 
 /// Lets time go on while the movement plays.

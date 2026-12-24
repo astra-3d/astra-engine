@@ -85,7 +85,7 @@ pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
 pub use me::{Me, pointer_ray};
 pub use message::tell;
 pub use note::{Notes, note};
-pub use run::{AddScript, Answers, Late, Reactions, Scripts, end, sketch_still};
+pub use run::{AddScript, Answers, Late, Reactions, Scripts, Waits, end, sketch_still};
 pub use sketch::{Sketch, SketchLine, sketch};
 pub use state::{State, Stateful, StatefulOne, States};
 pub use store::Saves;

@@ -25,6 +25,8 @@ Replicated effects use the server clock and seed. Simulation stays local.
 
 | Name | What it is |
 |---|---|
+| [`Effect`](effect.md) | An effect at the place of an entity, which it follows. |
+| [`EffectFiles`](effectfiles.md) | The effects of the project, by their paths in it, such as `effects/embers.avfx`. |
 | [`VfxAsset`](vfxasset.md) | One checked effect. |
 | [`VfxAssets`](vfxassets.md) | A bounded set of effects loaded before render startup. |
 | [`VfxBudget`](vfxbudget.md) | Soft limits for the submitted scene. |
@@ -33,6 +35,12 @@ Replicated effects use the server clock and seed. Simulation stays local.
 | [`VfxStats`](vfxstats.md) | Frame counters. |
 | [`VfxViewGem`](vfxviewgem.md) | Add after choosing a scene renderer. |
 | [`VfxViewport`](vfxviewport.md) | Override the window dimensions for off-screen playback. |
+
+## Traits
+
+| Name | What it is |
+|---|---|
+| [`Effective`](effective.md) | Effects for [`Me`](../ae-script/me.md). |
 
 ## Functions
 
@@ -48,3 +56,13 @@ Normal frames submit it with the draw. This does not wait for the GPU.
 **Parameters**
 
 - `world`: `&World`
+
+## Constants
+
+### EFFECT
+
+```rust
+const EFFECT: &str = "effect";
+```
+
+The key of the part for effects.

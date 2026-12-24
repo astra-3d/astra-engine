@@ -15,6 +15,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Held](#held)
 - [Animation](#animation)
 - [Sound](#sound)
+- [Film](#film)
 - [Body](#body)
 - [Character](#character)
 - [Collider](#collider)
@@ -35,6 +36,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Switch](#switch)
 - [Text field](#text field)
 - [Picture](#picture)
+- [Effect](#effect)
 
 ## Shape
 
@@ -122,6 +124,15 @@ Something that is heard, at its place or everywhere. (`sound`)
 | Heard | `heard` | At its place in the world, or everywhere, like music. | At its place, Everywhere | At its place |
 | Loudest within | `near` | Nearer than this it does not get louder. Only if Heard is At its place. | 0.01 to 10000 m | 2 |
 | Heard up to | `reach` | From further away it is not heard. Only if Heard is At its place. | 0.1 to 100000 m | 30 |
+
+## Film
+
+Plays a film: cameras, characters, sounds and effects on one timeline. (`film`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| File | `file` | The film. Double click on it in the files to change it. | A file: afilm |  |
+| At once | `starts` | It begins with the game. Otherwise a script says when. | On or off | On |
 
 ## Body
 
@@ -390,3 +401,15 @@ A picture from a file, such as an icon. (`picture`)
 |---|---|---|---|---|
 | File | `file` | The picture. | A file: png, jpg, jpeg |  |
 | Round | `round` | The radius of its corners. | 0 to 4000 | 0 |
+
+## Effect
+
+Fire, sparks, smoke or lightning at its place. (`effect`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| File | `file` | An effect that was made with Astra VFX. | A file: avfx |  |
+| At once | `starts` | It begins with the game. Otherwise a script says when. | On or off | On |
+| Size | `size` | How large its particles are. 1 is as in the file. | 0.01 to 16 | 1 |
+| Brightness | `strength` | 1 is as in the file. | 0 to 8 | 1 |
+| Colour | `color` | The colours of the file are multiplied with it. | A colour | 1, 1, 1 |

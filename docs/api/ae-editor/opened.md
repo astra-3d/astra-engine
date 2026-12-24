@@ -29,6 +29,10 @@ moment later. If something else changes the file, it is read again.
 | [`create`](#create) | Makes a new file with a name that is still free, such as `films/film 2.afilm`, and opens it. |
 | [`edit`](#edit) | Changes it. |
 | [`bind`](#bind) | A signal that is always what the file says, and changes it when it is set. |
+| [`number`](#number) | A field for a number. |
+| [`switch`](#switch) | A switch. |
+| [`line`](#line) | A field for a text. |
+| [`one_of`](#one_of) | One of several texts. |
 | [`hold`](#hold) | Changes from now on are one step to undo, however long they take, until it is called with false. |
 | [`step`](#step) | One step back, or forwards again. |
 | [`save`](#save) | Writes what is not in the file yet. |
@@ -133,6 +137,99 @@ has nothing like it. `key` says what is changed, so that dragging is one step to
 - `write`: `impl Fn(&mut T, V) + 'static`
 
 **Returns** `Option<Signal<V>>`
+
+### number
+
+```rust
+fn number(
+    self,
+    name: impl Into<String>,
+    [low, high]: [f64; 2],
+    unit: &'static str,
+    read: impl Fn(&T) -> Option<f32> + 'static,
+    write: impl Fn(&mut T, f32) + 'static,
+) -> Option<Element>
+```
+
+A field for a number. None if the file has nothing like it.
+
+**Parameters**
+
+- `name`: `impl Into<String>`
+- `[low, high]`: `[f64; 2]`
+- `unit`: `&'static str`
+- `read`: `impl Fn(&T) -> Option<f32> + 'static`
+- `write`: `impl Fn(&mut T, f32) + 'static`
+
+**Returns** `Option<Element>`
+
+### switch
+
+```rust
+fn switch(
+    self,
+    name: impl Into<String>,
+    read: impl Fn(&T) -> Option<bool> + 'static,
+    write: impl Fn(&mut T, bool) + 'static,
+) -> Option<Element>
+```
+
+A switch.
+
+**Parameters**
+
+- `name`: `impl Into<String>`
+- `read`: `impl Fn(&T) -> Option<bool> + 'static`
+- `write`: `impl Fn(&mut T, bool) + 'static`
+
+**Returns** `Option<Element>`
+
+### line
+
+```rust
+fn line(
+    self,
+    name: impl Into<String>,
+    read: impl Fn(&T) -> Option<String> + 'static,
+    write: impl Fn(&mut T, String) + 'static,
+) -> Option<Element>
+```
+
+A field for a text.
+
+**Parameters**
+
+- `name`: `impl Into<String>`
+- `read`: `impl Fn(&T) -> Option<String> + 'static`
+- `write`: `impl Fn(&mut T, String) + 'static`
+
+**Returns** `Option<Element>`
+
+### one_of
+
+```rust
+fn one_of(
+    self,
+    name: &'static str,
+    all: Vec<String>,
+    none: &str,
+    read: impl Fn(&T) -> Option<String> + 'static,
+    write: impl Fn(&mut T, String) + 'static,
+) -> Option<Element>
+```
+
+One of several texts. If the file has another one, it is offered too. `none` is what is
+said for an empty one.
+
+**Parameters**
+
+- `name`: `&'static str`
+- `all`: `Vec<String>`
+- `none`: `&str`
+- `read`: `impl Fn(&T) -> Option<String> + 'static`
+- `write`: `impl Fn(&mut T, String) + 'static`
+
+**Returns** `Option<Element>`
 
 ### hold
 

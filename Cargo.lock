@@ -174,10 +174,13 @@ dependencies = [
  "ae-gem-animation-client",
  "ae-gem-animation-editor",
  "ae-gem-audio-client",
+ "ae-gem-film-client",
+ "ae-gem-film-editor",
  "ae-gem-navigation",
  "ae-gem-physics",
  "ae-gem-strategic-camera-client",
  "ae-gem-ui-client",
+ "ae-gem-vfx-client",
  "astra",
  "astra-engine",
  "astra-engine-client",
@@ -264,6 +267,43 @@ name = "ae-gem-diagnostics"
 version = "0.0.0"
 dependencies = [
  "astra-engine",
+]
+
+[[package]]
+name = "ae-gem-film"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-animation",
+ "astra-engine",
+ "serde",
+ "serde_json",
+ "stats_alloc",
+ "tempfile",
+]
+
+[[package]]
+name = "ae-gem-film-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-animation-client",
+ "ae-gem-audio-client",
+ "ae-gem-film",
+ "ae-gem-vfx-client",
+ "astra-engine-client",
+]
+
+[[package]]
+name = "ae-gem-film-editor"
+version = "0.0.0"
+dependencies = [
+ "ae-editor",
+ "ae-gem-animation",
+ "ae-gem-animation-client",
+ "ae-gem-audio-client",
+ "ae-gem-film",
+ "ae-gem-film-client",
+ "astra-engine-client",
+ "tempfile",
 ]
 
 [[package]]

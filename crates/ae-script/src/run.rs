@@ -93,6 +93,12 @@ pub(crate) enum Next {
 #[derive(Component, Default)]
 struct Resting(Vec<Part>);
 
+/// On an object whose scripts wait, whatever they are, as in a film. Their updates rest, and they
+/// are not told: touches, messages and timers still reach them. For gems; scripts have
+/// [`set_running`](crate::Me::set_running).
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Waits;
+
 /// Whether there is a script with a `late_update`.
 #[derive(Resource, Default)]
 struct IsLate(bool);
@@ -238,7 +244,7 @@ pub(crate) fn set_running<S: Script>(world: &mut World, entity: Entity, runs: bo
 /// Whether a script is still there and does not rest. Another one can have changed that since the
 /// list of all was made.
 fn is_running<S: Script>(world: &World, entity: Entity) -> bool {
-    world.get::<Live<S>>(entity).is_some_and(Live::runs)
+    world.get::<Live<S>>(entity).is_some_and(Live::runs) && world.get::<Waits>(entity).is_none()
 }
 
 impl<S: Script> Live<S> {
@@ -261,6 +267,7 @@ pub fn sketch_still(world: &mut World) {
 }
 
 type Found<'s, S> = &'s mut QueryState<(Entity, &'static Live<S>)>;
+type Runs<'s, S> = &'s mut QueryState<(Entity, &'static Live<S>), Without<Waits>>;
 
 fn wake<S: Script>(world: &mut World, found: Found<'_, S>, mut new: Local<Vec<Entity>>) {
     let all = found.iter(world).filter(|(_, live)| !live.is_awake);
@@ -297,7 +304,7 @@ fn start<S: Script>(world: &mut World, found: Found<'_, S>, mut new: Local<Vec<E
 
 fn update<S: Script>(
     world: &mut World,
-    found: Found<'_, S>,
+    found: Runs<'_, S>,
     mut all: Local<Vec<Entity>>,
     mut is_unused: Local<bool>,
 ) {
@@ -316,7 +323,7 @@ fn update<S: Script>(
 
 fn late_update<S: Script>(
     world: &mut World,
-    found: Found<'_, S>,
+    found: Runs<'_, S>,
     mut all: Local<Vec<Entity>>,
     mut is_unused: Local<bool>,
 ) {
@@ -338,7 +345,7 @@ fn late_update<S: Script>(
 
 fn fixed_update<S: Script>(
     world: &mut World,
-    found: Found<'_, S>,
+    found: Runs<'_, S>,
     mut all: Local<Vec<Entity>>,
     mut is_unused: Local<bool>,
 ) {

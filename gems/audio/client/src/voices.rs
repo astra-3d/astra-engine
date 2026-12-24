@@ -96,7 +96,7 @@ impl Voices {
             is_loop: sound.is_loop,
             range: sound.range,
             at,
-            elapsed: 0.0,
+            elapsed: f64::from(sound.from.max(0.0)),
             behind: 0.0,
             length: None,
             heard: (0.0, 0.0),
@@ -207,7 +207,7 @@ pub(crate) fn mix(
     mut library: ResMut<Library>,
     mut output: ResMut<Output>,
     mut owners: Query<Owner>,
-    cameras: Query<(&Sector, &Transform), With<Camera>>,
+    cameras: Query<(&Sector, &Transform, Option<&Elsewhere>), With<Camera>>,
 ) {
     library.listen();
     let Voices {
@@ -226,9 +226,13 @@ pub(crate) fn mix(
     if all.is_empty() {
         return;
     }
-    let ear = cameras.iter().next().map(|(sector, transform)| Ear {
-        at: (*sector, transform.translation),
-        back: transform.rotation.inverse(),
+    let ear = cameras.iter().next().map(|(sector, transform, other)| {
+        let own = (*sector, *transform);
+        let (sector, transform) = other.map_or(own, |o| (o.sector, o.transform));
+        Ear {
+            at: (sector, transform.translation),
+            back: transform.rotation.inverse(),
+        }
     });
     let elapsed = time.real.as_secs_f64();
     *frame = frame.wrapping_add(1);

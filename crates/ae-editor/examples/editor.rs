@@ -14,10 +14,12 @@ use ae_editor::{Project, Shown};
 use ae_gem_ai::AiGem;
 use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
+use ae_gem_film_client::FilmClientGem;
 use ae_gem_navigation::NavigationGem;
 use ae_gem_physics::PhysicsGem;
 use ae_gem_strategic_camera_client::StrategicCameraGem;
 use ae_gem_ui_client::UiClientGem;
+use ae_gem_vfx_client::{VfxGem, VfxViewGem};
 use astra_engine_client::prelude::*;
 
 #[path = "project/scripts/mod.rs"]
@@ -31,6 +33,9 @@ fn game(audio: AudioClientGem) -> App {
         .add_gem(AiGem)
         .add_gem(UiClientGem)
         .add_gem(AnimationClientGem)
+        .add_gem(VfxGem)
+        .add_gem(VfxViewGem)
+        .add_gem(FilmClientGem)
         .add_gem(audio)
         .set_tick_rate(TickRate::new(60).expect("more than none"));
     scripts::add(&mut app);
@@ -73,7 +78,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let project = Project::new(folder, move || game(audio))
         .scripts(ae_editor::source!())
         .panel(ae_gem_animation_editor::panel())
-        .panel(ae_gem_animation_editor::movement());
+        .panel(ae_gem_animation_editor::movement())
+        .panel(ae_gem_film_editor::panel());
     if let Some(path) = picture {
         shown.scene = scene;
         return ae_editor::screenshot(&project, &shown, &path, size);

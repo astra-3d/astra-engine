@@ -14,6 +14,7 @@ description: "The documentation of Astra Engine."
 - [Interface](manual/interface.md): texts, buttons, menus, and names over things.
 - [Animation](manual/animation.md): characters that stand, walk, run and strike.
 - [Sound](manual/sound.md): sounds at places, music, and how loud everything is.
+- [Films](manual/films.md): cameras, characters, sounds and effects on one timeline.
 - [Parts](manual/parts.md): everything that the inspector can set.
 - [API](api/index.md): every public type, with its functions and fields.
 

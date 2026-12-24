@@ -1,6 +1,6 @@
 # Animation: the plan
 
-Stages 1 to 6 are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
+All eight stages are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
 
 ## What decides the design
 
@@ -16,6 +16,7 @@ Stages 1 to 6 are built (2026-12-24). The goal is a system that a team could cho
 | `ae-gem-animation` | shared | Skeletons, clips from glTF, graphs, events, movement of the root. Runs on a server |
 | `ae-gem-animation-client` | client | Sends bones, and works out crowds on the GPU |
 | `ae-gem-animation-editor` | editor | The panels "Animation", with graph, timeline and preview, and "Movement", in which clips are made |
+| `ae-gem-film` with `-client` and `-editor` | all three | Films. A gem of its own, as it also needs sounds and effects, and a game can do without it |
 
 **Heroes** are worked out on the CPU, many at once with `par_iter`. A graph becomes a flat list of steps when it is loaded, so that running it follows no pointers and allocates nothing.
 
@@ -34,7 +35,7 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 5. **One clip for every body** (built). Clips move from one skeleton to another with other proportions. Compressed clips. Fewer bones and fewer updates far away.
 6. **Choosing by itself** (built). Motion matching: the next pose is searched in a library of movements by where the character wants to go.
 7. **Faces and control** (built). Shapes that blend, for faces, and movements that are made in the editor.
-8. **Films.** A timeline for cameras, characters, sound and effects together.
+8. **Films** (built). A timeline for cameras, characters, sound and effects together.
 
 ## How the editor shows a graph
 
@@ -110,6 +111,14 @@ A `.aclip` file has no poses. It has keys that say how joints, hands, feet and s
 
 Between keys goes a curve that never goes further than its keys (Fritsch and Butland, 1984). A hand that rests between two equal keys does rest, and nobody has to pull at tangents. When the model is read, the clip becomes an ordinary movement with 30 poses in a second. From there on nothing knows that it was made by hand: crowds, graphs, scripts and other bodies can use it.
 
+## How a film works
+
+- **Everything follows from the time.** A film (`.afilm`, JSON) says for each moment where a camera is, what somebody does and how far that movement is. So jumping to a time in the editor shows what the game will show, and nothing has to be played up to there. Only effects need a few pictures until they are seen again.
+- **The film has the last word.** It acts at the end of each tick, after scripts and physics and before poses are worked out. Scripts that would pull at the same object can wait.
+- **Cameras are only in the film.** The camera of the game stays where it is and keeps what its scripts do. While a shot is seen it gets the component `Elsewhere`, and the renderer, the ear, names over things and rays from the pointer take that place.
+- **Between ticks** cameras are worked out for each frame, at the time that is seen, so they are as smooth as the display. What they look at is taken from where it is drawn, not from the last tick.
+- **The preview is a real game**, as with graphs, but scripts, bodies and characters of the physics are taken out of the scene first. When something changes, the old film puts everything back before the new one begins.
+
 ## Who is far away
 
 By how large somebody is in the picture, and not by the distance, so it is right for giants and for binoculars.
@@ -183,3 +192,12 @@ With a body that chooses by itself among 10,700 moments of seven movements, 1,00
 | 5,000 far away that change | 0.20 | 0.15 | 1.54 |
 
 From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.
+
+`cargo bench -p ae-gem-film`, same machine and day: people who walk along keys in a film and do a movement, without drawing.
+
+| In the film | A tick | The same without a film |
+|---|---|---|
+| 10 | 0.003 | 0.001 |
+| 100 | 0.011 | 0.001 |
+| 1,000 | 0.094 | 0.007 |
+| 5,000 | 0.471 | 0.032 |

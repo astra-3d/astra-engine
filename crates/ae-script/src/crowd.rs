@@ -15,7 +15,7 @@ use ae_world::glam::{Quat, Vec3};
 use ae_world::{Position, Sector, Transform};
 
 use crate::dice::Dice;
-use crate::run::{Live, settle};
+use crate::run::{Live, Waits, settle};
 use crate::{Me, Script};
 
 /// Fewer scripts are not worth waking other threads.
@@ -332,12 +332,15 @@ impl<S> Default for Lists<S> {
     }
 }
 
-type Found<'s, S> = &'s mut QueryState<(
-    Entity,
-    &'static mut Live<S>,
-    &'static Sector,
-    &'static Transform,
-)>;
+type Found<'s, S> = &'s mut QueryState<
+    (
+        Entity,
+        &'static mut Live<S>,
+        &'static Sector,
+        &'static Transform,
+    ),
+    Without<Waits>,
+>;
 
 pub(crate) fn crowd_update<S: Script>(
     world: &mut World,

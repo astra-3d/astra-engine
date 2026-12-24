@@ -2,6 +2,7 @@
 
 use ae_ecs::prelude::*;
 use ae_world::glam::Vec3;
+use ae_world::{Sector, Transform};
 
 /// Takes the picture, from the place of its [`Transform`] along its negative z axis.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -32,6 +33,19 @@ impl Camera {
         let y = (1.0 - 2.0 * pixel[1] / height) * up;
         Vec3::new(x, y, -1.0).normalize()
     }
+}
+
+/// On a camera whose picture is taken from somewhere else for now, as by a film. The entity stays
+/// where it is, so that nothing that moves the camera has to know about it. It is shown as it is
+/// here, also between ticks: whoever sets it does so in each frame.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Elsewhere {
+    /// How it sees.
+    pub camera: Camera,
+    /// Where it is.
+    pub sector: Sector,
+    /// Where it is there, and how it is turned.
+    pub transform: Transform,
 }
 
 /// The light of the sun and the sky.

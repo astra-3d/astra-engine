@@ -22,6 +22,7 @@ mod follow;
 mod ground;
 mod history;
 mod lights;
+mod part;
 pub use ground::VfxGround;
 
 use ae_gem_atmosphere_client::{AirOnGpu, AirStartup};
@@ -34,6 +35,7 @@ use astra_engine_client::prelude::*;
 use astra_engine_client::render::{LocalLights, RenderSet, SceneStartup};
 pub use budget::{VfxBudget, VfxViewport};
 pub use lights::VfxLights;
+pub use part::{EFFECT, Effect, EffectFiles, Effective};
 use vfx_spark::{Batch, Extent, Instance, Limits};
 
 /// Add after choosing a scene renderer. Also register VfxGem.
@@ -50,6 +52,7 @@ impl Gem for VfxViewGem {
     }
 
     fn build(&self, app: &mut App) {
+        part::add(app);
         app.init_resource::<VfxStats>()
             .init_resource::<VfxLights>()
             .init_resource::<VfxBudget>()
@@ -57,7 +60,13 @@ impl Gem for VfxViewGem {
                 FixedLast,
                 history::record.after(astra_engine_client::world::Settle),
             )
-            .add_systems(RenderStartup, startup.after(SceneStartup).after(AirStartup))
+            .add_systems(
+                RenderStartup,
+                (part::find, startup)
+                    .chain()
+                    .after(SceneStartup)
+                    .after(AirStartup),
+            )
             .add_systems(
                 Render,
                 budget::capture.pipe(prepare).in_set(RenderSet::Prepare),

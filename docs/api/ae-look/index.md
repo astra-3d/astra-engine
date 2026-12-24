@@ -25,7 +25,8 @@ scene and its scripts are the same on both sides.
 
 | Name | What it is |
 |---|---|
-| [`Camera`](camera.md) | Takes the picture, from the place of its [`Transform`] along its negative z axis. |
+| [`Camera`](camera.md) | Takes the picture, from the place of its [`Transform`](../ae-world/transform.md) along its negative z axis. |
+| [`Elsewhere`](elsewhere.md) | On a camera whose picture is taken from somewhere else for now, as by a film. |
 | [`Hidden`](hidden.md) | On an entity that is not drawn for now. |
 | [`PointLight`](pointlight.md) | A lamp that shines to all sides from the place of its [`Transform`](../ae-world/transform.md). |
 | [`Remember`](remember.md) | The part of `FixedLast` in which the renderer remembers where everything is after a tick. |

@@ -111,7 +111,7 @@ impl Animator {
         self.is_loop = false;
     }
 
-    fn begin(&mut self, motion: usize, now: f64, speed: f32, fade: f32) {
+    pub(crate) fn begin(&mut self, motion: usize, now: f64, speed: f32, fade: f32) {
         self.motion = motion.min(self.motions.all.len().saturating_sub(1));
         self.speed = moving(if speed.is_finite() { speed } else { 1.0 });
         self.start = now;

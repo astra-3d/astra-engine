@@ -40,6 +40,7 @@ fn main() {
                     speed: 1.0,
                     is_loop: true,
                     starts: true,
+                    from: 0.0,
                     mix: Mix::Effects,
                     range: Some([2.0, 200.0]),
                 };

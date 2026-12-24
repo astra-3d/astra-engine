@@ -185,10 +185,15 @@ impl Face {
     /// seconds. [`Motions::shape`] says which names are the same. False if there is none.
     pub fn set(&mut self, name: &str, value: f32, seconds: f32) -> bool {
         let shapes = self.motions.shape(name);
-        if !value.is_finite() {
-            return !shapes.is_empty();
-        }
         for &shape in &shapes {
+            self.put(shape, value, seconds);
+        }
+        !shapes.is_empty()
+    }
+
+    /// The same for one of [`Motions::shapes`].
+    pub(crate) fn put(&mut self, shape: usize, value: f32, seconds: f32) {
+        if value.is_finite() && shape < self.weights[1].len() {
             let now = self.weights[1][shape];
             let known = self.own.iter().position(|o| o.shape == shape);
             let place = known.unwrap_or_else(|| {
@@ -208,7 +213,6 @@ impl Face {
             own.goal = Some(value.clamp(-1.0, 2.0));
             own.left = seconds.max(0.0);
         }
-        !shapes.is_empty()
     }
 
     /// Gives a shape back to the movements, in some seconds. All of them, if the name is empty.

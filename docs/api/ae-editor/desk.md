@@ -30,6 +30,7 @@ drawn again when it changes.
 | [`tell`](#tell) | Says something in the bar at the bottom, until something else happens. |
 | [`complain`](#complain) | Writes a mistake into the console. |
 | [`selected`](#selected) | The object that is selected in the scene, the last one of several. |
+| [`scene`](#scene) | The scene that is edited. |
 | [`setting`](#setting) | The setting of a part of an object, also if it comes from a file of an object. |
 | [`find`](#find) | The first object of the scene for which something is so, with its parts. |
 | [`is_playing`](#is_playing) | Whether a game runs or waits. |
@@ -136,6 +137,16 @@ fn selected(self) -> Option<ObjectId>
 The object that is selected in the scene, the last one of several. It is followed.
 
 **Returns** [`Option<ObjectId>`](../ae-scene/objectid.md)
+
+### scene
+
+```rust
+fn scene(self) -> Rc<SceneFile>
+```
+
+The scene that is edited. It is followed.
+
+**Returns** [`Rc<SceneFile>`](../ae-scene/scenefile.md)
 
 ### setting
 

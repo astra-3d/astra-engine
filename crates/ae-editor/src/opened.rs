@@ -9,7 +9,7 @@ use astra::reactive::{Signal, batch, effect, signal, untrack};
 use astra::ui::{
     ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, TimerId, Widget,
 };
-use astra::widgets::TextCache;
+use astra::widgets::{NumberField, TextCache, TextField, Toggle};
 use astra::{Key, Rect};
 
 use crate::panel::Desk;
@@ -139,6 +139,81 @@ impl<T: Saved> Opened<T> {
             });
         });
         Some(value)
+    }
+
+    /// A field for a number. None if the file has nothing like it.
+    pub fn number(
+        self,
+        name: impl Into<String>,
+        [low, high]: [f64; 2],
+        unit: &'static str,
+        read: impl Fn(&T) -> Option<f32> + 'static,
+        write: impl Fn(&mut T, f32) + 'static,
+    ) -> Option<Element> {
+        let name = name.into();
+        // Without the noise of the last digits, and the sign of a zero.
+        let round = |v: f32| (f64::from(v) * 1000.).round() / 1000. + 0.;
+        let value = self.bind(
+            name.clone(),
+            move |v| read(v).map(round),
+            move |v, new: f64| write(v, new as f32),
+        )?;
+        let field = NumberField::new(name, value, low..=high);
+        Some(field.precision(2).unlabelled().unit(unit).into())
+    }
+
+    /// A switch.
+    pub fn switch(
+        self,
+        name: impl Into<String>,
+        read: impl Fn(&T) -> Option<bool> + 'static,
+        write: impl Fn(&mut T, bool) + 'static,
+    ) -> Option<Element> {
+        let value = self.bind("", read, write)?;
+        Some(Toggle::new(value).named(name.into()).into())
+    }
+
+    /// A field for a text.
+    pub fn line(
+        self,
+        name: impl Into<String>,
+        read: impl Fn(&T) -> Option<String> + 'static,
+        write: impl Fn(&mut T, String) + 'static,
+    ) -> Option<Element> {
+        let name = name.into();
+        let value = self.bind(name.clone(), read, write)?;
+        Some(TextField::new(value).named(name).into())
+    }
+
+    /// One of several texts. If the file has another one, it is offered too. `none` is what is
+    /// said for an empty one.
+    pub fn one_of(
+        self,
+        name: &'static str,
+        mut all: Vec<String>,
+        none: &str,
+        read: impl Fn(&T) -> Option<String> + 'static,
+        write: impl Fn(&mut T, String) + 'static,
+    ) -> Option<Element> {
+        let now = untrack(|| self.with(|v| read(v)))?;
+        if !all.contains(&now) {
+            all.push(now);
+        }
+        let all: Rc<[String]> = all.into();
+        let shown = all.iter().map(|n| if n.is_empty() { none } else { n });
+        let shown: Vec<&str> = shown.collect();
+        let known = Rc::clone(&all);
+        let own = Rc::clone(&all);
+        let index = self.bind(
+            "",
+            move |v| read(v).and_then(|now| known.iter().position(|n| *n == now)),
+            move |v, i: usize| {
+                if let Some(name) = own.get(i) {
+                    write(v, name.clone());
+                }
+            },
+        )?;
+        Some(kit::choice(name, &shown, index))
     }
 
     /// Changes from now on are one step to undo, however long they take, until it is called

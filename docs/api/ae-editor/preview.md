@@ -23,6 +23,7 @@ the same.
 |---|---|
 | [`new`](#new) | Shows a scene in a panel. |
 | [`show`](#show) | Begins again with another scene. |
+| [`update`](#update) | Goes on with another version of its scene: only what is different changes. |
 | [`world`](#world) | Asks or changes something in its world. |
 | [`trouble`](#trouble) | Why it cannot be shown. |
 | [`round`](#round) | Goes up whenever it has gone on. |
@@ -30,6 +31,11 @@ the same.
 | [`runs`](#runs) | Whether time goes on in it. |
 | [`run`](#run) | Lets time go on, or stand still. |
 | [`advance`](#advance) | Lets it go on by some time, also if it stands still. |
+| [`is_through`](#is_through) | Whether it is seen by the camera of its own world, and not by the eye. |
+| [`look_through`](#look_through) | Sees it by the camera of its own world, or by the eye that the pointer moves. |
+| [`walk`](#walk) | Lets one walk around in a whole scene: the right button looks around, the middle one or Shift moves along, and the wheel goes on. |
+| [`eye`](#eye) | Where the eye is. |
+| [`set_eye`](#set_eye) | Puts the eye somewhere. |
 | [`look_at`](#look_at) | Moves what is looked at to a place, and leaves the angle and the distance. |
 | [`lens`](#lens) | How it is seen in a part of the window, for what is drawn over it. |
 | [`frame`](#frame) | Looks at a whole box from ahead, a little from the side. |
@@ -64,6 +70,18 @@ fn show(&self, scene: SceneFile)
 ```
 
 Begins again with another scene.
+
+**Parameters**
+
+- `scene`: [`SceneFile`](../ae-scene/scenefile.md)
+
+### update
+
+```rust
+fn update(&self, scene: SceneFile)
+```
+
+Goes on with another version of its scene: only what is different changes.
 
 **Parameters**
 
@@ -145,6 +163,59 @@ Lets it go on by some time, also if it stands still.
 **Parameters**
 
 - `elapsed`: `Duration`
+
+### is_through
+
+```rust
+fn is_through(&self) -> bool
+```
+
+Whether it is seen by the camera of its own world, and not by the eye. It is followed.
+
+**Returns** `bool`
+
+### look_through
+
+```rust
+fn look_through(&self, through: bool)
+```
+
+Sees it by the camera of its own world, or by the eye that the pointer moves.
+
+**Parameters**
+
+- `through`: `bool`
+
+### walk
+
+```rust
+fn walk(&self)
+```
+
+Lets one walk around in a whole scene: the right button looks around, the middle one or
+Shift moves along, and the wheel goes on.
+
+### eye
+
+```rust
+fn eye(&self) -> Eye
+```
+
+Where the eye is. It is followed.
+
+**Returns** [`Eye`](eye.md)
+
+### set_eye
+
+```rust
+fn set_eye(&self, eye: Eye)
+```
+
+Puts the eye somewhere.
+
+**Parameters**
+
+- `eye`: [`Eye`](eye.md)
 
 ### look_at
 

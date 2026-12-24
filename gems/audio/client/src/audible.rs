@@ -59,6 +59,7 @@ impl Audible for Me<'_> {
             speed: (sound.speed * varied).clamp(0.05, 8.0),
             is_loop: false,
             starts: true,
+            from: 0.0,
             mix: sound.mix,
             range: sound.range,
         };
@@ -114,6 +115,7 @@ impl Audible for Me<'_> {
             speed: 1.0,
             is_loop: true,
             starts: true,
+            from: 0.0,
             mix: Mix::Music,
             range: None,
         };

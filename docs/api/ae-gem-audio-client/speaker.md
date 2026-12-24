@@ -49,6 +49,12 @@ It begins again at its end.
 
 It begins as soon as it is there, and not only when a script says so.
 
+### from
+
+`f32`
+
+How many seconds of the file are over when it begins.
+
 ### mix
 
 [`Mix`](mix.md)

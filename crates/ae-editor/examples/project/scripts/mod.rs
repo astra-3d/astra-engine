@@ -54,6 +54,8 @@ pub mod siege;
 pub mod spin;
 #[path = "stroller.rs"]
 pub mod stroller;
+#[path = "teller.rs"]
+pub mod teller;
 #[path = "toy.rs"]
 pub mod toy;
 #[path = "trampoline.rs"]
@@ -89,6 +91,7 @@ pub fn add(app: &mut App) {
     app.add_script::<siege::Siege>();
     app.add_script::<spin::Spin>();
     app.add_script::<stroller::Stroller>();
+    app.add_script::<teller::Teller>();
     app.add_script::<toy::Toy>();
     app.add_script::<trampoline::Trampoline>();
     app.add_script::<walker::Walker>();

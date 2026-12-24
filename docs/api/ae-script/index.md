@@ -96,6 +96,7 @@ patching has to be started again.
 | [`Target`](target.md) | Another object of the scene, which is chosen in the editor. |
 | [`Timer`](timer.md) | Something that a script does later. |
 | [`Touching`](touching.md) | Everything that touches now. |
+| [`Waits`](waits.md) | On an object whose scripts wait, whatever they are, as in a film. |
 
 ## Enums
 

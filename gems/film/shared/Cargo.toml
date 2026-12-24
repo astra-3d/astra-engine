@@ -1,0 +1,28 @@
+[package]
+name = "ae-gem-film"
+description = "Films: cameras, characters, sounds, effects and settings on one timeline."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Characters and keys.
+ae-gem-animation.workspace = true
+astra-engine.workspace = true
+# Films are files.
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+stats_alloc = "0.1.10"
+tempfile = "3.27.0"
+
+[[bench]]
+name = "film"
+harness = false

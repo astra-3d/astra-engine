@@ -13,7 +13,7 @@ generated: true
 use astra_engine::prelude::*;
 ```
 
-Takes the picture, from the place of its [`Transform`] along its negative z axis.
+Takes the picture, from the place of its [`Transform`](../ae-world/transform.md) along its negative z axis.
 
 ## Fields
 

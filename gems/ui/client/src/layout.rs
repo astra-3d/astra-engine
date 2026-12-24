@@ -199,7 +199,13 @@ type RootData = (
     Option<&'static Smooth>,
 );
 
-type Seen<'a> = (&'a Camera, &'a Sector, &'a Transform, Option<&'a Smooth>);
+type Seen<'a> = (
+    &'a Camera,
+    &'a Sector,
+    &'a Transform,
+    Option<&'a Smooth>,
+    Option<&'a Elsewhere>,
+);
 
 type SaysOther = Or<(
     Changed<Text>,
@@ -268,9 +274,12 @@ pub(crate) fn lay_out(
     let eye = cameras
         .iter()
         .next()
-        .map(|(camera, sector, transform, smooth)| {
+        .map(|(camera, sector, transform, smooth, other)| {
             let now = (*sector, *transform);
             let place = smooth.map_or(now, |s| s.seen(now, time.fraction));
+            let (camera, place) = other.map_or((camera, place), |other| {
+                (&other.camera, (other.sector, other.transform))
+            });
             let up = (camera.fov_y / 2.0).tan();
             Eye {
                 place,

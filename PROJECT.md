@@ -205,7 +205,8 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `water` | Open sea with its bed, shores, foam, lakes, rivers, wakes, and floating (`FloatGem`, optional) | M4 |
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
-| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 7 of 8 built |
+| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | built |
+| `film` | Films: cameras, characters, settings, sounds and effects on one timeline, with a panel in the editor | built |
 | `navigation` | Path finding on tiles with jumps, ladders, doors and lifts, areas, avoidance, patrol and flight, for characters of `physics`. Open water later | started before M5 |
 | `ai` | Sight, hearing and memory of characters, plans that decide what they do, squads, cover and formations, for `physics` and `navigation` | in work |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
@@ -213,7 +214,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `worldgen` | Creating sectors at run time from a project's generator | M6 |
 | `ui` | Game interface as parts of scenes, drawn with Astra: texts, buttons, panels, bars, sliders, switches, text fields, pictures and lists that scroll, on the screen or over things | built |
 | `audio` | Sounds at places, music, groups with their own volume. Only the loudest voices are mixed. No echo and no walls yet | built |
-| `vfx` | Particles, trails and lightning from Astra VFX. Decals later | M7 |
+| `vfx` | Particles, trails and lightning from Astra VFX, also as a part of scenes. Decals later | M7 |
 | `physics` | Rigid bodies and collision through Rapier. Characters that walk, and joints. Land is solid with `ae-gem-terrain` | started before M5 |
 | `cluster` | One world across several server processes | M9 |
 
@@ -696,6 +697,11 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Movements of the editor are `.aclip` files with keys that differ from another movement, and become ordinary movements when they are read | They are small, can be compared, and change a recording without copying it. Nothing else has to know them |
 | 2026-12-24 | Proposed | The editor has a timeline and open files with undo for all panels of gems | The panel for movements and the one for films need the same |
 | 2026-12-24 | Proposed | The example project has a head of ICT-FaceKit | MIT, and it has the usual names of shapes. No CC0 one was found with as many |
+| 2026-12-24 | Proposed | Films are a gem of their own, with `serde` and `serde_json` for their files. The gems for audio and effects are features of its client crate | A game without films carries nothing. Both crates are in the engine already |
+| 2026-12-24 | Proposed | Everything in a film follows from its time alone | Going to a time in the editor shows what the game shows, and a film can be skipped. 1,000 people in a film take 0.094 ms in a tick (`cargo bench -p ae-gem-film`, M4) |
+| 2026-12-24 | Proposed | Cameras of films are in the file of the film, and the camera of the game is seen from there through `Elsewhere` | Nothing has to be put into the scene, no script of a camera has to know about films, and the way back is always right |
+| 2026-12-24 | Proposed | `Waits` lets all scripts of an entity rest from outside | A film must be able to do it without knowing the scripts |
+| 2026-12-24 | Proposed | The part `Effect` finds all `.avfx` files of the project by itself | Nobody has to number files in code to see one in a scene. A game that gives its own list keeps it |
 
 ## Open items
 

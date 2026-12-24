@@ -192,6 +192,8 @@ pub struct Speaker {
     pub is_loop: bool,
     /// It begins as soon as it is there, and not only when a script says so.
     pub starts: bool,
+    /// How many seconds of the file are over when it begins.
+    pub from: f32,
     /// The group to which it belongs.
     pub mix: Mix,
     /// Up to where it is as loud as it can be, and from where on it is not heard, in metres.
@@ -282,6 +284,7 @@ fn speaker(set: &Settings<'_>, folder: &Path) -> Speaker {
         speed: set.number("speed"),
         is_loop: set.switch("loops"),
         starts: set.switch("starts"),
+        from: 0.0,
         mix: match set.choice("mix") {
             "Voices" => Mix::Voices,
             "Music" => Mix::Music,

@@ -29,6 +29,19 @@ impl Eye {
             target: low.midpoint(high),
         }
     }
+    /// One that is at a place and looks as something there is turned, along its -Z. It cannot lean
+    /// to a side.
+    pub fn standing(at: Vec3, turn: Quat, distance: f32) -> Self {
+        let ahead = turn * Vec3::NEG_Z;
+        let mut eye = Self {
+            yaw: (-ahead.x).atan2(-ahead.z),
+            pitch: (-ahead.y).clamp(-1., 1.).asin().clamp(-1.55, 1.55),
+            distance,
+            target: at,
+        };
+        eye.target = at + eye.axes()[2] * distance;
+        eye
+    }
     /// As near as one looks at a whole scene, of which the far corners matter least.
     pub fn nearer(mut self) -> Self {
         self.distance *= 0.55;
@@ -127,6 +140,9 @@ mod tests {
         let [right, up, forward] = eye.axes();
         assert!((at.rotation * Vec3::NEG_Z).distance(forward) < 1e-5);
         assert!((at.rotation * Vec3::X).distance(right) < 1e-5);
+        let same = Eye::standing(at.translation, at.rotation, eye.distance);
+        assert!(same.target.distance(eye.target) < 1e-4);
+        assert!(same.axes()[0].distance(right) < 1e-4);
         let point = eye.position() + forward * 3. + right * 0.4 + up * 0.2;
         let ray = eye.ray(eye.project(point, 1.5).unwrap(), 1.5);
         assert!(ray.distance((point - eye.position()).normalize()) < 1e-4);

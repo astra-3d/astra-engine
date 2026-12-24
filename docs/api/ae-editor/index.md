@@ -46,6 +46,7 @@ away afterwards, so a game can never damage a scene.
 |---|---|
 | [`Desk`](desk.md) | What a panel can ask the editor, and tell it. |
 | [`Eye`](eye.md) | Where the scene is looked at from. |
+| [`Handles`](handles.md) | Arrows or rings around a place of a scene. |
 | [`Icon`](icon.md) | An icon of Phosphor, in two tones: a faint body and lines. |
 | [`IconText`](icontext.md) | The laid-out icon, kept from frame to frame. |
 | [`Item`](item.md) | Something on a [`Line`](line.md). |
@@ -55,6 +56,7 @@ away afterwards, so a game can never damage a scene.
 | [`Panel`](panel.md) | A panel of the window that is not the editor's own, see [`Project::panel`](project.md#panel). |
 | [`Preview`](preview.md) | A small game of its own in a panel, such as a character that shows a movement. |
 | [`Project`](project.md) | A game that is edited. |
+| [`Pull`](pull.md) | A handle that is pulled. |
 | [`Sheet`](sheet.md) | What a timeline shows and what is chosen on it. |
 | [`Shown`](shown.md) | What a [`screenshot`](index.md#screenshot) shows. |
 | [`Source`](source.md) | How the program with the editor was built, so that it can be built again. |
@@ -65,6 +67,8 @@ away afterwards, so a game can never damage a scene.
 |---|---|
 | [`Act`](act.md) | What somebody does on the timeline. |
 | [`Form`](form.md) | How a key looks. |
+| [`Grip`](grip.md) | One of the [`Handles`](handles.md). |
+| [`Pulled`](pulled.md) | What pulling has done since its beginning. |
 
 ## Traits
 
@@ -81,6 +85,32 @@ How the program that this is written in was built. For
 [`Project::scripts`](project.md#scripts).
 
 ## Functions
+
+### bar
+
+```rust
+fn bar(
+    open: Element,
+    path: impl Fn() -> Option<String> + 'static,
+    hint: &'static str,
+    groups: Vec<Vec<Element>>,
+    wrong: impl Fn() -> Option<String> + 'static,
+) -> Element
+```
+
+The bar at the top of a panel with a file, for [`Opened::element`](opened.md#element): a
+button to open files, the name of the one that is open, and groups of other buttons. Those are
+only there while a file is open. `wrong` is said behind them.
+
+**Parameters**
+
+- `open`: `Element`
+- `path`: `impl Fn() -> Option<String> + 'static`
+- `hint`: `&'static str`
+- `groups`: `Vec<Vec<Element>>`
+- `wrong`: `impl Fn() -> Option<String> + 'static`
+
+**Returns** `Element`
 
 ### button
 
@@ -319,6 +349,48 @@ One field with a name.
 
 **Returns** `Option<Element>`
 
+### over
+
+```rust
+fn over(all: impl IntoIterator<Item = Element>) -> Element
+```
+
+Things that lie over each other in the same place, the last one on top.
+
+**Parameters**
+
+- `all`: `impl IntoIterator<Item = Element>`
+
+**Returns** `Element`
+
+### part
+
+```rust
+fn part(key: &str) -> (Icon, Color)
+```
+
+The icon of a kind of part and its colour.
+
+**Parameters**
+
+- `key`: `&str`
+
+**Returns** [`(Icon, Color)`](icon.md)
+
+### plain
+
+```rust
+fn plain(child: Element) -> Element
+```
+
+The ground of a panel, with something on it.
+
+**Parameters**
+
+- `child`: `Element`
+
+**Returns** `Element`
+
 ### read_window
 
 ```rust
@@ -515,6 +587,14 @@ const BIN: Icon = _;
 
 A bin with a body.
 
+### CAMERA
+
+```rust
+const CAMERA: Icon = _;
+```
+
+A camera.
+
 ### CANVAS
 
 ```rust
@@ -618,6 +698,14 @@ const EFFECT: Icon = _;
 ```
 
 Sparkles.
+
+### EYE
+
+```rust
+const EYE: Icon = _;
+```
+
+Something is seen.
 
 ### FEET
 
@@ -843,6 +931,14 @@ const SAVE: Icon = _;
 
 A disk.
 
+### SCENE
+
+```rust
+const SCENE: Icon = _;
+```
+
+A film.
+
 ### SEARCH
 
 ```rust
@@ -874,6 +970,14 @@ const SLIDERS: Icon = _;
 ```
 
 Sliders.
+
+### SOUND
+
+```rust
+const SOUND: Icon = _;
+```
+
+A sound.
 
 ### STEP
 

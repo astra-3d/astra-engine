@@ -8,7 +8,7 @@ use ae_ecs::component::Mutable;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_input::{Input, KeyCode, MouseButton};
-use ae_look::{Camera, Hidden};
+use ae_look::{Camera, Elsewhere, Hidden};
 use ae_scene::{Child, Inside, ObjectId, PartKinds, Shown, Value};
 use ae_world::glam::{EulerRot, Quat, Vec3};
 use ae_world::{Position, Sector, Transform};
@@ -23,8 +23,11 @@ pub fn pointer_ray(world: &mut World) -> Option<(Position, Vec3)> {
     if size.contains(&0) || input.is_covered() {
         return None;
     }
-    let mut cameras = world.query::<(&Camera, &Sector, &Transform)>();
-    let (camera, sector, transform) = cameras.iter(world).next()?;
+    let mut cameras = world.query::<(&Camera, &Sector, &Transform, Option<&Elsewhere>)>();
+    let (camera, sector, transform, other) = cameras.iter(world).next()?;
+    let (camera, sector, transform) = other.map_or((camera, sector, transform), |other| {
+        (&other.camera, &other.sector, &other.transform)
+    });
     let way = transform.rotation * camera.ray(size, pointer);
     Some((Position::new(*sector, transform.translation), way))
 }

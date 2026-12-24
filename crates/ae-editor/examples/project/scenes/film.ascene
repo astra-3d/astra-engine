@@ -1,0 +1,932 @@
+{
+  "version": 2,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          3.2,
+          9.5
+        ],
+        "rotation": [
+          -14,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Evening",
+      "place": {
+        "position": [
+          0,
+          6,
+          0
+        ],
+        "rotation": [
+          -34,
+          62,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 0.9,
+            "color": [
+              0.62,
+              0.72,
+              1.0
+            ],
+            "sky": [
+              0.17,
+              0.22,
+              0.36
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          600,
+          1,
+          600
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.3,
+              0.36,
+              0.27
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Traveller",
+      "place": {
+        "position": [
+          0.2,
+          0,
+          8.4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "more": {
+              "list": [
+                "movements/wave.aclip"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Knight",
+      "place": {
+        "position": [
+          1.5,
+          0,
+          -1.1
+        ],
+        "rotation": [
+          0,
+          125,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "animation"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Fire",
+      "place": {
+        "position": [
+          0,
+          0.35,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "light",
+          "settings": {
+            "color": [
+              1,
+              0.5,
+              0.2
+            ],
+            "strength": 6.0,
+            "range": 11.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Log 1",
+      "place": {
+        "position": [
+          0,
+          0.12,
+          0
+        ],
+        "rotation": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          0.17,
+          1.1,
+          0.17
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.2,
+              0.12,
+              0.07
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Log 2",
+      "place": {
+        "position": [
+          0,
+          0.12,
+          0
+        ],
+        "rotation": [
+          90,
+          60,
+          0
+        ],
+        "scale": [
+          0.17,
+          1.1,
+          0.17
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.2,
+              0.12,
+              0.07
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Log 3",
+      "place": {
+        "position": [
+          0,
+          0.12,
+          0
+        ],
+        "rotation": [
+          90,
+          120,
+          0
+        ],
+        "scale": [
+          0.17,
+          1.1,
+          0.17
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.2,
+              0.12,
+              0.07
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Stone 1",
+      "place": {
+        "position": [
+          0.85,
+          0.08,
+          0.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Stone 2",
+      "place": {
+        "position": [
+          0.65,
+          0.08,
+          0.55
+        ],
+        "rotation": [
+          0,
+          40,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Stone 3",
+      "place": {
+        "position": [
+          0.15,
+          0.08,
+          0.84
+        ],
+        "rotation": [
+          0,
+          80,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Stone 4",
+      "place": {
+        "position": [
+          -0.42,
+          0.08,
+          0.74
+        ],
+        "rotation": [
+          0,
+          120,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Stone 5",
+      "place": {
+        "position": [
+          -0.8,
+          0.08,
+          0.29
+        ],
+        "rotation": [
+          0,
+          160,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Stone 6",
+      "place": {
+        "position": [
+          -0.8,
+          0.08,
+          -0.29
+        ],
+        "rotation": [
+          0,
+          200,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Stone 7",
+      "place": {
+        "position": [
+          -0.43,
+          0.08,
+          -0.74
+        ],
+        "rotation": [
+          0,
+          240,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Stone 8",
+      "place": {
+        "position": [
+          0.15,
+          0.08,
+          -0.84
+        ],
+        "rotation": [
+          0,
+          280,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Stone 9",
+      "place": {
+        "position": [
+          0.65,
+          0.08,
+          -0.55
+        ],
+        "rotation": [
+          0,
+          320,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.26,
+          0.28
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.35,
+              0.35,
+              0.36
+            ],
+            "roughness": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Boulder 1",
+      "place": {
+        "position": [
+          -5.5,
+          0,
+          -5
+        ],
+        "rotation": [
+          0,
+          20,
+          0
+        ],
+        "scale": [
+          2.4,
+          2.4,
+          2.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb"
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Boulder 2",
+      "place": {
+        "position": [
+          5.8,
+          0,
+          -6.5
+        ],
+        "rotation": [
+          0,
+          140,
+          0
+        ],
+        "scale": [
+          3.2,
+          3.2,
+          3.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb"
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Boulder 3",
+      "place": {
+        "position": [
+          -8,
+          0,
+          3.5
+        ],
+        "rotation": [
+          0,
+          70,
+          0
+        ],
+        "scale": [
+          1.7,
+          1.7,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb"
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Boulder 4",
+      "place": {
+        "position": [
+          7.5,
+          0,
+          3
+        ],
+        "rotation": [
+          0,
+          250,
+          0
+        ],
+        "scale": [
+          1.5,
+          1.5,
+          1.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb"
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Boulder 5",
+      "place": {
+        "position": [
+          -2.5,
+          0,
+          -9
+        ],
+        "rotation": [
+          0,
+          200,
+          0
+        ],
+        "scale": [
+          2.8,
+          2.8,
+          2.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb"
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Boulder 6",
+      "place": {
+        "position": [
+          2.2,
+          0,
+          -10.5
+        ],
+        "rotation": [
+          0,
+          10,
+          0
+        ],
+        "scale": [
+          2.0,
+          2.0,
+          2.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb"
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Title",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "The Traveller",
+            "size": 84,
+            "opacity": 0.0
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Middle"
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Hint",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "",
+            "size": 24,
+            "bold": false,
+            "opacity": 0.8
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Bottom",
+            "y": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Story",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "film",
+          "settings": {
+            "file": "films/traveller.afilm"
+          }
+        },
+        {
+          "kind": "Teller",
+          "settings": {
+            "says": {
+              "object": 26
+            },
+            "fire": {
+              "object": 6
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

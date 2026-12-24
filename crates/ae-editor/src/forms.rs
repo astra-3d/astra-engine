@@ -131,3 +131,124 @@ impl Widget for Head {
         );
     }
 }
+
+/// How high the bar at the top of a panel is.
+const BAR: f32 = 34.0;
+/// The room for a button of it.
+const BUTTON: f32 = 28.0;
+
+/// The bar at the top of a panel with a file, for [`Opened::element`](crate::Opened::element): a
+/// button to open files, the name of the one that is open, and groups of other buttons. Those are
+/// only there while a file is open. `wrong` is said behind them.
+pub fn bar(
+    open: Element,
+    path: impl Fn() -> Option<String> + 'static,
+    hint: &'static str,
+    groups: Vec<Vec<Element>>,
+    wrong: impl Fn() -> Option<String> + 'static,
+) -> Element {
+    let sizes = groups.iter().map(Vec::len).collect();
+    let bar = Bar {
+        path: Box::new(path),
+        hint,
+        sizes,
+        wrong: Box::new(wrong),
+        texts: Default::default(),
+    };
+    let buttons = groups.into_iter().flatten();
+    Element::new(bar).children([open].into_iter().chain(buttons))
+}
+
+type Maybe = Box<dyn Fn() -> Option<String>>;
+struct Bar {
+    path: Maybe,
+    hint: &'static str,
+    sizes: Vec<usize>,
+    wrong: Maybe,
+    texts: [TextCache; 2],
+}
+impl Bar {
+    fn name(&self) -> String {
+        let path = (self.path)();
+        let name = path.as_deref().and_then(|p| p.rsplit('/').next());
+        name.unwrap_or(self.hint).to_owned()
+    }
+    /// Where the groups begin, from the left of the bar.
+    fn begin(&self) -> f32 {
+        38.0 + look::width(&self.name()) + 14.0
+    }
+}
+impl Widget for Bar {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        // The name has to be asked here too, so that the buttons move along with it.
+        let _ = self.name();
+        SizeHint::new(Extent::expanding(0.0, 0.0), Extent::fixed(BAR))
+    }
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
+        let r = cx.rect();
+        let place = |x: f32| Rect::from_xywh(x, r.center().y - 13.0, 26.0, 26.0);
+        cx.place_child(0, place(r.x() + 8.0));
+        let is_open = (self.path)().is_some();
+        let (mut x, mut i) = (r.x() + self.begin(), 1);
+        for size in &self.sizes {
+            for _ in 0..*size {
+                cx.place_child(i, if is_open { place(x) } else { Rect::ZERO });
+                x += BUTTON;
+                i += 1;
+            }
+            x += 12.0;
+        }
+    }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        let r = cx.rect();
+        cx.list().fill_rect(r, look::BAR);
+        let (name, middle) = (self.name(), r.center().y);
+        let wide: f32 = self
+            .sizes
+            .iter()
+            .map(|size| *size as f32 * BUTTON + 12.0)
+            .sum();
+        let after = r.x() + self.begin() + wide;
+        let [title, wrong] = &mut self.texts;
+        rows::line(
+            cx,
+            title,
+            &name,
+            [r.x() + 38.0, r.max.x],
+            middle,
+            look::TITLE,
+        );
+        if let Some(text) = (self.wrong)() {
+            let room = [after, r.max.x - 10.0];
+            rows::line(cx, wrong, &text, room, middle, look::WRONG);
+        }
+    }
+}
+
+/// Things that lie over each other in the same place, the last one on top.
+pub fn over(all: impl IntoIterator<Item = Element>) -> Element {
+    Element::new(Over(false)).children(all)
+}
+
+/// The ground of a panel, with something on it.
+pub fn plain(child: Element) -> Element {
+    Element::new(Over(true)).child(child)
+}
+
+/// Whether it has a ground.
+struct Over(bool);
+impl Widget for Over {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        SizeHint::new(Extent::expanding(0.0, 0.0), Extent::expanding(0.0, 0.0))
+    }
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
+        let r = cx.rect();
+        (0..cx.child_count()).for_each(|i| cx.place_child(i, r));
+    }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        if self.0 {
+            let r = cx.rect();
+            cx.list().fill_rect(r, look::BAR);
+        }
+    }
+}

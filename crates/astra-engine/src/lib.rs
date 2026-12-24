@@ -57,7 +57,7 @@ pub mod prelude {
     pub use ae_core::time::TickRate;
     pub use ae_ecs::prelude::*;
     pub use ae_input::{Gamepad, GamepadButton, Input, KeyCode, MouseButton};
-    pub use ae_look::{Camera, PointLight, Smooth, SpotLight, Sun};
+    pub use ae_look::{Camera, Elsewhere, PointLight, Smooth, SpotLight, Sun};
     pub use ae_script::{
         AddScript, Collision, Edited, Hue, Me, ModelPath, One, Pattern, ScenePath, Script, State,
         Stateful, StatefulOne, States, Target, Timer, choices, ease, group, script, states,

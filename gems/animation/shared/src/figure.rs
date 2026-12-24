@@ -411,6 +411,20 @@ impl Figure {
         true
     }
 
+    /// Lets the movement that was [played](Self::play) last be so many seconds after its beginning,
+    /// once it has gone on by a tick.
+    pub(crate) fn put_at(&mut self, seconds: f32, tick: f32) {
+        let motions = &self.plan.motions;
+        let Some(over) = self.overs.iter_mut().rev().find(|o| !o.is_ending) else {
+            return;
+        };
+        let length = motions.all[over.motion].length.max(1e-3);
+        let part = ((seconds - tick) * over.speed / length).rem_euclid(1.0);
+        if (part - over.part).abs() * length > 0.002 {
+            over.part = part;
+        }
+    }
+
     /// Ends everything that was [played](Self::play), softly.
     pub fn stop(&mut self) {
         self.overs.iter_mut().for_each(Over::end);

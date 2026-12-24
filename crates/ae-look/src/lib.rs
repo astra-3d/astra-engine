@@ -17,5 +17,5 @@ mod watch;
 
 pub use lamp::{PointLight, SpotLight};
 pub use smooth::{Hidden, Remember, Smooth};
-pub use view::{Camera, Sun};
+pub use view::{Camera, Elsewhere, Sun};
 pub use watch::{Watched, Watching};

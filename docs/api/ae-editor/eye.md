@@ -56,6 +56,7 @@ The tangent of half the angle of view, from the middle to the top.
 | Name | What it does |
 |---|---|
 | [`framing`](#framing) | Sees a whole box, a little from above. |
+| [`standing`](#standing) | One that is at a place and looks as something there is turned, along its -Z. |
 | [`nearer`](#nearer) | As near as one looks at a whole scene, of which the far corners matter least. |
 | [`axes`](#axes) | Right, up and forward. |
 | [`position`](#position) | Where the eye is. |
@@ -79,6 +80,23 @@ Sees a whole box, a little from above.
 **Parameters**
 
 - `[low, high]`: `[Vec3; 2]`
+
+**Returns** `Self`
+
+### standing
+
+```rust
+fn standing(at: Vec3, turn: Quat, distance: f32) -> Self
+```
+
+One that is at a place and looks as something there is turned, along its -Z. It cannot lean
+to a side.
+
+**Parameters**
+
+- `at`: `Vec3`
+- `turn`: `Quat`
+- `distance`: `f32`
 
 **Returns** `Self`
 

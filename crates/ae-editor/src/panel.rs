@@ -6,7 +6,7 @@ use crate::eye::Eye;
 use crate::lens::Lens;
 use crate::look::{self, Icon};
 use crate::over::Backdrop;
-use crate::stage::{Engine, Running};
+use crate::stage::{Engine, Running, guard};
 use crate::{Project, log};
 use astra::layout::{Extent, SizeHint};
 use astra::reactive::{Signal, batch, signal, untrack};
@@ -138,6 +138,11 @@ impl Desk {
         self.document.selection.with(|all| all.last().copied())
     }
 
+    /// The scene that is edited. It is followed.
+    pub fn scene(self) -> std::rc::Rc<SceneFile> {
+        self.document.scene()
+    }
+
     /// The setting of a part of an object, also if it comes from a file of an object. None if
     /// the object has no such part, or the setting is as in the beginning. It is followed.
     pub fn setting(self, object: ObjectId, part: &str, key: &str) -> Option<Value> {
@@ -194,6 +199,10 @@ pub struct Preview {
     round: Signal<u32>,
     /// Whether time goes on.
     runs: Signal<bool>,
+    /// It is seen by its own camera, and not by the eye.
+    through: Signal<bool>,
+    /// One can walk around in it, and not only around what is shown.
+    free: Signal<bool>,
 }
 
 struct Inner {
@@ -224,7 +233,7 @@ impl Inner {
         self.engine = None;
         self.trouble = Some(why);
     }
-    fn draw(&mut self, eye: Eye, frame: GpuFrame<'_>) {
+    fn draw(&mut self, eye: Option<Eye>, frame: GpuFrame<'_>) {
         let Some(engine) = self.engine() else { return };
         if let Err(e) = engine.show(frame, eye) {
             self.fail(e);
@@ -261,6 +270,8 @@ impl Preview {
             ])),
             round: signal(0),
             runs: signal(true),
+            through: signal(false),
+            free: signal(false),
         }
     }
 
@@ -274,6 +285,28 @@ impl Preview {
             inner.scene = scene;
             inner.engine = None;
             inner.trouble = None;
+        });
+        self.redraw();
+    }
+
+    /// Goes on with another version of its scene: only what is different changes.
+    pub fn update(&self, scene: SceneFile) {
+        self.inner(|inner| {
+            if inner.scene == scene {
+                return;
+            }
+            if inner.engine.is_none() {
+                inner.trouble = None;
+            }
+            if let Some(engine) = &mut inner.engine {
+                let folder = inner.project.folder.clone();
+                let world = engine.app.world_mut();
+                let shown = guard(|| astra_engine_client::scene::show(world, &scene, &folder));
+                if let Err(e) = shown {
+                    inner.fail(e);
+                }
+            }
+            inner.scene = scene;
         });
         self.redraw();
     }
@@ -319,6 +352,32 @@ impl Preview {
         self.redraw();
     }
 
+    /// Whether it is seen by the camera of its own world, and not by the eye. It is followed.
+    pub fn is_through(&self) -> bool {
+        self.through.get()
+    }
+
+    /// Sees it by the camera of its own world, or by the eye that the pointer moves.
+    pub fn look_through(&self, through: bool) {
+        self.through.set_if_changed(through);
+    }
+
+    /// Lets one walk around in a whole scene: the right button looks around, the middle one or
+    /// Shift moves along, and the wheel goes on.
+    pub fn walk(&self) {
+        self.free.set(true);
+    }
+
+    /// Where the eye is. It is followed.
+    pub fn eye(&self) -> Eye {
+        self.eye.get()
+    }
+
+    /// Puts the eye somewhere.
+    pub fn set_eye(&self, eye: Eye) {
+        self.eye.set_if_changed(eye);
+    }
+
     /// Moves what is looked at to a place, and leaves the angle and the distance.
     pub fn look_at(&self, place: Vec3) {
         if untrack(|| self.eye.get().target) != place && place.is_finite() {
@@ -348,42 +407,52 @@ impl Preview {
     /// called after each step in time.
     pub fn element(&self, name: &str, each: impl Fn(&Self) + 'static) -> Element {
         let (eye, round, runs) = (self.eye, self.round, self.runs);
+        let (through, free) = (self.through, self.free);
         let inner = Arc::clone(&self.inner);
-        let mut held: Option<Point> = None;
+        let mut held: Option<(Point, PointerButton)> = None;
         let picture = Viewport::new(
             name,
-            move |_| (eye.get(), round.get()),
-            move |(eye, _): &(Eye, u32), frame: GpuFrame<'_>| {
+            move |_| ((!through.get()).then(|| eye.get()), round.get()),
+            move |(eye, _): &(Option<Eye>, u32), frame: GpuFrame<'_>| {
                 let mut inner = inner.lock().unwrap_or_else(PoisonError::into_inner);
                 inner.draw(*eye, frame);
             },
         )
         .on_event(move |cx, event| {
+            let is_free = free.get_untracked();
             match event {
                 Event::PointerDown {
-                    position,
-                    button: PointerButton::Primary | PointerButton::Secondary,
-                    ..
-                } => held = Some(*position),
+                    position, button, ..
+                } if *button != PointerButton::Middle || is_free => {
+                    held = Some((*position, *button));
+                }
                 Event::PointerMove { position } => {
-                    let Some(from) = held.replace(*position) else {
-                        held = None;
+                    let Some((from, button)) = held else {
                         return Propagation::Continue;
                     };
+                    held = Some((*position, button));
                     let by = *position - from;
-                    eye.update(|e| e.orbit(-by.x * 0.008, by.y * 0.008));
+                    let along = button == PointerButton::Middle || cx.modifiers().shift;
+                    let high = cx.rect().height().max(1.);
+                    eye.update(|e| match button {
+                        _ if is_free && along => e.pan(by.x / high, by.y / high),
+                        PointerButton::Secondary if is_free => {
+                            e.look(-by.x * 0.004, by.y * 0.004);
+                        }
+                        _ => e.orbit(-by.x * 0.008, by.y * 0.008),
+                    });
                 }
                 Event::PointerUp { .. } | Event::WindowFocusLost => held = None,
                 Event::Scroll { delta, .. } => {
                     let steps = delta.zoom_steps();
                     eye.update(|e| {
                         e.zoom(steps);
-                        e.distance = e.distance.clamp(0.4, 60.);
+                        let most = if is_free { 5000. } else { 60. };
+                        e.distance = e.distance.clamp(0.4, most);
                     });
                 }
                 _ => return Propagation::Continue,
             }
-            let _ = &cx;
             Propagation::Stop
         });
         let goes = Goes {

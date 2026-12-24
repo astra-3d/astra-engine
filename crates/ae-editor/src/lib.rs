@@ -55,6 +55,7 @@ mod over;
 mod panel;
 mod parts;
 mod project;
+mod pull;
 mod relay;
 mod rows;
 mod stage;
@@ -86,6 +87,7 @@ pub use lens::{LONG, Lens, far};
 pub use look::{fonts, theme};
 pub use opened::{Opened, Saved};
 pub use panel::{Desk, Panel, Preview};
+pub use pull::{Grip, Handles, Pull, Pulled};
 
 /// A game that is edited.
 #[derive(Clone)]

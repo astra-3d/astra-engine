@@ -58,6 +58,7 @@ began, so that is all there will be to send.
 | [`Motion`](motion.md) | A movement, such as a walk. |
 | [`Motions`](motions.md) | The skeleton and the movements in a file. |
 | [`Moves`](moves.md) | How something is turned and moved, from key to key. |
+| [`Performance`](performance.md) | What somebody does at a moment, see [`perform`](index.md#perform). |
 | [`Plan`](plan.md) | A graph that fits to the movements of a model. |
 | [`Play`](play.md) | A movement that is played over whatever a character does, for [`Figure::play`](figure.md#play). |
 | [`Rig`](rig.md) | A [`Clip`](clip.md) on a model. |
@@ -145,6 +146,70 @@ The arm or leg that a handle holds.
 - `name`: `&str`
 
 **Returns** [`Option<Limb>`](limb.md)
+
+### leave
+
+```rust
+fn leave(world: &mut World, entity: Entity, fade: f32)
+```
+
+Lets an entity go back to what it did before [`perform`](index.md#perform), in some seconds.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `entity`: `Entity`
+- `fade`: `f32`
+
+### leave_face
+
+```rust
+fn leave_face(world: &mut World, entity: Entity, motion: &str, fade: f32)
+```
+
+Gives the shapes of a movement back that only the face did, in some seconds.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `entity`: `Entity`
+- `motion`: `&str`
+- `fade`: `f32`
+
+### perform
+
+```rust
+fn perform(world: &mut World, entity: Entity, does: Performance<'_>) -> bool
+```
+
+Lets an entity do a movement at exactly this time of it. Call it in each tick before
+[`Animate`](animate.md), and [`leave`](index.md#leave) afterwards. A movement that does not repeat is left
+at its end by itself. False if there is no such movement.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `entity`: `Entity`
+- `does`: [`Performance<'_>`](performance.md)
+
+**Returns** `bool`
+
+### perform_face
+
+```rust
+fn perform_face(world: &mut World, entity: Entity, does: Performance<'_>) -> bool
+```
+
+Lets only the face do a movement, whatever the body does, like [`perform`](index.md#perform). False if the model
+has no shapes, or no such movement.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `entity`: `Entity`
+- `does`: [`Performance<'_>`](performance.md)
+
+**Returns** `bool`
 
 ### seconds
 

@@ -1,16 +1,14 @@
 //! What lies over the character: its joints, the hands and feet that can be held, and handles
 //! that turn and move them.
 
-use std::f32::consts::TAU;
-
 use ae_editor::astra::layout::{Extent, SizeHint};
 use ae_editor::astra::reactive::untrack;
 use ae_editor::astra::render::Border;
 use ae_editor::astra::ui::{
     AccessItem, AccessState, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Role, Widget,
 };
-use ae_editor::astra::{Color, CursorIcon, Key, Point, PointerButton, Rect, Vec2};
-use ae_editor::{LONG, Lens, far, kit};
+use ae_editor::astra::{Color, CursorIcon, Key, Point, PointerButton, Rect};
+use ae_editor::{Grip, Handles, Lens, Pull, Pulled, kit};
 use ae_gem_animation::{HANDLES, Spot};
 use astra_engine_client::math::Quat;
 use astra_engine_client::prelude::Vec3;
@@ -20,8 +18,6 @@ use super::work::{Tool, Work, joint};
 
 const NEAR: f32 = 8.0;
 const ALONG: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
-/// Pieces of a ring.
-const ROUND: u8 = 48;
 
 pub fn grips(work: Work) -> Element {
     Element::new(Grips {
@@ -33,32 +29,22 @@ pub fn grips(work: Work) -> Element {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Over {
-    /// An arrow or a ring.
-    Axis(usize),
-    /// The square in the middle, which moves along the picture.
-    Free,
+    Handle(Grip),
     Control(Control),
 }
 
 /// A handle that is pulled.
-struct Pull {
+struct Held {
     control: Control,
-    over: Over,
-    from: Point,
-    last: Point,
+    pull: Pull,
     /// How it was at first.
     start: (Quat, Vec3),
-    /// Metres along right and up of the picture, or along the axis, for a pixel.
-    by: [(Vec3, Vec2); 2],
-    /// For rings: the middle, 1 or -1 for the way round, and how far it went.
-    ring: (Point, f32, f32),
-    axis: Vec3,
 }
 
 struct Grips {
     work: Work,
     over: Option<Over>,
-    pull: Option<Pull>,
+    pull: Option<Held>,
 }
 
 /// The axes of a control. Joints turn around their own, and the rest goes along the model.
@@ -68,23 +54,6 @@ fn axes(control: &Control, tool: Tool, spot: Spot) -> [Vec3; 3] {
     } else {
         ALONG
     }
-}
-
-fn handle(lens: Lens, tool: Tool, at: Vec3, axis: Vec3) -> Option<Vec<Point>> {
-    let reach = lens.reach(at) * 0.8;
-    let points: Vec<Vec3> = match tool {
-        Tool::Move => vec![at, at + axis * reach],
-        Tool::Turn => {
-            let side = axis.any_orthonormal_vector();
-            let other = axis.cross(side);
-            let point = |i: u8| {
-                let (s, c) = (f32::from(i) / f32::from(ROUND) * TAU).sin_cos();
-                at + (side * c + other * s) * reach * 0.75
-            };
-            (0..=ROUND).map(point).collect()
-        }
-    };
-    points.into_iter().map(|p| lens.at(p)).collect()
 }
 
 fn distance(a: Point, b: Point) -> f32 {
@@ -101,6 +70,17 @@ impl Grips {
         let control = self.work.control()?;
         let spot = self.work.place(&control)?;
         Some((control, spot))
+    }
+
+    fn handles(&self) -> Option<(Control, Handles)> {
+        let (control, spot) = self.own()?;
+        let tool = self.work.tool.get();
+        let handles = Handles {
+            turns: tool == Tool::Turn,
+            at: spot.translation,
+            axes: axes(&control, tool, spot),
+        };
+        Some((control, handles))
     }
 
     /// Everything that can be chosen, with its place in the window. What is held comes first.
@@ -120,21 +100,9 @@ impl Grips {
     }
 
     fn under(&self, lens: Lens, p: Point) -> Option<Over> {
-        if let Some((control, spot)) = self.own() {
-            let tool = self.work.tool.get();
-            let at = spot.translation;
-            if tool == Tool::Move && lens.at(at).is_some_and(|m| distance(m, p) < NEAR) {
-                return Some(Over::Free);
-            }
-            let all = axes(&control, tool, spot).into_iter().enumerate();
-            let all = all.filter_map(|(i, axis)| {
-                let line = handle(lens, tool, at, axis)?;
-                Some((far(&line, p), i))
-            });
-            let near = all.min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((_, i)) = near.filter(|(far, _)| *far < NEAR) {
-                return Some(Over::Axis(i));
-            }
+        let own = self.handles();
+        if let Some(grip) = own.and_then(|(_, handles)| handles.under(lens, p)) {
+            return Some(Over::Handle(grip));
         }
         let near = self.all(lens).into_iter().map(|(control, at)| {
             // A hand that can be held wins over its joint.
@@ -150,68 +118,29 @@ impl Grips {
             .map(|(_, control)| Over::Control(control))
     }
 
-    fn take(&self, lens: Lens, over: Over, p: Point) -> Option<Pull> {
-        let (control, spot) = self.own()?;
-        let at = spot.translation;
-        let tool = self.work.tool.get();
-        let axes = axes(&control, tool, spot);
-        let middle = lens.at(at)?;
-        // How far something goes in the picture along a direction, turned round.
-        let small = lens.reach(at) / LONG;
-        let along = |way: Vec3| {
-            let seen = lens.at(at + way * small * 20.0)? - middle;
-            let long = (seen.x * seen.x + seen.y * seen.y).max(20.0);
-            Some((way, seen * (small * 20.0 / long)))
-        };
-        let none = (Vec3::ZERO, Vec2::new(0.0, 0.0));
-        let (by, axis) = match &over {
-            Over::Axis(i) => ([along(axes[*i]).unwrap_or(none), none], *i),
-            _ => {
-                let [right, up, _] = lens.eye.axes();
-                ([along(right)?, along(up)?], 0)
-            }
-        };
-        let is_near = (at - lens.eye.position()).dot(axes[axis]) < 0.0;
-        Some(Pull {
+    fn take(&self, lens: Lens, grip: Grip, p: Point) -> Option<Held> {
+        let (control, handles) = self.handles()?;
+        Some(Held {
             start: self.work.now(&control),
-            axis: ALONG[axis],
-            ring: (middle, if is_near { -1.0 } else { 1.0 }, 0.0),
+            pull: handles.take(lens, grip, p)?,
             control,
-            over,
-            from: p,
-            last: p,
-            by,
         })
     }
 
     fn pull(&mut self, p: Point, in_steps: bool) {
         let work = self.work;
-        let Some(pull) = &mut self.pull else {
+        let Some(held) = &mut self.pull else {
             return;
         };
-        if work.tool.get_untracked() == Tool::Turn {
-            let (middle, way, gone) = &mut pull.ring;
-            let angle = |q: Point| (q.y - middle.y).atan2(q.x - middle.x);
-            let by = angle(p) - angle(pull.last);
-            // The short way round.
-            *gone += (by + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
-            pull.last = p;
-            let step = 15.0_f32.to_radians();
-            let mut angle = *gone * *way;
-            if in_steps {
-                angle = (angle / step).round() * step;
-            }
-            let by = Quat::from_axis_angle(pull.axis, angle);
-            let turn = match pull.control {
-                Control::Joint(_) => pull.start.0 * by,
-                _ => by * pull.start.0,
+        let pulled = held.pull.go(p, in_steps);
+        if let Pulled::Moved(way) = pulled {
+            work.put(&held.control, None, Some(held.start.1 + way));
+        } else if let Some(by) = pulled.turn(ALONG) {
+            let turn = match held.control {
+                Control::Joint(_) => held.start.0 * by,
+                _ => by * held.start.0,
             };
-            work.put(&pull.control, Some(turn), None);
-        } else {
-            let gone = p - pull.from;
-            let along = |(way, by): (Vec3, Vec2)| way * (gone.x * by.x + gone.y * by.y);
-            let place = pull.start.1 + along(pull.by[0]) + along(pull.by[1]);
-            work.put(&pull.control, None, Some(place));
+            work.put(&held.control, Some(turn), None);
         }
     }
 }
@@ -271,29 +200,12 @@ impl Widget for Grips {
                 dot(cx, *at, if is_over { 4.5 } else { 3.0 }, ink);
             }
         }
-        if let Some((control, spot)) = self.own() {
-            let tool = self.work.tool.get();
-            let held = self.pull.as_ref().map(|p| &p.over).or(self.over.as_ref());
-            let axes = axes(&control, tool, spot);
-            for (i, color) in kit::AXES.into_iter().enumerate() {
-                let Some(line) = handle(lens, tool, spot.translation, axes[i]) else {
-                    continue;
-                };
-                let is_held = held == Some(&Over::Axis(i));
-                let ink = if is_held { Color::WHITE } else { color };
-                cx.list().polyline(&line, 2.5, ink);
-                if tool == Tool::Move {
-                    dot(cx, line[1], 5.0, ink);
-                }
-            }
-            if let Some(at) = lens.at(spot.translation).filter(|_| tool == Tool::Move) {
-                let is_held = held == Some(&Over::Free);
-                let ink = if is_held { Color::WHITE } else { kit::TITLE };
-                let square = Rect::from_xywh(at.x - 5.0, at.y - 5.0, 10.0, 10.0);
-                cx.list().fill_rounded_rect(square, 2.0, kit::CARD);
-                cx.list()
-                    .stroke_rounded_rect(square, 2.0, Border::new(1.5, ink));
-            }
+        if let Some((_, handles)) = self.handles() {
+            let over = match &self.over {
+                Some(Over::Handle(grip)) => Some(*grip),
+                _ => None,
+            };
+            handles.paint(cx, lens, self.pull.as_ref().map(|h| h.pull.grip).or(over));
         }
         cx.list().pop_clip();
     }
@@ -310,8 +222,8 @@ impl Widget for Grips {
                 let lens = self.lens(r);
                 match untrack(|| self.under(lens, *position)) {
                     Some(Over::Control(control)) => self.work.choose(&control),
-                    Some(over) => {
-                        self.pull = untrack(|| self.take(lens, over, *position));
+                    Some(Over::Handle(grip)) => {
+                        self.pull = untrack(|| self.take(lens, grip, *position));
                         self.work.open.hold(self.pull.is_some());
                     }
                     None => return Propagation::Continue,

@@ -146,6 +146,7 @@ impl IconText {
 pub const LOGO: Icon = duotone("\u{e652}", "\u{e653}"); // planet
 pub const OBJECT: Icon = duotone("\u{ec7c}", "\u{ec7d}"); // cube-transparent
 pub const FOLDER: Icon = duotone("\u{e24a}", "\u{e24b}");
+/// A film.
 pub const SCENE: Icon = duotone("\u{e8c2}", "\u{e8c3}"); // film-slate
 /// A cube.
 pub const MODEL: Icon = duotone("\u{e1da}", "\u{e1db}"); // cube
@@ -155,6 +156,9 @@ pub const CODE: Icon = duotone("\u{e914}", "\u{e915}"); // file-code
 /// The gear of Rust, from the Material Icon Theme.
 pub const RUST: Icon = outline("\u{f500}");
 pub const RUST_COLOR: Color = hex(0xFF7043);
+/// A camera.
+pub const CAMERA: Icon = duotone("\u{e4da}", "\u{e4db}"); // video-camera
+/// A sound.
 pub const SOUND: Icon = duotone("\u{e44a}", "\u{e44b}"); // speaker-high
 /// Sparkles.
 pub const EFFECT: Icon = duotone("\u{e6a2}", "\u{e6a3}"); // sparkle
@@ -181,6 +185,7 @@ pub const STEP: Icon = duotone("\u{e5a6}", "\u{e5a7}"); // skip-forward
 pub const PLUS: Icon = outline("\u{e3d5}");
 /// A bin.
 pub const TRASH: Icon = outline("\u{e4a7}");
+/// Something is seen.
 pub const EYE: Icon = outline("\u{e221}");
 pub const EYE_OFF: Icon = outline("\u{e225}");
 /// An arrow down.
@@ -340,7 +345,9 @@ pub fn part(key: &str) -> (Icon, Color) {
         "shape" => (MODEL, hex(0x9DB4C4)),
         "light" => (duotone("\u{e2dc}", "\u{e2dd}"), hex(0xFFE08A)), // lightbulb
         "sun" => (duotone("\u{e472}", "\u{e473}"), hex(0xFFB43D)),
-        "camera" => (duotone("\u{e4da}", "\u{e4db}"), hex(0x4DB2FF)), // video-camera
+        "camera" => (CAMERA, hex(0x4DB2FF)),
+        "film" => (SCENE, hex(0x4DB2FF)),
+        "effect" => (EFFECT, hex(0xFF9466)),
         "body" => (WEIGHT, hex(0xFF9466)),
         "character" => (PERSON, hex(0xFFD166)),
         "joint" => (CHAIN, hex(0xC9A6FF)),

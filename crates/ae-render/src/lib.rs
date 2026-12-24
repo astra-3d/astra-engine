@@ -22,7 +22,7 @@ mod surface;
 mod tone;
 mod view;
 
-pub use ae_look::{Camera, Hidden, PointLight, Smooth, SpotLight, Sun};
+pub use ae_look::{Camera, Elsewhere, Hidden, PointLight, Smooth, SpotLight, Sun};
 pub use gpu::{Gpu, GpuError};
 pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDescription};
 pub use lights::{LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL};

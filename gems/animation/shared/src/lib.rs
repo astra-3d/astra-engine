@@ -36,6 +36,7 @@ mod limb;
 mod motion;
 mod motions;
 mod part;
+mod perform;
 mod plant;
 mod touch;
 
@@ -60,6 +61,7 @@ pub use keys::{How, Key, Keyed, SAME, at, set};
 pub use motion::{Motion, Track};
 pub use motions::{Joint, Motions, MotionsError, SAMPLES, Spot};
 pub use part::{ANIMATION, Act, Animated, HELD, Happened, change_graph};
+pub use perform::{Performance, leave, leave_face, perform, perform_face};
 pub use touch::{Goal, Held};
 
 /// Lets entities do the movements of their models.

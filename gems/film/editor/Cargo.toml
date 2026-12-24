@@ -1,0 +1,24 @@
+[package]
+name = "ae-gem-film-editor"
+description = "The panel of the editor for films: cameras, shots, movements, sounds and effects on a timeline."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-editor.workspace = true
+ae-gem-animation.workspace = true
+ae-gem-film.workspace = true
+astra-engine-client.workspace = true
+
+[dev-dependencies]
+ae-gem-animation-client.workspace = true
+ae-gem-audio-client.workspace = true
+ae-gem-film-client.workspace = true
+tempfile = "3.27.0"

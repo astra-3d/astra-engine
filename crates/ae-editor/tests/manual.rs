@@ -7,9 +7,11 @@ use std::path::Path;
 use ae_gem_ai::AiGem;
 use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
+use ae_gem_film_client::FilmClientGem;
 use ae_gem_navigation::NavigationGem;
 use ae_gem_physics::PhysicsGem;
 use ae_gem_ui_client::UiClientGem;
+use ae_gem_vfx_client::{VfxGem, VfxViewGem};
 use astra_engine_client::prelude::*;
 use astra_engine_client::scene::{Holds, PartKind, PartKinds, Property, SceneFileGem};
 
@@ -85,6 +87,9 @@ fn the_manual_has_all_parts() {
         .add_gem(AiGem)
         .add_gem(UiClientGem)
         .add_gem(AnimationClientGem)
+        .add_gem(VfxGem)
+        .add_gem(VfxViewGem)
+        .add_gem(FilmClientGem)
         .add_gem(AudioClientGem::silent());
     app.build().unwrap();
     let page = page(app.world().resource());

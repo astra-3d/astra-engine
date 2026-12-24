@@ -184,8 +184,8 @@ impl Engine {
             world.resource::<ExitRequest>().requested().is_none()
         })
     }
-    /// Draws it as seen by an eye.
-    pub fn show(&mut self, frame: GpuFrame<'_>, eye: Eye) -> Result<(), String> {
+    /// Draws it as seen by an eye, or by its own camera.
+    pub fn show(&mut self, frame: GpuFrame<'_>, eye: Option<Eye>) -> Result<(), String> {
         let own = frame.gpu;
         if self.gpu.as_ref().is_some_and(|g| g.device != own.device) {
             return Err("the GPU was lost".into());
@@ -196,7 +196,7 @@ impl Engine {
             let gpu = Gpu::shared(instance, adapter, device, queue).map_err(|e| e.to_string())?;
             guard(|| self.start(&gpu))?;
         }
-        guard(|| self.draw(frame, Some(eye), false, false))?
+        guard(|| self.draw(frame, eye, eye.is_none(), false))?
     }
     /// Without anything of the project, so that a scene can be edited even if that fails.
     fn bare(scene: &SceneFile, folder: &Path) -> Self {
@@ -251,6 +251,7 @@ impl Engine {
         // The camera of the scene stands in for the eye, as everything asks for the first one.
         type Seen = (Camera, Sector, Transform);
         let mut before: Option<(Seen, Option<Smooth>)> = None;
+        let mut elsewhere = None;
         let mut extra = None;
         if let Some(eye) = eye {
             match camera {
@@ -262,6 +263,7 @@ impl Engine {
                         before = Some((seen, entity.get::<Smooth>().copied()));
                     }
                     entity.insert(eye.camera());
+                    elsewhere = entity.take::<Elsewhere>();
                     if entity.contains::<Smooth>() {
                         entity.insert(Smooth::default());
                     }
@@ -294,6 +296,9 @@ impl Engine {
             entity.insert(seen);
             if let Some(smooth) = smooth {
                 entity.insert(smooth);
+            }
+            if let Some(elsewhere) = elsewhere {
+                entity.insert(elsewhere);
             }
         }
         if let Some(entity) = extra {
@@ -462,10 +467,13 @@ impl Stage {
         let play = self.play.as_mut()?;
         let camera = play.first_camera()?;
         let world = play.app.world_mut();
-        let (camera, sector, eye) = world
-            .entity(camera)
+        let own = world.entity(camera);
+        let (mut camera, mut sector, mut eye) = own
             .get_components::<(&Camera, &Sector, &Transform)>()
             .ok()?;
+        if let Some(other) = own.get::<Elsewhere>() {
+            (camera, sector, eye) = (&other.camera, &other.sector, &other.transform);
+        }
         let spread = (camera.fov_y / 2.).tan();
         let way = eye.rotation * Vec3::new(x * spread * width_by_height, y * spread, -1.);
         let (from, sector) = (eye.translation, *sector);
@@ -531,7 +539,7 @@ impl Stage {
         };
         let world = play.app.world();
         let entity = world.entity(camera);
-        let Ok((camera, sector, transform)) =
+        let Ok((mut camera, sector, transform)) =
             entity.get_components::<(&Camera, &Sector, &Transform)>()
         else {
             return vec![];
@@ -540,6 +548,9 @@ impl Stage {
         let mut at = (*sector, *transform);
         if let Some(smooth) = entity.get::<Smooth>() {
             at = smooth.seen(at, world.resource::<FrameTime>().fraction);
+        }
+        if let Some(other) = entity.get::<Elsewhere>() {
+            (camera, at) = (&other.camera, (other.sector, other.transform));
         }
         let lines = world.get_resource::<Sketch>().map(Sketch::lines);
         project(&lines.unwrap_or_default(), camera, at, width_by_height)

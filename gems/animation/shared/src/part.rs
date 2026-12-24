@@ -315,7 +315,7 @@ pub(crate) fn take(
 }
 
 /// Gives an entity the movements of its model, if it can move and has none yet.
-fn wake(world: &mut World, entity: Entity) -> bool {
+pub(crate) fn wake(world: &mut World, entity: Entity) -> bool {
     if world.get::<Animator>(entity).is_some() {
         return true;
     }
@@ -430,7 +430,12 @@ pub fn change_graph(world: &mut World, file: &str, graph: &Graph) -> Result<(), 
 }
 
 /// The number of a movement. What is not there is said once.
-fn find(world: &mut World, entity: Entity, motions: &Motions, name: &str) -> Option<usize> {
+pub(crate) fn find(
+    world: &mut World,
+    entity: Entity,
+    motions: &Motions,
+    name: &str,
+) -> Option<usize> {
     let found = motions.find(name);
     if found.is_none() {
         let file = model(world, entity).unwrap_or(Path::new(""));

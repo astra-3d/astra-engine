@@ -2,7 +2,7 @@
 
 use ae_app::{App, FixedLast, FrameTime, Gem, GemInfo, Render, gem_info};
 use ae_ecs::prelude::*;
-use ae_look::Remember;
+use ae_look::{Elsewhere, Remember};
 use ae_world::{Sector, Settle, Transform, WorldGem};
 
 use super::regolith::{REGOLITH_PASS, Regolith, RegolithStats, Shows};
@@ -87,15 +87,28 @@ fn send(
     stats.set_if_neq(buffers.regolith_stats());
 }
 
+type Seen = (
+    Entity,
+    &'static Camera,
+    &'static Sector,
+    &'static Transform,
+    Option<&'static Smooth>,
+);
+
 impl View {
     /// The view that the scene is drawn with in this frame, or none without a camera. Every
     /// pass that draws into the scene uses it, so that all of them agree.
     pub fn of_frame(world: &World, size: [u32; 2]) -> Option<Self> {
-        let mut cameras = world.try_query::<(&Camera, &Sector, &Transform, Option<&Smooth>)>()?;
-        let (camera, &sector, &transform, smooth) = cameras.iter(world).next()?;
+        let mut cameras = world.try_query::<Seen>()?;
+        let (entity, camera, &sector, &transform, smooth) = cameras.iter(world).next()?;
+        // Not in the query, which would find nothing at all in a game without films.
+        let other = world.get::<Elsewhere>(entity);
         let fraction = world.resource::<FrameTime>().fraction;
         let now = (sector, transform);
         let (sector, transform) = smooth.map_or(now, |smooth| smooth.seen(now, fraction));
+        let (camera, sector, transform) = other.map_or((camera, sector, transform), |other| {
+            (&other.camera, other.sector, other.transform)
+        });
         let sun = world.resource::<Sun>();
         let view = Self::new(camera, (sector, &transform), sun, size);
         let shade = world.get_resource::<SunShade>();
