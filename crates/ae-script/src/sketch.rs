@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use ae_app::{App, FixedUpdate, TickTime, Update};
 use ae_ecs::prelude::*;
 use ae_world::Position;
-use ae_world::glam::Vec3;
+use ae_world::glam::{Quat, Vec3};
 
 use crate::run::Rings;
 use crate::{Hue, Me, One};
@@ -109,6 +109,29 @@ fn ball(middle: Position, radius: f32) -> impl Iterator<Item = [Position; 2]> {
     })
 }
 
+/// The twelve edges of a box.
+fn edges(middle: Vec3, turn: Quat, size: Vec3) -> impl Iterator<Item = [Position; 2]> {
+    let corner = move |i: u8| {
+        let side = |bit: u8| if i >> bit & 1 == 0 { -0.5 } else { 0.5 };
+        at(middle + turn * (size * Vec3::new(side(0), side(1), side(2))))
+    };
+    let from = (0..8_u8).flat_map(|i| [1, 2, 4].map(|bit| (i, i | bit)));
+    let from = from.filter(|(a, b)| a != b);
+    from.map(move |(a, b)| [corner(a), corner(b)])
+}
+
+/// A line with a tip.
+fn arrow(from: Vec3, to: Vec3) -> [[Position; 2]; 5] {
+    let way = to - from;
+    let back = to - way * 0.2;
+    let (side, up) = way.try_normalize().map_or((Vec3::ZERO, Vec3::ZERO), |w| {
+        let (side, up) = w.any_orthonormal_pair();
+        (side * way.length() * 0.08, up * way.length() * 0.08)
+    });
+    let tip = [side, -side, up, -up].map(|s| [at(to), at(back + s)]);
+    [[at(from), at(to)], tip[0], tip[1], tip[2], tip[3]]
+}
+
 fn at(place: Vec3) -> Position {
     Position::default() + place
 }
@@ -133,6 +156,23 @@ impl Me<'_> {
         let lines = ball(at(middle), radius);
         sketch(self.peek(), lines, color, seconds, self.is_tick());
     }
+
+    /// Draws the edges of a box with a middle, a turn and a size.
+    pub fn draw_box(&self, middle: Vec3, turn: Quat, size: Vec3, color: Hue, seconds: f32) {
+        let lines = edges(middle, turn, size);
+        sketch(self.peek(), lines, color, seconds, self.is_tick());
+    }
+
+    /// Draws an arrow, such as for a speed.
+    pub fn draw_arrow(&self, from: Vec3, to: Vec3, color: Hue, seconds: f32) {
+        sketch(self.peek(), arrow(from, to), color, seconds, self.is_tick());
+    }
+
+    /// Draws lines from each place to the next, such as for a way.
+    pub fn draw_path(&self, places: &[Vec3], color: Hue, seconds: f32) {
+        let lines = places.windows(2).map(|p| [at(p[0]), at(p[1])]);
+        sketch(self.peek(), lines, color, seconds, self.is_tick());
+    }
 }
 
 impl One<'_> {
@@ -144,6 +184,23 @@ impl One<'_> {
     /// Draws a ball of lines, as [`Me::draw_ball`] does.
     pub fn draw_ball(&self, middle: Vec3, radius: f32, color: Hue, seconds: f32) {
         sketch(self.peek(), ball(at(middle), radius), color, seconds, true);
+    }
+
+    /// Draws the edges of a box with a middle, a turn and a size.
+    pub fn draw_box(&self, middle: Vec3, turn: Quat, size: Vec3, color: Hue, seconds: f32) {
+        let lines = edges(middle, turn, size);
+        sketch(self.peek(), lines, color, seconds, true);
+    }
+
+    /// Draws an arrow, such as for a speed.
+    pub fn draw_arrow(&self, from: Vec3, to: Vec3, color: Hue, seconds: f32) {
+        sketch(self.peek(), arrow(from, to), color, seconds, true);
+    }
+
+    /// Draws lines from each place to the next, such as for a way.
+    pub fn draw_path(&self, places: &[Vec3], color: Hue, seconds: f32) {
+        let lines = places.windows(2).map(|p| [at(p[0]), at(p[1])]);
+        sketch(self.peek(), lines, color, seconds, true);
     }
 }
 
@@ -165,4 +222,23 @@ fn wipe_frame(sketch: Option<ResMut<Sketch>>) {
 pub(crate) fn add(app: &mut App) {
     app.add_systems(FixedUpdate, wipe_tick.before(Rings))
         .add_systems(Update, wipe_frame.before(Rings));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shapes_have_all_their_lines() {
+        let all: Vec<_> = edges(Vec3::Y, Quat::IDENTITY, Vec3::new(1.0, 2.0, 3.0)).collect();
+        assert_eq!(all.len(), 12);
+        let long: f32 = all.iter().map(|[a, b]| (a.local - b.local).length()).sum();
+        assert!((long - 24.0).abs() < 1e-4);
+        assert!(
+            arrow(Vec3::ONE, Vec3::ONE)
+                .iter()
+                .flatten()
+                .all(|p| p.local.is_finite())
+        );
+    }
 }

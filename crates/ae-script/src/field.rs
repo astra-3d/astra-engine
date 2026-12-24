@@ -38,7 +38,8 @@ pub trait Fields: Default + Send + Sync + 'static {
 }
 
 /// A type that a field in the editor can have: [`f32`], [`i32`], [`u32`], [`bool`],
-/// [`String`], [`Vec3`], [`Hue`], [`Target`], [`Pattern`], [`ScenePath`], [`ModelPath`], those
+/// [`String`], [`Vec2`](ae_world::glam::Vec2), [`Vec3`], [`Hue`], [`Curve`](crate::Curve),
+/// [`Gradient`](crate::Gradient), ranges as in `1.0..=3.0`, [`Target`], [`Pattern`], [`ScenePath`], [`ModelPath`], those
 /// that [`choices!`](crate::choices) and [`group!`](crate::group) declare, and a `Vec` of any of
 /// them.
 pub trait Field: Sized {

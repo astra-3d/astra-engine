@@ -2,14 +2,13 @@
 
 use std::any::{TypeId, type_name};
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ae_app::{App, FixedUpdate, GameSpeed, Leave, Resume, Suspend, Update};
 use ae_core::log;
 use ae_ecs::change_detection::Tick;
 use ae_ecs::entity::EntityHashMap;
-use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_input::Input;
 use ae_look::Smooth;
@@ -21,6 +20,7 @@ use crate::controls::{self, Controls};
 use crate::crowd;
 use crate::dice::Dice;
 use crate::event::{self, Events, Pointed};
+use crate::failing::{failed, silence};
 use crate::field::{List, sentence, words};
 use crate::games::{self, Games};
 use crate::message::{self, Ears, Post, deliver};
@@ -279,10 +279,10 @@ pub(crate) fn call_only<S: Script>(
     let done = catch_unwind(AssertUnwindSafe(|| call(&mut script, &mut me)));
     let is_unused = me.is_unused();
     if let Err(panic) = done {
-        // The message of a panic does not say on which object it was.
-        let object = world.get::<Name>(entity).map_or("?", Name::as_str);
-        log::error!("{}::{what} on \"{object}\" failed", S::NAME);
-        resume_unwind(panic);
+        failed(world, entity, &format!("{}::{what}", S::NAME), panic);
+        // It stays out of the world, so nobody finds it any more.
+        silence::<S>(world, entity);
+        return false;
     }
     if let Some(mut live) = world.get_mut::<Live<S>>(entity) {
         live.script = Some(script);

@@ -16,6 +16,7 @@ use ae_core::log;
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 
+use crate::failing::failed;
 use crate::message;
 use crate::run::{Wish, Wishes, birth};
 use crate::timer::{Timer, Timers, call_same, ticks_of};
@@ -391,12 +392,14 @@ pub(crate) fn go(world: &mut World, timer: u64, clock: Option<f64>) {
         let running = block.get_mut().unwrap_or_else(PoisonError::into_inner);
         let mut context = Context::from_waker(Waker::noop());
         let step = catch_unwind(AssertUnwindSafe(|| running.as_mut().poll(&mut context)));
-        let step = step.unwrap_or_else(|panic| {
-            let object = world.get::<Name>(who.0).map_or("?", Name::as_str);
-            log::error!("steps on \"{object}\" failed");
-            resume_unwind(panic);
-        });
-        if step.is_ready() {
+        let is_over = step.map_or_else(
+            |panic| {
+                failed(world, who.0, "steps", panic);
+                true
+            },
+            |step| step.is_ready(),
+        );
+        if is_over {
             world.resource_mut::<Timers>().cancel(Timer::of(timer));
             return;
         }

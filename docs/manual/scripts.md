@@ -45,14 +45,17 @@ A field without a default is only for the script itself, and the inspector does 
 | `i32`, `u32` | A whole number |
 | `bool` | A switch |
 | `String` | Text |
-| `Vec3` | Three numbers |
+| `Vec3`, `Vec2` | Three numbers, or two |
 | `Hue` | A colour |
+| `RangeInclusive<f32>`, `<i32>` or `<u32>`, as in `1.0..=3.0` | From where to where. `me.random_in(self.pause.clone())` takes any number out of it |
+| `Curve`, `Gradient` | [Points of a curve, or colours](#curves) |
+| `Ease` | How something begins and ends, [to choose from](#later-again-and-again-and-little-by-little) |
 | `Target` | Another object of the scene |
 | `Pattern` | The file of an object, for `me.spawn_pattern(&self.monster, place)` |
 | `ScenePath` | A scene of the project, for `me.open_scene(&self.next.0)` |
 | `ModelPath`, and `SoundPath` with the [sound](sound.md) gem | A file of the project |
 | Your own, from `choices!` | A list to choose from |
-| `Vec` of any of these | [As many as one wants](#lists-and-groups) |
+| `Vec` of any of these, but not of ranges | [As many as one wants](#lists-and-groups) |
 | Your own, from `group!` | [Several settings together](#lists-and-groups) |
 
 For a list to choose from, declare the values:
@@ -122,6 +125,40 @@ impl Script for Chest {
 ```
 
 Groups can have lists in them, and lists groups.
+
+### Curves
+
+A `Curve` is a number that depends on another one, set by a few points. A `Gradient` does the same with colours, from 0 to 1:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Hurts less from far away.
+    pub struct Gun {
+        /// How much it hurts after so many metres.
+        harm: Curve = Curve::new(&[(0.0, 50.0), (10.0, 40.0), (30.0, 0.0)]),
+        /// What it looks like from cold to hot.
+        glow: Gradient = Gradient::new(&[(0.0, Hue::hex(0x333333)), (1.0, Hue::hex(0xFF4400))]),
+        heat: f32,
+    }
+}
+
+impl Gun {
+    fn harm_to(&self, me: &Me, enemy: Entity) -> f32 {
+        self.harm.at(me.distance_to(enemy))
+    }
+}
+
+impl Script for Gun {
+    fn update(&mut self, me: &mut Me) {
+        self.heat = (self.heat - me.delta()).max(0.0);
+        me.set("shape", "color", self.glow.at(self.heat));
+    }
+}
+```
+
+A curve goes softly through all points and never beyond them. Before the first and after the last it stays as it is there. The inspector shows the points as a list.
 
 ## Settings that look after themselves
 
@@ -224,6 +261,10 @@ Most names are the same, only written in another way: `OnCollisionStay` is `on_c
 | `GetComponentInParent`, `GetComponentsInChildren` | `bearer::<Other>()`, `all_inside::<Other>()` |
 | `AddComponent`, `new GameObject()` | `add::<Other>()`, `create("Name", place)` |
 | Pools of objects | Not needed: [making and removing](#making-new-things) is quick |
+| `ScriptableObject` | The file of an object with a script of settings, and [`me.data`](#reading-without-making) |
+| `AnimationCurve`, `Gradient` | [`Curve`, `Gradient`](#curves) |
+| `Vector3.SmoothDamp`, `Mathf.SmoothDamp`, `DeltaAngle` | [`Spring`](#following-softly), `turn_between` |
+| `Random.InitState`, `insideUnitSphere`, `Mathf.PerlinNoise` | `me.set_seed`, `me.dice().in_ball(1.0)`, `noise`: [Chance](#chance) |
 | `Reset` | The values in `script!` are the defaults |
 | `OnValidate` | [`on_edit`](#settings-that-look-after-themselves) in the editor, and `on_settings_changed` in the running game. Ranges are kept by themselves |
 | `OnMouseUpAsButton` | `on_mouse_click` |
@@ -318,6 +359,46 @@ fn make_lamp(me: &mut Me, place: Vec3) -> Entity {
 }
 ```
 
+### Reading without making
+
+`me.data::<Item>(&self.item)` gives the settings of the script `Item` in the file of an object, without making that object. A shop can show what a sword costs while there is no sword yet:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Something that can be bought.
+    pub struct Item {
+        /// What it is called in the shop.
+        title: String = "Sword".into(),
+        /// What it costs.
+        price: u32 = 10,
+    }
+}
+
+impl Script for Item {}
+
+script! {
+    /// Sells things.
+    pub struct Shop {
+        /// What there is.
+        goods: Vec<Pattern> = vec![],
+    }
+}
+
+impl Script for Shop {
+    fn start(&mut self, me: &mut Me) {
+        for good in &self.goods {
+            if let Some(item) = me.data::<Item>(good) {
+                log::info!("{} for {}", item.title, item.price);
+            }
+        }
+    }
+}
+```
+
+This is also the way for values that many objects share, such as how strong all goblins are: an object with nothing but a script of settings, in a file of its own.
+
 ## Finding others
 
 | Function | What it finds |
@@ -368,7 +449,77 @@ impl Script for Lift {
 }
 ```
 
+`Ease` has other ways than gently, such as `Overshoot`, `Swing` and `Bounce`. As a field, `way: Ease = Ease::Bounce`, it is chosen in the inspector, and `self.way.at(part)` is used in place of `ease(part)`.
+
 All three give a `Timer`, which `me.cancel(timer)` stops. They end by themselves when the object or its script goes. If you know Unity: they do what `Invoke` does.
+
+## Following softly
+
+For something that follows a goal which moves itself, take a `Spring`. It is the same at any number of frames:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Flies behind somebody.
+    pub struct Companion {
+        /// Who that is.
+        friend: Target = Target::NONE,
+        /// How long it takes to catch up.
+        #[unit("s")]
+        delay: f32 = 0.6,
+        place: Spring<Vec3>,
+    }
+}
+
+impl Script for Companion {
+    fn start(&mut self, me: &mut Me) {
+        self.place = Spring::new(me.position());
+    }
+
+    fn update(&mut self, me: &mut Me) {
+        let Some(friend) = me.target(self.friend) else {
+            return;
+        };
+        let goal = me.other(friend).position() + Vec3::new(1.0, 2.0, 0.0);
+        // It shakes a little, as if there was wind.
+        let wind = noise(goal * 0.5, 1) * 0.2;
+        let place = self.place.follow(goal, self.delay, me.delta());
+        me.set_position(place + Vec3::Y * wind);
+    }
+}
+```
+
+`follow` never goes too far. `swing(goal, 2.0, 0.2, me.delta())` swings around the goal, here twice in each second. Both work with `f32`, `Vec2` and `Vec3`, and adding something to `self.place.speed` is a push. `turn_between(from, to)` is the short way between two angles, and `pulse(me.time(), 0.5)` comes and goes between 0 and 1.
+
+## Chance
+
+`me.random_in(1.0..=2.0)`, `me.random_whole(1..=6)`, `me.chance(0.3)` and `me.pick(&list)` are for every day. `me.dice()` has more. A `Dice` of its own always goes the same way from the same seed, such as for a level that is made from its number:
+
+```rust
+use astra_engine_client::prelude::*;
+
+/// What is in a chest: gold ten times as often as a sword.
+fn treasure(level: u64) -> &'static str {
+    let mut dice = Dice::new(level);
+    let all = [("gold", 10.0), ("sword", 1.0)];
+    dice.pick_by(&all, |(_, weight)| *weight).map_or("nothing", |(name, _)| name)
+}
+
+/// The way through a cave, always the same for the same level.
+fn cave(level: u64) -> Vec<Vec3> {
+    let mut dice = Dice::new(level);
+    let mut places: Vec<Vec3> = (0..20).map(|_| dice.in_circle(50.0)).collect();
+    dice.shuffle(&mut places);
+    for place in &mut places {
+        // Hills of twenty metres, up to three metres high.
+        place.y = noise(*place / 20.0, level) * 3.0;
+    }
+    places
+}
+```
+
+With `#[saved] dice: Dice` a saved game goes on with the same chance.
 
 ## One thing after the other
 
@@ -544,7 +695,7 @@ impl Script for Buyer {
 | Looks | `hide`, `show`, and `set` for everything that the inspector shows. The keys are in [Parts](parts.md) |
 | Turning parts off | `turn_off("light")`, `turn_on("light")`. A script that is turned off this way goes and begins anew. To keep what it knows, [let it rest](#letting-a-script-rest) |
 | Moving | `move_towards`, `turn_towards`, `look_at`, `distance_to` |
-| Chance | `random_in(1.0..=2.0)`, `random_whole(1..=6)`, `chance(0.3)`, `pick(&list)` |
+| [Chance](#chance) | `random_in(1.0..=2.0)`, `random_whole(1..=6)`, `chance(0.3)`, `pick(&list)` |
 | The game | `set_game_speed(0.0)` to pause, [`open_scene("scenes/cave.ascene")`, `restart_scene`](#from-scene-to-scene), `quit` |
 
 `scenes/hunt.ascene` of the example project is a small game that uses most of this: find five coins, and do not get caught.
@@ -553,7 +704,7 @@ Gems have more functions: [physics](physics.md) for speeds, pushes, walking and 
 
 ## Seeing what a script does
 
-`me.draw_line(from, to, Hue::hex(0xFFCC00), 0.0)` and `me.draw_ball(middle, radius, color, seconds)` draw lines in the editor. The last number is how many seconds they stay, and 0 is only for now.
+`me.draw_line(from, to, Hue::hex(0xFFCC00), 0.0)` and `me.draw_ball(middle, radius, color, seconds)` draw lines in the editor. There are also `draw_box`, `draw_arrow` and `draw_path`. The last number is how many seconds they stay, and 0 is only for now.
 
 Do it in `on_sketch`. Then the lines are over the game while it runs, and over the scene while you edit it:
 
@@ -623,6 +774,22 @@ impl Script for Balloon {
 For another object, say which script: `me.other(guard).set_running::<Guard>(false)`. It happens once the script that asks has done what it does now. The script that rests hears it with `on_disable`, and with `on_enable` when it goes on. A script that rests is not saved as resting in the scene.
 
 `scenes/toys.ascene` of the example project has all of this: click a toy to hold it, turn the wheel over it to change its size, click it with the right button to undo that, pull the crate with the mouse, and walk against the wall. Select the crate before you press Play to see how far it can go.
+
+## When a script fails
+
+A script that takes something that is not there, such as `list[7]` of five things, stops the game. The console names the script, its function and the object. In the editor only the game stops, and nothing of the scene is lost.
+
+That is right while you make a game. For the finished one, let only the script itself stop:
+
+```rust
+use astra_engine_client::prelude::*;
+
+fn finished(app: &mut App) {
+    app.insert_resource(Failing::Rests);
+}
+```
+
+Then it does nothing any more, with all its timers, and everything else goes on. Others that `ask` it get `None`. A mistake in [steps](#one-thing-after-the-other) that is not inside of `act` only ends these steps.
 
 ## What the player does
 
