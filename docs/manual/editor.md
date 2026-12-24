@@ -82,3 +82,16 @@ On Windows and Linux, `⌘` is `Ctrl`.
 ## While the game runs
 
 The game has a world of its own, so nothing that it does changes the scene. What *you* change while it runs goes to both and stays after you stop. That is good for finding the right speed or mass.
+
+### What a character thinks
+
+Hold `Alt` and click a character in the running game, or pause and click it. Selecting it in the **Hierarchy** does the same. A card in the corner of the picture says what goes on in its head: its state, what its plan does and how good each choice looked, whom it notices, its squad and its turn, and where it goes. What a script says with `me.note("mood", "fine")` is there too.
+
+In the picture you see:
+
+- how far and how wide it sees, in blue when it is calm, yellow when it suspects something, and red when it knows of an enemy,
+- a cross where it thinks that others are, with a line to those whom it sees,
+- a white line for the way that it goes, also over jumps and ladders,
+- green lines to the others of its squad, and a green cross at the place where it hides or shoots from.
+
+The pencil on top of the picture turns all of it on and off. Only what is selected is asked, so this costs nothing for the rest.

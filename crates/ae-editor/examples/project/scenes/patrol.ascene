@@ -1,0 +1,1984 @@
+{
+  "version": 2,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          -2,
+          20,
+          29
+        ],
+        "rotation": [
+          -50,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        },
+        {
+          "kind": "FollowCamera",
+          "settings": {
+            "whom": {
+              "object": 4
+            },
+            "closeness": 3.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -52,
+          -38,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "color": [
+              1,
+              0.95,
+              0.88
+            ],
+            "sky": [
+              0.5,
+              0.56,
+              0.66
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          80,
+          1,
+          80
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.4,
+              0.42,
+              0.39
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Intruder",
+      "place": {
+        "position": [
+          -2,
+          0.92,
+          14
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Intruders"
+          }
+        },
+        {
+          "kind": "Intruder",
+          "settings": {
+            "rounds": {
+              "list": [
+                [
+                  -13,
+                  0,
+                  9
+                ],
+                [
+                  -9,
+                  0,
+                  3
+                ],
+                [
+                  2,
+                  0,
+                  13
+                ],
+                [
+                  14,
+                  0,
+                  10
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Body",
+      "parent": 4,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.2,
+          0.8,
+          1.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "walk": "mannequin:Walk",
+            "run": "mannequin:Jog_Fwd",
+            "idle": "mannequin:Idle",
+            "more": {
+              "list": [
+                "models/mannequin.glb"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "House",
+      "place": {
+        "position": [
+          8,
+          2,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          10,
+          4,
+          8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Ladder",
+      "place": {
+        "position": [
+          2.45,
+          0,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "passage",
+          "settings": {
+            "how": "Climb",
+            "to": [
+              1.4,
+              4,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Rail",
+      "place": {
+        "position": [
+          2.9,
+          2.2,
+          -8.3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.07,
+          4.4,
+          0.07
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Rail",
+      "place": {
+        "position": [
+          2.9,
+          2.2,
+          -7.7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.07,
+          4.4,
+          0.07
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          0.35,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          0.81,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          1.27,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          1.73,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          2.19,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          2.6500000000000004,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          3.1100000000000003,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          3.5700000000000003,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Rung",
+      "place": {
+        "position": [
+          2.9,
+          4.03,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.05,
+          0.05,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Ledge",
+      "place": {
+        "position": [
+          10,
+          4,
+          -4.7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "passage",
+          "settings": {
+            "how": "Drop",
+            "to": [
+              0,
+              -4,
+              1.7
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -9,
+          1.5,
+          -13
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          8.4,
+          3,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -13,
+          1.5,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          3,
+          8.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -5,
+          1.5,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          3,
+          8.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -11.45,
+          1.5,
+          -5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.5,
+          3,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -6.55,
+          1.5,
+          -5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3.5,
+          3,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Door",
+      "place": {
+        "position": [
+          -9,
+          1.3,
+          -5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.4,
+          2.6,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.35,
+              0.26
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "moves": "By scripts"
+          }
+        },
+        {
+          "kind": "Door"
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Doorway",
+      "place": {
+        "position": [
+          -9,
+          0,
+          -3.8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "passage",
+          "settings": {
+            "how": "Door",
+            "to": [
+              0,
+              0,
+              -2.4
+            ],
+            "object": {
+              "object": 25
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Mud",
+      "place": {
+        "position": [
+          -1,
+          0.02,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          5,
+          0.03,
+          6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.25,
+              0.17,
+              0.1
+            ],
+            "roughness": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Mud area",
+      "place": {
+        "position": [
+          -1,
+          1,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "area",
+          "settings": {
+            "size": [
+              5,
+              2,
+              6
+            ],
+            "cost": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "Crate",
+      "place": {
+        "position": [
+          0,
+          1.05,
+          2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Crate",
+      "place": {
+        "position": [
+          -6,
+          1.05,
+          1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Crate",
+      "place": {
+        "position": [
+          5.5,
+          1.05,
+          3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Crate",
+      "place": {
+        "position": [
+          -3,
+          1.05,
+          7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Crate",
+      "place": {
+        "position": [
+          3,
+          1.05,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Crate",
+      "place": {
+        "position": [
+          10,
+          1.05,
+          8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Crate",
+      "place": {
+        "position": [
+          -10,
+          1.05,
+          6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Crate",
+      "place": {
+        "position": [
+          13,
+          1.05,
+          1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Crate",
+      "place": {
+        "position": [
+          -13,
+          1.05,
+          12
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "name": "Crate",
+      "place": {
+        "position": [
+          7,
+          1.05,
+          13
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "name": "Captain",
+      "place": {
+        "position": [
+          -3,
+          0.92,
+          -1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 17,
+            "angle": 120
+          }
+        },
+        {
+          "kind": "Sentry",
+          "settings": {
+            "bolt": "objects/Bolt.aobject",
+            "rounds": {
+              "list": [
+                [
+                  3,
+                  0,
+                  0
+                ],
+                [
+                  3,
+                  0,
+                  6
+                ],
+                [
+                  -8,
+                  0,
+                  4
+                ],
+                [
+                  -3,
+                  0,
+                  -1
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Body",
+      "parent": 39,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "name": "Left",
+      "place": {
+        "position": [
+          -4,
+          0.92,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 17,
+            "angle": 120
+          }
+        },
+        {
+          "kind": "Sentry",
+          "settings": {
+            "bolt": "objects/Bolt.aobject",
+            "leader": {
+              "object": 39
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Body",
+      "parent": 41,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "name": "Right",
+      "place": {
+        "position": [
+          -2,
+          0.92,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 17,
+            "angle": 120
+          }
+        },
+        {
+          "kind": "Sentry",
+          "settings": {
+            "bolt": "objects/Bolt.aobject",
+            "leader": {
+              "object": 39
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Body",
+      "parent": 43,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "name": "Climber",
+      "place": {
+        "position": [
+          6,
+          4.92,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 17,
+            "angle": 120
+          }
+        },
+        {
+          "kind": "Sentry",
+          "settings": {
+            "bolt": "objects/Bolt.aobject",
+            "rounds": {
+              "list": [
+                [
+                  6,
+                  4,
+                  -10
+                ],
+                [
+                  11,
+                  4,
+                  -6
+                ],
+                [
+                  13.5,
+                  0,
+                  5
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "Body",
+      "parent": 45,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "name": "Keeper",
+      "place": {
+        "position": [
+          -9,
+          0.92,
+          -9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 17,
+            "angle": 120
+          }
+        },
+        {
+          "kind": "Sentry",
+          "settings": {
+            "bolt": "objects/Bolt.aobject",
+            "rounds": {
+              "list": [
+                [
+                  -9,
+                  0,
+                  -10
+                ],
+                [
+                  -9,
+                  0,
+                  0
+                ],
+                [
+                  -12,
+                  0,
+                  2
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "name": "Body",
+      "parent": 47,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    }
+  ]
+}

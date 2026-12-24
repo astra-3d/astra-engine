@@ -26,6 +26,11 @@ impl Notes {
         self.watched = who;
     }
 
+    /// The objects to which somebody listens. Gems look here for whom to describe.
+    pub fn watched(&self) -> &[Entity] {
+        &self.watched
+    }
+
     /// Whether anybody listens to an object.
     pub fn is_watched(&self, who: Entity) -> bool {
         self.watched.contains(&who)

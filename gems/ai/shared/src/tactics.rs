@@ -41,6 +41,12 @@ pub(crate) struct Post {
     is_unknown: bool,
 }
 
+impl Post {
+    pub fn place(&self) -> Option<Position> {
+        self.place
+    }
+}
+
 /// Where somebody has looked for somebody else.
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Search {

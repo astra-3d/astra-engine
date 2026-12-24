@@ -17,6 +17,29 @@ What is known about the ground and the ways on it.
 
 ## Functions
 
+| Name | What it does |
+|---|---|
+| [`route`](#route) | The way that somebody is on, from their feet to where they go, as far as it is known. |
+| [`around`](#around) | All places up to some metres away that somebody can walk to, the nearest first, about one for each half metre. |
+| [`tiles`](#tiles) | How many tiles of ground it knows. |
+| [`goals`](#goals) | How many places somebody is on the way to. |
+
+### route
+
+```rust
+fn route(&self, world: &World, who: Entity) -> Option<Vec<Position>>
+```
+
+The way that somebody is on, from their feet to where they go, as far as it is known. For
+tools: it follows each step, so it is not for thousands.
+
+**Parameters**
+
+- `world`: `&World`
+- `who`: `Entity`
+
+**Returns** [`Option<Vec<Position>>`](../ae-world/position.md)
+
 ### around
 
 ```rust

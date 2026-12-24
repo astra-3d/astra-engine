@@ -604,6 +604,10 @@ What is missing: ways across land that physics has not loaded, water, and jumps 
 
 Measured on an M4 on 2026-12-24, 10,000 each: hunting one 0.3 ms and two armies that see each other 1.3 ms (`--bench senses`), plans 0.5 ms as a crowd (`--bench plans`). Whole ticks with physics, in squads of eight (`--bench tactics`): shooting and hiding 10.0 and 14.0 ms (99th percentile), surrounding 15.4 and 21.8 ms, in formation 11.3 and 17.0 ms. Other work ran on the machine during the last two.
 
+Complete guards who do all of it (`--bench guards`) take 10.8 and 14.5 ms for 10,000, and 1.4 and 2.7 ms for 1,000.
+
+- **What they think** (`aloud.rs`, here and in the navigation gem). The editor puts what is selected into `Notes`, and gems write and draw what they know about those. So the editor knows no gem, and a game without `Notes` spends nothing on it.
+
 What is missing: crouching behind low cover, and grenades and the like that make places dangerous for a moment.
 
 ## Strategic camera

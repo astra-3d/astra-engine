@@ -466,3 +466,36 @@ fn what_is_around_ends_at_walls() {
     me.stop_going();
     assert!(!me.has_arrived());
 }
+
+#[test]
+fn whoever_is_watched_shows_the_way() {
+    use astra_engine::script::{Notes, Sketch};
+    let mut app = app();
+    app.init_resource::<Notes>().init_resource::<Sketch>();
+    gap(&mut app, 0.0);
+    // A wall, so that the way is not straight.
+    block(&mut app, [0.5, 3.0, 12.0], [-6.0, 1.5, 0.0]);
+    let jump = Passage::new(How::Jump, Vec3::new(4.0, 0.0, 0.0));
+    mark(&mut app, [-2.0, 0.0, 0.0], jump);
+    let goal = at(8.0, 0.0, 2.0);
+    let one = walker(&mut app, [-9.0, 0.0, 0.0], Trip::to(goal, 4.0));
+    app.world_mut().resource_mut::<Notes>().watch(vec![one]);
+    app.run_ticks(60).unwrap();
+    let route = app.world().resource::<Paths>().route(app.world(), one);
+    let route = route.unwrap();
+    assert!((*route.last().unwrap() - goal).length() < 0.1);
+    let flat = |p: &Position| (*p - Position::default()).with_y(0.0);
+    let all: Vec<_> = route.iter().map(flat).collect();
+    // Round the end of the wall, and over the gap where the mark is.
+    assert!(all.iter().any(|p| p.x < -4.0 && p.z.abs() > 6.0), "{all:?}");
+    let mut steps = all.windows(2);
+    assert!(steps.any(|s| s[0].x < -1.5 && s[1].x > 1.5), "{all:?}");
+    assert!(!app.world().resource::<Sketch>().lines().is_empty());
+    let mut said = Vec::new();
+    for _ in 0..60 * 10 {
+        app.run_ticks(1).unwrap();
+        said.extend(app.world().resource::<Notes>().of(one));
+    }
+    let has = |text: &str| said.iter().any(|(n, t)| n == "goes" && t.starts_with(text));
+    assert!(has("to a place, ") && has("jumps") && has("is there"));
+}

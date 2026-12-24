@@ -14,10 +14,10 @@ use astra_engine_client::render::{
     self, Hidden, Picture, RegolithStats, SceneGem, Screen, Shows, wgpu,
 };
 use astra_engine_client::scene::{
-    FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem, Shown,
-    Value, linear,
+    Child, FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem,
+    Shown, Value, linear,
 };
-use astra_engine_client::script::{Controls, Saves, Sketch, SketchLine};
+use astra_engine_client::script::{Controls, Notes, Saves, Sketch, SketchLine};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -63,6 +63,8 @@ pub struct Stage {
     scene: SceneFile,
     edit: Engine,
     play: Option<Engine>,
+    /// What was clicked in the running game, and what was selected then.
+    picked: Option<(Vec<ObjectId>, Entity)>,
     /// The scene is a single object without a sun of its own, so it gets some light.
     is_pattern: bool,
     uploads: Uploads,
@@ -327,6 +329,7 @@ impl Stage {
             play: None,
             is_pattern: false,
             uploads: Uploads::default(),
+            picked: None,
             last: None,
             again: 0,
             trouble: None,
@@ -410,9 +413,101 @@ impl Stage {
         let saves = self.folder.join(".astra/save.json");
         engine.app.insert_resource(Saves::at(saves));
         engine.app.init_resource::<Sketch>();
+        engine.app.init_resource::<Notes>();
         guard(|| engine.app.run_ticks(0))?.map_err(|e| e.to_string())?;
         self.play = Some(engine);
+        self.picked = None;
         Ok(())
+    }
+    /// Listens to what is selected in the running game, and to everything that it is inside of.
+    pub fn watch(&mut self, selected: &[ObjectId]) {
+        let Some(play) = &mut self.play else { return };
+        let world = play.app.world_mut();
+        let picked = self.picked.as_ref();
+        let picked = picked.filter(|(then, _)| then.as_slice() == selected);
+        let own = match picked {
+            Some((_, entity)) => vec![*entity],
+            None => {
+                let shown = world.get_resource::<Shown>();
+                selected
+                    .iter()
+                    .filter_map(|id| shown?.entity(*id))
+                    .collect()
+            }
+        };
+        let mut watched = vec![];
+        for entity in own.into_iter().rev() {
+            let mut next = Some(entity);
+            while let Some(entity) = next.filter(|e| !watched.contains(e)) {
+                watched.push(entity);
+                next = world.get::<Child>(entity).map(Child::parent);
+            }
+        }
+        if let Some(mut notes) = world.get_resource_mut::<Notes>() {
+            notes.watch(watched);
+        }
+    }
+    /// What the watched one says about itself in the running game, after its name.
+    pub fn thoughts(&self) -> Option<(String, Vec<(String, String)>)> {
+        let world = self.play.as_ref()?.app.world();
+        let notes = world.get_resource::<Notes>()?;
+        let mut all = notes.watched().iter().map(|who| (who, notes.of(*who)));
+        let (who, said) = all.find(|(_, said)| !said.is_empty())?;
+        let name = world.get::<Name>(*who).map_or("Somebody", Name::as_str);
+        Some((name.to_owned(), said))
+    }
+    /// Finds what is at a place in the picture of the running game, from -1 to 1, and watches it.
+    /// Gives the object of the scene to which it belongs, if there is one.
+    pub fn pick(&mut self, [x, y]: [f32; 2], width_by_height: f32) -> Option<ObjectId> {
+        let play = self.play.as_mut()?;
+        let camera = play.first_camera()?;
+        let world = play.app.world_mut();
+        let (camera, sector, eye) = world
+            .entity(camera)
+            .get_components::<(&Camera, &Sector, &Transform)>()
+            .ok()?;
+        let spread = (camera.fov_y / 2.).tan();
+        let way = eye.rotation * Vec3::new(x * spread * width_by_height, y * spread, -1.);
+        let (from, sector) = (eye.translation, *sector);
+        let all = world.query::<(Entity, &Sector, &Transform)>();
+        let world = play.app.world();
+        let meshes = world.get_resource::<Meshes>()?;
+        let mut best: Option<(f32, Entity)> = None;
+        for (entity, own, transform) in all.iter_manual(world) {
+            let Some(mesh) = meshes.shape(entity) else {
+                continue;
+            };
+            let corners = mesh.vertices.iter().map(|v| Vec3::from(v.position));
+            let around = |[a, b]: [Vec3; 2], p: Vec3| [a.min(p), b.max(p)];
+            let [low, high] = corners.fold([Vec3::INFINITY, Vec3::NEG_INFINITY], around);
+            // In the space of the mesh, its box is straight.
+            let place = own.way_from(sector) + transform.translation;
+            let back = transform.rotation.inverse();
+            let scale = transform.scale;
+            let (from, way) = (back * (from - place) / scale, back * way / scale);
+            let (a, b) = ((low - from) / way, (high - from) / way);
+            let near = a.min(b).max_element();
+            let far = a.max(b).min_element();
+            // The camera can be inside of something large, such as the sky.
+            if near > 0. && near <= far && best.is_none_or(|(least, _)| near < least) {
+                best = Some((near, entity));
+            }
+        }
+        let (_, entity) = best?;
+        let shown = world.get_resource::<Shown>()?;
+        let objects = shown.file().objects().iter().map(|o| o.id);
+        let known: Vec<_> = objects
+            .filter_map(|id| Some((shown.entity(id)?, id)))
+            .collect();
+        let mut next = Some(entity);
+        let mut found = None;
+        while let Some(at) = next.filter(|_| found.is_none()) {
+            let own = known.iter().find(|(e, _)| *e == at);
+            found = own.map(|(_, id)| shown.origin(*id));
+            next = world.get::<Child>(at).map(Child::parent);
+        }
+        self.picked = Some((found.into_iter().collect(), entity));
+        found
     }
     pub fn stop(&mut self) {
         // What the game does when it ends may fail too.

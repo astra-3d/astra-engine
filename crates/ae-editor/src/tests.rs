@@ -24,7 +24,8 @@ fn game() -> App {
     app.add_part(PartKind::new("fails", "Fails", "Fails.", &[], |_| Fails));
     app.add_script::<Counter>()
         .add_script::<Chest>()
-        .add_script::<Careful>();
+        .add_script::<Careful>()
+        .add_script::<Talker>();
     app.add_systems(FixedUpdate, |broken: Query<&Fails>| {
         assert!(broken.is_empty(), "this game is broken");
     });
@@ -452,6 +453,53 @@ fn a_script_corrects_what_it_is_set_to() {
         d.undo();
         d.undo();
         assert_eq!(*d.now(), *before);
+    });
+}
+
+script! {
+    /// Says what it does.
+    struct Talker {}
+}
+impl Script for Talker {
+    fn fixed_update(&mut self, me: &mut Me<'_>) {
+        me.note("mood", "fine");
+    }
+}
+
+#[test]
+fn who_is_clicked_in_the_game_says_what_it_thinks() {
+    with(|h| {
+        let d = h.document;
+        let id = h.id("Box");
+        d.select(vec![]);
+        d.change(|s| s.get_mut(id).unwrap().parts.push(Part::new("Talker")));
+        h.frame();
+        d.play();
+        for _ in 0..3 {
+            d.advance(None);
+        }
+        assert_eq!(d.stage(|s| s.thoughts()), None);
+        d.select(vec![id]);
+        for _ in 0..3 {
+            d.advance(None);
+        }
+        let fine = vec![("mood".to_owned(), "fine".to_owned())];
+        assert_eq!(
+            d.stage(|s| s.thoughts()),
+            Some(("Box".into(), fine.clone()))
+        );
+        d.select(vec![]);
+        // Somewhere in the picture is the box, and the click finds it.
+        let all = (-9..=9).flat_map(|x| (-9..=9).map(move |y| [x as f32, y as f32]));
+        let mut all = all.map(|at| at.map(|v| v / 10.0));
+        assert!(all.any(|at| d.stage(|s| s.pick(at, 1.5)) == Some(id)));
+        d.select(vec![id]);
+        for _ in 0..3 {
+            d.advance(None);
+        }
+        assert_eq!(d.stage(|s| s.thoughts()).unwrap().1, fine);
+        d.stop();
+        assert_eq!(d.stage(|s| s.thoughts()), None);
     });
 }
 

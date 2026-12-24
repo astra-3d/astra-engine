@@ -279,3 +279,21 @@ impl Script for Soldier {
 Most of them answer with `Does`, so they fit into a plan: `run("hide", |guard, me| me.take_cover(foe, 4.5))`. They go by what the character knows, and not by where the enemy really is. Cover hides somebody who stands. Low walls behind which one has to crouch do not count.
 
 In a crowd, use `TacticsOne`. Measured on an Apple M4, a whole tick with physics takes 10.0 ms for 10,000 in squads of eight who shoot and hide among houses, and 1.4 ms for 1,000 (`cargo bench -p ae-gem-ai --bench tactics`).
+
+Complete guards, who patrol, sense, decide with a plan, take turns, hide, shoot and search, are measured by `cargo bench -p ae-gem-ai --bench guards`. On an Apple M4, a whole tick with physics takes 10.8 ms for 10,000 of them when nearly all fight, 5.5 ms for 5,000 and 1.4 ms for 1,000. In 99 of 100 ticks it stays below 14.5, 7.4 and 2.7 ms.
+
+## Seeing what they think
+
+Click a character in the running game with `Alt` held, and the editor shows why it does what it does. [The editor](editor.md#what-a-character-thinks) tells what the card and the lines mean.
+
+## A scene that uses all of it
+
+`scenes/patrol.ascene` in the example project has five guards and an intruder. A captain walks rounds with two others behind, one guard goes over a roof by a ladder and jumps down, and one opens a door. The intruder finds its own way until you steer it with `W` `A` `S` `D`. Who runs with `Shift` is heard.
+
+| Script | Shows |
+|---|---|
+| `sentry.rs` | A plan with scores, senses, a squad with turns, cover, searching, rounds and a formation |
+| `intruder.rs` | Rounds, steering, and noise |
+| `door.rs` | A door that opens for whoever wants to get through |
+
+`crates/ae-editor/tests/patrol.rs` plays it.

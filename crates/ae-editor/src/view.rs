@@ -209,6 +209,25 @@ pub fn game(document: Document) -> Element {
         if matches!(event, Event::PointerDown { .. }) {
             cx.request_focus();
         }
+        // A game that waits hears no clicks, and with Alt they are never meant for it.
+        if let Event::PointerDown {
+            button: PointerButton::Primary,
+            position,
+            ..
+        } = event
+            && (running == Running::Paused || cx.modifiers().alt)
+        {
+            let middle = r.center();
+            let x = (position.x - middle.x) / (r.width() / 2.).max(1.);
+            let y = (middle.y - position.y) / (r.height() / 2.).max(1.);
+            let shape = r.width() / r.height().max(1.);
+            let found = document.stage(|s| s.pick([x, y], shape));
+            document.select(found.into_iter().collect());
+            // The same can be selected as before, only another one of its copies.
+            let selected = document.selection.get_untracked();
+            document.stage(|s| s.watch(&selected));
+            return Propagation::Stop;
+        }
         let before = last;
         if let Some(p) = event.position() {
             last = Some(p);
@@ -248,6 +267,10 @@ pub fn game(document: Document) -> Element {
             is_game: true,
         }),
         numbers(document, true),
+        Element::new(Thoughts {
+            document,
+            texts: vec![],
+        }),
     ])
 }
 
@@ -492,6 +515,56 @@ impl Widget for Sketches {
             }
         }
         cx.list().pop_clip();
+    }
+    fn hit_test(&self, _: Point, _: Rect) -> bool {
+        false
+    }
+}
+
+/// What the selected one of the running game thinks, over the picture. The pointer goes through.
+struct Thoughts {
+    document: Document,
+    texts: Vec<[TextCache; 2]>,
+}
+impl Widget for Thoughts {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        SizeHint::new(Extent::expanding(0., 0.), Extent::expanding(0., 0.))
+    }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        let document = self.document;
+        let r = cx.rect();
+        if r.is_empty() || !document.sight.sketch.get() {
+            return;
+        }
+        let _ = (document.frames.get(), document.selection.get());
+        let Some((name, said)) = document.stage(|s| s.thoughts()) else {
+            return;
+        };
+        let wide = (r.width() - 22.).min(300.);
+        let high = said.len() as f32 * 19. + 33.;
+        let back = Rect::from_xywh(r.x() + 11., r.max.y - high - 11., wide, high);
+        if wide < 120. || back.y() < r.y() {
+            return;
+        }
+        cx.list().fill_rounded_rect(back, 5., look::CARD);
+        self.texts.resize_with(said.len() + 1, Default::default);
+        let (left, right) = (back.x() + 10., back.max.x - 10.);
+        let mut middle = back.y() + 15.5;
+        rows::line(
+            cx,
+            &mut self.texts[0][0],
+            &name,
+            [left, right],
+            middle,
+            look::TITLE,
+        );
+        middle += 2.;
+        for ((name, value), [a, b]) in said.iter().zip(&mut self.texts[1..]) {
+            middle += 19.;
+            let column = left + 74.;
+            rows::line(cx, a, name, [left, column - 6.], middle, look::LABEL);
+            rows::line(cx, b, value, [column, right], middle, look::TITLE);
+        }
     }
     fn hit_test(&self, _: Point, _: Rect) -> bool {
         false

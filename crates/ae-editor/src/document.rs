@@ -184,6 +184,11 @@ impl Document {
                 document.shown.update(|s| *s = s.wrapping_add(1));
             });
         });
+        // While a game runs, what is selected tells what it thinks.
+        effect(move || {
+            let (selected, _) = (document.selection.get(), document.running.get());
+            untrack(|| document.stage(|s| s.watch(&selected)));
+        });
         document
     }
     pub fn stage_arc(self) -> Arc<Mutex<Stage>> {

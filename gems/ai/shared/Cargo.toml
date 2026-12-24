@@ -30,3 +30,7 @@ harness = false
 [[bench]]
 name = "tactics"
 harness = false
+
+[[bench]]
+name = "guards"
+harness = false

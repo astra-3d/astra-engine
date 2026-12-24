@@ -39,7 +39,7 @@ pub(crate) struct Walker {
     /// The trip that it is on, to notice a new one.
     pub trip: Option<Trip>,
     /// The search that it uses.
-    key: Option<GoalKey>,
+    pub key: Option<GoalKey>,
     /// Where it goes straight now.
     pub ahead: Option<Position>,
     /// Ticks until it looks again.

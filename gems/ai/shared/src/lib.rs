@@ -8,6 +8,7 @@
 //!
 //! Nothing replicates or persists. The server decides, and clients see what characters do.
 
+mod aloud;
 mod aware;
 mod parts;
 #[cfg(test)]
@@ -69,7 +70,8 @@ impl Gem for AiGem {
                 )
                     .chain()
                     .in_set(Sense),
-            );
+            )
+            .add_systems(FixedUpdate, aloud::think_aloud.after(Scripts));
     }
 }
 

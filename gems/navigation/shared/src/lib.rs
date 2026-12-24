@@ -67,6 +67,7 @@
 //!
 //! Nothing replicates or persists. The server finds the ways, and clients see characters move.
 
+mod aloud;
 mod around;
 mod cross;
 mod goal;
@@ -135,7 +136,8 @@ impl Gem for NavigationGem {
                 )
                     .chain()
                     .in_set(Navigate),
-            );
+            )
+            .add_systems(FixedUpdate, aloud::think_aloud.after(Navigate));
     }
 }
 

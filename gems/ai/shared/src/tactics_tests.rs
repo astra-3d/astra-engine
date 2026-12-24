@@ -306,3 +306,32 @@ fn they_search_in_different_places() {
         }
     }
 }
+
+#[test]
+fn whoever_is_watched_tells_what_they_know() {
+    use astra_engine::script::{Notes, Sketch};
+    let from = [[0.0, 8.0], [2.0, 8.0], [-2.0, 8.0]];
+    let mut game = Game::new(false, "attack", &from, [0.0, 0.0]);
+    let world = game.app.world_mut();
+    world.init_resource::<Notes>();
+    world.init_resource::<Sketch>();
+    for one in &game.all {
+        world.entity_mut(*one).insert(Senses::default());
+    }
+    game.run(2.0);
+    let world = game.app.world();
+    assert!(world.resource::<Notes>().of(game.all[0]).is_empty());
+    assert!(world.resource::<Sketch>().lines().is_empty());
+    let watched = game.all[0];
+    let mut notes = game.app.world_mut().resource_mut::<Notes>();
+    notes.watch(vec![watched]);
+    game.run(0.1);
+    let world = game.app.world();
+    let said = world.resource::<Notes>().of(watched);
+    let of = |name: &str| &said.iter().find(|(own, _)| own == name).unwrap().1;
+    assert_eq!(of("notices"), "sees somebody, 8 m");
+    assert_eq!(of("squad"), "Blue, 2 others");
+    assert!(["attacks somebody", "waits for its turn"].contains(&of("role").as_str()));
+    assert!(!world.resource::<Sketch>().lines().is_empty());
+    assert!(world.resource::<Notes>().of(game.all[1]).is_empty());
+}

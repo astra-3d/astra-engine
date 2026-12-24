@@ -18,6 +18,13 @@ the editor does. Otherwise notes cost next to nothing, and their text is not eve
 
 ## Functions
 
+| Name | What it does |
+|---|---|
+| [`watch`](#watch) | Listens to these objects from now on, and forgets what others have said. |
+| [`watched`](#watched) | The objects to which somebody listens. |
+| [`is_watched`](#is_watched) | Whether anybody listens to an object. |
+| [`of`](#of) | What an object has said last under each name, in the order in which the names came. |
+
 ### watch
 
 ```rust
@@ -29,6 +36,16 @@ Listens to these objects from now on, and forgets what others have said.
 **Parameters**
 
 - `who`: `Vec<Entity>`
+
+### watched
+
+```rust
+fn watched(&self) -> &[Entity]
+```
+
+The objects to which somebody listens. Gems look here for whom to describe.
+
+**Returns** `&[Entity]`
 
 ### is_watched
 
