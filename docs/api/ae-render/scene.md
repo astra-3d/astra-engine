@@ -23,6 +23,7 @@ Everything there is to draw.
 | [`cast`](#cast) | The first instance that a ray meets, and how far away in metres that is. |
 | [`add_texture`](#add_texture) | Adds a texture. |
 | [`add_kind`](#add_kind) | Adds a kind of material, or nothing if there are [`MAX_KINDS`](index.md#max_kinds) already. |
+| [`holes_kind`](#holes_kind) | The plain kind with holes where the opacity is less than `cut`, seen from both sides, such as for leaves. |
 | [`set_kind`](#set_kind) | Changes how everything of a kind looks. |
 | [`add_material`](#add_material) | Adds a material. |
 | [`set_material`](#set_material) | Changes how everything with this material looks. |
@@ -110,6 +111,21 @@ beside the game.
 **Parameters**
 
 - `kind`: [`Kind`](kind.md)
+
+**Returns** [`Option<KindId>`](kindid.md)
+
+### holes_kind
+
+```rust
+fn holes_kind(&mut self, cut: f32) -> Option<KindId>
+```
+
+The plain kind with holes where the opacity is less than `cut`, seen from both sides, such
+as for leaves. None if there is no room for another kind.
+
+**Parameters**
+
+- `cut`: `f32`
 
 **Returns** [`Option<KindId>`](kindid.md)
 

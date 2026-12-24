@@ -295,6 +295,9 @@ impl Materials {
                     let shader = Kind {
                         name: name.to_owned(),
                         wgsl: compiled.wgsl.as_str().into(),
+                        holes: compiled.holes,
+                        both_sides: compiled.both_sides,
+                        reach: compiled.reach,
                     };
                     let kind = match file.kind {
                         Some(kind) => {

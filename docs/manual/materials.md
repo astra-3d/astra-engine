@@ -50,6 +50,29 @@ This is ice from lava. Do this whenever two materials differ only in values: a g
 
 Colours in files are linear, from 0 to 1, or higher for light.
 
+## Bumps and depth
+
+All of this happens in the picture, without more triangles. The scene `surfaces.ascene` of the example project has it all.
+
+- **Bumps from a texture** bends the surface as a normal map says, and goes to *Normal* of the surface. Set the texture to hold numbers. Green means up, as in glTF and OpenGL; meshes need no tangents. Two of them in a row, the first into *Normal* of the second, are added up.
+- **Bumps from a height** does it for any number, such as noise, in metres.
+- **Depth** is what others call parallax: put it between the coordinates and the textures, and joints between bricks really lie deeper. It takes a texture of heights and a depth in metres, and never more steps than can be seen.
+
+## Holes, leaves and wind
+
+- **Holes** of the node *Surface* leaves out everything whose *Opacity* is below 0.5, for leaves, fences and torn cloth. **Both sides** draws the back as well.
+- **Moved by** moves the corners of the mesh. Lead *Wind* to it, or make a movement of your own: it is a way in the world, in metres. **Moves at most** is how far that can be. More is held back, and everything in the scene is drawn from so much further outside of the picture, so keep it small.
+- *Wind* bends more the higher something is above its root. For a mesh whose root is elsewhere, give it other *Metres above the root*.
+- What needs neighbouring pixels, such as *Bumps* and *Depth*, cannot move corners. The message says so at the node.
+
+A glTF model with holes gets a material with holes by itself.
+
+## Textures on large surfaces
+
+- **Texture without repeats** shows another part of the texture from spot to spot, so that a field does not look like tiles.
+- **Scatter a picture** puts it down many times, each somewhere else, turned and of another size: leaves, stains, footprints. This is also called texture bombing.
+- **Texture from three sides** is for things without good coordinates, such as rocks.
+
 ## From scripts
 
 ```rust,no_run
@@ -86,8 +109,9 @@ Save a file, also from another program, and everything that has it changes, whil
 
 ## Good to know
 
-- Patterns such as *Noise* and *Cells* are at a place in the world. On something that moves they stay behind, unless they get other places.
+- Patterns such as *Noise* and *Cells* are at a place in the world. On something that moves they stay behind, unless they get *Place on the thing*.
 - Pictures are PNG or JPEG files. For numbers such as roughness, set `holds` of *Own texture* to `numbers`.
-- *Opacity* has no effect yet.
+- *Opacity* only makes holes so far. Glass comes later.
+- *Number of the thing* makes a thousand things of one material differ, without values for each.
 - Regolith models have materials like all others.
 - A server does not know materials.

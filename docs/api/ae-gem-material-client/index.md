@@ -71,6 +71,7 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 | Name | What it is |
 |---|---|
 | [`Contents`](contents.md) | What a file `.amaterial` has in it. |
+| [`Corner`](corner.md) | How a node works where corners are moved. |
 | [`Holds`](holds.md) | What goes through a port. |
 | [`Preset`](preset.md) | What a [`Parameter`](parameter.md) is. |
 | [`Role`](role.md) | What a node is to the compiler. |
@@ -134,3 +135,11 @@ const NODES: &[NodeKind] = _;
 ```
 
 All kinds, in the order of the menu.
+
+### REACH
+
+```rust
+const REACH: f32 = 0.5;
+```
+
+How far corners move at most if the graph does not tell, in metres.

@@ -713,6 +713,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | While a graph is edited, its numbers are words of the material and not constants of the shader | Another number is seen in 0.5 ms and not in 150 (`cargo bench -p ae-gem-material-client --bench change`, Apple M4). A game that only plays gets constants, which draw faster |
 | 2026-12-24 | Proposed | The four pipelines of a kind are made at the same time, each on a thread | A new shader is there after 150 ms and not 254 (the same benchmark) |
 | 2026-12-24 | Proposed | `tempfile` for the tests of `ae-gem-material-editor` | Its panel is clicked in a project of its own |
+| 2026-12-24 | Proposed | Normal maps and depth work out from the picture how texture coordinates lie on a surface | Meshes carry no tangents, so corners stay small, and it works for any coordinates that a graph makes. Bumps and depth on a whole picture of 2560 x 1440 take 0.84 ms more (`cargo bench -p ae-gem-material-client --bench surfaces`, Apple M4) |
+| 2026-12-24 | Proposed | A kind says whether it has holes, is seen from both sides, and how far it moves corners at most | Only those that need it pay. Those with holes are drawn last, and culling is widened by the largest way of all kinds, so nothing that moves vanishes at the edge |
+| 2026-12-24 | Proposed | What moves corners is a second function of a graph, made of the nodes that lead to "Moved by" | Nodes that need neighbouring pixels are refused there with a message, instead of a shader that fails |
+| 2026-12-24 | Proposed | Smaller versions of pictures with holes keep as many solid pixels as the first | Leaves do not get thinner and vanish with the distance |
 
 ## Open items
 

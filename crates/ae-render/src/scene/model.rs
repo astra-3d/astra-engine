@@ -32,6 +32,8 @@ pub struct Model {
     mesh: Mesh,
     /// Their textures are places in `images`.
     materials: Vec<Material>,
+    /// For each material: where its opacity is lower, there are holes, if it has any.
+    holes: Vec<Option<f32>>,
     images: Vec<Image>,
     /// One for each corner, or none if nothing in the file can move.
     skins: Vec<Skin>,
@@ -589,6 +591,11 @@ impl Reader {
         {
             return Err(ModelError::Unsupported("different places for each texture"));
         }
+        // There is only one place for all, so bumps with another one are left out.
+        let place = base_color.as_ref().or(roughness.as_ref());
+        let place = place.map(gltf::texture::Info::tex_coord);
+        let normal = material.normal_texture();
+        let normal = normal.filter(|n| place.is_none_or(|place| place == n.tex_coord()));
         let mut texture = |info: Option<gltf::texture::Info<'_>>, kind| {
             info.map(|info| self.texture(info.texture().source().index(), kind))
                 .transpose()
@@ -599,9 +606,17 @@ impl Reader {
             roughness: surface.roughness_factor(),
             metallic: surface.metallic_factor(),
             roughness_metallic_texture: texture(roughness, ImageKind::Data)?,
+            normal_texture: normal
+                .as_ref()
+                .map(|n| self.texture(n.texture().source().index(), ImageKind::Data))
+                .transpose()?,
+            normal_strength: normal.map_or(1.0, |n| n.scale()),
             ..Material::default()
         };
         self.model.materials.push(material_here);
+        let has_holes = material.alpha_mode() == gltf::material::AlphaMode::Mask;
+        let holes = has_holes.then(|| material.alpha_cutoff().unwrap_or(0.5));
+        self.model.holes.push(holes);
         let place = self.model.mesh.primitives.len();
         self.model.mesh.primitives.push(Primitive {
             indices: Vec::new(),
@@ -719,8 +734,12 @@ impl Scene {
         let materials: Vec<_> = model
             .materials
             .into_iter()
-            .map(|material| {
+            .zip(model.holes)
+            .map(|(material, holes)| {
+                let kind = holes.and_then(|cut| self.holes_kind(cut));
                 self.add_material(Material {
+                    kind: kind.unwrap_or(material.kind),
+                    normal_texture: here(material.normal_texture),
                     base_color_texture: here(material.base_color_texture),
                     roughness_metallic_texture: here(material.roughness_metallic_texture),
                     ..material

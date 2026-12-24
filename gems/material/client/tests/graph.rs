@@ -200,3 +200,103 @@ fn a_new_parameter_leaves_the_words_of_the_others() {
     let all: Vec<_> = shader.parameters.iter().map(|p| (&*p.name, p.at)).collect();
     assert_eq!(all, [("Old", 0), ("New", 1)]);
 }
+
+/// Whatever works without pixels can move corners, and the rest says why not.
+#[test]
+fn corners_are_moved_by_a_function_of_their_own() {
+    for kind in NODES.iter().filter(|k| k.role == Role::Plain) {
+        for output in kind.outputs {
+            let mut graph = graph();
+            let node = graph.add(kind.key);
+            for input in kind.inputs {
+                if input.holds == Holds::Texture {
+                    let texture = graph.add("own-texture");
+                    graph.set(texture, "name", text("Picture"));
+                    graph.link((texture, "out"), (node, input.key));
+                }
+            }
+            // One number of whatever it gives.
+            let mut from = (node, output.key);
+            let is_two = output.holds == Holds::Wide(2);
+            if is_two {
+                let sample = graph.add("sample");
+                let texture = graph.add("own-texture");
+                graph.set(texture, "name", text("Another"));
+                graph.link((texture, "out"), (sample, "texture"));
+                graph.link(from, (sample, "uv"));
+                from = (sample, "red");
+            }
+            graph.link(from, (1, "moved"));
+            if kind.corner == Corner::Never {
+                fails(&graph, Some(node), "pixels");
+                continue;
+            }
+            let shader = compile(&graph).unwrap_or_else(|m| panic!("{}: {m}", kind.key));
+            let (_, moved) = shader.wgsl.split_once("fn moved(").unwrap();
+            for never in ["dpd", "look_up(", " noise("] {
+                assert!(!moved.contains(never), "{}: {moved}", kind.key);
+            }
+            assert_eq!(shader.reach, REACH);
+        }
+    }
+}
+
+#[test]
+fn a_surface_has_holes_and_two_sides_if_it_says_so() {
+    let mut graph = graph();
+    let shader = compile(&graph).unwrap();
+    assert_eq!((shader.holes, shader.both_sides), (false, false));
+    // Nothing moves without a link, whatever is written there.
+    graph.set(1, "reach", Value::Number(3.0));
+    assert_eq!(compile(&graph).unwrap().reach, 0.0);
+    graph.set(1, "holes", text("yes"));
+    graph.set(1, "both-sides", text("yes"));
+    let wind = graph.add("wind");
+    graph.link((wind, "out"), (1, "moved"));
+    let shader = compile(&graph).unwrap();
+    assert_eq!((shader.holes, shader.both_sides), (true, true));
+    assert_eq!(shader.reach, 3.0);
+    graph.set(1, "reach", Value::Number(0.0));
+    fails(&graph, Some(1), "reach");
+    graph.set(1, "holes", text("maybe"));
+    graph.set(1, "reach", Value::Number(1.0));
+    fails(&graph, Some(1), "holes");
+}
+
+/// The size of a picture far away follows from coordinates without the jumps that depth makes.
+#[test]
+fn depth_does_not_make_textures_coarse_at_its_edges() {
+    let mut graph = graph();
+    let [height, color] = ["Height", "Colour"].map(|name| {
+        let texture = graph.add("own-texture");
+        graph.set(texture, "name", text(name));
+        texture
+    });
+    let [tile, deep, again, sample] =
+        ["tile", "parallax", "tile", "sample"].map(|kind| graph.add(kind));
+    graph.set(tile, "times", Value::Number(2.0));
+    graph.set(again, "times", Value::Number(4.0));
+    graph.link((height, "out"), (deep, "texture"));
+    graph.link((tile, "out"), (deep, "uv"));
+    graph.link((deep, "uv"), (again, "uv"));
+    graph.link((again, "out"), (sample, "uv"));
+    graph.link((color, "out"), (sample, "texture"));
+    graph.link((sample, "color"), (1, "color"));
+    let wgsl = compile(&graph).unwrap().wgsl;
+    let body = wgsl.split_once("fn surface(").unwrap().1;
+    // The name of what a line makes, and what it says.
+    let line = |part: &str| {
+        let line = body.lines().find(|line| line.contains(part)).unwrap();
+        let (name, code) = line.trim().split_once(" = ").unwrap();
+        (name.trim_start_matches("let ").to_owned(), code.to_owned())
+    };
+    let calm = line("look_up_at(").1;
+    let calm = calm.split("dpdx(").nth(1).unwrap().split(')').next();
+    let (first, _) = line("at.uv *");
+    assert!(
+        line(&format!("let {} =", calm.unwrap()))
+            .1
+            .starts_with(&first),
+        "{body}"
+    );
+}

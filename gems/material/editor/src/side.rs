@@ -8,7 +8,7 @@ use ae_editor::astra::ui::Element;
 use ae_editor::astra::widgets::{Dynamic, Flex, ScrollArea};
 use ae_editor::kit::{self, icons, named, row, title};
 use ae_gem_material_client::{
-    Contents, Holds, Look, Node, NodeKind, Role, Unlinked, Value, node_kind,
+    Contents, Holds, Look, Node, NodeKind, REACH, Role, Unlinked, Value, node_kind,
 };
 use astra_engine_client::scene::linear;
 
@@ -466,5 +466,28 @@ fn inputs(work: Work, id: u64, kind: &'static NodeKind, rows: &mut Rows) {
         };
         let fields = fields(work, input.name, &spot, wide, &default);
         rows.push(row(input.name, fields));
+    }
+    if kind.role == Role::Surface {
+        for (key, name, about) in [
+            (
+                "holes",
+                "Holes",
+                "Nothing is drawn where the opacity is below 0.5",
+            ),
+            ("both-sides", "Both sides", "It is seen from behind as well"),
+        ] {
+            let (from, to) = (Spot::Node(id, key), Spot::Node(id, key));
+            let switch = work.open.switch(
+                about,
+                move |d| Some(from.read(d) == Some(Value::Text("yes".into()))),
+                move |d, on| to.write(d, on.then(|| Value::Text("yes".into()))),
+            );
+            rows.extend(named(name, switch));
+        }
+        if linked.iter().any(|key| key == "moved") {
+            let spot = Spot::Node(id, "reach");
+            let fields = fields(work, "Moves at most, in metres", &spot, 1, &[REACH]);
+            rows.push(row("Moves at most", fields));
+        }
     }
 }

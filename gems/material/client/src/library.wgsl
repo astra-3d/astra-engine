@@ -42,7 +42,11 @@ fn spots(p: vec3f) -> f32 {
 // Layers, each twice as fine and half as strong. Those finer than a pixel fade to their mean, so
 // that nothing shimmers far away.
 fn noise(p: vec3f, layers: f32) -> f32 {
-    let pixel = max(length(dpdx(p)), length(dpdy(p)));
+    return noise_at(p, layers, max(length(dpdx(p)), length(dpdy(p))));
+}
+// The same for corners, which have no size.
+fn noise_still(p: vec3f, layers: f32) -> f32 { return noise_at(p, layers, 0.0); }
+fn noise_at(p: vec3f, layers: f32, pixel: f32) -> f32 {
     var sum = 0.0;
     var all = 0.0;
     var strength = 1.0;
@@ -90,4 +94,181 @@ fn stones(p: vec3f) -> vec3f {
     }
     let middle = sqrt(first);
     return vec3f(middle, (sqrt(second) - middle) * 0.5, own);
+}
+//# bumps
+// Bends a normal by a colour of a texture of normals. `smooth_uv` are its coordinates without jumps.
+fn bent(at: Pixel, normal: vec3f, color: vec3f, smooth_uv: vec2f, strength: f32) -> vec3f {
+    let way = normal_in(color.rg, strength);
+    return turned(normal, dpdx(at.near), dpdy(at.near), dpdx(smooth_uv), dpdy(smooth_uv), way);
+}
+fn bent_by(at: Pixel, normal: vec3f, texture: u32, uv: vec2f, smooth_uv: vec2f, strength: f32) -> vec3f {
+    let color = look_up_at(texture, uv, dpdx(smooth_uv), dpdy(smooth_uv)).rgb;
+    let out = bent(at, normal, color, smooth_uv, strength);
+    // The white texture stands for none.
+    return select(out, normal, texture == 0u);
+}
+//# heights
+// Bends a normal as if the surface were so many metres higher: against the way in which the height
+// grows, which follows from how it changes from pixel to pixel.
+fn raised(at: Pixel, normal: vec3f, height: f32) -> vec3f {
+    let near_x = dpdxFine(at.near);
+    let near_y = dpdyFine(at.near);
+    let a = cross(near_y, normal);
+    let b = cross(normal, near_x);
+    let area = dot(near_x, a);
+    let grows = a * dpdxFine(height) + b * dpdyFine(height);
+    let out = normal * abs(area) - grows * sign(area);
+    let long = dot(out, out);
+    return select(normal, out * inverseSqrt(max(long, 1e-36)), long > 1e-36);
+}
+//# parallax
+// Follows the look into a surface whose red says how high it is, from 0 to 1 at the top. Returns the
+// coordinates where it ends, and how deep that is from 0 to 1.
+fn sunk(at: Pixel, texture: u32, uv: vec2f, smooth_uv: vec2f, depth: f32, most: f32) -> vec3f {
+    let near_x = dpdx(at.near);
+    let near_y = dpdy(at.near);
+    let across = dpdx(smooth_uv);
+    let down = dpdy(smooth_uv);
+    let a = cross(near_y, at.normal);
+    let b = cross(at.normal, near_x);
+    let area = dot(near_x, a);
+    if texture == 0u || depth <= 0.0 || abs(area) < 1e-20 {
+        return vec3f(uv, 0.0);
+    }
+    // How the coordinates change on the way from the top to the bottom.
+    let facing = max(dot(at.eye, at.normal), 0.15);
+    let side = (at.normal * dot(at.eye, at.normal) - at.eye) * (depth / facing / area);
+    let x = dot(a, side);
+    let y = dot(b, side);
+    let way = across * x + down * y;
+    // More steps than pixels on the way would show nothing more.
+    let steps = clamp(ceil(length(vec2f(x, y))), 1.0, clamp(most, 1.0, 64.0));
+    var before = 1.0 - look_up_at(texture, uv, across, down).r;
+    var deep = 0.0;
+    var last = 0.0;
+    for (var i = 1.0; i <= steps && before > last; i += 1.0) {
+        deep = i / steps;
+        let here = 1.0 - look_up_at(texture, uv + way * deep, across, down).r;
+        if here <= deep {
+            // Between the last two, where the lines through them meet.
+            let above = before - last;
+            let below = deep - here;
+            deep = mix(last, deep, above / max(above + below, 1e-6));
+            break;
+        }
+        before = here;
+        last = deep;
+    }
+    return vec3f(uv + way * deep, deep);
+}
+//# varied
+// A texture that is moved elsewhere from spot to spot, so that nobody sees it repeat.
+fn varied(texture: u32, uv: vec2f, smooth_uv: vec2f, size: f32) -> vec4f {
+    let across = dpdx(smooth_uv);
+    let down = dpdy(smooth_uv);
+    let spot = spots(vec3f(smooth_uv / max(size, 0.01), 0.5)) * 8.0;
+    let whole = floor(spot);
+    let one = mixed(vec3i(i32(whole), 7, 3)).xy;
+    let two = mixed(vec3i(i32(whole) + 1, 7, 3)).xy;
+    let a = look_up_at(texture, uv + one, across, down);
+    let b = look_up_at(texture, uv + two, across, down);
+    // The brighter one comes through first, so that the change follows what is in the picture.
+    let more = dot(a.rgb - b.rgb, vec3f(0.3333));
+    return mix(a, b, smoothstep(0.2, 0.8, spot - whole - 0.3 * more));
+}
+//# scatter
+// A picture many times, each somewhere else, turned and of another size. Those with a higher number
+// lie on top. Returns the colour and how much of it covers what is below.
+struct Scattered { color: vec4f, own: f32 }
+fn scattered(texture: u32, uv: vec2f, smooth_uv: vec2f, chance: f32, size: f32, vary: f32, turn: f32) -> Scattered {
+    let across = dpdx(smooth_uv);
+    let down = dpdy(smooth_uv);
+    let whole = vec2i(floor(uv));
+    var out = Scattered(vec4f(), 0.0);
+    var tops: array<f32, 9>;
+    var texels: array<vec4f, 9>;
+    var count = 0;
+    for (var i = 0; i < 9; i++) {
+        let cell = whole + vec2i(i % 3, i / 3) - 1;
+        let place = mixed(vec3i(cell, 11));
+        let other = mixed(vec3i(cell, 12));
+        if place.z >= chance {
+            continue;
+        }
+        let long = clamp(size * (1.0 - clamp(vary, 0.0, 1.0) * other.x), 0.01, 1.4);
+        let angle = (other.y - 0.5) * 6.2831853 * turn;
+        let c = cos(angle) / long;
+        let s = sin(angle) / long;
+        let round = mat2x2f(c, -s, s, c);
+        let on = round * (uv - vec2f(cell) - place.xy) + 0.5;
+        if any(on < vec2f()) || any(on > vec2f(1.0)) {
+            continue;
+        }
+        let texel = look_up_at(texture, on, round * across, round * down);
+        if texel.a <= 0.0 {
+            continue;
+        }
+        // Sorted from the lowest to the highest.
+        var at = count;
+        while at > 0 {
+            if tops[at - 1] <= other.z {
+                break;
+            }
+            tops[at] = tops[at - 1];
+            texels[at] = texels[at - 1];
+            at--;
+        }
+        tops[at] = other.z;
+        texels[at] = texel;
+        count++;
+    }
+    for (var i = 0; i < count; i++) {
+        let texel = texels[i];
+        let alpha = texel.a + out.color.a * (1.0 - texel.a);
+        let color = mix(out.color.rgb * out.color.a, texel.rgb, texel.a) / alpha;
+        out.color = vec4f(color, alpha);
+        out.own = select(out.own, tops[i], texel.a >= 0.5);
+    }
+    return out;
+}
+//# sides
+// A texture that is laid on from three sides, for things without coordinates.
+fn three_sides(texture: u32, p: vec3f, normal: vec3f, sharp: f32) -> vec4f {
+    let across = dpdx(p);
+    let down = dpdy(p);
+    var share = pow(abs(normal) + 1e-4, vec3f(max(sharp, 0.5)));
+    // What is hardly seen is not looked up.
+    share = max(share / (share.x + share.y + share.z) - 0.02, vec3f());
+    share /= share.x + share.y + share.z;
+    var out = vec4f();
+    if share.x > 0.0 {
+        out += share.x * look_up_at(texture, vec2f(p.z, -p.y), across.zy * vec2f(1.0, -1.0), down.zy * vec2f(1.0, -1.0));
+    }
+    if share.y > 0.0 {
+        out += share.y * look_up_at(texture, p.xz, across.xz, down.xz);
+    }
+    if share.z > 0.0 {
+        out += share.z * look_up_at(texture, vec2f(p.x, -p.y), across.xy * vec2f(1.0, -1.0), down.xy * vec2f(1.0, -1.0));
+    }
+    return out;
+}
+//# thing
+// A number of each thing, from 0 to 1.
+fn number_of(thing: u32) -> f32 { return mixed(vec3i(i32(thing), 5, 9)).x; }
+//# wind
+// The way that wind moves something: gusts that travel over the land, and a quick flutter.
+fn wind(at: Pixel, high: f32, blows: vec3f, speed: f32, gust: f32, flutter: f32) -> vec3f {
+    let long = max(length(blows), 1e-6);
+    let ahead = blows / long;
+    let up = max(high, 0.0);
+    let travels = at.world - ahead * at.time * speed;
+    // Never quite still, and never the other way.
+    let strong = 0.25 + 1.5 * spots(travels / max(gust, 0.01));
+    let own = number_of(at.thing) * 6.2831853;
+    let quick = at.time * speed * 2.0 + own + dot(at.own, vec3f(3.1, 2.3, 3.7));
+    let shakes = vec3f(sin(quick), 0.4 * sin(quick * 1.7), cos(quick * 1.3)) * flutter;
+    // What bends to the side also gets lower.
+    let bend = ahead * long * strong * up * up;
+    let lower = vec3f(0.0, -0.5 * dot(bend, bend) / max(up, 0.05), 0.0);
+    return bend + lower + shakes * min(up, 1.0);
 }

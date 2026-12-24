@@ -1,0 +1,268 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "own-texture",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "name": "Height",
+        "value": "textures/bricks-height.jpg",
+        "holds": "numbers"
+      }
+    },
+    {
+      "id": 2,
+      "kind": "own-number",
+      "at": [
+        0.0,
+        170.0
+      ],
+      "values": {
+        "name": "Metres",
+        "value": 0.05
+      }
+    },
+    {
+      "id": 3,
+      "kind": "uv",
+      "at": [
+        0.0,
+        320.0
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "tile",
+      "at": [
+        260.0,
+        320.0
+      ],
+      "values": {
+        "times": [
+          1.5,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "kind": "parallax",
+      "at": [
+        520.0,
+        60.0
+      ],
+      "values": {
+        "steps": 40.0
+      }
+    },
+    {
+      "id": 6,
+      "kind": "own-texture",
+      "at": [
+        520.0,
+        320.0
+      ],
+      "values": {
+        "name": "Colour",
+        "value": "textures/bricks.jpg"
+      }
+    },
+    {
+      "id": 7,
+      "kind": "own-texture",
+      "at": [
+        520.0,
+        480.0
+      ],
+      "values": {
+        "name": "Bumps",
+        "value": "textures/bricks-bumps.jpg",
+        "holds": "numbers"
+      }
+    },
+    {
+      "id": 8,
+      "kind": "sample",
+      "at": [
+        800.0,
+        60.0
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "bumps-texture",
+      "at": [
+        800.0,
+        380.0
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "mix",
+      "at": [
+        1080.0,
+        160.0
+      ],
+      "values": {
+        "b": 0.0
+      }
+    },
+    {
+      "id": 11,
+      "kind": "multiply",
+      "at": [
+        800.0,
+        620.0
+      ],
+      "values": {
+        "b": 0.6
+      }
+    },
+    {
+      "id": 12,
+      "kind": "surface",
+      "at": [
+        1340.0,
+        200.0
+      ],
+      "values": {
+        "roughness": 0.85
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        1,
+        "out"
+      ],
+      "to": [
+        5,
+        "texture"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "out"
+      ],
+      "to": [
+        5,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        4,
+        "uv"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "out"
+      ],
+      "to": [
+        5,
+        "uv"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "uv"
+      ],
+      "to": [
+        8,
+        "uv"
+      ]
+    },
+    {
+      "from": [
+        6,
+        "out"
+      ],
+      "to": [
+        8,
+        "texture"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "uv"
+      ],
+      "to": [
+        9,
+        "uv"
+      ]
+    },
+    {
+      "from": [
+        7,
+        "out"
+      ],
+      "to": [
+        9,
+        "texture"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "deep"
+      ],
+      "to": [
+        11,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "color"
+      ],
+      "to": [
+        10,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        11,
+        "out"
+      ],
+      "to": [
+        10,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        10,
+        "out"
+      ],
+      "to": [
+        12,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        9,
+        "out"
+      ],
+      "to": [
+        12,
+        "normal"
+      ]
+    }
+  ]
+}

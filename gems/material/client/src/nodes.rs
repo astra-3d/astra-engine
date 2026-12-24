@@ -69,10 +69,29 @@ pub struct NodeKind {
     pub outputs: &'static [Output],
     /// WGSL that is worked out once for all outputs, or nothing.
     pub body: &'static str,
+    /// The body for coordinates that jump from pixel to pixel, or nothing if it is the same.
+    /// `{smooth}` are those of the input `uv` without jumps.
+    pub jumps: &'static str,
+    /// What an output with two numbers is without jumps, if the node makes some.
+    pub smooth: &'static str,
+    /// How it works where corners are moved.
+    pub corner: Corner,
     /// The names of the functions in `library.wgsl` that it calls.
     pub needs: &'static [&'static str],
     /// What makes it more than WGSL.
     pub role: Role,
+}
+
+/// How a node works where corners are moved. There are no pixels then, so nothing is known about
+/// the ones beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Corner {
+    /// The same.
+    Same,
+    /// Another function takes the place of this one.
+    Calls(&'static str, &'static str),
+    /// Not at all.
+    Never,
 }
 
 /// What a node is to the compiler.
@@ -97,6 +116,9 @@ const NODE: NodeKind = NodeKind {
     inputs: &[],
     outputs: &[],
     body: "",
+    jumps: "",
+    smooth: "",
+    corner: Corner::Same,
     needs: &[],
     role: Role::Plain,
 };
@@ -131,6 +153,21 @@ const fn output(key: &'static str, name: &'static str, holds: Holds, code: &'sta
 }
 
 const UV: Input = from("uv", "Coordinates", Wide(2), "at.uv");
+const TEXTURE: Input = Input {
+    key: "texture",
+    name: "Texture",
+    holds: Texture,
+    unlinked: Unlinked::Nothing,
+};
+const NORMAL: Input = from("normal", "Normal", Wide(3), "at.normal");
+/// The parts of a colour of a texture.
+const SAMPLED: &[Output] = &[
+    output("color", "Colour", Wide(3), "{it}.rgb"),
+    output("red", "Red", Wide(1), "{it}.r"),
+    output("green", "Green", Wide(1), "{it}.g"),
+    output("blue", "Blue", Wide(1), "{it}.b"),
+    output("alpha", "Opacity", Wide(1), "{it}.a"),
+];
 const A: Input = input("a", "A", Fit, 0.0);
 const B: Input = input("b", "B", Fit, 0.0);
 
@@ -176,6 +213,9 @@ macro_rules! fits {
     };
 }
 
+/// The input of the surface for the way that its corners are moved.
+pub(crate) const MOVED: &str = "moved";
+
 /// All kinds, in the order of the menu.
 pub const NODES: &[NodeKind] = &[
     NodeKind {
@@ -192,9 +232,11 @@ pub const NODES: &[NodeKind] = &[
             },
             input("roughness", "Roughness", Wide(1), 0.7),
             input("metallic", "Metal", Wide(1), 0.0),
-            from("normal", "Normal", Wide(3), "at.normal"),
+            NORMAL,
             input("light", "Own light", Wide(3), 0.0),
             input("opacity", "Opacity", Wide(1), 1.0),
+            // Without a link there is no function for it.
+            from(MOVED, "Moved by", Wide(3), "vec3f()"),
         ],
         role: Role::Surface,
         ..NODE
@@ -258,23 +300,148 @@ pub const NODES: &[NodeKind] = &[
         name: "Look up a texture",
         group: "Textures",
         about: "The colour of a texture at some coordinates",
+        inputs: &[TEXTURE, UV],
+        outputs: SAMPLED,
+        body: "look_up({texture}, {uv})",
+        jumps: "look_up_at({texture}, {uv}, dpdx({smooth}), dpdy({smooth}))",
+        corner: Corner::Calls("look_up(", "look_up_still("),
+        ..NODE
+    },
+    NodeKind {
+        key: "sample-varied",
+        name: "Texture without repeats",
+        group: "Textures",
+        about: "A texture for large surfaces. Each spot shows another part of it, so that nobody sees it repeat",
+        inputs: &[TEXTURE, UV, input("size", "Size of a spot", Wide(1), 2.0)],
+        outputs: SAMPLED,
+        body: "varied({texture}, {uv}, {smooth}, {size})",
+        corner: Corner::Never,
+        needs: &["noise", "varied"],
+        ..NODE
+    },
+    NodeKind {
+        key: "scatter",
+        name: "Scatter a picture",
+        group: "Textures",
+        about: "A picture many times, such as leaves or stains: each somewhere else, turned and of another size. Its opacity tells where one lies",
         inputs: &[
-            Input {
-                key: "texture",
-                name: "Texture",
-                holds: Texture,
-                unlinked: Unlinked::Nothing,
-            },
+            TEXTURE,
             UV,
+            input("chance", "How many", Wide(1), 0.8),
+            input("size", "Size", Wide(1), 0.7),
+            input("vary", "Smaller ones", Wide(1), 0.5),
+            input("turn", "Turned", Wide(1), 1.0),
         ],
         outputs: &[
-            output("color", "Colour", Wide(3), "{it}.rgb"),
-            output("red", "Red", Wide(1), "{it}.r"),
-            output("green", "Green", Wide(1), "{it}.g"),
-            output("blue", "Blue", Wide(1), "{it}.b"),
-            output("alpha", "Opacity", Wide(1), "{it}.a"),
+            output("color", "Colour", Wide(3), "{it}.color.rgb"),
+            output("alpha", "Opacity", Wide(1), "{it}.color.a"),
+            output("own", "Number of the picture", Wide(1), "{it}.own"),
         ],
-        body: "look_up({texture}, {uv})",
+        body: "scattered({texture}, {uv}, {smooth}, {chance}, {size}, {vary}, {turn})",
+        corner: Corner::Never,
+        needs: &["noise", "scatter"],
+        ..NODE
+    },
+    NodeKind {
+        key: "three-sides",
+        name: "Texture from three sides",
+        group: "Textures",
+        about: "A texture that is laid on from three sides, for things without good coordinates",
+        inputs: &[
+            TEXTURE,
+            from("place", "Place", Wide(3), "at.world"),
+            input("size", "Metres", Wide(1), 1.0),
+            NORMAL,
+            input("sharp", "Sharp", Wide(1), 4.0),
+        ],
+        outputs: SAMPLED,
+        body: "three_sides({texture}, {place} * over1({size}), {normal}, {sharp})",
+        corner: Corner::Never,
+        needs: &["divide", "sides"],
+        ..NODE
+    },
+    NodeKind {
+        key: "bumps-texture",
+        name: "Bumps from a texture",
+        group: "Bumps",
+        about: "Bends the surface as a normal map says. The texture has to hold numbers",
+        inputs: &[
+            TEXTURE,
+            UV,
+            input("strength", "Strength", Wide(1), 1.0),
+            NORMAL,
+        ],
+        outputs: &[output(
+            "out",
+            "Normal",
+            Wide(3),
+            "bent_by(at, {normal}, {texture}, {uv}, {smooth}, {strength})",
+        )],
+        corner: Corner::Never,
+        needs: &["bumps"],
+        ..NODE
+    },
+    NodeKind {
+        key: "bumps-color",
+        name: "Bumps from a colour",
+        group: "Bumps",
+        about: "The same for a colour of a normal map that has already been looked up",
+        inputs: &[
+            Input {
+                key: "color",
+                name: "Colour",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.502, 0.502, 1.0]),
+            },
+            UV,
+            input("strength", "Strength", Wide(1), 1.0),
+            NORMAL,
+        ],
+        outputs: &[output(
+            "out",
+            "Normal",
+            Wide(3),
+            "bent(at, {normal}, {color}, {smooth}, {strength})",
+        )],
+        corner: Corner::Never,
+        needs: &["bumps"],
+        ..NODE
+    },
+    NodeKind {
+        key: "bumps",
+        name: "Bumps from a height",
+        group: "Bumps",
+        about: "Bends the surface as if it were so many metres higher, such as by noise",
+        inputs: &[input("height", "Metres", Wide(1), 0.0), NORMAL],
+        outputs: &[output(
+            "out",
+            "Normal",
+            Wide(3),
+            "raised(at, {normal}, {height})",
+        )],
+        corner: Corner::Never,
+        needs: &["heights"],
+        ..NODE
+    },
+    NodeKind {
+        key: "parallax",
+        name: "Depth",
+        group: "Bumps",
+        about: "Coordinates that look into the surface, so that it seems to have real depth. The red of the texture says how high it is",
+        inputs: &[
+            TEXTURE,
+            UV,
+            input("depth", "Metres", Wide(1), 0.05),
+            input("steps", "Steps at most", Wide(1), 32.0),
+        ],
+        outputs: &[
+            output("uv", "Coordinates", Wide(2), "{it}.xy"),
+            output("deep", "How deep", Wide(1), "{it}.z"),
+        ],
+        body: "sunk(at, {texture}, {uv}, {smooth}, {depth}, {steps})",
+        smooth: "{smooth}",
+        corner: Corner::Never,
+        needs: &["parallax"],
         ..NODE
     },
     known(
@@ -289,6 +456,21 @@ pub const NODES: &[NodeKind] = &[
         "Where the pixel is in the world, in metres",
         &[output("out", "Place", Wide(3), "at.world")],
     ),
+    known(
+        "own-place",
+        "Place on the thing",
+        "Where the pixel is on the thing itself, in metres. A pattern from it goes along with what moves",
+        &[output("out", "Place", Wide(3), "at.own")],
+    ),
+    NodeKind {
+        needs: &["noise", "thing"],
+        ..known(
+            "thing",
+            "Number of the thing",
+            "Another number for each thing, from 0 to 1, so that they do not all look the same",
+            &[output("out", "Number", Wide(1), "number_of(at.thing)")],
+        )
+    },
     known(
         "normal",
         "Normal",
@@ -424,6 +606,57 @@ pub const NODES: &[NodeKind] = &[
             &[output("out", "Direction", Wide(3), "direction({a})")],
         )
     },
+    NodeKind {
+        group: "Directions",
+        ..math(
+            "to-thing",
+            "World to thing",
+            "A direction in the world, as the thing sees it",
+            &[input("a", "A", Wide(3), 0.0)],
+            &[output("out", "Direction", Wide(3), "to_own(at.thing, {a})")],
+        )
+    },
+    NodeKind {
+        group: "Directions",
+        ..math(
+            "from-thing",
+            "Thing to world",
+            "A direction on the thing, such as up along its own axis, in the world",
+            &[input("a", "A", Wide(3), 0.0)],
+            &[output(
+                "out",
+                "Direction",
+                Wide(3),
+                "from_own(at.thing, {a})",
+            )],
+        )
+    },
+    NodeKind {
+        key: "wind",
+        name: "Wind",
+        group: "Movement",
+        about: "How wind bends grass, leaves or cloth. Lead it to \"Moved by\" of the surface",
+        inputs: &[
+            from("high", "Metres above the root", Wide(1), "at.own.y"),
+            Input {
+                key: "blows",
+                name: "Direction",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.15, 0.0, 0.05]),
+            },
+            input("speed", "Speed", Wide(1), 3.0),
+            input("gust", "Size of gusts", Wide(1), 8.0),
+            input("flutter", "Flutter", Wide(1), 0.01),
+        ],
+        outputs: &[output(
+            "out",
+            "Way",
+            Wide(3),
+            "wind(at, {high}, {blows}, {speed}, {gust}, {flutter})",
+        )],
+        needs: &["noise", "thing", "wind"],
+        ..NODE
+    },
     math(
         "join",
         "Join",
@@ -468,6 +701,25 @@ pub const NODES: &[NodeKind] = &[
         ..NODE
     },
     NodeKind {
+        key: "turn",
+        name: "Turn",
+        group: "Coordinates",
+        about: "Coordinates that are turned round a point, by so many rounds",
+        inputs: &[
+            UV,
+            input("rounds", "Rounds", Wide(1), 0.0),
+            input("middle", "Round", Wide(2), 0.5),
+        ],
+        outputs: &[output(
+            "out",
+            "Coordinates",
+            Wide(2),
+            "mat2x2f({it}.x, -{it}.y, {it}.y, {it}.x) * ({uv} - {middle}) + {middle}",
+        )],
+        body: "vec2f(cos({rounds} * 6.2831853), sin({rounds} * 6.2831853))",
+        ..NODE
+    },
+    NodeKind {
         key: "rim",
         name: "Rim",
         group: "Patterns",
@@ -500,6 +752,7 @@ pub const NODES: &[NodeKind] = &[
             Wide(1),
             "noise({place} * over1({size}), {layers})",
         )],
+        corner: Corner::Calls("noise(", "noise_still("),
         needs: &["divide", "noise"],
         ..NODE
     },

@@ -23,6 +23,7 @@ fn kind(wgsl: &str) -> Kind {
     Kind {
         name: "test".into(),
         wgsl: wgsl.into(),
+        ..Kind::default()
     }
 }
 

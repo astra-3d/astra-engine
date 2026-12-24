@@ -213,7 +213,8 @@ struct Settings {
     cell_room: u32,
     corner_room: u32,
     index_room: u32,
-    is_mixed: u32,
+    /// Bits: 1 if kinds are to be sorted, 2 if some materials are special.
+    how: u32,
 }
 
 /// How many of each there is room for.
@@ -334,6 +335,8 @@ struct Sorted {
 
 /// The GPU's copy of the Regolith meshes, and what it works with.
 pub(super) struct Regolith {
+    /// Whether some materials are seen from both sides or move corners.
+    pub is_special: bool,
     corners: Growing,
     words: Growing,
     cells: Growing,
@@ -469,6 +472,7 @@ impl Regolith {
         gpu.queue
             .write_buffer(&no_counts, 0, bytemuck::bytes_of(&nothing));
         Self {
+            is_special: false,
             corners: Growing::new(gpu, "regolith corners", storage),
             words: Growing::new(gpu, "regolith words", storage),
             cells: Growing::new(gpu, "regolith cells", storage),
@@ -756,7 +760,8 @@ impl Regolith {
             cell_room: self.room.cells,
             corner_room: self.room.corners,
             index_room: self.room.indices,
-            is_mixed: u32::from(work.sorted.is_some() && shows == Shows::Light),
+            how: u32::from(work.sorted.is_some() && shows == Shows::Light)
+                | u32::from(self.is_special) << 1,
         };
         gpu.queue
             .write_buffer(&self.settings, 0, bytemuck::bytes_of(&settings));
@@ -859,7 +864,7 @@ impl Regolith {
         array_stride: 32,
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: &wgpu::vertex_attr_array![
-            0 => Float32x3, 1 => Snorm16x2, 2 => Float32x2, 3 => Uint32, 4 => Unorm8x4
+            0 => Float32x3, 1 => Snorm16x2, 2 => Float32x2, 3 => Uint32, 4 => Uint32
         ],
     };
 }

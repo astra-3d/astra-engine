@@ -1,0 +1,390 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "place",
+      "at": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "split",
+      "at": [
+        230.0,
+        0.0
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "join",
+      "at": [
+        460.0,
+        0.0
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "own-number",
+      "at": [
+        460.0,
+        200.0
+      ],
+      "values": {
+        "name": "Metres",
+        "value": 2.0
+      }
+    },
+    {
+      "id": 5,
+      "kind": "divide",
+      "at": [
+        690.0,
+        0.0
+      ]
+    },
+    {
+      "id": 6,
+      "kind": "own-texture",
+      "at": [
+        690.0,
+        200.0
+      ],
+      "values": {
+        "name": "Colour",
+        "value": "textures/cobbles.jpg"
+      }
+    },
+    {
+      "id": 7,
+      "kind": "own-texture",
+      "at": [
+        690.0,
+        380.0
+      ],
+      "values": {
+        "name": "Bumps",
+        "value": "textures/cobbles-bumps.jpg",
+        "holds": "numbers"
+      }
+    },
+    {
+      "id": 8,
+      "kind": "sample-varied",
+      "at": [
+        960.0,
+        0.0
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "sample-varied",
+      "at": [
+        960.0,
+        280.0
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "bumps-color",
+      "at": [
+        1220.0,
+        300.0
+      ]
+    },
+    {
+      "id": 11,
+      "kind": "own-texture",
+      "at": [
+        690.0,
+        560.0
+      ],
+      "values": {
+        "name": "Leaves",
+        "value": "textures/leaf.png"
+      }
+    },
+    {
+      "id": 12,
+      "kind": "scatter",
+      "at": [
+        960.0,
+        560.0
+      ],
+      "values": {
+        "chance": 0.35,
+        "size": 0.55,
+        "vary": 0.5
+      }
+    },
+    {
+      "id": 13,
+      "kind": "mix",
+      "at": [
+        1220.0,
+        60.0
+      ]
+    },
+    {
+      "id": 14,
+      "kind": "multiply",
+      "at": [
+        690.0,
+        740.0
+      ],
+      "values": {
+        "b": 2.0
+      }
+    },
+    {
+      "id": 15,
+      "kind": "mix",
+      "at": [
+        1480.0,
+        300.0
+      ]
+    },
+    {
+      "id": 16,
+      "kind": "normal",
+      "at": [
+        1220.0,
+        520.0
+      ]
+    },
+    {
+      "id": 17,
+      "kind": "surface",
+      "at": [
+        1740.0,
+        120.0
+      ],
+      "values": {
+        "roughness": 0.8
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        1,
+        "out"
+      ],
+      "to": [
+        2,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "x"
+      ],
+      "to": [
+        3,
+        "x"
+      ]
+    },
+    {
+      "from": [
+        2,
+        "z"
+      ],
+      "to": [
+        3,
+        "y"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "two"
+      ],
+      "to": [
+        5,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "out"
+      ],
+      "to": [
+        5,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        8,
+        "uv"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        9,
+        "uv"
+      ]
+    },
+    {
+      "from": [
+        6,
+        "out"
+      ],
+      "to": [
+        8,
+        "texture"
+      ]
+    },
+    {
+      "from": [
+        7,
+        "out"
+      ],
+      "to": [
+        9,
+        "texture"
+      ]
+    },
+    {
+      "from": [
+        9,
+        "color"
+      ],
+      "to": [
+        10,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        10,
+        "uv"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        14,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        14,
+        "out"
+      ],
+      "to": [
+        12,
+        "uv"
+      ]
+    },
+    {
+      "from": [
+        11,
+        "out"
+      ],
+      "to": [
+        12,
+        "texture"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "color"
+      ],
+      "to": [
+        13,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        12,
+        "color"
+      ],
+      "to": [
+        13,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        12,
+        "alpha"
+      ],
+      "to": [
+        13,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        13,
+        "out"
+      ],
+      "to": [
+        17,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        10,
+        "out"
+      ],
+      "to": [
+        15,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "out"
+      ],
+      "to": [
+        15,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        12,
+        "alpha"
+      ],
+      "to": [
+        15,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        15,
+        "out"
+      ],
+      "to": [
+        17,
+        "normal"
+      ]
+    }
+  ]
+}

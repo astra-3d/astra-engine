@@ -41,7 +41,8 @@ struct Placed {
     normal: u32,
     uv: vec2f,
     material: u32,
-    color: u32,
+    // The slot of the instance, or a colour that tells how it is drawn.
+    thing: u32,
 }
 
 struct Counts {
@@ -78,9 +79,17 @@ struct Settings {
     corner_room: u32,
     index_room: u32,
     // Whether the first index of each triangle has the kind of its material in the highest 8 bits,
-    // for `sort.wgsl`.
-    is_mixed: u32,
+    // for `sort.wgsl`: `MIXED`. Whether some materials are seen from both sides or move corners:
+    // `SPECIAL`.
+    how: u32,
 }
+
+const MIXED: u32 = 1u;
+const SPECIAL: u32 = 2u;
+// Bits of a material that `buffers.rs` sets.
+const MATERIAL: u32 = 0x3fffffu;
+const BOTH_SIDES: u32 = 0x400000u;
+const MOVES: u32 = 0x800000u;
 
 const SHOWS_TRIANGLES: u32 = 1u;
 const SHOWS_CELLS: u32 = 2u;
@@ -99,7 +108,7 @@ const SHOWS_MOVING: u32 = 4u;
 @group(0) @binding(8) var<storage, read_write> chosen: array<vec2u>;
 @group(1) @binding(0) var<storage, read> corners: array<Corner>;
 @group(1) @binding(1) var<storage, read> words: array<u32>;
-// Materials, with their kinds in the highest 8 bits.
+// Materials, with their kinds in the highest 8 bits and what is special about them below.
 @group(1) @binding(2) var<storage, read> cell_materials: array<u32>;
 @group(1) @binding(3) var<storage, read_write> placed: array<Placed>;
 @group(1) @binding(4) var<storage, read_write> indices: array<u32>;
@@ -139,7 +148,7 @@ fn is_seen(instance: Instance, middle: vec3f, radius: f32) -> bool {
     let m = transpose(mat3x3f(instance.row_x.xyz, instance.row_y.xyz, instance.row_z.xyz));
     let s = transpose(m) * m;
     let sums = abs(s[0]) + abs(s[1]) + abs(s[2]);
-    let reach = radius * sqrt(max(sums.x, max(sums.y, sums.z)));
+    let reach = radius * sqrt(max(sums.x, max(sums.y, sums.z))) + view.reach;
     for (var i = 0u; i < 5u; i++) {
         let plane = view.planes[i];
         if dot(plane.xyz, center) + plane.w < -reach {
@@ -380,13 +389,13 @@ fn put(
         out.place = place(instance, sector, at, view.camera);
         out.normal = pack_normal(normalize(normal * turn));
         out.uv = uv;
-        out.material = cell_materials[materials + (word >> 27u)] & 0xffffffu;
+        out.material = cell_materials[materials + (word >> 27u)] & MATERIAL;
         switch settings.shows {
             case SHOWS_TRIANGLES: {
-                out.color = pack4x8unorm(vec4f(color_of(what.y * 131u + i / 3u), 1.0));
+                out.thing = pack4x8unorm(vec4f(color_of(what.y * 131u + i / 3u), 1.0));
             }
             case SHOWS_CELLS: {
-                out.color = pack4x8unorm(vec4f(color_of(what.y), 1.0));
+                out.thing = pack4x8unorm(vec4f(color_of(what.y), 1.0));
             }
             case SHOWS_DETAIL: {
                 // From red for the finest to blue for the coarsest.
@@ -397,13 +406,13 @@ fn put(
                     vec3f(0.08),
                     vec3f(1.0),
                 );
-                out.color = pack4x8unorm(vec4f(color, 1.0));
+                out.thing = pack4x8unorm(vec4f(color, 1.0));
             }
             case SHOWS_MOVING: {
-                out.color = pack4x8unorm(vec4f(mix(vec3f(0.12), vec3f(1.0, 0.45, 0.05), moving), 1.0));
+                out.thing = pack4x8unorm(vec4f(mix(vec3f(0.12), vec3f(1.0, 0.45, 0.05), moving), 1.0));
             }
             default: {
-                out.color = 0xffffffffu;
+                out.thing = what.x;
             }
         }
         placed[begin + i] = out;
@@ -423,11 +432,16 @@ fn put(
         let a = seen[word & 1023u];
         let b = seen[word >> 10u & 1023u];
         let c = seen[word >> 20u & 1023u];
-        if min(a.z, min(b.z, c.z)) > 0.0 {
+        var special = 0u;
+        if (settings.how & SPECIAL) != 0u {
+            special = cell_materials[materials + (words[cell.words + (word & 1023u)] >> 27u)];
+        }
+        // Where the corners will be is only known when they are drawn.
+        if (special & MOVES) == 0u && min(a.z, min(b.z, c.z)) > 0.0 {
             // Counter-clockwise is the front, and y goes down here.
             let ab = b.xy - a.xy;
             let ac = c.xy - a.xy;
-            if ab.x * ac.y - ab.y * ac.x >= 0.0 {
+            if (special & BOTH_SIDES) == 0u && ab.x * ac.y - ab.y * ac.x >= 0.0 {
                 continue;
             }
             let low = min(a.xy, min(b.xy, c.xy));
@@ -457,7 +471,7 @@ fn put(
         let triangle = list[i];
         let word = words[triangles + triangle];
         var kind = 0u;
-        if settings.is_mixed != 0u {
+        if (settings.how & MIXED) != 0u {
             let part = words[cell.words + (word & 1023u)] >> 27u;
             kind = cell_materials[materials + part] & 0xff000000u;
         }

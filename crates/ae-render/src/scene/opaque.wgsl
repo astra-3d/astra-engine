@@ -11,7 +11,12 @@ struct Material {
     // Where its own values begin in `material_words`.
     words: u32,
     kind: u32,
+    normal_texture: u32,
+    normal_strength: f32,
 }
+
+// Pictures that tell how something is drawn, and not how it looks.
+override SHOWS_HOW: bool = false;
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
@@ -48,9 +53,10 @@ struct VertexOut {
     @location(0) place: vec3f,
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
-    @location(3) @interpolate(flat) material: u32,
-    // Only for views that show how something is drawn.
-    @location(4) color: vec4f,
+    // The material, and the slot of the instance or, with `SHOWS_HOW`, a colour.
+    @location(3) @interpolate(flat) material_and_thing: vec2u,
+    // The place on the thing, in metres, before anything has moved it.
+    @location(4) own: vec3f,
 }
 
 // A corner that `regolith.wgsl` has put in its place already.
@@ -59,7 +65,7 @@ struct PlacedIn {
     @location(1) normal: vec2f,
     @location(2) uv: vec2f,
     @location(3) material: u32,
-    @location(4) color: vec4f,
+    @location(4) thing: u32,
 }
 
 // Where the bones have moved a corner, as the rows of a matrix.
@@ -130,8 +136,80 @@ fn vertex(in: VertexIn, @builtin(vertex_index) corner: u32) -> VertexOut {
         dot(cross(x, y), facing),
     ));
     out.uv = in.uv;
-    out.material = in.slot_and_material.y;
-    out.color = vec4f(0.18, 0.18, 0.18, 1.0);
+    out.material_and_thing = in.slot_and_material.yx;
+    if SHOWS_HOW {
+        out.material_and_thing.y = 0xff2e2e2eu;
+    }
+    if WANTS_OWN || MOVES {
+        out.own = in.position * scale_of(instance);
+    }
+    return finished(out);
+}
+
+// How long the axes of an instance are.
+fn scale_of(instance: Instance) -> vec3f {
+    let m = transpose(mat3x3f(instance.row_x.xyz, instance.row_y.xyz, instance.row_z.xyz));
+    return vec3f(length(m[0]), length(m[1]), length(m[2]));
+}
+
+// A direction in the world as one on the thing.
+fn to_own(thing: u32, way: vec3f) -> vec3f {
+    let instance = instances[thing];
+    let m = transpose(mat3x3f(instance.row_x.xyz, instance.row_y.xyz, instance.row_z.xyz));
+    return vec3f(dot(m[0], way), dot(m[1], way), dot(m[2], way)) / scale_of(instance);
+}
+
+// A direction on the thing as one in the world.
+fn from_own(thing: u32, way: vec3f) -> vec3f {
+    let instance = instances[thing];
+    let own = way / scale_of(instance);
+    return vec3f(dot(instance.row_x.xyz, own), dot(instance.row_y.xyz, own), dot(instance.row_z.xyz, own));
+}
+
+fn pixel(in: VertexOut) -> Pixel {
+    var at: Pixel;
+    at.near = in.place;
+    at.world = view.origin + in.place;
+    at.far = length(in.place);
+    at.eye = -in.place / max(at.far, 1e-30);
+    at.normal = normalize(in.normal);
+    at.uv = in.uv;
+    at.time = view.time;
+    at.material = in.material_and_thing.x;
+    at.thing = in.material_and_thing.y;
+    at.own = in.own;
+    return at;
+}
+
+// Not further than culling expects.
+fn way_of(at: Pixel) -> vec3f {
+    let way = moved(at);
+    return way * min(1.0, REACH / max(length(way), 1e-6));
+}
+
+// A corner where its material moves it.
+fn finished(corner: VertexOut) -> VertexOut {
+    var out = corner;
+    if MOVES && !SHOWS_HOW {
+        let at = pixel(corner);
+        let way = way_of(at);
+        // Where two places beside it go tells how the surface is turned.
+        let side = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(at.normal.y) > 0.7);
+        let a = normalize(cross(side, at.normal));
+        let b = cross(at.normal, a);
+        var turned = array(vec3f(), vec3f());
+        for (var i = 0; i < 2; i++) {
+            let step = select(b, a, i == 0) * 0.1;
+            var beside = at;
+            beside.near += step;
+            beside.world += step;
+            beside.own += to_own(at.thing, step);
+            turned[i] = step + way_of(beside) - way;
+        }
+        out.place += way;
+        out.position = view.view_projection * vec4f(out.place, 1.0);
+        out.normal = normalize(cross(turned[0], turned[1]));
+    }
     return out;
 }
 
@@ -146,16 +224,21 @@ fn placed_vertex(in: PlacedIn) -> VertexOut {
     normal.y += select(under, -under, normal.y >= 0.0);
     out.normal = normalize(normal);
     out.uv = in.uv;
-    out.material = in.material;
-    out.color = in.color;
-    return out;
+    out.material_and_thing = vec2u(in.material, in.thing);
+    if (WANTS_OWN || MOVES) && !SHOWS_HOW {
+        // Back to where it is on its mesh.
+        let instance = instances[in.thing];
+        out.own = to_own(in.thing, in.place - place(instance, sectors[instance.sector], vec3f(), view.camera));
+    }
+    return finished(out);
 }
 
 // How something is drawn, and not how it looks.
 @fragment
 fn shown(in: VertexOut) -> @location(0) vec4f {
     let facing = dot(normalize(in.normal), normalize(-in.place));
-    return vec4f(in.color.rgb * (0.4 + 0.6 * max(facing, 0.0)), 1.0);
+    let color = unpack4x8unorm(in.material_and_thing.y).rgb;
+    return vec4f(color * (0.4 + 0.6 * max(facing, 0.0)), 1.0);
 }
 
 // What kinds can call. A place that is not there gives a value that does no harm.
@@ -179,17 +262,26 @@ fn look_up(texture: u32, uv: vec2f) -> vec4f {
     return textureSample(textures[min(texture, 1023u)], texture_sampler, uv);
 }
 
+// The same where it is known how fast the coordinates change from pixel to pixel.
+fn look_up_at(texture: u32, uv: vec2f, across: vec2f, down: vec2f) -> vec4f {
+    return textureSampleGrad(textures[min(texture, 1023u)], texture_sampler, uv, across, down);
+}
+
+// The finest version, also for corners.
+fn look_up_still(texture: u32, uv: vec2f) -> vec4f {
+    return textureSampleLevel(textures[min(texture, 1023u)], texture_sampler, uv, 0.0);
+}
+
 @fragment
-fn fragment(in: VertexOut) -> @location(0) vec4f {
-    var at: Pixel;
-    at.world = view.origin + in.place;
-    at.far = length(in.place);
-    at.eye = -in.place / max(at.far, 1e-30);
-    at.normal = normalize(in.normal);
-    at.uv = in.uv;
-    at.time = view.time;
-    at.material = in.material;
+fn fragment(in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(0) vec4f {
+    var at = pixel(in);
+    if BOTH_SIDES && !is_front {
+        at.normal = -at.normal;
+    }
     let looks = surface(at);
+    if HOLES && looks.opacity < 0.5 {
+        discard;
+    }
     let color = max(looks.color, vec3f());
     // A perfect mirror would show the sun as a point of infinite brightness.
     let roughness = clamp(looks.roughness, 0.05, 1.0);

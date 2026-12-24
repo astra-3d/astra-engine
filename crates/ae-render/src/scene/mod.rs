@@ -113,7 +113,7 @@ impl Mesh {
 /// How a surface looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Material {
-    /// Linear red, green, blue and opacity. Opacity has no effect yet.
+    /// Linear red, green, blue and opacity, which only counts for a kind with holes.
     pub base_color: [f32; 4],
     /// Multiplied with the base colour.
     pub base_color_texture: Option<TextureId>,
@@ -123,6 +123,10 @@ pub struct Material {
     pub metallic: f32,
     /// Its green is multiplied with the roughness and its blue with the metal, as in glTF.
     pub roughness_metallic_texture: Option<TextureId>,
+    /// Bends the surface: red and green are the way to the right and up, as in glTF.
+    pub normal_texture: Option<TextureId>,
+    /// How much of that is seen.
+    pub normal_strength: f32,
     /// What gives it its look. A kind of its own gets the other fields only as long as its shader
     /// is not ready; it has the values of [`Scene::set_words`].
     pub kind: KindId,
@@ -136,6 +140,8 @@ impl Default for Material {
             roughness: 0.9,
             metallic: 0.0,
             roughness_metallic_texture: None,
+            normal_texture: None,
+            normal_strength: 1.0,
             kind: KindId::default(),
         }
     }
@@ -249,7 +255,8 @@ struct MaterialRecord {
     /// Where its values for its kind begin.
     words: u32,
     kind: u32,
-    padding: [u32; 2],
+    normal_texture: u32,
+    normal_strength: f32,
 }
 
 impl MaterialRecord {
@@ -262,7 +269,8 @@ impl MaterialRecord {
             roughness_metallic_texture: material.roughness_metallic_texture.map_or(0, |t| t.0),
             words,
             kind: material.kind.0,
-            padding: [0; 2],
+            normal_texture: material.normal_texture.map_or(0, |t| t.0),
+            normal_strength: material.normal_strength,
         }
     }
 }
@@ -401,10 +409,7 @@ impl Default for Scene {
             word_counts: vec![0],
             lost_words: 0,
             kinds: vec![KindOf {
-                kind: Kind {
-                    name: "plain".into(),
-                    wgsl: "".into(),
-                },
+                kind: Kind::plain(),
                 version: 0,
             }],
             new_images: vec![Image::WHITE],
@@ -451,6 +456,14 @@ impl Scene {
         Some(KindId(self.kinds.len() as u32 - 1))
     }
 
+    /// The plain kind with holes where the opacity is less than `cut`, seen from both sides, such
+    /// as for leaves. None if there is no room for another kind.
+    pub fn holes_kind(&mut self, cut: f32) -> Option<KindId> {
+        let kind = Kind::with_holes(cut);
+        let known = self.kinds.iter().position(|k| k.kind == kind);
+        known.map_or_else(|| self.add_kind(kind), |known| Some(KindId(known as u32)))
+    }
+
     /// Changes how everything of a kind looks. Until the new shader is ready, the old one is
     /// drawn. Words that it needs have to be set before.
     ///
@@ -461,6 +474,9 @@ impl Scene {
         assert_ne!(id, KindId::default(), "the plain kind stays as it is");
         let now = &mut self.kinds[id.0 as usize];
         if now.kind != kind {
+            // Those with holes are drawn last, and Regolith meshes have to know the rest.
+            let what = |k: &Kind| (k.holes, k.both_sides, k.reach > 0.0);
+            self.changes.order |= what(&now.kind) != what(&kind);
             now.kind = kind;
             now.version = now.version.wrapping_add(1).max(1);
         }
@@ -477,8 +493,8 @@ impl Scene {
             "unknown kind"
         );
         let id = self.materials.len();
-        // The rest of the bits are for the kind.
-        assert!(id < 1 << 24, "too many materials");
+        // The rest of the bits are for the kind and what is special about it.
+        assert!(id < 1 << 22, "too many materials");
         self.changes.materials.add(id..id + 1);
         self.records.push(MaterialRecord::new(&material, 0));
         self.word_counts.push(0);
@@ -640,11 +656,12 @@ impl Scene {
             let textures = (
                 material.base_color_texture,
                 material.roughness_metallic_texture,
+                material.normal_texture,
             );
             detail::Part {
                 indices: &primitive.indices,
                 // Any kind may look at the coordinates.
-                has_texture: textures != (None, None) || material.kind != KindId::default(),
+                has_texture: textures != (None, None, None) || material.kind != KindId::default(),
             }
         });
         parts.collect()

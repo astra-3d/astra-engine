@@ -57,7 +57,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
     let center = place(instance, sectors[instance.sector], mesh.center, view.camera);
     let scale = stretch(instance);
-    let radius = mesh.radius * scale;
+    let radius = mesh.radius * scale + view.reach;
     for (var i = 0u; i < 5u; i++) {
         let plane = view.planes[i];
         if dot(plane.xyz, center) + plane.w < -radius {

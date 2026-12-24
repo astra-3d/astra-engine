@@ -158,6 +158,32 @@ fn to_srgb(v: f32) -> f32 {
     }
 }
 
+/// The part of the pixels that is not a hole, if the picture has holes and other pixels.
+fn covered(image: &Image) -> Option<f32> {
+    let solid = image.pixels.iter().filter(|p| p[3] >= 128).count();
+    let has_both = image.kind == ImageKind::Color && solid > 0 && solid < image.pixels.len();
+    has_both.then(|| solid as f32 / image.pixels.len() as f32)
+}
+
+/// Makes as many pixels solid as there were in the finest version. Otherwise leaves would get
+/// thinner and vanish with the distance, as their opacity is averaged.
+fn cover(image: &mut Image, part: f32) {
+    let mut counts = [0_usize; 256];
+    for pixel in &image.pixels {
+        counts[usize::from(pixel[3])] += 1;
+    }
+    let wanted = (part * image.pixels.len() as f32).round().max(1.0) as usize;
+    let mut solid = 0;
+    let least = (1..256).rev().find(|value| {
+        solid += counts[*value];
+        solid >= wanted
+    });
+    let scale = 128.0 / least.unwrap_or(1) as f32;
+    for pixel in &mut image.pixels {
+        pixel[3] = byte((f32::from(pixel[3]) * scale).min(255.0));
+    }
+}
+
 /// Creates a texture with all smaller versions. Returns it and the number of bytes sent.
 pub(super) fn upload(gpu: &Gpu, mut image: Image) -> (wgpu::TextureView, u64) {
     if image == Image::WHITE {
@@ -180,11 +206,18 @@ pub(super) fn upload(gpu: &Gpu, mut image: Image) -> (wgpu::TextureView, u64) {
         texture_binding_view_dimension: None,
     });
     let mut sent = 0;
+    let part = covered(&image);
     for level in 0..levels {
+        let mut shown = None;
         if level > 0 {
             image = image.half();
+            shown = part.map(|part| {
+                let mut shown = image.clone();
+                cover(&mut shown, part);
+                shown
+            });
         }
-        let bytes = image.pixels.as_flattened();
+        let bytes = shown.as_ref().unwrap_or(&image).pixels.as_flattened();
         gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 mip_level: level,
@@ -242,6 +275,28 @@ mod tests {
         assert_eq!(half.pixels, [[188, 188, 188, 128]]);
         image.kind = ImageKind::Data;
         assert_eq!(image.half().pixels, [[128; 4]]);
+    }
+
+    #[test]
+    fn holes_do_not_grow_with_the_distance() {
+        // A leaf on every fourth pixel.
+        let pixels = (0..64 * 64).map(|i| {
+            let is_leaf = i % 2 == 0 && i / 64 % 2 == 0;
+            [255, 255, 255, if is_leaf { 255 } else { 0 }]
+        });
+        let mut image = Image {
+            size: [64, 64],
+            pixels: pixels.collect(),
+            kind: ImageKind::Color,
+        };
+        let part = covered(&image).unwrap();
+        assert_eq!(part, 0.25);
+        image = image.half();
+        assert_eq!(covered(&image), None);
+        cover(&mut image, part);
+        assert!(image.pixels.iter().any(|p| p[3] >= 128));
+        image.kind = ImageKind::Data;
+        assert_eq!(covered(&image), None);
     }
 
     #[test]

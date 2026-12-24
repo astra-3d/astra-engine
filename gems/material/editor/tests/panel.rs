@@ -11,6 +11,7 @@ const EXAMPLE: &str = concat!(
     "/../../../crates/ae-editor/examples/project"
 );
 const GRAPH: &str = "materials/old-metal.amaterial";
+const HOLES: &str = "Nothing is drawn where the opacity is below 0.5";
 const LOOK: &str = "materials/copper.amaterial";
 
 /// What the window says, and the file on the disk after it is closed.
@@ -94,4 +95,13 @@ fn a_file_with_other_values_shows_those_and_keeps_its_nodes() {
         panic!("it has nodes")
     };
     assert_eq!(look.values.len(), 2);
+}
+
+#[test]
+fn a_surface_gets_holes_with_a_click() {
+    let (said, contents, _) = clicked(GRAPH, &["Surface", "wait:2", HOLES, "wait:2"]);
+    has(&said, "It is seen from behind as well");
+    let graph = graph(contents);
+    let surface = graph.nodes.iter().find(|n| n.kind == "surface").unwrap();
+    assert_eq!(surface.values.get("holes"), Some(&"yes".into()));
 }

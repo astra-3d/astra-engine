@@ -29,7 +29,7 @@ impl KindId {
 }
 
 /// How everything of one kind of material gets its look.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Kind {
     /// What messages call it.
     pub name: String,
@@ -38,14 +38,72 @@ pub struct Kind {
     /// - `own_number(at.material, word) -> f32`, `own_color(at.material, word) -> vec3f` and
     ///   `own_texture(at.material, word) -> u32` for the words of
     ///   [`Scene::set_words`];
-    /// - `look_up(texture, uv) -> vec4f` for a texture.
+    /// - `look_up(texture, uv) -> vec4f` for a texture, `look_up_at(texture, uv, across, down)`
+    ///   with how the coordinates change from pixel to pixel, and `look_up_still(texture, uv)` for
+    ///   its finest version;
+    /// - `to_own(at.thing, way) -> vec3f` for a direction in the world as one on the thing, and
+    ///   `from_own` for the inverse.
     pub wgsl: Arc<str>,
+    /// Nothing is drawn where its opacity is below 0.5.
+    pub holes: bool,
+    /// It is seen from behind as well.
+    pub both_sides: bool,
+    /// How far it moves corners at most, in metres. If it is more than 0, the WGSL has another
+    /// function `moved(at: Pixel) -> vec3f`, which gives the way in the world. It cannot call
+    /// `look_up`. Everything in the scene is drawn from so much further away, so it should not be
+    /// more than needed.
+    pub reach: f32,
+}
+
+impl Kind {
+    /// What comes before its own WGSL and tells the rest of the shader what it is.
+    fn flags(&self) -> String {
+        let moves = self.reach > 0.0;
+        let mut flags = format!(
+            "const HOLES: bool = {};\nconst BOTH_SIDES: bool = {};\nconst MOVES: bool = {moves};\n\
+             const REACH: f32 = {:?}f;\nconst WANTS_OWN: bool = {};\n",
+            self.holes,
+            self.both_sides,
+            self.reach.clamp(0.0, 1e6),
+            self.wgsl.contains(".own"),
+        );
+        if !moves {
+            flags += "fn moved(at: Pixel) -> vec3f { return vec3f(); }\n";
+        }
+        flags
+    }
+
+    /// The plain one with holes where the opacity is less than `cut`, seen from both sides.
+    pub(super) fn with_holes(cut: f32) -> Self {
+        // Few different ones, as each has a shader.
+        let cut = (cut.clamp(0.05, 1.0) * 20.0).round() / 20.0;
+        let source = wgsl!("plain.wgsl").source;
+        let own = "out.opacity = material.base_color.a * texel.a";
+        let wgsl = source.replace(own, &format!("{own} * {:?}", 0.5 / cut));
+        Self {
+            name: format!("plain with holes below {cut}"),
+            wgsl: wgsl.into(),
+            holes: true,
+            both_sides: true,
+            reach: 0.0,
+        }
+    }
+
+    pub(super) fn plain() -> Self {
+        Self {
+            name: "plain".into(),
+            wgsl: wgsl!("plain.wgsl").source.into(),
+            ..Self::default()
+        }
+    }
 }
 
 /// For meshes, and for Regolith ones.
 type Pair = [wgpu::RenderPipeline; 2];
 /// The entry points for ordinary meshes and for Regolith ones.
 const VERTICES: [&str; 2] = ["vertex", "placed_vertex"];
+/// For pictures that tell how something is drawn.
+const SHOWS_HOW: &[(&str, f64)] = &[("SHOWS_HOW", 1.0)];
 
 /// The pipelines of one kind.
 #[derive(Clone)]
@@ -67,8 +125,7 @@ struct Slot {
 struct Job {
     kind: usize,
     version: u32,
-    wgsl: Arc<str>,
-    name: String,
+    of: Kind,
 }
 
 struct Done {
@@ -103,7 +160,7 @@ impl Kinds {
             scene: buffers.draw_layouts().map(Clone::clone),
             lights: lights.layout().clone(),
         };
-        let lit = maker.lit(wgsl!("plain.wgsl").source);
+        let lit = maker.lit(&Kind::plain());
         let plain = Slot {
             lit: Some(lit.unwrap_or_else(|error| panic!("{error}"))),
             ..Slot::default()
@@ -119,9 +176,9 @@ impl Kinds {
     /// For everything, whatever its kind, where the picture tells how something is drawn.
     pub(super) fn shown(&self) -> Pair {
         let maker = &self.maker;
-        let module = maker.module(wgsl!("plain.wgsl").source, false);
+        let module = maker.module(&Kind::plain(), false);
         let module = module.unwrap_or_else(|error| panic!("{error}"));
-        VERTICES.map(|vertex| maker.pipeline(&module, false, vertex, "shown"))
+        VERTICES.map(|vertex| maker.pipeline(&module, (false, false), vertex, "shown"))
     }
 
     pub(super) fn lit(&self, kind: usize) -> &Lit {
@@ -156,8 +213,7 @@ impl Kinds {
                 let job = Job {
                     kind: i,
                     version: kind.version,
-                    wgsl: Arc::clone(&kind.kind.wgsl),
-                    name: kind.kind.name.clone(),
+                    of: kind.kind.clone(),
                 };
                 self.ask(job);
             }
@@ -204,8 +260,8 @@ impl Kinds {
                         }
                     }
                     let job = waiting.remove(0);
-                    let result = maker.lit(&job.wgsl);
-                    let result = result.map_err(|error| format!("{}: {error}", job.name));
+                    let result = maker.lit(&job.of);
+                    let result = result.map_err(|error| format!("{}: {error}", job.of.name));
                     let done = Done {
                         kind: job.kind,
                         version: job.version,
@@ -231,18 +287,19 @@ impl Kinds {
 }
 
 impl Maker {
-    fn lit(&self, surface: &str) -> Result<Lit, String> {
+    fn lit(&self, kind: &Kind) -> Result<Lit, String> {
         // Somebody may be waiting for it, so all four are made at the same time.
         std::thread::scope(|threads| {
             let make = |has_lamps, vertex| {
                 threads.spawn(move || {
-                    let module = self.module(surface, has_lamps)?;
+                    let module = self.module(kind, has_lamps)?;
                     // It hears only what this thread does.
                     let errors = self
                         .gpu
                         .device
                         .push_error_scope(wgpu::ErrorFilter::Validation);
-                    let made = self.pipeline(&module, has_lamps, vertex, "fragment");
+                    let made =
+                        self.pipeline(&module, (has_lamps, kind.both_sides), vertex, "fragment");
                     match pollster::block_on(errors.pop()) {
                         None => Ok(made),
                         Some(error) => Err(error.to_string()),
@@ -261,7 +318,7 @@ impl Maker {
         })
     }
 
-    fn module(&self, surface: &str, has_lamps: bool) -> Result<wgpu::ShaderModule, String> {
+    fn module(&self, kind: &Kind, has_lamps: bool) -> Result<wgpu::ShaderModule, String> {
         let lamps = if has_lamps {
             LIGHTS_WGSL
         } else {
@@ -275,13 +332,14 @@ impl Maker {
             SURFACE_WGSL,
             wgsl!("opaque.wgsl"),
         ];
-        self.gpu.try_shader(OPAQUE_PASS, &parts, surface)
+        let own = kind.flags() + &kind.wgsl;
+        self.gpu.try_shader(OPAQUE_PASS, &parts, &own)
     }
 
     fn pipeline(
         &self,
         module: &wgpu::ShaderModule,
-        has_lamps: bool,
+        (has_lamps, both_sides): (bool, bool),
         vertex: &str,
         fragment: &str,
     ) -> wgpu::RenderPipeline {
@@ -307,11 +365,14 @@ impl Maker {
             vertex: wgpu::VertexState {
                 module,
                 entry_point: Some(vertex),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: if fragment == "shown" { SHOWS_HOW } else { &[] },
+                    ..Default::default()
+                },
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
+                cull_mode: (!both_sides).then_some(wgpu::Face::Back),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {

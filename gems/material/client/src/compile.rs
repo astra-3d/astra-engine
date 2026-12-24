@@ -6,7 +6,7 @@ use std::fmt::Write;
 use astra_engine_client::render::SURFACE_WGSL;
 use astra_engine_client::render::wgpu::naga;
 
-use crate::nodes::{Holds, Input, NodeKind, Role, Unlinked, node_kind};
+use crate::nodes::{Corner, Holds, Input, MOVED, NodeKind, Role, Unlinked, node_kind};
 use crate::{End, Graph, Mistake, Node, Value};
 
 /// What a graph becomes.
@@ -23,6 +23,12 @@ pub struct Compiled {
     /// Words that are the same in every material. There are none after [`compile`], which puts
     /// numbers of the graph into the shader.
     pub fixed: Vec<(u32, f32)>,
+    /// There are holes where the opacity is below 0.5.
+    pub holes: bool,
+    /// It is seen from behind as well.
+    pub both_sides: bool,
+    /// How many metres it moves corners at most.
+    pub reach: f32,
 }
 
 /// Something that each material of a kind can set.
@@ -142,19 +148,19 @@ fn write(graph: &Graph, is_live: bool) -> Result<Compiled, Mistake> {
         parameters: Vec::new(),
         words: 0,
         live: is_live.then(Live::default),
+        is_corner: false,
     };
-    let mut order = writer.order(end)?;
-    // Parameters first, by their numbers, and they need nothing before them. So a new node does
-    // not move the words of older ones, which the last shader still reads for a moment.
-    order.sort_by_key(|id| match writer.nodes[id].1.role {
-        Role::Parameter => (0, *id),
-        _ => (1, 0),
-    });
     writer.place_fixed();
-    for id in order {
-        writer.node(id)?;
+    let mut wgsl = writer.function(end)?;
+    let moves = writer.links.contains_key(&End(end, MOVED.into()));
+    if moves {
+        writer.is_corner = true;
+        writer.body.clear();
+        writer.known.clear();
+        writer.done.clear();
+        wgsl += &writer.function(end)?;
     }
-    writer.finish(end)
+    writer.finish(end, &wgsl, moves)
 }
 
 /// Where the numbers of a graph are among the words of a material.
@@ -166,6 +172,9 @@ struct Live {
     fixed: Vec<(u32, f32)>,
 }
 
+/// How far corners move at most if the graph does not tell, in metres.
+pub const REACH: f32 = 0.5;
+
 /// The parameters have room to grow before the numbers have to move.
 const ROOM: u32 = 32;
 
@@ -173,6 +182,8 @@ const ROOM: u32 = 32;
 #[derive(Clone, Debug)]
 struct Made {
     code: String,
+    /// The same without jumps from pixel to pixel, if it has some.
+    smooth: Option<String>,
     holds: Holds,
 }
 
@@ -190,6 +201,8 @@ struct Writer<'a> {
     words: u32,
     /// Only while somebody edits it.
     live: Option<Live>,
+    /// It writes the function that moves corners, and not the one for pixels.
+    is_corner: bool,
 }
 
 impl Writer<'_> {
@@ -251,6 +264,9 @@ impl Writer<'_> {
                 continue;
             };
             *next += 1;
+            if id == end && (input.key == MOVED) != self.is_corner {
+                continue;
+            }
             let to = End(id, input.key.into());
             if let Some(from) = self.links.get(&to) {
                 match is_open.get(&from.0) {
@@ -268,6 +284,10 @@ impl Writer<'_> {
 
     fn node(&mut self, id: u64) -> Result<(), Mistake> {
         let (node, kind) = self.nodes[&id];
+        if self.is_corner && kind.corner == Corner::Never {
+            let text = "it needs pixels, so it cannot say how corners are moved";
+            return Err(Mistake::at(id, text));
+        }
         self.needs.extend(kind.needs);
         match kind.role {
             Role::Surface => return Ok(()),
@@ -278,7 +298,7 @@ impl Writer<'_> {
                 };
                 let numbers = numbers(node, "value", wide, &[0.0])?;
                 let code = self.fixed(id, "value", &numbers);
-                self.keep(id, output.key, code, output.holds);
+                self.keep(id, output.key, code, None, output.holds);
                 return Ok(());
             }
             Role::Parameter => return self.parameter(node, kind),
@@ -292,25 +312,55 @@ impl Writer<'_> {
             }
         }
         let mut all = Vec::with_capacity(kind.inputs.len());
+        let mut jumps = false;
+        let mut calm = Vec::with_capacity(kind.inputs.len());
         for input in kind.inputs {
             let holds = if input.holds == Holds::Fit {
                 Holds::Wide(wide)
             } else {
                 input.holds
             };
-            all.push((input.key, self.input(node, input, holds)?));
+            let code = self.input(node, input, holds)?;
+            let made = self.made(node, input);
+            let smooth = made.and_then(|made| {
+                let smooth = made.smooth.clone()?;
+                Some(widened(smooth, made.holds, holds))
+            });
+            jumps |= smooth.is_some();
+            calm.push((input.key, smooth.unwrap_or_else(|| code.clone())));
+            all.push((input.key, code));
         }
-        let fill = |code: &str, it: &str| {
+        let uv = calm.iter().find(|(key, _)| *key == "uv");
+        let uv = uv.map_or(String::new(), |(_, code)| code.clone());
+        let corner = self.is_corner.then_some(kind.corner);
+        let fill = |code: &str, it: &str, all: &[(&str, String)]| {
             let mut code = code.replace("over(", &format!("over{wide}("));
-            for (key, value) in &all {
+            if let Some(Corner::Calls(from, to)) = corner {
+                code = code.replace(from, to);
+            }
+            code = code.replace("{smooth}", &uv);
+            for (key, value) in all {
                 code = code.replace(&format!("{{{key}}}"), value);
             }
             code.replace("{it}", it)
         };
-        let it = if kind.body.is_empty() {
+        let body = if jumps && !kind.jumps.is_empty() {
+            kind.jumps
+        } else {
+            kind.body
+        };
+        let it = if body.is_empty() {
             String::new()
         } else {
-            self.variable(fill(kind.body, ""))
+            self.variable(fill(body, "", &all))
+        };
+        // Without the jumps of what comes in. A colour of a texture is not used for coordinates in
+        // a way that this would matter.
+        let is_calm = jumps && kind.inputs.iter().all(|i| i.holds != Holds::Texture);
+        let calm_it = if is_calm && !body.is_empty() {
+            self.variable(fill(body, "", &calm))
+        } else {
+            String::new()
         };
         for output in kind.outputs {
             let holds = if output.holds == Holds::Fit {
@@ -320,7 +370,12 @@ impl Writer<'_> {
             };
             // Only what somebody asks for.
             if self.used.contains(&(id, output.key)) {
-                self.keep(id, output.key, fill(output.code, &it), holds);
+                let smooth = if !kind.smooth.is_empty() && holds == Holds::Wide(2) {
+                    Some(fill(kind.smooth, "", &calm))
+                } else {
+                    is_calm.then(|| fill(output.code, &calm_it, &calm))
+                };
+                self.keep(id, output.key, fill(output.code, &it, &all), smooth, holds);
             }
         }
         Ok(())
@@ -384,17 +439,37 @@ impl Writer<'_> {
             at
         };
         let code = format!("{call}(at.material, {at}u)");
-        self.keep(node.id, output.key, code, output.holds);
+        self.keep(node.id, output.key, code, None, output.holds);
         Ok(())
     }
 
     /// Remembers an output, in a variable.
-    fn keep(&mut self, id: u64, key: &'static str, code: String, holds: Holds) {
+    fn keep(
+        &mut self,
+        id: u64,
+        key: &'static str,
+        code: String,
+        smooth: Option<String>,
+        holds: Holds,
+    ) {
         let code = self.variable(code);
-        self.done.insert((id, key), Made { code, holds });
+        let smooth = smooth.map(|smooth| self.variable(smooth));
+        let made = Made {
+            code,
+            smooth,
+            holds,
+        };
+        self.done.insert((id, key), made);
     }
 
     fn variable(&mut self, code: String) -> String {
+        let is_name = |code: &str| {
+            let number = code.strip_prefix('v');
+            number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        };
+        if is_name(&code) {
+            return code;
+        }
         if let Some(known) = self.known.get(&code) {
             return known.clone();
         }
@@ -432,7 +507,9 @@ impl Writer<'_> {
         if let Some(made) = self.made(node, input) {
             return match (made.holds, holds) {
                 (a, b) if a == b => Ok(made.code.clone()),
-                (Holds::Wide(1), Holds::Wide(wide)) => Ok(format!("vec{wide}f({})", made.code)),
+                (Holds::Wide(1), Holds::Wide(_)) => {
+                    Ok(widened(made.code.clone(), made.holds, holds))
+                }
                 (Holds::Wide(a), Holds::Wide(b)) => Err(Mistake::at(
                     node.id,
                     format!("\"{}\" needs {b} numbers and gets {a}", input.name),
@@ -462,8 +539,41 @@ impl Writer<'_> {
         Ok(self.fixed(node.id, input.key, &numbers))
     }
 
-    fn finish(mut self, end: u64) -> Result<Compiled, Mistake> {
+    /// Writes `surface` or, for corners, `moved`.
+    fn function(&mut self, end: u64) -> Result<String, Mistake> {
+        let mut order = self.order(end)?;
+        // Parameters first, by their numbers, and they need nothing before them. So a new node
+        // does not move the words of older ones, which the last shader still reads for a moment.
+        order.sort_by_key(|id| match self.nodes[id].1.role {
+            Role::Parameter => (0, *id),
+            _ => (1, 0),
+        });
+        for id in order {
+            self.node(id)?;
+        }
         let (node, kind) = self.nodes[&end];
+        let mut ends = String::new();
+        for input in kind.inputs {
+            if (input.key == MOVED) != self.is_corner {
+                continue;
+            }
+            let value = self.input(node, input, input.holds)?;
+            if self.is_corner {
+                let body = &self.body;
+                return Ok(format!(
+                    "fn moved(at: Pixel) -> vec3f {{\n{body}    return {value};\n}}\n"
+                ));
+            }
+            _ = writeln!(ends, "    out.{} = {value};", input.key);
+        }
+        let body = &self.body;
+        Ok(format!(
+            "fn surface(at: Pixel) -> Surface {{\n{body}    var out: Surface;\n{ends}    return out;\n}}\n"
+        ))
+    }
+
+    fn finish(self, end: u64, functions: &str, moves: bool) -> Result<Compiled, Mistake> {
+        let (node, _) = self.nodes[&end];
         let mut wgsl = String::new();
         for part in LIBRARY.split("//# ").skip(1) {
             let (name, code) = part.split_once('\n').unwrap_or((part, ""));
@@ -471,15 +581,15 @@ impl Writer<'_> {
                 wgsl += code;
             }
         }
-        wgsl += "fn surface(at: Pixel) -> Surface {\n";
-        wgsl += &self.body;
-        wgsl += "    var out: Surface;\n";
-        for input in kind.inputs {
-            let value = self.input(node, input, input.holds)?;
-            _ = writeln!(wgsl, "    out.{} = {value};", input.key);
-        }
-        wgsl += "    return out;\n}\n";
+        wgsl += functions;
         check(&wgsl)?;
+        let reach = numbers(node, "reach", 1, &[REACH])?[0];
+        if moves && reach <= 0.0 {
+            return Err(Mistake::at(
+                end,
+                "corners can only move if \"reach\" is above 0",
+            ));
+        }
         let (end, fixed) = self
             .live
             .map_or((0, Vec::new()), |live| (live.end, live.fixed));
@@ -488,6 +598,9 @@ impl Writer<'_> {
             parameters: self.parameters,
             words: self.words.max(end),
             fixed,
+            holes: says_yes(node, "holes")?,
+            both_sides: says_yes(node, "both-sides")?,
+            reach: if moves { reach } else { 0.0 },
         })
     }
 }
@@ -530,6 +643,27 @@ fn numbers(node: &Node, key: &str, wide: u8, default: &[f32]) -> Result<Vec<f32>
             let text = format!("\"{key}\" needs {wide} numbers and has {}", all.len());
             Err(Mistake::at(node.id, text))
         }
+    }
+}
+
+/// One number in the place of several.
+fn widened(code: String, from: Holds, to: Holds) -> String {
+    match (from, to) {
+        (Holds::Wide(1), Holds::Wide(wide)) if wide > 1 => format!("vec{wide}f({code})"),
+        _ => code,
+    }
+}
+
+/// Whether a value of the surface says "yes".
+fn says_yes(node: &Node, key: &str) -> Result<bool, Mistake> {
+    match node.values.get(key) {
+        None => Ok(false),
+        Some(Value::Text(text)) if text == "no" => Ok(false),
+        Some(Value::Text(text)) if text == "yes" => Ok(true),
+        Some(_) => Err(Mistake::at(
+            node.id,
+            format!("\"{key}\" is \"yes\" or \"no\""),
+        )),
     }
 }
 

@@ -43,7 +43,13 @@ fn materials(scene: &mut Scene, kinds: u32, count: u32) -> Vec<MaterialId> {
             );
             let name = format!("kind {i}");
             let wgsl = wgsl.into();
-            scene.add_kind(Kind { name, wgsl }).expect("room for it")
+            scene
+                .add_kind(Kind {
+                    name,
+                    wgsl,
+                    ..Kind::default()
+                })
+                .expect("room for it")
         })
         .collect();
     (0..count)

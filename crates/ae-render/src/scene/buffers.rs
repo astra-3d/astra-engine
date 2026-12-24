@@ -112,6 +112,8 @@ pub struct SceneBuffers {
     kinds: Vec<(usize, Range<u32>)>,
     /// Whether Regolith meshes have materials of each kind.
     regolith_kinds: Vec<bool>,
+    /// How far any kind moves corners.
+    reach: f32,
     instance_count: u32,
     /// Kept to reuse its memory.
     change_words: Vec<u32>,
@@ -194,6 +196,7 @@ impl SceneBuffers {
             order: Vec::new(),
             kinds: Vec::new(),
             regolith_kinds: Vec::new(),
+            reach: 0.0,
             instance_count: 0,
             change_words: Vec::new(),
             sent: 0,
@@ -229,13 +232,13 @@ impl SceneBuffers {
                     entries: &[
                         wgpu::BindGroupLayoutEntry {
                             binding: 0,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                             count: None,
                         },
                         wgpu::BindGroupLayoutEntry {
                             binding: 1,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                             ty: wgpu::BindingType::Texture {
                                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
                                 view_dimension: wgpu::TextureViewDimension::D2,
@@ -332,6 +335,8 @@ impl SceneBuffers {
             let size = size_of_val(self.sectors.as_slice()) as u64;
             new |= self.sector_ways.reserve(gpu, "sectors", size);
         }
+        let reaches = scene.kinds.iter().map(|k| k.kind.reach);
+        self.reach = reaches.fold(0.0, f32::max);
         new |= self.update_instances(gpu, scene);
         scene.changes.geometry = false;
         scene.changes.order = false;
@@ -358,7 +363,9 @@ impl SceneBuffers {
         let kind = |bucket: &u32| scene.kind_of(scene.buckets[*bucket as usize].material);
         self.order.clear();
         self.order.extend(0..scene.buckets.len() as u32);
-        self.order.sort_by_key(kind);
+        // Those with holes last: what is hidden behind the others is not worked out then.
+        let has_holes = |kind: usize| scene.kinds[kind].kind.holes;
+        self.order.sort_by_key(|b| (has_holes(kind(b)), kind(b)));
         let mut buckets: Vec<_> = scene.buckets.iter().map(|b| [b.material, 0]).collect();
         self.kinds.clear();
         for (draw, bucket) in (0..).zip(&self.order) {
@@ -369,8 +376,16 @@ impl SceneBuffers {
             }
         }
         let materials = scene.regolith.materials().iter();
-        let packed = materials.map(|m| m | (scene.kind_of(*m) as u32) << 24);
+        let mut is_special = false;
+        let packed = materials.map(|m| {
+            let kind = scene.kind_of(*m);
+            let own = &scene.kinds[kind].kind;
+            let flags = u32::from(own.both_sides) << 22 | u32::from(own.reach > 0.0) << 23;
+            is_special |= flags != 0;
+            m | flags | (kind as u32) << 24
+        });
         let packed: Vec<u32> = packed.collect();
+        self.regolith.is_special = is_special;
         if !packed.is_empty() {
             self.regolith.fill_materials(gpu, &packed, &mut self.sent);
         }
@@ -497,6 +512,7 @@ impl SceneBuffers {
     pub fn set_view(&self, gpu: &Gpu, view: &View) {
         let mut uniform = view.uniform;
         uniform.instance_count = self.instance_count;
+        uniform.reach = self.reach;
         gpu.queue
             .write_buffer(&self.view, 0, bytemuck::bytes_of(&uniform));
         let size = size_of_val(self.sectors.as_slice()) as u64;

@@ -50,7 +50,9 @@ pub(crate) struct ViewUniform {
     sun_color: [f32; 3],
     /// Seconds that the game has shown.
     pub(crate) time: f32,
-    ambient: [f32; 4],
+    ambient: [f32; 3],
+    /// How far materials can move corners at most, in metres.
+    pub(crate) reach: f32,
     /// The place of the camera in the world, which begins again after [`AROUND`] metres.
     origin: [f32; 4],
     pub(crate) shade: ShadeUniform,
@@ -78,7 +80,8 @@ impl View {
             detail: 2.0 * (camera.fov_y / 2.0).tan() / size[1].max(1) as f32,
             sun_color: sun.color,
             time: 0.0,
-            ambient: with_padding(sun.ambient),
+            ambient: sun.ambient,
+            reach: 0.0,
             origin: with_padding(around(sector, transform.translation)),
             shade: ShadeUniform::default(),
         };

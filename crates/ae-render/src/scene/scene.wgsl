@@ -16,6 +16,8 @@ struct View {
     // Seconds that the game has shown.
     time: f32,
     ambient: vec3f,
+    // How far materials can move corners at most, in metres.
+    reach: f32,
     // Where the places relative to the camera begin, in the world. It begins again after 65,536 m.
     origin: vec3f,
     shade: Shade,

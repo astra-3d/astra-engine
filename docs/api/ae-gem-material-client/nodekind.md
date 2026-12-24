@@ -59,6 +59,25 @@ What comes out.
 
 WGSL that is worked out once for all outputs, or nothing.
 
+### jumps
+
+`&'static str`
+
+The body for coordinates that jump from pixel to pixel, or nothing if it is the same.
+`{smooth}` are those of the input `uv` without jumps.
+
+### smooth
+
+`&'static str`
+
+What an output with two numbers is without jumps, if the node makes some.
+
+### corner
+
+[`Corner`](corner.md)
+
+How it works where corners are moved.
+
 ### needs
 
 `&'static [&'static str]`

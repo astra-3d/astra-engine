@@ -54,6 +54,8 @@ fn color(name: &str) -> Option<Color> {
         "Values" => hex(0x2C6E55),
         "Textures" => hex(0x80591F),
         "Known" => hex(0x35638F),
+        "Bumps" => hex(0x6A4A2C),
+        "Movement" => hex(0x3C7060),
         "Coordinates" => hex(0x2A6C7C),
         "Numbers" => hex(0x47555C),
         "Directions" => hex(0x55529A),

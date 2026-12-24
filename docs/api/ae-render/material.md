@@ -21,7 +21,7 @@ How a surface looks.
 
 `[f32; 4]`
 
-Linear red, green, blue and opacity. Opacity has no effect yet.
+Linear red, green, blue and opacity, which only counts for a kind with holes.
 
 ### base_color_texture
 
@@ -46,6 +46,18 @@ From 0 for a mirror to 1 for a dull surface.
 [`Option<TextureId>`](textureid.md)
 
 Its green is multiplied with the roughness and its blue with the metal, as in glTF.
+
+### normal_texture
+
+[`Option<TextureId>`](textureid.md)
+
+Bends the surface: red and green are the way to the right and up, as in glTF.
+
+### normal_strength
+
+`f32`
+
+How much of that is seen.
 
 ### kind
 

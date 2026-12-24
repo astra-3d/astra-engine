@@ -68,6 +68,8 @@ const DULL: Material = Material {
     roughness: 1.0,
     metallic: 0.0,
     roughness_metallic_texture: None,
+    normal_texture: None,
+    normal_strength: 1.0,
     kind: ae_render::KindId::PLAIN,
 };
 
