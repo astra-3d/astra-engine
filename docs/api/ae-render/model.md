@@ -20,6 +20,14 @@ the model is then a single instance.
 
 ## Functions
 
+| Name | What it does |
+|---|---|
+| [`read`](#read) | Reads a `.gltf` or `.glb` file, and the files it names. |
+| [`with_detail`](#with_detail) | Chooses the versions with fewer triangles that it is drawn with. |
+| [`own_levels`](#own_levels) | How many versions with fewer triangles came with the file. |
+| [`rig`](#rig) | The bones, if something in the file can move. |
+| [`mesh`](#mesh) | The shape. |
+
 ### read
 
 ```rust
@@ -27,6 +35,9 @@ fn read(path: impl AsRef<Path>) -> Result<Self, ModelError>
 ```
 
 Reads a `.gltf` or `.glb` file, and the files it names.
+
+Versions with fewer triangles are known by the extension `MSFT_lod`, or by names of nodes
+or meshes that end like `_LOD0` and `_LOD1`. The scene draws one of them at a time.
 
 #### Errors
 
@@ -37,6 +48,30 @@ If the file cannot be read, is damaged or needs something unsupported.
 - `path`: `impl AsRef<Path>`
 
 **Returns** [`Result<Self, ModelError>`](modelerror.md)
+
+### with_detail
+
+```rust
+fn with_detail(self, detail: Detail) -> Self
+```
+
+Chooses the versions with fewer triangles that it is drawn with.
+
+**Parameters**
+
+- `detail`: [`Detail`](detail.md)
+
+**Returns** `Self`
+
+### own_levels
+
+```rust
+fn own_levels(&self) -> usize
+```
+
+How many versions with fewer triangles came with the file.
+
+**Returns** `usize`
 
 ### rig
 

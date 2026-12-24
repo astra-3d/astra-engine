@@ -77,6 +77,7 @@ that add passes to the graph.
 
 | Name | What it is |
 |---|---|
+| [`Detail`](detail.md) | Which versions with fewer triangles (LODs) a [`Model`](model.md) is drawn with when it is small in the picture. |
 | [`Edges`](edges.md) | How the stairs of edges are smoothed. |
 | [`GpuError`](gpuerror.md) | Why there is no GPU to draw with. |
 | [`GraphError`](grapherror.md) | Why the passes cannot be put in order. |

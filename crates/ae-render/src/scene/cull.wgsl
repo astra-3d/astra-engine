@@ -19,6 +19,7 @@ struct Draw {
     first_instance: u32,
 }
 
+// In pixels. The same as in detail.rs.
 const TOLERANCE: f32 = 0.4;
 
 @group(0) @binding(0) var<uniform> view: View;

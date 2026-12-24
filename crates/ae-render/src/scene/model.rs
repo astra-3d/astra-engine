@@ -4,7 +4,7 @@
 //! how bones move the shape. Movements are read by the gem for animation. Not read yet: normal
 //! maps, light that surfaces give off, transparency and vertex colours. The asset pipeline replaces this at run time later.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -13,6 +13,7 @@ use ae_world::glam::{Affine3A, Mat3, Mat4, Vec3};
 use gltf::image::Format;
 use gltf::mesh::Mode;
 
+use super::detail::{self, Detail, Level};
 use super::{
     Bone, Image, ImageError, ImageKind, Material, MaterialId, Mesh, MeshError, MeshId, Primitive,
     Rig, Scene, Skin, TextureId, Vertex,
@@ -32,6 +33,20 @@ pub struct Model {
     /// One for each corner, or none if nothing in the file can move.
     skins: Vec<Skin>,
     rig: Rig,
+    own: Own,
+    detail: Detail,
+}
+
+/// The versions with fewer triangles that come with a file.
+#[derive(Clone, Debug, Default)]
+struct Own {
+    /// Corners that only they use. They come after those of the mesh.
+    vertices: Vec<Vertex>,
+    skins: Vec<Skin>,
+    /// Materials that only they use, such as pictures of a tree on cards.
+    materials: Vec<MaterialId>,
+    /// The triangles, by level and material.
+    levels: Vec<Vec<Vec<u32>>>,
 }
 
 /// Why a model could not be used.
@@ -66,6 +81,9 @@ impl std::error::Error for ModelError {}
 impl Model {
     /// Reads a `.gltf` or `.glb` file, and the files it names.
     ///
+    /// Versions with fewer triangles are known by the extension `MSFT_lod`, or by names of nodes
+    /// or meshes that end like `_LOD0` and `_LOD1`. The scene draws one of them at a time.
+    ///
     /// # Errors
     ///
     /// If the file cannot be read, is damaged or needs something unsupported.
@@ -84,29 +102,74 @@ impl Model {
             .default_scene()
             .or_else(|| document.scenes().next())
             .ok_or(ModelError::Damaged("it has no scene"))?;
-        let mut nodes: Vec<_> = scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
+        let all: Vec<_> = document.nodes().collect();
+        // They hang on the node that has all triangles, wherever else they are.
+        let lower: HashSet<usize> = all.iter().flat_map(lower).collect();
+        let mut nodes: Vec<_> = scene.nodes().map(|n| (n, Mat4::IDENTITY, None)).collect();
+        nodes.retain(|(node, ..)| !lower.contains(&node.index()));
         let mut left = document.nodes().len();
         // Skins need the places of all nodes, so shapes come last.
         let mut places = vec![Mat4::IDENTITY; left];
         let mut shapes = Vec::new();
-        while let Some((node, parent)) = nodes.pop() {
+        let mut parents = HashMap::new();
+        while let Some((node, parent, above)) = nodes.pop() {
             // Each node has one parent at most, so more visits than nodes mean a circle.
             left = left
                 .checked_sub(1)
                 .ok_or(ModelError::Damaged("its nodes form a circle"))?;
             let matrix = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
             places[node.index()] = matrix;
-            nodes.extend(node.children().map(|child| (child, matrix)));
-            if node.mesh().is_some() {
-                shapes.push(node);
+            let mut version: Option<Version> = above;
+            if version.is_none() {
+                for (rank, i) in (1..).zip(self::lower(&node)) {
+                    let other = all.get(i).ok_or(ModelError::Damaged("a LOD is missing"))?;
+                    let of = Version {
+                        group: Group::Node(node.index()),
+                        rank,
+                    };
+                    nodes.push((other.clone(), parent, Some(of)));
+                    version = Some(Version {
+                        group: Group::Node(node.index()),
+                        rank: 0,
+                    });
+                }
+            }
+            let mesh = node.mesh();
+            let version = version.or_else(|| {
+                let names = [node.name(), mesh.as_ref().and_then(gltf::Mesh::name)];
+                names.into_iter().flatten().find_map(|name| {
+                    let (name, rank) = split(name)?;
+                    // Without a name of its own it belongs to those beside it.
+                    let beside = if name.is_empty() {
+                        parents.get(&node.index()).copied()
+                    } else {
+                        None
+                    };
+                    let group = Group::Name(beside, name);
+                    Some(Version { group, rank })
+                })
+            });
+            for child in node.children().filter(|c| !lower.contains(&c.index())) {
+                parents.insert(child.index(), node.index());
+                nodes.push((child, matrix, version.clone()));
+            }
+            if mesh.is_some() {
+                shapes.push((node, version));
             }
         }
-        for node in shapes {
-            for primitive in node.mesh().iter().flat_map(gltf::Mesh::primitives) {
-                reader.add(&primitive, &node, &places)?;
-            }
-        }
+        reader.shapes(shapes, &places)?;
         Ok(reader.model)
+    }
+
+    /// Chooses the versions with fewer triangles that it is drawn with.
+    #[must_use]
+    pub fn with_detail(self, detail: Detail) -> Self {
+        Self { detail, ..self }
+    }
+
+    /// How many versions with fewer triangles came with the file.
+    pub fn own_levels(&self) -> usize {
+        self.own.levels.len()
     }
 
     /// The bones, if something in the file can move.
@@ -118,6 +181,50 @@ impl Model {
     pub fn mesh(&self) -> &Mesh {
         &self.mesh
     }
+}
+
+/// Which version of what a shape is.
+#[derive(Clone)]
+struct Version {
+    group: Group,
+    /// 0 has the most triangles. There may be gaps.
+    rank: usize,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Group {
+    Node(usize),
+    /// The node above, for those without a name, and the name.
+    Name(Option<usize>, String),
+}
+
+/// The nodes that show the same as this one with fewer and fewer triangles.
+fn lower(node: &gltf::Node<'_>) -> Vec<usize> {
+    let ids = node.extension_value("MSFT_lod").and_then(|e| e.get("ids"));
+    let ids = ids.and_then(|ids| ids.as_array()).into_iter().flatten();
+    ids.filter_map(|id| usize::try_from(id.as_u64()?).ok())
+        .collect()
+}
+
+/// Splits `Tree_LOD1` into `tree` and 1, and `Tree_LOD1_Leaves` into `tree_leaves` and 1.
+fn split(name: &str) -> Option<(String, usize)> {
+    let name = name.to_ascii_lowercase();
+    let is_gap = |c: char| !c.is_ascii_alphanumeric();
+    name.match_indices("lod").find_map(|(at, word)| {
+        let before = &name[..at];
+        if !(before.is_empty() || before.ends_with(is_gap)) {
+            return None;
+        }
+        let after = &name[at + word.len()..];
+        let after = after.strip_prefix(['_', '-', ' ']).unwrap_or(after);
+        let end = after.find(|c: char| !c.is_ascii_digit());
+        let (rank, rest) = after.split_at(end.unwrap_or(after.len()));
+        if !(rest.is_empty() || rest.starts_with(is_gap)) {
+            return None;
+        }
+        let name = format!("{}{rest}", before.trim_end_matches(is_gap));
+        Some((name, rank.parse().ok()?))
+    })
 }
 
 struct Reader {
@@ -140,6 +247,95 @@ struct Hanging {
 }
 
 impl Reader {
+    /// Reads all shapes and sorts them into levels.
+    fn shapes(
+        &mut self,
+        shapes: Vec<(gltf::Node<'_>, Option<Version>)>,
+        places: &[Mat4],
+    ) -> Result<(), ModelError> {
+        let mut ranks: HashMap<Group, Vec<usize>> = HashMap::new();
+        for version in shapes.iter().filter_map(|(_, version)| version.as_ref()) {
+            let ranks = ranks.entry(version.group.clone()).or_default();
+            if let Err(at) = ranks.binary_search(&version.rank) {
+                ranks.insert(at, version.rank);
+            }
+        }
+        // The renderer has room for so many. Of more, the last is worth most.
+        for ranks in ranks.values_mut() {
+            if ranks.len() > detail::LEVELS + 1 {
+                ranks.drain(detail::LEVELS..ranks.len() - 1);
+            }
+        }
+        let count = ranks.values().map(Vec::len).max().unwrap_or(1);
+        // Where each one is seen: from one level to another. What has no versions is in all, and
+        // the last version stays for the levels that something else still has.
+        let mut seen = Vec::with_capacity(shapes.len());
+        for (node, version) in shapes {
+            let mut levels = 0..count;
+            let mut bone = node.index();
+            if let Some(Version { group, rank }) = version {
+                let ranks = &ranks[&group];
+                let Ok(at) = ranks.binary_search(&rank) else {
+                    continue;
+                };
+                levels.start = at;
+                if at + 1 < ranks.len() {
+                    levels.end = at + 1;
+                }
+                if let Group::Node(first) = group
+                    && rank > 0
+                {
+                    // It is not among the nodes that move.
+                    bone = first;
+                }
+            }
+            seen.push((node, bone, levels));
+        }
+        // So that the mesh itself comes first.
+        seen.sort_by_key(|(_, _, levels)| levels.start);
+        let mut own = vec![Vec::<Vec<u32>>::new(); count - 1];
+        let mut split = None;
+        for (node, bone, levels) in seen {
+            if levels.start > 0 && split.is_none() {
+                let mesh = &self.model.mesh;
+                split = Some((mesh.vertices.len(), mesh.primitives.len()));
+            }
+            for primitive in node.mesh().iter().flat_map(gltf::Mesh::primitives) {
+                let (place, indices) = self.add(&primitive, &node, bone, places)?;
+                for level in levels.clone() {
+                    let list = if let Some(level) = level.checked_sub(1) {
+                        let parts = &mut own[level];
+                        parts.resize(parts.len().max(place + 1), Vec::new());
+                        &mut parts[place]
+                    } else {
+                        &mut self.model.mesh.primitives[place].indices
+                    };
+                    list.extend(&indices);
+                }
+            }
+        }
+        let Some((corners, parts)) = split else {
+            return Ok(());
+        };
+        let Model {
+            mesh,
+            skins,
+            own: all,
+            ..
+        } = &mut self.model;
+        for level in &mut own {
+            level.resize(mesh.primitives.len(), Vec::new());
+        }
+        let materials = mesh.primitives.drain(parts..).map(|p| p.material);
+        *all = Own {
+            materials: materials.collect(),
+            vertices: mesh.vertices.split_off(corners),
+            skins: skins.split_off(corners.min(skins.len())),
+            levels: own,
+        };
+        Ok(())
+    }
+
     fn bone(
         &mut self,
         node: usize,
@@ -186,12 +382,15 @@ impl Reader {
         Ok(Hanging { bones, matrix })
     }
 
+    /// Adds the corners. Returns the place of the primitive and its triangles. `bone` is the
+    /// node that moves it if it has no skin.
     fn add(
         &mut self,
         primitive: &gltf::Primitive<'_>,
         node: &gltf::Node<'_>,
+        bone: usize,
         places: &[Mat4],
-    ) -> Result<(), ModelError> {
+    ) -> Result<(usize, Vec<u32>), ModelError> {
         if primitive.mode() != Mode::Triangles {
             return Err(ModelError::Unsupported("points, lines, strips or fans"));
         }
@@ -202,7 +401,7 @@ impl Reader {
         };
         let matrix = hanging.as_ref().map_or(places[node.index()], |h| h.matrix);
         let fixed = match hanging {
-            None if self.moves => Some(self.bone(node.index(), None, None)?),
+            None if self.moves => Some(self.bone(bone, None, None)?),
             _ => None,
         };
         let place = self.primitive(&primitive.material())?;
@@ -301,9 +500,10 @@ impl Reader {
                 triangle.swap(1, 2);
             }
         }
-        let target = &mut self.model.mesh.primitives[place].indices;
-        target.extend(indices.iter().map(|i| first + i));
-        Ok(())
+        for corner in &mut indices {
+            *corner += first;
+        }
+        Ok((place, indices))
     }
 
     /// The primitive that collects the triangles with this material.
@@ -415,6 +615,21 @@ fn pixels(data: &gltf::image::Data) -> Result<Vec<[u8; 4]>, ModelError> {
     Ok(pixels.collect())
 }
 
+/// Finds out from where on each level of a file is used.
+fn levels(mesh: &Mesh, own: Vec<Vec<Vec<u32>>>) -> Vec<Level> {
+    let full: Vec<&[u32]> = mesh.primitives.iter().map(|p| &*p.indices).collect();
+    let mut least = 0.0;
+    let levels = own.into_iter().map(|indices| {
+        // Each has to come after the one before.
+        least = detail::error(&mesh.vertices, &full, &indices).max(least);
+        Level {
+            indices,
+            error: least,
+        }
+    });
+    levels.collect()
+}
+
 impl Scene {
     /// Adds the shape, the materials and the textures of a model.
     ///
@@ -445,11 +660,29 @@ impl Scene {
         for primitive in &mut mesh.primitives {
             primitive.material = materials[primitive.material.0 as usize];
         }
+        let (mut skins, own) = (model.skins, model.own);
+        let has_own = !own.levels.is_empty();
+        let levels = match model.detail {
+            Detail::Auto | Detail::Own if has_own => {
+                self.check(&mesh).map_err(ModelError::Mesh)?;
+                mesh.vertices.extend(own.vertices);
+                skins.extend(own.skins);
+                let levels = levels(&mesh, own.levels);
+                let more = own.materials.into_iter().map(|material| Primitive {
+                    indices: Vec::new(),
+                    material: materials[material.0 as usize],
+                });
+                mesh.primitives.extend(more);
+                levels
+            }
+            Detail::Auto | Detail::Made => self.fewer(&mesh, &skins),
+            Detail::Own | Detail::Full => Vec::new(),
+        };
         let id = self
-            .add_skinned(&mesh, &model.skins)
+            .add_skinned(&mesh, &skins, &levels)
             .map_err(ModelError::Mesh)?;
         if !model.rig.bones.is_empty() {
-            self.add_rig(id, &model.skins, Arc::new(model.rig));
+            self.add_rig(id, &skins, Arc::new(model.rig));
         }
         Ok(id)
     }

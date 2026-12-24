@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use ae_core::log;
 use ae_ecs::entity::EntityHashMap;
 use ae_ecs::prelude::*;
-use ae_render::{Material, MaterialId, Mesh, MeshId, MeshInstance, Model, Scene};
+use ae_render::{Detail, Material, MaterialId, Mesh, MeshId, MeshInstance, Model, Scene};
 use ae_world::glam::Vec3;
 
 use crate::{Settings, linear, shapes};
@@ -64,8 +64,20 @@ struct Dress {
     users: u32,
 }
 
-/// A file and when it was changed.
-type Source = (PathBuf, Option<SystemTime>);
+/// A file, when it was changed, and its versions with fewer triangles.
+type Source = (PathBuf, Option<SystemTime>, Detail);
+
+/// What `lod` of a shape can be.
+pub(crate) const LODS: &[&str] = &["Automatic", "From the model", "Made by the engine", "Off"];
+
+fn detail(name: &str) -> Detail {
+    match name {
+        "From the model" => Detail::Own,
+        "Made by the engine" => Detail::Made,
+        "Off" => Detail::Full,
+        _ => Detail::Auto,
+    }
+}
 
 /// The meshes that the shapes of a scene use.
 #[derive(Resource, Default)]
@@ -89,7 +101,7 @@ impl Meshes {
         let mut models = self.models.iter();
         models
             .find(|(_, m)| is_it(m))
-            .map(|((path, _), _)| path.as_path())
+            .map(|((path, ..), _)| path.as_path())
     }
 
     /// The name of the form that an entity shows, such as `Box`. Nothing for a model.
@@ -126,15 +138,20 @@ impl Meshes {
         (mesh, shape)
     }
 
-    fn model(&mut self, scene: &mut Scene, path: PathBuf) -> Option<(MeshId, Arc<Mesh>)> {
+    fn model(
+        &mut self,
+        scene: &mut Scene,
+        path: PathBuf,
+        detail: Detail,
+    ) -> Option<(MeshId, Arc<Mesh>)> {
         let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        let source = (path, changed);
+        let source = (path, changed, detail);
         if let Some(known) = self.models.get(&source) {
             return known.clone();
         }
         let read = Model::read(&source.0).and_then(|model| {
             let shape = Arc::new(model.mesh().clone());
-            Ok((scene.add_model(model)?, shape))
+            Ok((scene.add_model(model.with_detail(detail))?, shape))
         });
         let read = read
             .inspect_err(|error| log::error!(file = %source.0.display(), "{error}"))
@@ -165,7 +182,7 @@ pub(crate) fn dress(world: &mut World, entity: Entity, set: &Settings<'_>, folde
             if path.is_empty() {
                 return None;
             }
-            meshes.model(&mut scene, folder.join(path))?
+            meshes.model(&mut scene, folder.join(path), detail(set.choice("lod")))?
         };
         meshes.of.insert(entity, found.clone());
         Some(found.0)

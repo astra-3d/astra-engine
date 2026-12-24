@@ -28,7 +28,7 @@ pub mod prelude {
         Gamepad, GamepadButton, Input, KeyCode, MainWindow, MouseButton, WindowGem,
     };
     pub use ae_render::{
-        Camera, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, Picker, PointLight,
+        Camera, Detail, Gpu, Material, Mesh, MeshId, MeshInstance, Model, Pass, Picker, PointLight,
         RenderGraph, RenderStartup, Scene, Smooth, SpotLight, Sun,
     };
     pub use ae_script::{

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use ae_app::App;
 use ae_render::{
-    Camera, Gpu, Look, MeshInstance, Model, ModelError, Picture, Scene, SceneGem, Sun, Tone,
+    Camera, Detail, Gpu, Look, MeshInstance, Model, ModelError, Picture, Scene, SceneGem, Sun, Tone,
 };
 use ae_world::Transform;
 use ae_world::glam::Vec3;
@@ -139,4 +139,86 @@ fn damaged_files_are_errors() {
     assert!(matches!(Model::read(&path), Err(ModelError::Read(_))));
     let nothing = directory.path().join("nothing.glb");
     assert!(matches!(Model::read(nothing), Err(ModelError::Read(_))));
+}
+
+/// The colour of the middle of the picture, close by and far away, but large enough to see.
+fn near_and_far(gpu: &Gpu, model: Model) -> [[u8; 4]; 2] {
+    [4.0, 200.0].map(|distance| {
+        let mut app = App::new();
+        app.add_gem(SceneGem);
+        Picture::set_up(&mut app, gpu);
+        app.insert_resource(Sun {
+            color: [0.0; 3],
+            ambient: [1.0; 3],
+            ..Sun::default()
+        });
+        let world = app.world_mut();
+        let mesh = world.resource_mut::<Scene>().add_model(model.clone());
+        world.spawn((MeshInstance(mesh.unwrap()), Transform::IDENTITY));
+        world.spawn((Camera::default(), Transform::at(Vec3::Z * distance)));
+        Picture::take(&mut app, [255, 255]).at(127, 127)
+    })
+}
+
+fn is_red(color: [u8; 4]) -> bool {
+    color[0] > color[2]
+}
+
+#[test]
+fn levels_of_a_file_are_drawn_one_at_a_time() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    // By name, by the names of nodes above, and by the extension: beside it and in it.
+    let files = [
+        r#"[{"children":[2,1]},{"name":"Tree_LOD0","mesh":0},{"name":"Tree_LOD1","mesh":1}]"#,
+        r#"[{"children":[3,1]},{"name":"LOD0","children":[2]},{"mesh":0},
+            {"name":"LOD2","children":[4]},{"mesh":1}]"#,
+        r#"[{"mesh":0,"extensions":{"MSFT_lod":{"ids":[1]}}},{"mesh":1}]"#,
+        r#"[{"children":[1,2]},{"mesh":0,"extensions":{"MSFT_lod":{"ids":[2]}}},{"mesh":1}]"#,
+    ];
+    for nodes in files {
+        let directory = tempfile::tempdir().unwrap();
+        let model = Model::read(file(&directory, nodes, MATERIALS, SQUARE)).unwrap();
+        assert_eq!(model.own_levels(), 1, "{nodes}");
+        // What touches it is the mesh with all triangles.
+        assert_eq!(model.mesh().primitives.len(), 1);
+        assert_eq!(model.mesh().vertices.len(), 6);
+        for (detail, far_is_red) in [
+            (Detail::Auto, false),
+            (Detail::Own, false),
+            (Detail::Made, true),
+            (Detail::Full, true),
+        ] {
+            let [near, far] = near_and_far(&gpu, model.clone().with_detail(detail));
+            assert!(is_red(near), "{nodes} {detail:?} {near:?}");
+            assert_eq!(is_red(far), far_is_red, "{nodes} {detail:?} {far:?}");
+        }
+    }
+}
+
+#[test]
+fn what_has_no_levels_stays_and_many_levels_fit() {
+    let directory = tempfile::tempdir().unwrap();
+    let nodes = r#"[{"children":[1,2,3]},{"name":"A_LOD0","mesh":0},{"name":"A_LOD1","mesh":0},
+        {"name":"Sword","mesh":1}]"#;
+    let model = Model::read(file(&directory, nodes, MATERIALS, SQUARE)).unwrap();
+    assert_eq!(model.own_levels(), 1);
+    assert_eq!(model.mesh().primitives.len(), 2);
+    let names = (0..9).map(|i| format!(r#"{{"name":"A_LOD{i}","mesh":{}}}"#, i % 2));
+    let names: Vec<_> = names.collect();
+    let nodes = format!(
+        r#"[{{"children":[1,2,3,4,5,6,7,8,9]}},{}]"#,
+        names.join(",")
+    );
+    let model = Model::read(file(&directory, &nodes, MATERIALS, SQUARE)).unwrap();
+    assert_eq!(model.own_levels(), 4);
+    assert_eq!(model.mesh().primitives.len(), 1);
+    // Numbers that lead nowhere, and circles.
+    for nodes in [
+        r#"[{"mesh":0,"extensions":{"MSFT_lod":{"ids":[7]}}}]"#,
+        r#"[{"mesh":0,"extensions":{"MSFT_lod":{"ids":[1]}}},
+            {"mesh":1,"extensions":{"MSFT_lod":{"ids":[0]}}}]"#,
+    ] {
+        let read = Model::read(file(&directory, nodes, MATERIALS, SQUARE));
+        assert!(!matches!(read, Err(ModelError::Read(_))), "{read:?}");
+    }
 }

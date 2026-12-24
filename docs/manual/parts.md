@@ -36,6 +36,7 @@ Gives it a form that is seen. (`shape`)
 |---|---|---|---|---|
 | Form | `form` | What it looks like. | Box, Ball, Cylinder, Cone, Capsule, Plane, Model | Box |
 | Model | `model` | A glTF file of the project. Only if Form is Model. | A file: glb, gltf |  |
+| LOD | `lod` | What is drawn when it is small in the picture. Automatic takes the LODs in the file, and if it has none, the engine makes them. Off always draws all triangles. Only if Form is Model. | Automatic, From the model, Made by the engine, Off | Automatic |
 | Color | `color` | The colour of its surface. Only if Form is Box or Ball or Cylinder or Cone or Capsule or Plane. | A colour | 0.8, 0.8, 0.8 |
 | Roughness | `roughness` | 0 is a mirror, and 1 is dull. Only if Form is Box or Ball or Cylinder or Cone or Capsule or Plane. | 0 to 1 | 0.6 |
 | Metal | `metal` | 1 for bare metal, 0 for everything else. Only if Form is Box or Ball or Cylinder or Cone or Capsule or Plane. | 0 to 1 | 0 |

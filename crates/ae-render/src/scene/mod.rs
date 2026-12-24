@@ -22,7 +22,10 @@ use ae_world::Sector;
 use ae_world::glam::{Affine3A, Vec3};
 use bytemuck::{Pod, Zeroable};
 
+use detail::Level;
+
 pub use buffers::SceneBuffers;
+pub use detail::Detail;
 pub use draw::{
     COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup,
 };
@@ -385,11 +388,32 @@ impl Scene {
     ///
     /// Refuses a mesh that the GPU could not draw.
     pub fn add_mesh(&mut self, mesh: &Mesh) -> Result<MeshId, MeshError> {
-        self.add_skinned(mesh, &[])
+        let levels = self.fewer(mesh, &[]);
+        self.add_skinned(mesh, &[], &levels)
     }
 
-    fn add_skinned(&mut self, mesh: &Mesh, skins: &[Skin]) -> Result<MeshId, MeshError> {
-        if mesh.primitives.is_empty() || mesh.primitives.iter().any(|p| p.indices.is_empty()) {
+    /// Versions of a mesh with fewer triangles. None for one that is not sound, which
+    /// `add_mesh` refuses.
+    fn fewer(&self, mesh: &Mesh, skins: &[Skin]) -> Vec<Level> {
+        if self.check(mesh).is_err() {
+            return Vec::new();
+        }
+        let parts = mesh.primitives.iter().map(|primitive| {
+            let material = &self.materials[primitive.material.0 as usize];
+            let textures = (
+                material.base_color_texture,
+                material.roughness_metallic_texture,
+            );
+            detail::Part {
+                indices: &primitive.indices,
+                has_texture: textures != (None, None),
+            }
+        });
+        detail::levels(&mesh.vertices, skins, &parts.collect::<Vec<_>>())
+    }
+
+    fn check(&self, mesh: &Mesh) -> Result<(), MeshError> {
+        if mesh.primitives.is_empty() {
             return Err(MeshError::Empty);
         }
         for primitive in &mesh.primitives {
@@ -408,25 +432,33 @@ impl Scene {
         if !places().all(Vec3::is_finite) {
             return Err(MeshError::NotFinite);
         }
+        Ok(())
+    }
+
+    /// `levels` have a list for each primitive of the mesh. A primitive without triangles is
+    /// one that only they use.
+    fn add_skinned(
+        &mut self,
+        mesh: &Mesh,
+        skins: &[Skin],
+        levels: &[Level],
+    ) -> Result<MeshId, MeshError> {
+        self.check(mesh)?;
+        let is_empty = |i: usize| {
+            mesh.primitives[i].indices.is_empty() && levels.iter().all(|l| l.indices[i].is_empty())
+        };
+        if (0..mesh.primitives.len()).any(is_empty) {
+            return Err(MeshError::Empty);
+        }
+        debug_assert!(skins.is_empty() || skins.len() == mesh.vertices.len());
+        let places = || mesh.vertices.iter().map(|v| Vec3::from(v.position));
         let low = places().fold(Vec3::INFINITY, Vec3::min);
         let high = places().fold(Vec3::NEG_INFINITY, Vec3::max);
         let center = low.midpoint(high);
         let radius = places().map(|p| p.distance(center)).fold(0.0, f32::max);
 
-        let parts = mesh.primitives.iter().map(|primitive| {
-            let material = &self.materials[primitive.material.0 as usize];
-            let textures = (
-                material.base_color_texture,
-                material.roughness_metallic_texture,
-            );
-            detail::Part {
-                indices: &primitive.indices,
-                has_texture: textures != (None, None),
-            }
-        });
-        let levels = detail::levels(&mesh.vertices, skins, &parts.collect::<Vec<_>>());
         let mut errors = [0.0; detail::LEVELS];
-        for (error, level) in errors.iter_mut().zip(&levels) {
+        for (error, level) in errors.iter_mut().zip(levels) {
             *error = level.error;
         }
 

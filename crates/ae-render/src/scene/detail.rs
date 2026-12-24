@@ -21,6 +21,21 @@ const PART: f32 = 0.33;
 /// Nothing is left to be seen if a shape is wrong by more than this part of its size.
 const WORST: f64 = 0.25;
 
+/// Which versions with fewer triangles (LODs) a [`Model`](super::Model) is drawn with when it is
+/// small in the picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Detail {
+    /// Those in its file, and if there are none, the engine makes them.
+    #[default]
+    Auto,
+    /// Only those in its file.
+    Own,
+    /// The engine makes them, whatever is in the file.
+    Made,
+    /// None. All triangles are drawn at any distance.
+    Full,
+}
+
 /// A mesh with fewer triangles.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Level {
@@ -454,6 +469,87 @@ pub(super) fn levels(vertices: &[Vertex], skins: &[Skin], parts: &[Part<'_>]) ->
     all
 }
 
+/// How many points are compared to find out how far off a level is.
+const SAMPLES: usize = 1000;
+/// The error, in pixels, up to which a level is used. The same as in `cull.wgsl`.
+const TOLERANCE: f32 = 0.4;
+
+/// About how far a level that somebody made is from the mesh, in metres. That decides from where
+/// on it is used.
+pub(super) fn error(vertices: &[Vertex], full: &[&[u32]], level: &[Vec<u32>]) -> f32 {
+    let at = |i: u32| Vec3::from(vertices[i as usize].position);
+    let corners = |parts: &[&[u32]]| -> Vec<u32> { parts.concat() };
+    let full = corners(full);
+    let level = corners(&level.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let mut area = 0.0;
+    // The middle and the reach of each triangle, to pass over those that are too far.
+    let triangles = level.as_chunks::<3>().0.iter().map(|t| {
+        let t = t.map(at);
+        area += (t[1] - t[0]).cross(t[2] - t[0]).length() * 0.5;
+        let middle = (t[0] + t[1] + t[2]) / 3.0;
+        let reach = t.iter().map(|p| p.distance(middle)).fold(0.0, f32::max);
+        (t, middle, reach)
+    });
+    let triangles: Vec<_> = triangles.collect();
+    let step = full.len().div_ceil(SAMPLES).max(1);
+    let (mut sum, mut count) = (0.0, 0.0);
+    let mut last = 0;
+    for &corner in full.iter().step_by(step) {
+        let point = at(corner);
+        // The one before was close by, so its triangle is a good first guess.
+        let mut best = triangles
+            .get(last)
+            .map_or(0.0, |t| point.distance(closest(point, t.0)));
+        for (i, (t, middle, reach)) in triangles.iter().enumerate() {
+            let limit = best + reach;
+            if point.distance_squared(*middle) < limit * limit {
+                let far = point.distance(closest(point, *t));
+                if far < best {
+                    (best, last) = (far, i);
+                }
+            }
+        }
+        sum += best * best;
+        count += 1.0_f32;
+    }
+    let (low, high) = full
+        .iter()
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), &i| {
+            (low.min(at(i)), high.max(at(i)))
+        });
+    let size = low.distance(high);
+    let many = triangles.len().max(1) as f32;
+    // Even with the same outline, light and textures differ between larger triangles.
+    let least = (area / many).sqrt() * 0.02;
+    // Cards with a picture of a tree are far from its leaves and meant to be used all the same,
+    // so each level has a size in pixels at which it is used for sure.
+    let pixels = (many.sqrt() * 8.0).clamp(50.0, 800.0);
+    let most = size * TOLERANCE / pixels;
+    (sum / count.max(1.0)).sqrt().max(least).min(most)
+}
+
+/// The place in a triangle that is closest to a point (Ericson, Real-Time Collision Detection).
+fn closest(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
+    let (ab, ac) = (b - a, c - a);
+    let on = |from: Vec3, way: Vec3| {
+        let part = (p - from).dot(way) / way.length_squared().max(1e-30);
+        from + way * part.clamp(0.0, 1.0)
+    };
+    let across = ab.cross(ac);
+    let square = across.length_squared();
+    if square > 0.0 {
+        let v = (p - a).cross(ac).dot(across) / square;
+        let w = ab.cross(p - a).dot(across) / square;
+        if v >= 0.0 && w >= 0.0 && v + w <= 1.0 {
+            return a + ab * v + ac * w;
+        }
+    }
+    let rims = [on(a, ab), on(b, c - b), on(a, ac)];
+    let far = |q: &Vec3| p.distance_squared(*q);
+    let best = rims.into_iter().min_by(|q, r| far(q).total_cmp(&far(r)));
+    best.unwrap_or(a)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,6 +615,27 @@ mod tests {
                 assert!(edges.values().all(|count| *count == 2));
             }
         }
+    }
+
+    #[test]
+    fn how_far_off_a_level_is() {
+        let (vertices, indices) = ball(64);
+        let part = Part {
+            indices: &indices,
+            has_texture: false,
+        };
+        let same = error(&vertices, &[&indices], std::slice::from_ref(&indices));
+        let mut before = same;
+        assert!(same > 0.0 && same < 0.002, "{same}");
+        for level in levels(&vertices, &[], &[part]) {
+            let now = error(&vertices, &[&indices], &level.indices);
+            assert!(now > before && now < 0.05, "{before} {now}");
+            before = now;
+        }
+        // Something quite different is still used when it is small.
+        let card = error(&vertices, &[&indices], &[indices[3000..3006].to_vec()]);
+        let size = 12.0_f32.sqrt();
+        assert!((card - size * TOLERANCE / 50.0).abs() < 1e-3, "{card}");
     }
 
     #[test]

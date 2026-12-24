@@ -33,6 +33,14 @@ const SHAPE_PROPERTIES: &[Property] = &[
     )
     .only("form", &["Model"]),
     Property::new(
+        "lod",
+        "LOD",
+        "What is drawn when it is small in the picture. Automatic takes the LODs in the file, and \
+         if it has none, the engine makes them. Off always draws all triangles.",
+        Holds::Choice(pool::LODS),
+    )
+    .only("form", &["Model"]),
+    Property::new(
         "color",
         "Color",
         "The colour of its surface.",
