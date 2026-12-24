@@ -9,6 +9,7 @@
 //!
 //! Nothing here replicates or persists, apart from the files of the land.
 
+mod bring;
 mod keep;
 mod tools;
 
@@ -18,15 +19,18 @@ use std::rc::Rc;
 use ae_editor::astra::Color;
 use ae_editor::astra::reactive::{Signal, batch, signal, untrack};
 use ae_editor::astra::ui::Element;
-use ae_editor::astra::widgets::{Button, Dynamic, Flex, NumberField, ScrollArea, Slider, Toggle};
+use ae_editor::astra::widgets::{
+    Button, Dropdown, Dynamic, Flex, MenuEntry, NumberField, ScrollArea, Slider, Toggle,
+};
 use ae_editor::kit::{self, icons};
 use ae_editor::{Desk, Held, Panel, Touch};
 use ae_gem_terrain::{
-    Area, Falloff, Flattens, LAND, LAYERS, Land, LandBrush, Scale, Sculptor, ShownLand,
+    Area, Falloff, Flattens, LAND, LAYERS, Land, LandBrush, Picture, Scale, Sculptor, ShownLand,
 };
 use astra_engine_client::prelude::{Position, Sector};
 use astra_engine_client::scene::{Part, Value};
 
+use bring::Bring;
 use keep::Keeper;
 use tools::{Kind, TOOLS};
 
@@ -257,13 +261,14 @@ fn body(desk: Desk) -> Element {
     });
     desk.hold_while_on(shaper.clone());
     let new = Plan::new();
+    let bring = Bring::new(desk);
     let kind = shaper.values.kind;
-    let tool = move || land_of(desk).map(|_| kind.get());
-    let all = Dynamic::new(tool, move |tool| {
+    let tool = move || (land_of(desk).map(|_| kind.get()), bring.stage());
+    let all = Dynamic::new(tool, move |(tool, _)| {
         if let Some(kind) = tool {
-            untrack(|| shape(&shaper, *kind))
+            untrack(|| shape(&shaper, *kind, bring))
         } else {
-            untrack(|| make(desk, new))
+            untrack(|| make(desk, new, bring))
         }
     });
     kit::plain(ScrollArea::new().with(all))
@@ -300,30 +305,41 @@ impl Plan {
         if high <= low {
             return desk.tell("The highest place has to be above the lowest one");
         }
-        let path = |i: u32| match i {
-            1 => "land/land".to_owned(),
-            _ => format!("land/land-{i}"),
-        };
+        let path = free_folder(desk);
         let folder = desk.folder();
-        let free = (1..).map(path).find(|p| !folder.join(p).exists());
-        let path = free.unwrap_or_default();
         let made = Land::create(folder.join(&path), Scale::for_range(low, high), area);
         if let Err(error) = made {
             return desk.tell(format!("{path} could not be made: {error}"));
         }
-        let mut part = Part::new(LAND);
-        let file = format!("{path}/land.index");
-        part.settings.insert("file".into(), Value::Text(file));
-        // A project says with the name which material its land has at first.
-        let materials = untrack(|| desk.files(&["amaterial"]));
-        let mut names = materials.into_iter();
-        if let Some(own) = names.find(|m| m.rsplit('/').next() == Some("land.amaterial")) {
-            part.settings.insert("material".into(), Value::Text(own));
-        }
-        desk.add("Land", vec![part]);
-        // Hills are larger than most things.
-        desk.step_back(350.0);
+        place(desk, &path);
     }
+}
+
+/// A folder of the project for land that is not there yet.
+fn free_folder(desk: Desk) -> String {
+    let path = |i: u32| match i {
+        1 => "land/land".to_owned(),
+        _ => format!("land/land-{i}"),
+    };
+    let folder = desk.folder();
+    let free = (1..).map(path).find(|p| !folder.join(p).exists());
+    free.unwrap_or_default()
+}
+
+/// Puts the land in a folder of the project into the scene.
+fn place(desk: Desk, folder: &str) {
+    let mut part = Part::new(LAND);
+    let file = format!("{folder}/land.index");
+    part.settings.insert("file".into(), Value::Text(file));
+    // A project says with the name which material its land has at first.
+    let materials = untrack(|| desk.files(&["amaterial"]));
+    let mut names = materials.into_iter();
+    if let Some(own) = names.find(|m| m.rsplit('/').next() == Some("land.amaterial")) {
+        part.settings.insert("material".into(), Value::Text(own));
+    }
+    desk.add("Land", vec![part]);
+    // Hills are larger than most things.
+    desk.step_back(350.0);
 }
 
 fn number(
@@ -338,7 +354,7 @@ fn number(
 }
 
 /// What is shown while there is no land.
-fn make(desk: Desk, new: Plan) -> Element {
+fn make(desk: Desk, new: Plan, bring: Bring) -> Element {
     let [x, z] = new.size;
     let sizes = [1.0, 8.0, 64.0, 512.0].map(|n: f64| {
         let choose = move || {
@@ -366,12 +382,13 @@ fn make(desk: Desk, new: Plan) -> Element {
             "",
             vec![(1.0, Button::new("Make land", move || new.make(desk)).into())],
         ),
+        bring.element(),
     ];
     Flex::column().with(rows)
 }
 
 /// The tools for land that is there.
-fn shape(shaper: &Rc<Shaper>, kind: Kind) -> Element {
+fn shape(shaper: &Rc<Shaper>, kind: Kind, bring: Bring) -> Element {
     let values = shaper.values;
     let step = |icon, name, is_back| {
         let own = Rc::clone(shaper);
@@ -379,7 +396,21 @@ fn shape(shaper: &Rc<Shaper>, kind: Kind) -> Element {
     };
     let undo = step(icons::UNDO, "Undo a stroke", true);
     let redo = step(icons::REDO, "Redo a stroke", false);
-    let mut rows = vec![kit::title(kind.name(), [undo, redo])];
+    let own = Rc::clone(shaper);
+    let out = kit::button(icons::SAVE, "Write a picture", move |cx| {
+        let land = own.with(|strokes| strokes.sculptor.as_ref().map(|s| s.land().clone()));
+        let Some(land) = land.flatten() else { return };
+        let entry = |name: &'static str, picture| {
+            let land = land.clone();
+            MenuEntry::item(name, None, move |cx| bring.write(cx, land.clone(), picture))
+        };
+        let layers = LAYERS.iter().enumerate();
+        let layers = layers.map(|(i, name)| entry(name, Picture::Layer(i)));
+        let all = std::iter::once(entry("Heights", Picture::Heights)).chain(layers);
+        Dropdown::new(all.collect()).open(cx);
+    });
+    let mut rows = vec![kit::title(kind.name(), [undo, redo, out])];
+    rows.extend(bring.running());
     for some in TOOLS.chunks(6) {
         let all = some.iter().map(|kind| {
             let is_on = move || (kind.icon(), values.kind.get() == *kind);

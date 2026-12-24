@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use ae_editor::{Project, Shown, screenshot};
-use ae_gem_terrain::{LAYERS, Land, Page, PageId};
+use ae_gem_terrain::*;
 use ae_gem_terrain_client::TerrainGem;
 use astra_engine_client::prelude::*;
 
@@ -11,16 +11,20 @@ const STROKE: &str = "drag:Scene view:-40,10";
 
 /// Uses the mode in a new project and returns the land in it.
 fn use_mode(folder: &Path, clicks: &[&str]) -> Land {
+    let clicks = [&["Make land", "wait:4"], clicks].concat();
+    click(folder, &clicks)
+}
+
+fn click(folder: &Path, clicks: &[&str]) -> Land {
     let app = || {
         let mut app = App::new();
         app.add_gem(TerrainGem::default());
         app
     };
     let project = Project::new(folder, app).panel(ae_gem_terrain_editor::panel());
-    let clicks = ["Make land", "wait:4"].iter().chain(clicks);
     let shown = Shown {
         panels: vec!["Terrain".into()],
-        clicks: clicks.map(|c| (*c).to_owned()).collect(),
+        clicks: clicks.iter().map(|c| (*c).to_owned()).collect(),
         ..Shown::default()
     };
     screenshot(&project, &shown, &folder.join("a.png"), [1600, 1000]).unwrap();
@@ -85,4 +89,43 @@ fn holes_are_made() {
                 .any(|p| (0..p.normals.len()).any(|i| p.is_hole(i)))
         );
     });
+}
+
+#[test]
+fn heights_come_from_a_picture() {
+    if Gpu::for_test().is_none() {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let made = Land::create(
+        folder.path().join("before"),
+        Scale::for_range(0.0, 512.0),
+        Area {
+            first: Sector::ORIGIN,
+            size: [1, 1],
+        },
+    );
+    let made = made.unwrap();
+    let mut sculptor = Sculptor::new(made.clone());
+    let at = Position::new(Sector::ORIGIN, Vec3::ZERO);
+    let brush = LandBrush {
+        radius: 300.0,
+        strength: 1.0,
+        ..LandBrush::default()
+    };
+    sculptor.touch(at, &brush, Tool::Raise(200.0)).unwrap();
+    let hill = folder.path().join("hill.png");
+    made.export(Picture::Heights, 0, hill).unwrap();
+    std::fs::remove_dir_all(folder.path().join("before")).unwrap();
+    // Threads work while the window is drawn.
+    let clicks = [
+        "Choose heights",
+        "hill.png",
+        "wait:30",
+        "Import",
+        "wait:150",
+    ];
+    let land = click(folder.path(), &clicks);
+    assert_eq!(land.sectors(), 1);
+    assert!(relief(&land) > 50.0, "{}", relief(&land));
 }

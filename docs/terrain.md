@@ -8,9 +8,9 @@ Asked for on 2026-12-25: a mode for terrain in the editor, import, land made of 
 |---|---|---|
 | Place | Sectors with 32-bit numbers, so there is no edge | The land is flat. A planet needs the ground to bend |
 | Drawing | Pages of eight levels around the camera, 1.4 ms at 2560 × 1440 on an Apple M4 | Levels for views from much higher up |
-| Files | Every page is written in full, 100 KB each | 512 × 512 km need about 550 GB |
-| Import | Only the export of Astra Terrain | Height pictures, raw files, tiles, real elevation data |
-| Editing | None. Land is not a part of a scene either | All of it |
+| Files | Packed without loss, and only what somebody knew: 16 km² of a source with 30 m take less than 0.4 MB | Measured on real land of 512 × 512 km |
+| Import | PNG, RAW, R16 and TIFF with heights of the real world, in one file or in tiles, with masks for layers. Heights and layers go out again | Importing a new base below what was made by hand |
+| Editing | The mode Terrain: 12 tools, undo, new land up to 512 km from its buttons | Adding sectors, curves, copying, layers of edits, stamps |
 | Finest detail | 2 m between heights | 0.5 m or less where players walk |
 
 ## The main idea: store only what is known
@@ -27,9 +27,9 @@ A page asks for the best that there is, so a world can have 30 m for most of its
 
 ## Stages
 
-1. **Land in a scene, and its mode.** Land becomes a part of an object, seen in the scene and the game. The mode has: make new land, raise and lower, smooth, flatten, ramps, noise, paint layers, holes, undo. A brush of 100 m has to follow the pointer without delay.
-2. **Import and export.** 16-bit PNG, RAW/R16 and GeoTIFF, one file or a grid of tiles with names such as `x3_y7`. Masks become layers. The mode shows the size and the range of heights before anything is written.
-3. **Files that fit.** Compression, base with detail that is made, edits as differences, and an index that does not list every sector. Goal: open 512 × 512 km at once, and store little more than what its source had.
+1. **Land in a scene, and its mode.** Done. Land becomes a part of an object, seen in the scene and the game. The mode has: make new land, raise and lower, smooth, flatten, ramps, noise, paint layers, holes, undo. A brush of 100 m has to follow the pointer without delay.
+2. **Import and export.** Done. 16-bit PNG, RAW/R16 and GeoTIFF, one file or a grid of tiles with names such as `x3_y7`. Masks become layers. The mode shows the size and the range of heights before anything is written.
+3. **Files that fit.** Done but for the measurement of the goal: compression, finer pages that are made from coarser ones, and an index with rows of sectors. Edits are written as whole pages. Goal: open 512 × 512 km at once, and store little more than what its source had.
 4. **Rules instead of brushes.** Layers by height, slope and water; erosion; roads and rivers as curves that shape the ground below them; plants and rocks spread by rules. Rules do not change what was made by hand.
 5. **A planet.** More levels, ground that bends, and seams between the faces of the globe. Flat worlds go on as they are.
 
