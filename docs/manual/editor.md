@@ -25,11 +25,17 @@ Scenes are files that end in `.ascene`. They are text, so two versions can be co
 | Console | What the game and the scripts say. A double click opens the line of a script |
 | Gems | The gems of the game, and how long each takes |
 | Controls | What the player can do, and with which keys, buttons and sticks |
-| Animation | The graph of a character, see [Animation](animation.md#the-panel). It comes from a gem, and other gems can bring panels too |
-| Movement | A movement that is made by hand, see [Animation](animation.md#making-a-movement) |
-| Film | Cameras, characters, sounds and effects over time, see [Films](films.md#the-panel) |
+| Film | Cameras, characters, sounds and effects over time, see [Films](films.md#the-panel). It comes from a gem, and other gems can bring panels too |
 
 Drag a panel by its tab to put it somewhere else. **Window**, **Layouts** has some arrangements and keeps your own.
+
+## Files with a screen of their own
+
+Materials, graphs of characters and movements need room. A double click on such a file in the project panel opens it in place of all panels, with a tab at the top of the window. The first tab is always the scene. Several files can be open, and they are open again the next time. The cross or ⌘W closes a tab. Changes are saved by themselves.
+
+## Modes of the scene
+
+The buttons on top of the scene say what the pointer does in it. The arrow selects and moves things. The others come from gems, such as the brush for [painting](materials.md#painting). While such a mode is on, its settings are at the left of the picture, and the bar at the bottom says which keys it has. Escape goes back to the arrow.
 
 ## Many of the same
 

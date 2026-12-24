@@ -23,6 +23,8 @@ drawn again when it changes.
 | Name | What it does |
 |---|---|
 | [`hold`](#hold) | Gives the pointer something to do in the scene, or takes it away again. |
+| [`is_on`](#is_on) | Whether this panel is a [`mode`](panel.md#mode) that is on. |
+| [`hold_while_on`](#hold_while_on) | Gives the pointer something whenever the mode of this panel is on. |
 | [`holds`](#holds) | Whether the pointer has what this panel gave it. |
 | [`in_scene`](#in_scene) | Asks or changes something in the scene as the editor shows it, with the entity of an object. |
 | [`set`](#set) | Changes a setting of an object in the scene, which gets the part if it has none. |
@@ -56,6 +58,28 @@ handle of the editor or the escape key take it away too.
 **Parameters**
 
 - `held`: `Option<Rc<dyn Held>>`
+
+### is_on
+
+```rust
+fn is_on(self) -> bool
+```
+
+Whether this panel is a [`mode`](panel.md#mode) that is on. It is followed.
+
+**Returns** `bool`
+
+### hold_while_on
+
+```rust
+fn hold_while_on(self, held: Rc<dyn Held>)
+```
+
+Gives the pointer something whenever the mode of this panel is on.
+
+**Parameters**
+
+- `held`: `Rc<dyn Held>`
 
 ### holds
 

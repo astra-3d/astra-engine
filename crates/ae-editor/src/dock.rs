@@ -3,10 +3,11 @@
 
 use crate::document::Document;
 use crate::look::{self, Pictured};
-use crate::panel::{Desk, Panel};
+use crate::panel::{Desk, Home, Panel};
 use crate::parts::changing;
+use crate::screens::Screen;
 use astra::layout::{Align, Extent, SizeHint};
-use astra::reactive::{Signal, signal, untrack};
+use astra::reactive::{Signal, batch, signal, untrack};
 use astra::render::Border;
 use astra::ui::{
     AccessItem, AccessState, ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation,
@@ -428,6 +429,12 @@ pub struct Layout {
     own: Signal<Rc<[Panel]>>,
     /// The files that are open in them, by the names of the panels.
     pub opened: Signal<BTreeMap<String, String>>,
+    /// What has a tab beside the scene.
+    pub screens: Signal<Vec<Screen>>,
+    /// Which of them is seen in place of the scene and its panels.
+    pub front: Signal<Option<usize>>,
+    /// The mode of the scene that is on.
+    pub mode: Signal<Option<&'static str>>,
 }
 /// How files are listed.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -456,6 +463,10 @@ pub struct Kept {
     files: Listing,
     #[serde(default)]
     opened: BTreeMap<String, String>,
+    #[serde(default)]
+    screens: Vec<Screen>,
+    #[serde(default)]
+    front: Option<usize>,
 }
 impl Layout {
     pub fn kept(self) -> Kept {
@@ -464,6 +475,8 @@ impl Layout {
             saved: self.saved.get(),
             files: self.files.get(),
             opened: self.opened.get(),
+            screens: self.screens.get(),
+            front: self.front.get(),
         }
     }
     /// Arranges everything as it was. What makes no sense is left out.
@@ -484,6 +497,12 @@ impl Layout {
             self.dock.set(dock);
         }
         self.opened.set(kept.opened);
+        let front = kept.front.and_then(|i| kept.screens.get(i)).cloned();
+        let mut screens = kept.screens;
+        screens.retain(|s| self.home(&s.panel) == Some(Home::Screen));
+        self.front
+            .set(front.and_then(|front| screens.iter().position(|s| *s == front)));
+        self.screens.set(screens);
         let [least, most] = Listing::ZOOM;
         let zoom = kept.files.zoom.clamp(least, most);
         self.files.set(Listing { zoom, ..kept.files });
@@ -496,6 +515,9 @@ impl Layout {
         Self {
             own: signal(own.into()),
             opened: signal(BTreeMap::new()),
+            screens: signal(vec![]),
+            front: signal(None),
+            mode: signal(None),
             dock: signal(dock),
             full: signal(None),
             drag: signal(None),
@@ -503,11 +525,85 @@ impl Layout {
             files: signal(Listing::default()),
         }
     }
-    /// Every panel that there is.
+    /// Every panel that can be a tab among others.
     pub fn panes(self) -> Vec<Pane> {
+        Pane::ALL.into_iter().chain(self.own(Home::Dock)).collect()
+    }
+    /// The panels of gems that are seen in the same way.
+    pub fn own(self, home: Home) -> Vec<Pane> {
         let own = self.own.get_untracked();
-        let own = own.iter().map(|p| Pane::Own(p.name));
-        Pane::ALL.into_iter().chain(own).collect()
+        let own = own.iter().filter(|p| p.home == home);
+        own.map(|p| Pane::Own(p.name)).collect()
+    }
+    fn home(self, name: &str) -> Option<Home> {
+        let own = self.own.get_untracked();
+        own.iter().find(|p| p.name == name).map(|p| p.home)
+    }
+    /// The icon of a panel of a gem.
+    pub fn icon_of(self, name: &str) -> look::Icon {
+        let own = self.own.get_untracked();
+        let own = own.iter().find(|p| p.name == name);
+        own.map_or(look::PART, |p| p.icon)
+    }
+    /// Says which file is open in a panel of a gem.
+    pub fn set_file(self, name: &'static str, path: Option<&str>) {
+        self.opened.update(|all| {
+            match path {
+                Some(path) => all.insert(name.into(), path.into()),
+                None => all.remove(name),
+            };
+        });
+        if self.home(name) != Some(Home::Screen) {
+            return;
+        }
+        let is = |s: &Screen| s.panel == name;
+        self.screens.update(|all| {
+            if path.is_some() && all.iter().any(|s| is(s) && s.file.as_deref() == path) {
+                return;
+            }
+            let file = path.map(str::to_owned);
+            // One without a file waits for this.
+            match all.iter_mut().find(|s| is(s) && s.file.is_none()) {
+                Some(screen) => screen.file = file,
+                None if file.is_some() => all.push(Screen {
+                    panel: name.into(),
+                    file,
+                }),
+                None => {}
+            }
+        });
+    }
+    /// Shows a screen, or the scene.
+    pub fn go_to(self, screen: Option<usize>) {
+        let found = screen.and_then(|i| self.screens.get_untracked().get(i).cloned());
+        batch(|| {
+            if let Some(Screen { panel, file }) = found {
+                self.opened.update(|all| {
+                    match file {
+                        Some(file) => all.insert(panel, file),
+                        None => all.remove(&panel),
+                    };
+                });
+            }
+            self.front.set_if_changed(screen);
+        });
+    }
+    /// Closes the tab of a screen.
+    pub fn leave(self, screen: usize) {
+        let front = self.front.get_untracked();
+        batch(|| {
+            self.screens.update(|all| {
+                all.remove(screen);
+            });
+            let left = self.screens.get_untracked().len();
+            match front {
+                Some(front) if front == screen => {
+                    self.go_to((left > 0).then(|| screen.min(left - 1)));
+                }
+                Some(front) if front > screen => self.front.set(Some(front - 1)),
+                _ => {}
+            }
+        });
     }
     pub fn icon(self, pane: Pane) -> look::Icon {
         let own = self.own.get_untracked();
@@ -528,24 +624,53 @@ impl Layout {
         own.iter().find(is).map(|p| p.name)
     }
     pub fn show(self, pane: Pane) {
+        if let Pane::Own(name) = pane {
+            match self.home(name) {
+                Some(Home::Screen) => return self.show_screen(name),
+                Some(Home::Mode) => {
+                    self.show(Pane::Scene);
+                    return self.mode.set_if_changed(Some(name));
+                }
+                _ => {}
+            }
+        }
         if self.full.get_untracked().is_some_and(|f| f != pane) {
             self.full.set(None);
         }
-        let own = self.own.get_untracked();
-        let is_beside = own.iter().any(|p| p.is_beside && Pane::Own(p.name) == pane);
-        self.dock.update(|d| {
-            if is_beside && !d.has(pane) && d.has(Pane::Inspector) {
-                d.insert(pane, Pane::Inspector, Side::Tabs(usize::MAX));
-            } else {
-                d.show(pane);
-            }
+        self.front.set_if_changed(None);
+        self.dock.update(|d| d.show(pane));
+    }
+    /// Shows the file that is open in a panel, or the panel without one.
+    fn show_screen(self, name: &str) {
+        let file = self.opened.get_untracked().get(name).cloned();
+        let screen = Screen {
+            panel: name.into(),
+            file,
+        };
+        let all = self.screens.get_untracked();
+        let at = all.iter().position(|s| *s == screen).unwrap_or_else(|| {
+            self.screens.update(|all| all.push(screen.clone()));
+            self.screens.get_untracked().len() - 1
         });
+        self.go_to(Some(at));
+    }
+    /// The panel that is seen in place of the scene.
+    fn screen(self) -> Option<Pane> {
+        let front = self.front.get()?;
+        let name = self
+            .screens
+            .with(|all| all.get(front).map(|s| s.panel.clone()))?;
+        let all = self.own(Home::Screen);
+        all.into_iter().find(|p| p.name() == name)
     }
     pub fn fill(self, pane: Pane) {
         self.full
             .update(|full| *full = full.is_none().then_some(pane));
     }
     fn stacks(self, r: Rect) -> Vec<Stack> {
+        if self.screen().is_some() {
+            return vec![];
+        }
         if let Some(full) = self.full.get() {
             return vec![Stack {
                 panes: vec![full],
@@ -580,7 +705,8 @@ impl DockView {
         buttons: impl Fn(Pane) -> Vec<Element>,
     ) -> Element {
         let layout = document.layout;
-        let panes = layout.panes();
+        let mut panes = layout.panes();
+        panes.extend(layout.own(Home::Screen));
         let bodies: Vec<_> = panes.iter().map(|p| body(*p).clip(true)).collect();
         let rows = panes.iter().map(|&pane| {
             let icon = move || {
@@ -721,8 +847,14 @@ impl Widget for DockView {
     }
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
         let stacks = self.layout.stacks(cx.rect());
+        let screen = self.layout.screen();
         for (i, &pane) in self.panes.iter().enumerate() {
             let row = self.panes.len() + i;
+            if screen == Some(pane) {
+                cx.place_child(i, cx.rect());
+                cx.place_child(row, Rect::ZERO);
+                continue;
+            }
             let stack = stacks.iter().find(|s| s.panes[s.on] == pane);
             let Some(stack) = stack.filter(|s| !s.rect.is_empty()) else {
                 cx.place_child(i, Rect::ZERO);
@@ -777,8 +909,8 @@ impl Widget for DockView {
         let r = cx.rect();
         let layout = self.layout;
         let (stacks, grips) = untrack(|| {
-            let full = layout.full.get().is_some();
-            let grips = if full {
+            let is_covered = layout.full.get().is_some() || layout.screen().is_some();
+            let grips = if is_covered {
                 vec![]
             } else {
                 layout.dock.with(|d| d.grips(r))
@@ -961,11 +1093,6 @@ mod tests {
             assert_eq!(layout.opener("seas/north.TIDE"), Some("Tides"));
             layout.show(tides);
             assert!(layout.dock.get().has(tides));
-            // One that is used together with the scene does not hide it.
-            let beside = [Panel::new("Tides", look::EFFECT, make).beside_the_scene()];
-            let other = Layout::new(first.clone(), &beside);
-            other.show(tides);
-            assert!(other.dock.get().shows(tides) && other.dock.get().shows(Pane::Scene));
             let text = serde_json::to_string(&layout.kept()).unwrap();
             let kept = || serde_json::from_str(&text).unwrap();
             let again = Layout::new(first.clone(), &own);
@@ -975,6 +1102,57 @@ mod tests {
             without.restore(kept());
             let dock = without.dock.get();
             assert!(!dock.has(tides) && dock.has(Pane::Scene) && dock.has(Pane::Game));
+        });
+        scope.dispose();
+    }
+
+    #[test]
+    fn files_get_tabs_beside_the_scene() {
+        let scope = astra::reactive::Scope::new();
+        scope.run(|| {
+            let make = |_: Desk| astra::widgets::Flex::row().with([]);
+            let panel = |name| Panel::new(name, look::EFFECT, make);
+            let own = [panel("Tides").own_screen(), panel("Dig").mode()];
+            let [(_, first), ..] = Dock::presets();
+            let layout = Layout::new(first.clone(), &own);
+            let open = |file| {
+                layout.set_file("Tides", Some(file));
+                layout.show(Pane::Own("Tides"));
+            };
+            let seen = || {
+                let front = layout.front.get()?;
+                Some(layout.screens.get()[front].title())
+            };
+            // Without a file, and then the first one takes its place.
+            layout.show(Pane::Own("Tides"));
+            assert_eq!(seen().as_deref(), Some("Tides"));
+            open("seas/north.tide");
+            open("seas/south.tide");
+            open("seas/north.tide");
+            assert_eq!(layout.screens.get().len(), 2);
+            assert_eq!(seen().as_deref(), Some("north"));
+            assert!(layout.stacks(R).is_empty() && layout.dock.get() == first);
+            // They are there the next time, but not without the gem.
+            let text = serde_json::to_string(&layout.kept()).unwrap();
+            let kept = || serde_json::from_str(&text).unwrap();
+            let again = Layout::new(first.clone(), &own);
+            again.restore(kept());
+            assert_eq!(again.kept(), layout.kept());
+            let without = Layout::new(first.clone(), &[]);
+            without.restore(kept());
+            assert!(without.screens.get().is_empty() && without.front.get().is_none());
+            // Another tab brings its file along, also when one is closed.
+            layout.go_to(Some(1));
+            assert_eq!(layout.opened.get()["Tides"], "seas/south.tide");
+            layout.leave(1);
+            assert_eq!(seen().as_deref(), Some("north"));
+            assert_eq!(layout.opened.get()["Tides"], "seas/north.tide");
+            // A mode belongs to the scene.
+            layout.show(Pane::Own("Dig"));
+            assert!(seen().is_none() && layout.mode.get() == Some("Dig"));
+            assert_eq!(layout.dock.get(), first);
+            layout.leave(0);
+            assert!(layout.screens.get().is_empty() && !layout.stacks(R).is_empty());
         });
         scope.dispose();
     }

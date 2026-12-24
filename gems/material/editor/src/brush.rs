@@ -26,7 +26,7 @@ const KINDS: [(&str, u32); 4] = [
 
 /// The panel with the brush, for [`Project::panel`](ae_editor::Project::panel).
 pub fn paint() -> Panel {
-    Panel::new("Paint", icons::BRUSH, body).beside_the_scene()
+    Panel::new("Paint", icons::BRUSH, body).mode()
 }
 
 /// What a stroke has changed: all paint before and after it. Blocks that are the same are shared.
@@ -259,16 +259,7 @@ fn body(desk: Desk) -> Element {
         erases: signal(false),
         strokes: RefCell::default(),
     });
-    let own = Rc::clone(&painter);
-    let take = kit::changing(
-        move || (icons::BRUSH, desk.holds()),
-        "Paint in the scene",
-        move |_| {
-            let is_held = untrack(|| desk.holds());
-            let held: Rc<dyn Held> = own.clone();
-            desk.hold((!is_held).then_some(held));
-        },
-    );
+    desk.hold_while_on(painter.clone());
     let erases = painter.erases;
     let erase = kit::changing(
         move || (icons::ERASER, erases.get()),
@@ -281,14 +272,8 @@ fn body(desk: Desk) -> Element {
     };
     let undo = step(icons::UNDO, "Undo a stroke", true);
     let redo = step(icons::REDO, "Redo a stroke", false);
-    let says = move || {
-        if desk.holds() {
-            ("Drag over things in the scene".to_owned(), kit::TITLE)
-        } else {
-            ("Take the brush to paint".to_owned(), kit::LABEL)
-        }
-    };
-    let head = kit::head(says, [take, erase, undo, redo]);
+    let says = || ("Drag over things".to_owned(), kit::LABEL);
+    let head = kit::head(says, [erase, undo, redo]);
     let kinds = KINDS.map(|(name, _)| name);
     let [low, high] = SIZES;
     let size = NumberField::new("Radius", painter.radius, low..=high);

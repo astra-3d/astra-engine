@@ -22,13 +22,24 @@ use std::time::Duration;
 
 type Body = Arc<dyn Fn(Desk) -> Element + Send + Sync>;
 
+/// Where a panel is seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Home {
+    /// In a tab among the others.
+    Dock,
+    /// In place of all others.
+    Screen,
+    /// In the scene, while its mode is on.
+    Mode,
+}
+
 /// A panel of the window that is not the editor's own, see [`Project::panel`].
 #[derive(Clone)]
 pub struct Panel {
     pub(crate) name: &'static str,
     pub(crate) icon: Icon,
     pub(crate) opens: &'static [&'static str],
-    pub(crate) is_beside: bool,
+    pub(crate) home: Home,
     pub(crate) body: Body,
 }
 
@@ -44,16 +55,24 @@ impl Panel {
             name,
             icon,
             opens: &[],
-            is_beside: false,
+            home: Home::Dock,
             body: Arc::new(body),
         }
     }
 
-    /// The panel is used together with the scene, so it opens where the inspector is and not over
-    /// the scene.
+    /// The panel fills the window, below a tab for each file that is open in it. That is for work
+    /// that needs room and not the scene, such as graphs.
     #[must_use]
-    pub fn beside_the_scene(mut self) -> Self {
-        self.is_beside = true;
+    pub fn own_screen(mut self) -> Self {
+        self.home = Home::Screen;
+        self
+    }
+
+    /// The panel is a mode of the scene, such as painting. It has a button above the scene, and is
+    /// seen beside it only while the mode is on. See [`Desk::is_on`].
+    #[must_use]
+    pub fn mode(mut self) -> Self {
+        self.home = Home::Mode;
         self
     }
 
@@ -92,12 +111,7 @@ impl Desk {
     /// Opens another file in the panel, or none, and brings the panel to the front.
     pub fn open(self, path: Option<&str>) {
         batch(|| {
-            self.document.layout.opened.update(|all| {
-                match path {
-                    Some(path) => all.insert(self.name.into(), path.into()),
-                    None => all.remove(self.name),
-                };
-            });
+            self.document.layout.set_file(self.name, path);
             if path.is_some() {
                 self.document.layout.show(Pane::Own(self.name));
             }

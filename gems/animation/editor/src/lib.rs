@@ -43,7 +43,9 @@ const BAR: f32 = 34.0;
 
 /// The panel, for [`Project::panel`](ae_editor::Project::panel).
 pub fn panel() -> Panel {
-    Panel::new("Animation", icons::PERSON, body).opens(ENDING)
+    Panel::new("Animation", icons::PERSON, body)
+        .opens(ENDING)
+        .own_screen()
 }
 
 /// The panel "Movement", in which `.aclip` files are made: joints, hands, feet and faces are

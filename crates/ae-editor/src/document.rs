@@ -47,6 +47,8 @@ pub enum Tool {
 pub struct Sight {
     pub eye: Signal<Eye>,
     pub tool: Signal<Tool>,
+    /// The panel whose mode is on, or none while things are selected and moved.
+    pub mode: Signal<Option<&'static str>>,
     /// What a panel has given the pointer, in place of the tool.
     pub held: Signal<crate::held::InHand>,
     /// Handles go along the axes of the world, and not those of the object.
@@ -67,10 +69,17 @@ pub struct Sight {
 }
 
 impl Sight {
-    /// Takes another tool. What a panel has given the pointer is put away.
+    /// Leaves the mode, and puts away what a panel has given the pointer.
+    pub fn leave(self) {
+        batch(|| {
+            self.mode.set_if_changed(None);
+            self.held.set(None);
+        });
+    }
+    /// Takes another tool, and leaves the mode.
     pub fn take(self, tool: Tool) {
         batch(|| {
-            self.held.set(None);
+            self.leave();
             self.tool.set(tool);
         });
     }
@@ -149,6 +158,7 @@ impl Document {
         let is_pattern = file.as_deref().is_some_and(crate::project::is_pattern_file);
         stage.show(&scene, is_pattern);
         let [(_, dock), ..] = Dock::presets();
+        let layout = Layout::new(dock, &project.panels);
         let document = Self {
             project: signal(Rc::new(project.clone())),
             saved: signal(Rc::clone(&scene)),
@@ -157,6 +167,7 @@ impl Document {
             sight: Sight {
                 eye: signal(Eye::framing(stage.bounds(None)).nearer()),
                 tool: signal(Tool::Move),
+                mode: layout.mode,
                 held: signal(None),
                 world: signal(true),
                 snap: signal(false),
@@ -167,7 +178,7 @@ impl Document {
                 sketch: signal(true),
                 area: signal(Rect::ZERO),
             },
-            layout: Layout::new(dock, &project.panels),
+            layout,
             carried: signal(None),
             history: signal(History::default()),
             last: signal(None),

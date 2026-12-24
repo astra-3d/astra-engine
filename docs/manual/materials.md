@@ -100,10 +100,10 @@ Only what is seen in the end is worked out, but each layer costs as much as its 
 The node **Paint** gives four numbers from 0 to 1: how much of four kinds of paint a brush has put there. What they mean is up to the graph. Lead the first into *One over the other* with snow above, and it is snow; let another make the surface dark and smooth, and it is water. `painted-cobbles.amaterial` in the example project has snow, moss, water and embers, and `scenes/painted.ascene` shows it.
 
 1. Give the object a material with the node *Paint*.
-2. Open the panel **Paint**, added with `.panel(ae_gem_material_editor::paint())`, and take the brush.
+2. Click the brush on top of the scene. That is the mode **Paint**, which a project adds with `.panel(ae_gem_material_editor::paint())`.
 3. Drag over the object in the scene. A stroke stays on the object where it began.
 
-`[` and `]` make the brush smaller and larger, and ⇧ takes paint away. ⌘Z takes back the last stroke while you hold the brush. Escape, or one of the tools of the scene, puts it away.
+`[` and `]` make the brush smaller and larger, and ⇧ takes paint away. ⌘Z takes back the last stroke while the mode is on. Escape, or one of the tools of the scene, leaves it.
 
 The first stroke gives the object the part **Paint** and a file in the folder `paint`, which is written after each stroke. *Finest* in that part says how small a spot can be, for a new file; half of that takes about four times the memory. Copies of an object share the file until you paint one of them. Paint needs no texture coordinates and goes along when the object moves. It does not follow bones, so characters that move cannot be painted well.
 

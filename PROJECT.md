@@ -727,6 +727,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | Materials are put on before each picture, and not in each tick | They were not seen while a scene was only edited |
 | 2026-12-25 | Proposed | `serde_json` for the tests of `ae-gem-material-editor`, and `ae-gem-material-client` for the example and benchmark of land | The brush is tried in a scene of its own, and land with a real material |
 | 2026-12-25 | Proposed | `rust-toolchain.toml` names a version, 1.98.1, and not `stable` | CI got Rust 1.101 by itself, whose clippy has new rules, and failed on code that had passed. Now everybody has the same one |
+| 2026-12-25 | Required | Work in the scene is done in modes, and graphs open in screens of their own, as in Unreal | The user found the panels confusing. Brushes are only seen while their mode is on (`Panel::mode`), and a file has a tab beside the scene (`Panel::own_screen`) |
+| 2026-12-25 | Required | Terrain gets a mode of its own, import from common files, tiles, and sizes up to that of a planet | The user asked for it. The stages are in `docs/terrain.md` |
 
 ## Open items
 

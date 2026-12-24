@@ -24,7 +24,9 @@ use self::work::{Tool, Work};
 const ENDING: &[&str] = &[ae_gem_animation::CLIP];
 
 pub fn panel() -> Panel {
-    Panel::new("Movement", icons::MARK, body).opens(ENDING)
+    Panel::new("Movement", icons::MARK, body)
+        .opens(ENDING)
+        .own_screen()
 }
 
 fn body(desk: Desk) -> Element {

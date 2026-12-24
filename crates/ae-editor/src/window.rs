@@ -6,6 +6,7 @@ use crate::build::State;
 use crate::dock::{self, DockView, Pane};
 use crate::document::{Document, Tool};
 use crate::look;
+use crate::panel::Home;
 use crate::parts::changing;
 use crate::relay::{self, Order};
 use crate::stage::Running;
@@ -33,13 +34,34 @@ fn sketches(document: Document) -> Element {
     )
 }
 
+/// Selecting, and what gems bring along to do in the scene. Without any, nothing is chosen.
+fn modes(document: Document) -> Vec<Element> {
+    let layout = document.layout;
+    let sight = document.sight;
+    let own = layout.own(Home::Mode);
+    if own.is_empty() {
+        return vec![];
+    }
+    let select = changing(
+        move || (look::POINTER, sight.mode.get().is_none()),
+        "Select and move",
+        move |_| sight.leave(),
+    );
+    let own = own.into_iter().map(|pane| {
+        let icon = layout.icon(pane);
+        let is_on = move || (icon, sight.mode.get() == Some(pane.name()));
+        changing(is_on, pane.name(), move |_| layout.show(pane))
+    });
+    std::iter::once(select).chain(own).collect()
+}
+
 pub fn root(document: Document, relay: Option<Relay>) -> Element {
     let is_over = relay.as_ref().map(|r| r.is_over);
     let panes = DockView::element(
         document,
         move |pane| match pane {
             Pane::Hierarchy => hierarchy::hierarchy(document),
-            Pane::Scene => view::scene(document),
+            Pane::Scene => view::scene_with_modes(document),
             Pane::Game => view::game(document),
             Pane::Inspector => inspector::inspector(document),
             Pane::Project => project::project(document),
@@ -76,7 +98,9 @@ pub fn root(document: Document, relay: Option<Relay>) -> Element {
                     "What the picture shows",
                     move |cx| Dropdown::new(untrack(|| bars::views(document))).open(cx),
                 );
-                vec![views, sketches(document), signs, grid, fit]
+                let modes = modes(document);
+                let rest = [views, sketches(document), signs, grid, fit];
+                modes.into_iter().chain(rest).collect()
             }
             Pane::Game => vec![sketches(document)],
             _ => vec![],
@@ -298,6 +322,21 @@ impl Widget for Window {
         };
         let held = cx.modifiers();
         let sight = document.sight;
+        // The scene cannot be seen, so nothing in it changes.
+        if let Some(screen) = document.layout.front.get_untracked() {
+            let Key::Character(key) = &k.key else {
+                return Propagation::Continue;
+            };
+            match (key.to_lowercase().as_str(), held.command()) {
+                ("w", true) => document.layout.leave(screen),
+                ("s", true) => {
+                    files::save(cx, document);
+                }
+                ("p", true) => document.play(),
+                _ => return Propagation::Continue,
+            }
+            return Propagation::Stop;
+        }
         match &k.key {
             Key::Named(NamedKey::Delete | NamedKey::Backspace) => document.delete(),
             Key::Named(NamedKey::F2) => hierarchy::rename(cx, document),

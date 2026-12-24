@@ -6,7 +6,9 @@ use crate::document::{Document, Tool};
 use crate::files;
 use crate::hierarchy::rename;
 use crate::look::{self, Icon, IconText, Pictured};
+use crate::panel::Home;
 use crate::parts::{button, colored};
+use crate::screens;
 use crate::stage::Running;
 use crate::view::{SHOWS, Side};
 use crate::window::{copy, cut, paste};
@@ -586,11 +588,17 @@ fn window(d: Document) -> Vec<MenuEntry> {
         let is_there = l.dock.with(|dock| dock.has(pane));
         item(l.icon(pane), pane.name(), move |_| l.show(pane)).selected(is_there)
     });
+    let own = |home| {
+        let own = l.own(home).into_iter();
+        own.map(move |pane| item(l.icon(pane), pane.name(), move |_| l.show(pane)))
+    };
+    let own = own(Home::Mode).chain(own(Home::Screen));
     let more = [
         MenuEntry::separator(),
         MenuEntry::submenu("Layouts", None, layouts(d)).icon(look::LAYOUT),
     ];
-    panes.chain(more).collect()
+    let own = std::iter::once(MenuEntry::separator()).chain(own);
+    panes.chain(own).chain(more).collect()
 }
 fn help(_: Document) -> Vec<MenuEntry> {
     let k = keys("");
@@ -611,6 +619,8 @@ fn help(_: Document) -> Vec<MenuEntry> {
          Drag a tab:  put the panel anywhere\n\
          Double-click a tab:  fill the window\n\
          Right-click a tab:  close it, or add others\n\n\
+         Tabs at the top\n\
+         {k}W:  close the file\n\n\
          Numbers\n\
          Drag a name:  change it, Shift for faster, Alt for finer"
     );
@@ -625,7 +635,8 @@ fn help(_: Document) -> Vec<MenuEntry> {
     ]
 }
 
-/// Play, pause and one tick in the middle, and the layouts at the right.
+/// The files that are open at the left, play, pause and one tick in the middle, and the layouts
+/// at the right.
 pub fn tools(document: Document) -> Element {
     let running = document.running;
     let play = colored(
@@ -654,7 +665,7 @@ pub fn tools(document: Document) -> Element {
         document,
         text: TextCache::default(),
     };
-    Element::new(tools).children([play, pause, step, layout])
+    Element::new(tools).children([play, pause, step, layout, screens::tabs(document)])
 }
 struct Tools {
     document: Document,
@@ -672,6 +683,7 @@ impl Widget for Tools {
             cx.place_child(i, place);
         }
         cx.place_child(3, Rect::from_xywh(r.max.x - 36., y, 26., 26.));
+        cx.place_child(4, Rect::new(r.x(), r.y(), (left - 16.).max(r.x()), r.max.y));
     }
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
         let r = cx.rect();
@@ -725,7 +737,25 @@ const HINTS: [(&str, &str); 6] = [
     ("W E R", "Move, turn, size"),
     ("F", "Show"),
 ];
+const HELD: [(&str, &str); 6] = [
+    ("Drag", "Use the brush"),
+    ("⇧ Drag", "The opposite"),
+    ("[ ]", "Smaller, larger"),
+    ("Right-drag", "Look, fly with WASD"),
+    ("Wheel", "Zoom"),
+    ("Esc", "Back to selecting"),
+];
 impl Status {
+    /// What the pointer and the keys do now.
+    fn hints(&self) -> &'static [(&'static str, &'static str)] {
+        if self.document.layout.front.get().is_some() {
+            &[]
+        } else if self.document.sight.held.with(Option::is_some) {
+            &HELD
+        } else {
+            &HINTS
+        }
+    }
     fn facts(&self) -> String {
         let d = self.document;
         let count = d.scene().objects().len();
@@ -751,6 +781,7 @@ impl Widget for Status {
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
         let r = cx.rect();
         let style = look::text(0.92);
+        let hints = self.hints();
         let [facts, texts @ ..] = &mut self.texts;
         let text = Self {
             document: self.document,
@@ -769,7 +800,7 @@ impl Widget for Status {
             cx.list().text(corner, &note, look::TITLE);
             return;
         }
-        for (pair, (key, does)) in texts.chunks_mut(2).zip(HINTS) {
+        for (pair, &(key, does)) in texts.chunks_mut(2).zip(hints) {
             let [first, second] = pair else { return };
             let key = first.get(cx.fonts(), key, &style);
             let does = second.get(cx.fonts(), does, &style);

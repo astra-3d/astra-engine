@@ -865,7 +865,7 @@ impl Widget for Hands {
                     Key::Named(NamedKey::ArrowDown) => self.change_eye(|e| e.orbit(0., -0.08)),
                     Key::Named(NamedKey::Escape) => {
                         if document.sight.held.get_untracked().is_some() {
-                            document.sight.held.set(None);
+                            document.sight.leave();
                         } else {
                             document.select(vec![]);
                         }

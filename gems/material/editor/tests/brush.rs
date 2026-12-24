@@ -40,11 +40,10 @@ fn use_brush(folder: &Path, scene: &str, clicks: &[&str]) {
         app
     };
     let project = Project::new(folder, app).panel(ae_gem_material_editor::paint());
-    let take = ["Paint in the scene"];
     let shown = Shown {
         scene: Some(folder.join("a.ascene")),
         panels: vec!["Paint".into()],
-        clicks: take.iter().chain(clicks).map(|c| (*c).to_owned()).collect(),
+        clicks: clicks.iter().map(|c| (*c).to_owned()).collect(),
         ..Shown::default()
     };
     screenshot(&project, &shown, &folder.join("a.png"), [1600, 1000]).unwrap();

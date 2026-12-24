@@ -3,6 +3,7 @@
 use crate::document::Document;
 use crate::hands::hands;
 use crate::look;
+use crate::panel::Home;
 use crate::rows;
 use crate::stage::{Counts, Running, Shot, Stage};
 use astra::layout::{Extent, SizeHint};
@@ -116,8 +117,40 @@ fn draw(stage: &Arc<Mutex<Stage>>, shot: &Shot, frame: GpuFrame<'_>) {
     stage.draw(shot, frame);
 }
 
+/// The scene, with the panel of the mode that is on at its left.
+pub fn scene_with_modes(document: Document) -> Element {
+    let layout = document.layout;
+    let names: Vec<_> = layout.own(Home::Mode).iter().map(|p| p.name()).collect();
+    let bodies = names.iter().filter_map(|name| layout.body(document, name));
+    let bodies: Vec<_> = bodies.map(|body| body.clip(true)).collect();
+    let modes = Modes { document, names };
+    Element::new(modes).children(bodies).child(scene(document))
+}
+struct Modes {
+    document: Document,
+    names: Vec<&'static str>,
+}
+impl Widget for Modes {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        SizeHint::new(Extent::expanding(0., 0.), Extent::expanding(0., 0.))
+    }
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
+        const WIDE: f32 = 270.;
+        let r = cx.rect();
+        let mode = self.document.sight.mode.get();
+        let split = r.x() + WIDE.min(r.width() / 2.);
+        for (i, name) in self.names.iter().enumerate() {
+            let is_on = mode == Some(name);
+            let place = Rect::new(r.x(), r.y(), split, r.max.y);
+            cx.place_child(i, if is_on { place } else { Rect::ZERO });
+        }
+        let left = if mode.is_some() { split } else { r.x() };
+        cx.place_child(self.names.len(), Rect::new(left, r.y(), r.max.x, r.max.y));
+    }
+}
+
 /// The scene with everything that lies over it.
-pub fn scene(document: Document) -> Element {
+fn scene(document: Document) -> Element {
     let stage = document.stage_arc();
     let picture = Viewport::new(
         "Scene",

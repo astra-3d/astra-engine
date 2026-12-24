@@ -45,14 +45,16 @@ const USED: &[&str] = &["amaterial", "wgsl"];
 
 /// The panel, for [`Project::panel`](ae_editor::Project::panel).
 pub fn panel() -> Panel {
-    Panel::new("Material", icons::PALETTE, body).opens(ENDING)
+    Panel::new("Material", icons::PALETTE, body)
+        .opens(ENDING)
+        .own_screen()
 }
 
 fn body(desk: Desk) -> Element {
     let work = Work::new(desk);
     let preview = work.preview.get_untracked();
     let picture = preview.element("Material preview", move |preview| work.go_on(preview));
-    let sizes = [signal(860.0), signal(300.0)];
+    let sizes = [signal(1180.0), signal(300.0)];
     let right = Splitter::new(Axis::Vertical, sizes[1])
         .minimum(120.0, 120.0)
         .with(picture, kit::plain(side::side(work)));

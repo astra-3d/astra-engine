@@ -3,7 +3,7 @@
 use crate::document::Document;
 use crate::lens::Lens;
 use crate::panel::Desk;
-use astra::reactive::batch;
+use astra::reactive::{batch, effect, untrack};
 use astra::{Color, Point};
 use astra_engine_client::prelude::{Entity, Vec3, World};
 use astra_engine_client::scene::{ObjectId, Part, Value};
@@ -48,6 +48,25 @@ impl Desk {
     pub fn hold(self, held: Option<Rc<dyn Held>>) {
         let held = held.map(|held| (self.name, held));
         self.document.sight.held.set(held);
+    }
+
+    /// Whether this panel is a [`mode`](crate::Panel::mode) that is on. It is followed.
+    pub fn is_on(self) -> bool {
+        self.document.sight.mode.get() == Some(self.name)
+    }
+
+    /// Gives the pointer something whenever the mode of this panel is on.
+    pub fn hold_while_on(self, held: Rc<dyn Held>) {
+        effect(move || {
+            let is_on = self.is_on();
+            untrack(|| {
+                if is_on {
+                    self.hold(Some(Rc::clone(&held)));
+                } else if self.holds() {
+                    self.hold(None);
+                }
+            });
+        });
     }
 
     /// Whether the pointer has what this panel gave it. It is followed.

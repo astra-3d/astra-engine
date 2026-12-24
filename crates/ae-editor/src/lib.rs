@@ -59,6 +59,7 @@ mod project;
 mod pull;
 mod relay;
 mod rows;
+mod screens;
 mod stage;
 #[cfg(test)]
 mod tests;
@@ -323,7 +324,9 @@ fn set_up(project: &Project, shown: &Shown) -> Result<Document, Box<dyn std::err
         document.start();
     }
     for name in &shown.panels {
-        let mut all = document.layout.panes().into_iter();
+        let layout = document.layout;
+        let own = [panel::Home::Screen, panel::Home::Mode].map(|home| layout.own(home));
+        let mut all = layout.panes().into_iter().chain(own.into_iter().flatten());
         let found = all.find(|p| p.name().eq_ignore_ascii_case(name));
         let pane = found.ok_or_else(|| format!("there is no panel {name}"))?;
         document.layout.show(pane);
