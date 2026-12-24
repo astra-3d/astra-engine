@@ -49,6 +49,7 @@ struct Item {
     /// Whether its children are shown, if it has some.
     open: Option<bool>,
     icon: Option<String>,
+    is_link: bool,
 }
 /// Where dragged objects go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +110,7 @@ impl List {
                 off: object.off,
                 open: (branch.has_children && search.is_empty()).then_some(is_open),
                 icon: object.parts.first().map(|p| p.kind.clone()),
+                is_link: object.pattern.is_some(),
             });
         }
         items
@@ -253,6 +255,7 @@ impl Widget for List {
                 caret.paint(cx, glyph, at.center(), 11., look::LABEL);
             }
             let (glyph, color) = match &item.icon {
+                _ if item.is_link => (look::OBJECT, look::EDGE),
                 Some(kind) => look::part(kind),
                 None => (look::OBJECT, look::LABEL),
             };

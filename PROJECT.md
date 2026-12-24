@@ -664,6 +664,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Required | A model with LODs of its own keeps them. The engine makes some only if there are none, or if the shape asks for it | The user asked for it. Until now all versions in a file were drawn on top of each other |
 | 2026-12-24 | Required | Geometry as fine as in films, without LODs that are seen to change: a rival to Nanite that is our own invention | The user asked for it. Open worlds are to be a strong point of the engine, with trees of 200,000 triangles, and LODs fail there. Not a copy of the system of Epic: papers and patents are read first |
 | 2026-12-24 | Proposed | Corners slide to their parents by a pure function of the camera, and cells of original triangles need no locked rims | No gaps in 144 cases with scanned models, no jumps, and one or two steps for each corner. Leaves need steps of their own. See the [plan for geometry](docs/geometry.md), working name Continuum |
+| 2026-12-24 | Proposed | Objects can have a file of their own, and scenes hold links to it with what is different. Links are filled in when a scene is shown | A change reaches every copy, and nothing else in the engine has to know about links. Changing single settings deep inside of one copy is left out: it is unlinked, or gets a file of its own |
 
 ## Open items
 

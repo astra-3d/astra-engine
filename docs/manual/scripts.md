@@ -48,6 +48,7 @@ A field without a default is only for the script itself, and the inspector does 
 | `Vec3` | Three numbers |
 | `Hue` | A colour |
 | `Target` | Another object of the scene |
+| `Pattern` | The file of an object, for `me.spawn_pattern(&self.monster, place)` |
 | `ScenePath` | A scene of the project, for `me.open_scene(&self.next.0)` |
 | Your own, from `choices!` | A list to choose from |
 
@@ -120,6 +121,39 @@ impl Script for Dropper {
 - `me.target(self.door)` is the object that was chosen for a field `door: Target = Target::NONE`. It stays right when that object gets another name.
 - `me.find("Name")` looks for an object by its name. Do it in `start` and keep the result.
 - `me.get::<C>()` and `me.get_mut::<C>()` reach the components of the engine.
+
+## Making new things
+
+An object can have [a file of its own](editor.md#many-of-the-same). A script makes as many of it as it likes, in every scene:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Lets monsters come out, one after the other.
+    pub struct Nest {
+        /// What comes out.
+        monster: Pattern = Pattern::NONE,
+        /// How long it takes until the next one.
+        #[range(0.1..=60.0)]
+        #[unit("s")]
+        pause: f32 = 2.0,
+    }
+}
+
+impl Script for Nest {
+    fn start(&mut self, me: &mut Me) {
+        me.every(self.pause, |nest: &mut Self, me| {
+            let here = me.position();
+            if let Some(monster) = me.spawn_pattern(&nest.monster, here) {
+                me.other(monster).turn(Vec3::Y * 90.0);
+            }
+        });
+    }
+}
+```
+
+The file is read once, when the first one is made.
 
 ## Later, again and again, and little by little
 

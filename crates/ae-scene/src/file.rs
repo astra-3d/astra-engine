@@ -189,6 +189,10 @@ pub struct Object {
     /// Where it is.
     #[serde(default)]
     pub place: Place,
+    /// The file of the [pattern](crate::Patterns) that it is made from, as a path in the
+    /// project. Its own parts then hold only what is different.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
     /// What it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<Part>,
@@ -201,7 +205,7 @@ impl Object {
     }
 
     /// Lets its settings point to other objects, or to none.
-    fn point(&mut self, to: impl Fn(ObjectId) -> Option<ObjectId>) {
+    pub(crate) fn point(&mut self, to: impl Fn(ObjectId) -> Option<ObjectId>) {
         for part in &mut self.parts {
             part.settings.retain(|_, value| {
                 if let Value::Object { object } = value {
@@ -265,7 +269,8 @@ impl Default for SceneFile {
 impl SceneFile {
     /// The ending of scene files.
     pub const EXTENSION: &'static str = "ascene";
-    const VERSION: u32 = 1;
+    /// 2 has links to patterns.
+    const VERSION: u32 = 2;
     /// The largest file that is read, in bytes.
     const LARGEST: u64 = 64 << 20;
     /// Parents of parents, so that nothing that follows them runs out of room.
@@ -311,15 +316,16 @@ impl SceneFile {
     ///
     /// If the text is not a scene or makes no sense.
     pub fn from_text(text: &str) -> Result<Self, SceneError> {
-        let file: Self = serde_json::from_str(text).map_err(SceneError::Format)?;
+        let mut file: Self = serde_json::from_str(text).map_err(SceneError::Format)?;
         if file.version > Self::VERSION {
             return Err(SceneError::Newer(file.version));
         }
+        file.version = Self::VERSION;
         file.check()?;
         Ok(file)
     }
 
-    fn check(&self) -> Result<(), SceneError> {
+    pub(crate) fn check(&self) -> Result<(), SceneError> {
         let mut parents = HashMap::new();
         for object in &self.objects {
             if parents.insert(object.id, object.parent).is_some() {
@@ -354,6 +360,23 @@ impl SceneFile {
         Ok(())
     }
 
+    pub(crate) fn of(objects: Vec<Object>) -> Self {
+        Self {
+            objects,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn objects_mut(&mut self) -> &mut Vec<Object> {
+        &mut self.objects
+    }
+
+    pub(crate) fn unlink_all(&mut self) {
+        for object in &mut self.objects {
+            object.pattern = None;
+        }
+    }
+
     /// All objects, in their order.
     pub fn objects(&self) -> &[Object] {
         &self.objects
@@ -383,6 +406,7 @@ impl SceneFile {
             parent: parent.filter(|&p| self.get(p).is_some()),
             off: false,
             place: Place::default(),
+            pattern: None,
             parts,
         });
         id

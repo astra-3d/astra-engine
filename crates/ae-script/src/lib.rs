@@ -67,7 +67,7 @@ mod timer;
 mod touch;
 
 use ae_ecs::prelude::Entity;
-pub use field::{Field, Fields, Hue, ScenePath, Target};
+pub use field::{Field, Fields, Hue, Pattern, ScenePath, Target};
 pub use me::Me;
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};
 pub use store::Saves;

@@ -183,7 +183,10 @@ impl Window {
     fn look(&mut self) {
         let document = self.document;
         let files = document.files.get_untracked().round();
-        document.files_round.set_if_changed(files);
+        if document.files_round.get_untracked() != files {
+            document.files_round.set(files);
+            document.refresh_patterns();
+        }
         document.log_round.set_if_changed(log::round());
         self.beats = self.beats.wrapping_add(1);
         if document.running.get_untracked() == Running::Yes && self.beats.is_multiple_of(2) {

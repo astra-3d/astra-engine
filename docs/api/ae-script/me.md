@@ -92,6 +92,7 @@ Places are in metres from the middle of the world. Very far away, use
 | [`target`](#target) | The object that was chosen in the editor for a field. |
 | [`spawn`](#spawn) | Puts another one of an object of the scene into the world, with everything inside of it, at a place. |
 | [`spawn_target`](#spawn_target) | The same with an object that was chosen in the editor for a field. |
+| [`spawn_pattern`](#spawn_pattern) | Makes a new one of an object that has a file of its own, at a place. |
 | [`destroy`](#destroy) | Takes the object out of the world, with everything inside of it, once the script has done what it does now. |
 | [`get`](#get) | A component of the object. |
 | [`get_mut`](#get_mut) | A component of the object, to change it. |
@@ -967,6 +968,22 @@ The same with an object that was chosen in the editor for a field.
 **Parameters**
 
 - `target`: [`Target`](target.md)
+- `position`: `Vec3`
+
+**Returns** `Option<Entity>`
+
+### spawn_pattern
+
+```rust
+fn spawn_pattern(&mut self, pattern: &Pattern, position: Vec3) -> Option<Entity>
+```
+
+Makes a new one of an object that has a file of its own, at a place. It stands as it does
+in that file. Nothing if none was chosen, or if the file cannot be used.
+
+**Parameters**
+
+- `pattern`: [`&Pattern`](pattern.md)
 - `position`: `Vec3`
 
 **Returns** `Option<Entity>`

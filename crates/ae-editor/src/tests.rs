@@ -462,3 +462,52 @@ fn parts_bring_along_what_goes_with_them() {
     });
     scope.dispose();
 }
+
+#[test]
+fn an_object_gets_a_file_and_copies_follow_it() {
+    with(|h| {
+        let d = h.document;
+        let folder = d.files.get_untracked().folder.clone();
+        let form = |id| {
+            let object = untrack(|| d.object(id)).unwrap();
+            object.part("shape").unwrap().settings.get("form").cloned()
+        };
+        let first = h.id("Box");
+        let before = form(first);
+        d.select(vec![first]);
+        d.make_pattern();
+        h.frame();
+        let file = folder.join("objects/Box.aobject");
+        assert!(file.exists() && d.now().get(first).unwrap().parts.is_empty());
+        assert_eq!(form(first), before);
+        let count = d.now().objects().len();
+        d.add_file("objects/Box.aobject", None);
+        h.frame();
+        let second = d.selected()[0];
+        // What is set at one is only its own.
+        let ball = Value::Text("Ball".into());
+        d.set_part("form", "shape", |p| {
+            p.settings.insert("form".into(), ball.clone());
+        });
+        assert_eq!((form(first), form(second)), (before, Some(ball)));
+
+        let mut pattern = astra_engine_client::scene::SceneFile::read(&file).unwrap();
+        let id = pattern.objects()[0].id;
+        let cone = Value::Text("Cone".into());
+        let parts = &mut pattern.get_mut(id).unwrap().parts;
+        parts[0].settings.insert("form".into(), cone.clone());
+        pattern.write(&file).unwrap();
+        d.refresh_patterns();
+        h.frame();
+        assert_eq!(form(first), Some(cone));
+        assert_eq!(form(second), Some(Value::Text("Ball".into())));
+
+        d.unlink();
+        assert!(d.now().get(second).unwrap().pattern.is_none());
+        d.undo();
+        d.undo();
+        // Adding it was one step.
+        d.undo();
+        assert_eq!(d.now().objects().len(), count);
+    });
+}

@@ -147,7 +147,7 @@ fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
     let file = {
         let shown = world.get_resource_or_init::<Shown>();
         match &next {
-            Next::Again => Ok(shown.file().clone()),
+            Next::Again => Ok(shown.source().clone()),
             Next::Other(path) => SceneFile::read(shown.folder().join(path)),
         }
     };

@@ -11,7 +11,10 @@ use astra::reactive::{Signal, batch, effect, signal, untrack};
 use astra::{Point, Rect};
 use astra_engine_client::math::{Affine3A, Quat};
 use astra_engine_client::prelude::Vec3;
-use astra_engine_client::scene::{Object, ObjectId, Part, PartKinds, Place, SceneFile, Value};
+use astra_engine_client::scene::{
+    Object, ObjectId, Part, PartKinds, Patterns, Place, SceneFile, Value,
+};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -86,6 +89,8 @@ pub struct Document {
     pub frames: Signal<u32>,
     pub running: Signal<Running>,
     kinds: Signal<Rc<PartKinds>>,
+    /// The files of objects that the scene links to.
+    patterns: Signal<Rc<RefCell<Patterns>>>,
     pub files: Signal<Rc<Files>>,
     /// Goes up when files of the project, or lines of the console, are others.
     pub files_round: Signal<u64>,
@@ -112,7 +117,8 @@ impl Document {
         let kinds = stage.kinds();
         let scene = scene.into();
         let scene = Rc::new(scene.unwrap_or_else(|| crate::bars::first(&kinds)));
-        stage.show(&scene);
+        let is_pattern = file.as_deref().is_some_and(crate::project::is_pattern_file);
+        stage.show(&scene, is_pattern);
         let [(_, dock), ..] = Dock::presets();
         let document = Self {
             saved: signal(Rc::clone(&scene)),
@@ -139,6 +145,7 @@ impl Document {
             frames: signal(0),
             running: signal(Running::No),
             kinds: signal(Rc::new(kinds)),
+            patterns: signal(Rc::default()),
             files: signal(Rc::new(Files::watch(&project.folder))),
             files_round: signal(0),
             log_round: signal(0),
@@ -153,7 +160,8 @@ impl Document {
         effect(move || {
             let scene = document.scene.get();
             untrack(|| {
-                document.stage(|s| s.show(&scene));
+                let is_pattern = document.is_pattern();
+                document.stage(|s| s.show(&scene, is_pattern));
                 document.shown.update(|s| *s = s.wrapping_add(1));
             });
         });
@@ -289,9 +297,23 @@ impl Document {
     }
     pub fn save(self, path: &Path) -> Result<(), String> {
         let scene = self.now();
+        let is_pattern = crate::project::is_pattern_file(path);
+        if is_pattern
+            && scene
+                .objects()
+                .iter()
+                .filter(|o| o.parent.is_none())
+                .count()
+                != 1
+        {
+            return Err("Put everything inside of one object first, as this file is one.".into());
+        }
         scene.write(path).map_err(|e| e.to_string())?;
         self.saved.set(scene);
         self.file.set(Some(path.into()));
+        if is_pattern {
+            self.refresh_patterns();
+        }
         self.tell(format!("Saved {}", path.display()));
         self.remember();
         Ok(())
@@ -323,8 +345,88 @@ impl Document {
     pub fn now(self) -> Rc<SceneFile> {
         self.scene.get_untracked()
     }
+    /// An object, with everything that it has from its file.
     pub fn object(self, id: ObjectId) -> Option<Object> {
-        self.scene.with(|s| s.get(id).cloned())
+        let object = self.scene.with(|s| s.get(id).cloned())?;
+        Some(match self.pattern_of(&object) {
+            Some(first) => object.over(&first),
+            None => object,
+        })
+    }
+    fn read_pattern(self, path: &str) -> Option<Arc<SceneFile>> {
+        let folder = self.files.get_untracked().folder.clone();
+        self.patterns.get().borrow_mut().get(&folder, path)
+    }
+    /// The first object in the file that an object is linked to.
+    fn pattern_of(self, object: &Object) -> Option<Object> {
+        let file = self.read_pattern(object.pattern.as_deref()?)?;
+        file.objects().iter().find(|o| o.parent.is_none()).cloned()
+    }
+    /// Whether the window shows the file of an object and not a scene.
+    pub fn is_pattern(self) -> bool {
+        let file = self.file.get_untracked();
+        file.as_deref().is_some_and(crate::project::is_pattern_file)
+    }
+    /// Files of objects may have changed.
+    pub fn refresh_patterns(self) {
+        self.stage(Stage::refresh);
+        batch(|| {
+            self.patterns.set(Rc::default());
+            self.shown.update(|s| *s = s.wrapping_add(1));
+        });
+    }
+    /// Puts the active object into a file of its own and lets it be a link to that.
+    pub fn make_pattern(self) {
+        let scene = self.now();
+        let Some(id) = untrack(|| self.active()) else {
+            return;
+        };
+        let (Some(object), Some(pattern)) = (scene.get(id), scene.to_pattern(id)) else {
+            return;
+        };
+        let files = self.files.get_untracked();
+        let name: String = (object.name.chars())
+            .map(|c| {
+                if c.is_alphanumeric() || "-_ ".contains(c) {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let name = Some(name.trim())
+            .filter(|n| !n.is_empty())
+            .unwrap_or("Object");
+        let folder = files.folder.join("objects");
+        let ending = Patterns::EXTENSION;
+        let names = std::iter::once(name.to_owned()).chain((2..).map(|i| format!("{name} {i}")));
+        let mut free = names.map(|n| format!("{n}.{ending}"));
+        let name = free.find(|n| !folder.join(n).exists()).unwrap_or_default();
+        let written = std::fs::create_dir_all(&folder).map_err(|e| e.to_string());
+        let written =
+            written.and_then(|()| pattern.write(folder.join(&name)).map_err(|e| e.to_string()));
+        if let Err(e) = written {
+            return self.tell(format!("The object has no file: {e}"));
+        }
+        self.refresh_patterns();
+        self.change(|s| s.link(id, &format!("objects/{name}")));
+        files.look();
+        self.files_round.set(files.round());
+        self.tell(format!(
+            "It is in objects/{name} now. Drag that into scenes for more of it."
+        ));
+    }
+    /// Makes ordinary objects out of the selected links.
+    pub fn unlink(self) {
+        let ids = self.selected();
+        self.change(|s| {
+            for id in ids {
+                let path = s.get(id).and_then(|o| o.pattern.clone());
+                if let Some(pattern) = path.and_then(|p| untrack(|| self.read_pattern(&p))) {
+                    s.unlink(id, &pattern);
+                }
+            }
+        });
     }
     /// The object that panels show.
     pub fn active(self) -> Option<ObjectId> {
@@ -477,11 +579,30 @@ impl Document {
     }
     /// Adds a file of the project to the scene, if it can be in one.
     pub fn add_file(self, path: &str, at: Option<Vec3>) {
-        if !crate::project::is_model(path) {
-            self.tell("Only models can be put into a scene.");
+        let name = Path::new(path).file_stem().unwrap_or_default();
+        if crate::project::is_pattern(path) {
+            let own = self.file.get_untracked();
+            let full = self.files.get_untracked().folder.join(path);
+            if own.is_some_and(|own| own == full) {
+                return self.tell("An object cannot be inside of itself.");
+            }
+            let parent = self
+                .is_pattern()
+                .then(|| self.now().objects().first().map(|o| o.id));
+            self.add(&name.to_string_lossy(), vec![], parent.flatten(), at);
+            // One step to undo, together with adding it.
+            let ids = self.selected();
+            self.edit(true, |s| {
+                for id in ids {
+                    s.link(id, path);
+                }
+            });
             return;
         }
-        let name = Path::new(path).file_stem().unwrap_or_default();
+        if !crate::project::is_model(path) {
+            self.tell("Only models and objects can be put into a scene.");
+            return;
+        }
         let part = Part::new("shape")
             .with("form", Value::Text("Model".into()))
             .with("model", Value::Text(path.into()));
@@ -562,8 +683,9 @@ impl Document {
         let ids = self.selected();
         self.adjust(&format!("{kind} {what} {ids:?}"), |s| {
             for id in &ids {
-                let parts = s.get_mut(*id).map(|o| &mut o.parts);
-                for part in parts.into_iter().flatten().filter(|p| p.kind == kind) {
+                let first = s.get(*id).and_then(|o| untrack(|| self.pattern_of(o)));
+                let object = s.get_mut(*id);
+                if let Some(part) = object.and_then(|o| o.own_part(kind, first.as_ref())) {
                     change(part);
                 }
             }

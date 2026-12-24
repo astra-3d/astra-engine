@@ -13,7 +13,7 @@ use astra::ui::{
 };
 use astra::widgets::{Button, Dialog, Flex, TextCache};
 use astra::{Color, FileDialogMode, FileDialogRequest, NamedKey, Point, Rect};
-use astra_engine_client::scene::SceneFile;
+use astra_engine_client::scene::{Patterns, SceneFile};
 use std::cell::RefCell;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -37,7 +37,10 @@ fn request(document: Document, mode: FileDialogMode, title: &str) -> FileDialogR
         title: title.into(),
         current,
         mode,
-        filters: vec![("Astra scene".into(), vec![SceneFile::EXTENSION.into()])],
+        filters: vec![(
+            "Astra scene".into(),
+            vec![SceneFile::EXTENSION.into(), Patterns::EXTENSION.into()],
+        )],
     }
 }
 

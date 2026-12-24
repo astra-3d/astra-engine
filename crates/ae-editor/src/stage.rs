@@ -12,7 +12,8 @@ use astra_engine_client::math::Affine3A;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{self, Hidden, Picture, SceneGem, Screen, wgpu};
 use astra_engine_client::scene::{
-    FromScene, Meshes, Object, ObjectId, PartKinds, SceneFile, SceneFileGem, Shown, Value, linear,
+    FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem, Shown,
+    Value, linear,
 };
 use astra_engine_client::script::Saves;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -47,6 +48,8 @@ pub struct Stage {
     scene: SceneFile,
     edit: Engine,
     play: Option<Engine>,
+    /// The scene is a single object without a sun of its own, so it gets some light.
+    is_pattern: bool,
     uploads: Uploads,
     /// Why there is no picture.
     trouble: Option<String>,
@@ -211,6 +214,7 @@ impl Stage {
             scene,
             edit,
             play: None,
+            is_pattern: false,
             uploads: Uploads::default(),
             trouble: None,
             broken,
@@ -232,14 +236,36 @@ impl Stage {
     }
     /// Brings both worlds in step with the scene. What the game has moved stays where it is,
     /// unless it was edited.
-    pub fn show(&mut self, scene: &SceneFile) {
-        if self.scene == *scene {
-            return;
+    pub fn show(&mut self, scene: &SceneFile, is_pattern: bool) {
+        if self.scene != *scene || self.is_pattern != is_pattern {
+            self.is_pattern = is_pattern;
+            self.bring(scene);
         }
+    }
+    /// Reads the files of objects again, as they may be others.
+    pub fn refresh(&mut self) {
+        for engine in [Some(&mut self.edit), self.play.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(mut patterns) = engine.app.world_mut().get_resource_mut::<Patterns>() {
+                patterns.forget();
+            }
+        }
+        if self.scene.has_links() {
+            self.bring(&self.scene.clone());
+        }
+    }
+    /// The scene with everything that comes from files of objects.
+    fn full(&self) -> Arc<SceneFile> {
+        let shown = self.edit.app.world().get_resource::<Shown>();
+        shown.map(Shown::shared).unwrap_or_default()
+    }
+    fn bring(&mut self, scene: &SceneFile) {
         // A game that has gone on to another scene has none of these objects.
         let is_here = |e: &&mut Engine| {
             let shown = e.app.world().get_resource::<Shown>();
-            shown.is_some_and(|s| *s.file() == self.scene)
+            shown.is_some_and(|s| *s.source() == self.scene)
         };
         let play = self.play.as_mut().filter(is_here);
         self.scene = scene.clone();
@@ -250,6 +276,13 @@ impl Stage {
             if let Err(e) = shown {
                 crate::log::say(crate::log::Level::ERROR, "editor", e);
             }
+        }
+        self.light();
+    }
+    fn light(&mut self) {
+        let has_sun = self.scene.objects().iter().any(|o| o.part(SUN).is_some());
+        if self.is_pattern && !has_sun {
+            self.edit.app.insert_resource(Sun::default());
         }
     }
 
@@ -349,10 +382,12 @@ impl Stage {
             // Meshes on another device cannot be moved, so everything is made again.
             self.edit = Engine::new(&self.make, &self.scene, &self.folder)?;
             self.uploads = Uploads::default();
+            self.light();
         }
         if self.play.as_ref().is_some_and(is_lost) {
             return Err("the GPU was lost, so the game has to be started again".into());
         }
+        let full = self.full();
         let engine = match (&shot.eye, &mut self.play) {
             (None, Some(play)) => play,
             _ => &mut self.edit,
@@ -365,12 +400,12 @@ impl Stage {
         }
         if let (Some(eye), Some(gpu)) = (shot.eye, engine.gpu.clone()) {
             let size = [frame.target.width, frame.target.height];
-            let ids = self.scene.with_children(&shot.selected);
+            let ids = full.with_children(&shot.selected);
             let world = engine.app.world_mut();
             let shapes = ids.iter().filter_map(|id| {
                 let entity = world.get_resource::<Shown>()?.entity(*id)?;
                 let mesh = world.get_resource::<Meshes>()?.shape(entity)?;
-                Some((Arc::clone(mesh), self.scene.in_world(*id)))
+                Some((Arc::clone(mesh), full.in_world(*id)))
             });
             let shapes: Vec<(Arc<Mesh>, Affine3A)> = shapes.collect();
             let over = Over::new(&gpu, &mut self.uploads, eye, size, shot.grid, &shapes);
@@ -423,9 +458,10 @@ impl Stage {
 
     /// Lines that the parts of an object want to show, seen from its place.
     pub fn outlines(&self, id: ObjectId) -> Vec<(&'static str, Vec<Vec<Vec3>>)> {
+        let full = self.full();
         let world = self.edit.app.world();
         let entity = world.get_resource::<Shown>().and_then(|s| s.entity(id));
-        let (Some(entity), Some(object)) = (entity, self.scene.get(id)) else {
+        let (Some(entity), Some(object)) = (entity, full.get(id)) else {
             return vec![];
         };
         let kinds = world.resource::<PartKinds>().iter();
@@ -441,14 +477,17 @@ impl Stage {
         let from = Position::new(Sector::ORIGIN, from);
         let hit = picker.get(world).ok()?.cast(from, way, 1e6)?;
         let id = world.get::<FromScene>(hit.entity)?.0;
+        // What comes from the file of an object is selected as that object.
+        let id = world.resource::<Shown>().origin(id);
         Some((id, hit.distance))
     }
     /// Two corners around these objects with everything inside of them, or around all.
     pub fn bounds(&self, ids: Option<&[ObjectId]>) -> [Vec3; 2] {
+        let full = self.full();
         let world = self.edit.app.world();
-        let ids = ids.map(|ids| self.scene.with_children(ids));
+        let ids = ids.map(|ids| full.with_children(ids));
         let mut all: Option<[Vec3; 2]> = None;
-        for branch in self.scene.tree() {
+        for branch in full.tree() {
             let id = branch.object.id;
             if ids.as_ref().is_some_and(|ids| !ids.contains(&id)) {
                 continue;

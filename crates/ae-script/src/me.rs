@@ -11,7 +11,7 @@ use ae_world::glam::{EulerRot, Quat, Vec3};
 use ae_world::{Position, Sector, Transform};
 
 use crate::run::{Live, Next, NextScene, Wish, Wishes};
-use crate::{Field, Script, Target};
+use crate::{Field, Pattern, Script, Target};
 
 /// The object that a script is on, and through it the whole world.
 ///
@@ -550,6 +550,17 @@ impl<'w> Me<'w> {
     /// The same with an object that was chosen in the editor for a field.
     pub fn spawn_target(&mut self, target: Target, position: Vec3) -> Option<Entity> {
         self.put(target.0?, position)
+    }
+
+    /// Makes a new one of an object that has a file of its own, at a place. It stands as it does
+    /// in that file. Nothing if none was chosen, or if the file cannot be used.
+    pub fn spawn_pattern(&mut self, pattern: &Pattern, position: Vec3) -> Option<Entity> {
+        if pattern.0.is_empty() {
+            return None;
+        }
+        let at = Position::new(Sector::ORIGIN, position);
+        let at = (at.sector, Transform::at(at.local));
+        ae_scene::spawn_pattern(self.world, &pattern.0, at)
     }
 
     fn put(&mut self, id: ObjectId, position: Vec3) -> Option<Entity> {

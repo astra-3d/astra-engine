@@ -27,6 +27,19 @@ Scenes are files that end in `.ascene`. They are text, so two versions can be co
 
 Drag a panel by its tab to put it somewhere else. **Window**, **Layouts** has some arrangements and keeps your own.
 
+## Many of the same
+
+A coin, a guard or a tree often stands in a scene many times. Give it a file of its own:
+
+1. Click it with the right mouse button and choose **Make a file of it**. The editor writes `objects/Coin.aobject`, with everything that is inside of the object, and the object is linked to that file from now on.
+2. Drag the file from the project panel into the scene for every other one.
+
+Open the file with a double click, change it and save it. All objects that are linked to it change, in every scene.
+
+What you set at one of them in the inspector is only its own, and stays when the file changes. **Back to the default** gives it that of the file again. What is inside of a linked object is changed in the file. For one that goes its own way, choose **Unlink from its file**.
+
+Files of objects can be inside of each other: a street with ten lanterns has ten links to the file of the lantern. Settings that point to objects outside of the file are left out when it is made.
+
 ## Keys
 
 On Windows and Linux, `⌘` is `Ctrl`.

@@ -1,0 +1,97 @@
+{
+  "version": 2,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Guard",
+      "place": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.25,
+              0.42,
+              0.72
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Guard",
+          "settings": {
+            "duty": "Walk About"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sign",
+      "parent": 1,
+      "place": {
+        "position": [
+          0,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "!",
+            "size": 64,
+            "color": [
+              1,
+              0.32,
+              0.25
+            ]
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "on": "Over its object",
+            "reach": 80,
+            "layer": -1,
+            "hidden": true
+          }
+        }
+      ]
+    }
+  ]
+}

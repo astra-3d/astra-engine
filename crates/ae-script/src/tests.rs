@@ -572,3 +572,53 @@ fn saved_values_are_there_the_next_time() {
     drop(third);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+script! {
+    /// Makes one of a pattern at its start.
+    pub struct Nest {
+        /// What it makes.
+        what: crate::Pattern = crate::Pattern::NONE,
+        made: Option<Entity>,
+    }
+}
+
+impl Script for Nest {
+    fn start(&mut self, me: &mut Me) {
+        self.made = me.spawn_pattern(&self.what, Vec3::X * 3.0);
+    }
+}
+
+#[test]
+fn a_script_makes_objects_that_have_a_file() {
+    let folder = std::env::temp_dir().join(format!("ae-nest-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut egg = SceneFile::default();
+    let first = egg.add("Egg", None, vec![]);
+    egg.add("Shell", Some(first), vec![]);
+    egg.write(folder.join("egg.aobject")).unwrap();
+    let mut app = App::new();
+    app.add_gem(SceneFileGem::default()).add_script::<Nest>();
+    app.build().unwrap();
+    let mut scene = SceneFile::default();
+    let what = Value::Text("egg.aobject".into());
+    let [full, empty] = [
+        scene.add("Full", None, vec![Part::new("Nest").with("what", what)]),
+        scene.add("Empty", None, vec![Part::new("Nest")]),
+    ];
+    show(app.world_mut(), &scene, &folder);
+    app.run_ticks(2).unwrap();
+    let [full, empty] = [full, empty].map(|id| app.world().resource::<Shown>().entity(id).unwrap());
+    let made = |app: &mut App, nest| {
+        Me::new(app.world_mut(), nest, true)
+            .script::<Nest>()
+            .unwrap()
+            .made
+    };
+    assert!(made(&mut app, empty).is_none());
+    let egg = made(&mut app, full).unwrap();
+    let mut egg = Me::new(app.world_mut(), egg, true);
+    assert_eq!((egg.name(), egg.position()), ("Egg", Vec3::X * 3.0));
+    assert!(egg.child("Shell").is_some());
+    egg.destroy();
+    std::fs::remove_dir_all(folder).unwrap();
+}

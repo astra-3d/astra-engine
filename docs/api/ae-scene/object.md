@@ -47,6 +47,13 @@ Turned off, it and its children are not in the world.
 
 Where it is.
 
+### pattern
+
+`Option<String>`
+
+The file of the [pattern](patterns.md) that it is made from, as a path in the
+project. Its own parts then hold only what is different.
+
 ### parts
 
 [`Vec<Part>`](part.md)
@@ -68,6 +75,37 @@ Its part of a kind.
 - `kind`: `&str`
 
 **Returns** [`Option<&Part>`](part.md)
+
+### over
+
+```rust
+fn over(&self, pattern: &Object) -> Self
+```
+
+This link with everything that it has not set itself from the first object of its
+pattern. Its name and its place are its own.
+
+**Parameters**
+
+- `pattern`: [`&Object`](object.md)
+
+**Returns** `Self`
+
+### own_part
+
+```rust
+fn own_part(&mut self, kind: &str, pattern: Option<&Object>) -> Option<&mut Part>
+```
+
+Its part of a kind, to change it. A link gets one of its own to begin with, if only its
+`pattern` has it: what is set there goes over that of the pattern.
+
+**Parameters**
+
+- `kind`: `&str`
+- `pattern`: [`Option<&Object>`](object.md)
+
+**Returns** [`Option<&mut Part>`](part.md)
 
 ## Traits
 

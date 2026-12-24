@@ -75,6 +75,7 @@ that gets its first by hot patching has to be started again.
 | [`Late`](late.md) | The part of [`Update`](../ae-app/update.md) for scripts that need to see where everything is in this frame, such as cameras. |
 | [`Me`](me.md) | The object that a script is on, and through it the whole world. |
 | [`Meetings`](meetings.md) | Who is told what in this tick. |
+| [`Pattern`](pattern.md) | An object with a file of its own, which is chosen in the editor, for [`Me::spawn_pattern`](me.md#spawn_pattern). |
 | [`Reactions`](reactions.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). |
 | [`Saves`](saves.md) | What [`Me::save`](me.md#save) has kept, and the file in which it is. |
 | [`ScenePath`](scenepath.md) | A scene of the project, which is chosen in the editor, for [`Me::open_scene`](me.md#open_scene). |

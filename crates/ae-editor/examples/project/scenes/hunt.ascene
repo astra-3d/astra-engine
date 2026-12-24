@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "objects": [
     {
       "id": 1,
@@ -797,55 +797,7 @@
           1
         ]
       },
-      "parts": [
-        {
-          "kind": "collider",
-          "settings": {
-            "form": "Ball",
-            "radius": 0.6,
-            "trigger": true
-          }
-        },
-        {
-          "kind": "Coin"
-        }
-      ]
-    },
-    {
-      "id": 23,
-      "name": "Face",
-      "parent": 22,
-      "place": {
-        "position": [
-          0,
-          0,
-          0
-        ],
-        "rotation": [
-          90,
-          0,
-          0
-        ],
-        "scale": [
-          0.8,
-          0.1,
-          0.8
-        ]
-      },
-      "parts": [
-        {
-          "kind": "shape",
-          "settings": {
-            "form": "Cylinder",
-            "color": [
-              1.0,
-              0.8,
-              0.16
-            ],
-            "roughness": 0.4
-          }
-        }
-      ]
+      "pattern": "objects/Coin.aobject"
     },
     {
       "id": 24,
@@ -868,55 +820,7 @@
           1
         ]
       },
-      "parts": [
-        {
-          "kind": "collider",
-          "settings": {
-            "form": "Ball",
-            "radius": 0.6,
-            "trigger": true
-          }
-        },
-        {
-          "kind": "Coin"
-        }
-      ]
-    },
-    {
-      "id": 25,
-      "name": "Face",
-      "parent": 24,
-      "place": {
-        "position": [
-          0,
-          0,
-          0
-        ],
-        "rotation": [
-          90,
-          0,
-          0
-        ],
-        "scale": [
-          0.8,
-          0.1,
-          0.8
-        ]
-      },
-      "parts": [
-        {
-          "kind": "shape",
-          "settings": {
-            "form": "Cylinder",
-            "color": [
-              1.0,
-              0.8,
-              0.16
-            ],
-            "roughness": 0.4
-          }
-        }
-      ]
+      "pattern": "objects/Coin.aobject"
     },
     {
       "id": 26,
@@ -939,55 +843,7 @@
           1
         ]
       },
-      "parts": [
-        {
-          "kind": "collider",
-          "settings": {
-            "form": "Ball",
-            "radius": 0.6,
-            "trigger": true
-          }
-        },
-        {
-          "kind": "Coin"
-        }
-      ]
-    },
-    {
-      "id": 27,
-      "name": "Face",
-      "parent": 26,
-      "place": {
-        "position": [
-          0,
-          0,
-          0
-        ],
-        "rotation": [
-          90,
-          0,
-          0
-        ],
-        "scale": [
-          0.8,
-          0.1,
-          0.8
-        ]
-      },
-      "parts": [
-        {
-          "kind": "shape",
-          "settings": {
-            "form": "Cylinder",
-            "color": [
-              1.0,
-              0.8,
-              0.16
-            ],
-            "roughness": 0.4
-          }
-        }
-      ]
+      "pattern": "objects/Coin.aobject"
     },
     {
       "id": 28,
@@ -1010,55 +866,7 @@
           1
         ]
       },
-      "parts": [
-        {
-          "kind": "collider",
-          "settings": {
-            "form": "Ball",
-            "radius": 0.6,
-            "trigger": true
-          }
-        },
-        {
-          "kind": "Coin"
-        }
-      ]
-    },
-    {
-      "id": 29,
-      "name": "Face",
-      "parent": 28,
-      "place": {
-        "position": [
-          0,
-          0,
-          0
-        ],
-        "rotation": [
-          90,
-          0,
-          0
-        ],
-        "scale": [
-          0.8,
-          0.1,
-          0.8
-        ]
-      },
-      "parts": [
-        {
-          "kind": "shape",
-          "settings": {
-            "form": "Cylinder",
-            "color": [
-              1.0,
-              0.8,
-              0.16
-            ],
-            "roughness": 0.4
-          }
-        }
-      ]
+      "pattern": "objects/Coin.aobject"
     },
     {
       "id": 30,
@@ -1081,55 +889,7 @@
           1
         ]
       },
-      "parts": [
-        {
-          "kind": "collider",
-          "settings": {
-            "form": "Ball",
-            "radius": 0.6,
-            "trigger": true
-          }
-        },
-        {
-          "kind": "Coin"
-        }
-      ]
-    },
-    {
-      "id": 31,
-      "name": "Face",
-      "parent": 30,
-      "place": {
-        "position": [
-          0,
-          0,
-          0
-        ],
-        "rotation": [
-          90,
-          0,
-          0
-        ],
-        "scale": [
-          0.8,
-          0.1,
-          0.8
-        ]
-      },
-      "parts": [
-        {
-          "kind": "shape",
-          "settings": {
-            "form": "Cylinder",
-            "color": [
-              1.0,
-              0.8,
-              0.16
-            ],
-            "roughness": 0.4
-          }
-        }
-      ]
+      "pattern": "objects/Coin.aobject"
     },
     {
       "id": 32,
@@ -1173,32 +933,7 @@
           0.75
         ]
       },
-      "parts": [
-        {
-          "kind": "shape",
-          "settings": {
-            "form": "Capsule",
-            "color": [
-              0.25,
-              0.42,
-              0.72
-            ],
-            "roughness": 0.5
-          }
-        },
-        {
-          "kind": "character"
-        },
-        {
-          "kind": "collider"
-        },
-        {
-          "kind": "Guard",
-          "settings": {
-            "duty": "Walk About"
-          }
-        }
-      ]
+      "pattern": "objects/Guard.aobject"
     },
     {
       "id": 34,
@@ -1221,32 +956,7 @@
           0.75
         ]
       },
-      "parts": [
-        {
-          "kind": "shape",
-          "settings": {
-            "form": "Capsule",
-            "color": [
-              0.25,
-              0.42,
-              0.72
-            ],
-            "roughness": 0.5
-          }
-        },
-        {
-          "kind": "character"
-        },
-        {
-          "kind": "collider"
-        },
-        {
-          "kind": "Guard",
-          "settings": {
-            "duty": "Walk About"
-          }
-        }
-      ]
+      "pattern": "objects/Guard.aobject"
     },
     {
       "id": 35,
@@ -1269,25 +979,8 @@
           0.75
         ]
       },
+      "pattern": "objects/Guard.aobject",
       "parts": [
-        {
-          "kind": "shape",
-          "settings": {
-            "form": "Capsule",
-            "color": [
-              0.25,
-              0.42,
-              0.72
-            ],
-            "roughness": 0.5
-          }
-        },
-        {
-          "kind": "character"
-        },
-        {
-          "kind": "collider"
-        },
         {
           "kind": "Guard",
           "settings": {
@@ -1331,141 +1024,6 @@
         },
         {
           "kind": "collider"
-        }
-      ]
-    },
-    {
-      "id": 37,
-      "name": "Sign",
-      "parent": 33,
-      "place": {
-        "position": [
-          0,
-          1.5,
-          0
-        ],
-        "rotation": [
-          0,
-          0,
-          0
-        ],
-        "scale": [
-          1,
-          1,
-          1
-        ]
-      },
-      "parts": [
-        {
-          "kind": "text",
-          "settings": {
-            "text": "!",
-            "size": 64,
-            "color": [
-              1,
-              0.32,
-              0.25
-            ]
-          }
-        },
-        {
-          "kind": "place",
-          "settings": {
-            "on": "Over its object",
-            "reach": 80,
-            "layer": -1,
-            "hidden": true
-          }
-        }
-      ]
-    },
-    {
-      "id": 38,
-      "name": "Sign",
-      "parent": 34,
-      "place": {
-        "position": [
-          0,
-          1.5,
-          0
-        ],
-        "rotation": [
-          0,
-          0,
-          0
-        ],
-        "scale": [
-          1,
-          1,
-          1
-        ]
-      },
-      "parts": [
-        {
-          "kind": "text",
-          "settings": {
-            "text": "!",
-            "size": 64,
-            "color": [
-              1,
-              0.32,
-              0.25
-            ]
-          }
-        },
-        {
-          "kind": "place",
-          "settings": {
-            "on": "Over its object",
-            "reach": 80,
-            "layer": -1,
-            "hidden": true
-          }
-        }
-      ]
-    },
-    {
-      "id": 39,
-      "name": "Sign",
-      "parent": 35,
-      "place": {
-        "position": [
-          0,
-          1.5,
-          0
-        ],
-        "rotation": [
-          0,
-          0,
-          0
-        ],
-        "scale": [
-          1,
-          1,
-          1
-        ]
-      },
-      "parts": [
-        {
-          "kind": "text",
-          "settings": {
-            "text": "!",
-            "size": 64,
-            "color": [
-              1,
-              0.32,
-              0.25
-            ]
-          }
-        },
-        {
-          "kind": "place",
-          "settings": {
-            "on": "Over its object",
-            "reach": 80,
-            "layer": -1,
-            "hidden": true
-          }
         }
       ]
     },

@@ -265,8 +265,34 @@ pub fn spawn(
     at: Option<(Sector, Transform)>,
 ) -> Option<Entity> {
     let shown = world.get_resource::<Shown>()?;
-    let (file, folder) = (shown.file.clone(), shown.folder.clone());
-    let branches = branches(&file, object);
+    let (file, folder) = (Arc::clone(&shown.file), shown.folder.clone());
+    let order = shown_order(world, &file, object);
+    make(world, &file, &folder, (object, order), at, false)
+}
+
+/// Puts a new one of a [pattern](crate::Patterns) into the world. `path` is that of its file,
+/// in the folder in which files of the shown scene are looked for.
+///
+/// Gives nothing if the file cannot be used, which the console explains.
+pub fn spawn_pattern(world: &mut World, path: &str, at: (Sector, Transform)) -> Option<Entity> {
+    let shown = world.get_resource_or_init::<Shown>();
+    let (folder, order) = (shown.folder.clone(), shown.file.objects().len() as u32);
+    let mut patterns = world.get_resource_or_init::<crate::Patterns>();
+    let file = patterns.get(&folder, path)?;
+    let object = crate::pattern::first(&file)?;
+    make(world, &file, &folder, (object, order), Some(at), true)
+}
+
+/// `is_closed`: numbers of objects mean only what is made here, and nothing in the scene.
+fn make(
+    world: &mut World,
+    file: &SceneFile,
+    folder: &std::path::Path,
+    (object, order): (ObjectId, u32),
+    at: Option<(Sector, Transform)>,
+    is_closed: bool,
+) -> Option<Entity> {
+    let branches = branches(file, object);
     let (_, _, first) = *branches.first()?;
     let kinds = world
         .get_resource::<PartKinds>()
@@ -279,7 +305,6 @@ pub fn spawn(
     // Scenes are around the middle of the world, and its new place can be far away.
     let way = into * first.inverse();
     let mut made: Vec<(ObjectId, Entity)> = Vec::new();
-    let order = shown_order(world, &file, object);
     for (nth, (id, depth, matrix)) in branches.into_iter().enumerate() {
         let object = file.get(id)?;
         let world_matrix = if made.is_empty() { into } else { way * matrix };
@@ -297,14 +322,17 @@ pub fn spawn(
                 .insert(Child::of(above, depth, local));
         }
         let parts = object.parts.iter().filter(|p| !p.off).cloned().collect();
-        crate::shown::dress(world, &kinds, entity, parts, &object.name, &folder);
+        crate::shown::dress(world, &kinds, entity, parts, &object.name, folder);
         made.push((id, entity));
     }
     let first = made.first().map(|(_, entity)| *entity);
     let all: Arc<[_]> = made.into();
     for (_, entity) in &*all {
         if let Ok(mut entity) = world.get_entity_mut(*entity) {
-            entity.insert(Copied(Arc::clone(&all)));
+            entity.insert(Copied {
+                all: Arc::clone(&all),
+                is_closed,
+            });
         }
     }
     first
@@ -328,13 +356,17 @@ fn shown_order(world: &World, file: &SceneFile, object: ObjectId) -> u32 {
 
 /// On everything that was [spawned](spawn) together: which object each entity is.
 #[derive(Component)]
-pub(crate) struct Copied(Arc<[(ObjectId, Entity)]>);
+pub(crate) struct Copied {
+    all: Arc<[(ObjectId, Entity)]>,
+    is_closed: bool,
+}
 
 fn find(copied: Option<&Copied>, shown: Option<&Shown>, id: ObjectId) -> Option<Entity> {
-    let of_copy = copied.and_then(|c| c.0.iter().find(|(o, _)| *o == id));
+    let of_copy = copied.and_then(|c| c.all.iter().find(|(o, _)| *o == id));
+    let is_closed = copied.is_some_and(|c| c.is_closed);
     of_copy
         .map(|(_, entity)| *entity)
-        .or_else(|| shown?.entity(id))
+        .or_else(|| shown.filter(|_| !is_closed)?.entity(id))
 }
 
 /// Which entity an object is, for something `from` the same scene. Things that were
@@ -468,7 +500,7 @@ mod tests {
     #[test]
     fn a_pattern_is_put_into_the_world_many_times() {
         let (mut app, [house, lamp, _]) = start();
-        let mut file = app.world().resource::<Shown>().file.clone();
+        let mut file = app.world().resource::<Shown>().file().clone();
         file.get_mut(lamp).unwrap().off = true;
         let world = app.world_mut();
         show(world, &file, Path::new(""));

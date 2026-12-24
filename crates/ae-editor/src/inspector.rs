@@ -101,7 +101,7 @@ fn follow<T: Clone + PartialEq + 'static>(
     write: impl Fn(T) + 'static,
 ) -> Option<Signal<T>> {
     let id = untrack(|| document.active())?;
-    let now = move || document.scene().get(id).and_then(&read);
+    let now = move || document.object(id).as_ref().and_then(&read);
     let value = signal(untrack(&now)?);
     let now = std::rc::Rc::new(now);
     let seen = std::rc::Rc::clone(&now);
@@ -128,7 +128,11 @@ fn sheet(
     sections: &[Section],
     closed: Signal<BTreeSet<String>>,
 ) -> Element {
-    let mut rows = vec![head(document, object, many), divider("Transform")];
+    let mut rows = vec![head(document, object, many)];
+    if let Some(path) = &object.pattern {
+        rows.push(link(document, path));
+    }
+    rows.push(divider("Transform"));
     rows.extend(places(document));
     let kinds = document.kinds();
     for section in sections {
@@ -165,6 +169,28 @@ fn sheet(
         .with([add.into()]);
     rows.push(add);
     column(rows)
+}
+
+/// Where a linked object comes from.
+fn link(document: Document, path: &str) -> Element {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
+    let path = path.to_owned();
+    let open = Button::with_context("Open", move |cx| {
+        crate::bars::open_link(cx, document, &path);
+    });
+    let row = Flex::row()
+        .spacing(8.)
+        .cross_align(Align::Center)
+        .padding(Insets::symmetric(SIDE, 4.))
+        .with([
+            open.flat().into(),
+            Label::new(format!("From the file {name}")).into(),
+        ]);
+    Tooltip::new(
+        "Changes in the file reach all that come from it. What is set here is only its own.",
+    )
+    .with(row)
 }
 
 /// The icon, whether it is on, and the name.
@@ -298,6 +324,10 @@ fn band(
                             }
                         }
                     });
+                    let active = untrack(|| document.active().and_then(|id| document.object(id)));
+                    if active.is_some_and(|o| o.part(&second).is_some()) {
+                        document.tell("It comes from the file of the object. Turn it off instead.");
+                    }
                 })
                 .icon(look::BIN),
             ];
@@ -983,10 +1013,12 @@ fn vector(
     let read = move |o: &Object| value(document, kind, o, |s| s.vector(key));
     let scrub = |i: usize| {
         let write = move |v: f64| {
+            let object = untrack(|| document.active().and_then(|id| document.object(id)));
+            let before = object.as_ref().and_then(read).unwrap_or(default);
             document.set_part(&format!("{key} {i}"), kind, |p| {
                 let mut all = match p.settings.get(key) {
                     Some(Value::Vector(all)) => *all,
-                    _ => default,
+                    _ => before,
                 };
                 all[i] = v as f32;
                 p.settings.insert(key.into(), Value::Vector(all));

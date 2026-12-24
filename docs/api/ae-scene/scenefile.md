@@ -48,6 +48,10 @@ The ending of scene files.
 | [`in_world`](#in_world) | Where an object is in the world. |
 | [`place_in_world`](#place_in_world) | Puts an object at a place in the world, whatever its parent is. |
 | [`tree`](#tree) | Every object with its depth, where it is in the world, and whether it is on, parents before their children and children in their order. |
+| [`has_links`](#has_links) | Whether links to patterns are in it. |
+| [`to_pattern`](#to_pattern) | Takes an object with everything inside of it out, as a pattern that begins in the middle of its own world. |
+| [`link`](#link) | Lets an object be a link to a pattern. |
+| [`unlink`](#unlink) | Makes a link into ordinary objects, which no longer follow the pattern. |
 
 ### read
 
@@ -327,6 +331,57 @@ Every object with its depth, where it is in the world, and whether it is on, par
 before their children and children in their order.
 
 **Returns** [`Vec<Branch<'_>>`](branch.md)
+
+### has_links
+
+```rust
+fn has_links(&self) -> bool
+```
+
+Whether links to patterns are in it.
+
+**Returns** `bool`
+
+### to_pattern
+
+```rust
+fn to_pattern(&self, id: ObjectId) -> Option<Self>
+```
+
+Takes an object with everything inside of it out, as a pattern that begins in the middle
+of its own world. Links to things outside of it are left out.
+
+**Parameters**
+
+- `id`: [`ObjectId`](objectid.md)
+
+**Returns** `Option<Self>`
+
+### link
+
+```rust
+fn link(&mut self, id: ObjectId, path: &str)
+```
+
+Lets an object be a link to a pattern. What was inside of it and its parts go.
+
+**Parameters**
+
+- `id`: [`ObjectId`](objectid.md)
+- `path`: `&str`
+
+### unlink
+
+```rust
+fn unlink(&mut self, id: ObjectId, pattern: &Self)
+```
+
+Makes a link into ordinary objects, which no longer follow the pattern.
+
+**Parameters**
+
+- `id`: [`ObjectId`](objectid.md)
+- `pattern`: `&Self`
 
 ## Traits
 

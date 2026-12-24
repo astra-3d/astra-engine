@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ae_app::{App, FixedUpdate, Gem, GemInfo, Startup, Update, gem_info};
 use ae_core::log;
@@ -13,6 +14,7 @@ use ae_world::{Sector, Transform, WorldGem};
 
 use crate::builtin::{self, SunPart};
 use crate::family::{self, Child, Follow};
+use crate::pattern::{self, Patterns};
 use crate::{ObjectId, Part, PartKinds, SceneFile, Value};
 
 /// The object of the scene file that an entity is.
@@ -28,7 +30,11 @@ pub struct Order(pub u32);
 #[derive(Resource, Default)]
 pub struct Shown {
     entries: HashMap<ObjectId, Entry>,
-    pub(crate) file: SceneFile,
+    /// With everything from patterns.
+    pub(crate) file: Arc<SceneFile>,
+    /// As it was given, if that is something else.
+    source: Option<SceneFile>,
+    origins: HashMap<ObjectId, ObjectId>,
     pub(crate) folder: PathBuf,
 }
 
@@ -54,9 +60,25 @@ impl Shown {
         &self.folder
     }
 
-    /// The scene that is shown.
+    /// The scene that is shown, with the objects of all [patterns](Patterns) in it.
     pub fn file(&self) -> &SceneFile {
         &self.file
+    }
+
+    /// The same as [`file`](Self::file), to keep it.
+    pub fn shared(&self) -> Arc<SceneFile> {
+        Arc::clone(&self.file)
+    }
+
+    /// The scene as it was given to [`show`], with links to patterns.
+    pub fn source(&self) -> &SceneFile {
+        self.source.as_ref().unwrap_or(&self.file)
+    }
+
+    /// The object of the [source](Self::source) that an object belongs to. That is itself,
+    /// unless it comes from a pattern.
+    pub fn origin(&self, id: ObjectId) -> ObjectId {
+        self.origins.get(&id).copied().unwrap_or(id)
     }
 }
 
@@ -66,6 +88,9 @@ pub fn show(world: &mut World, file: &SceneFile, folder: &Path) {
     world.init_resource::<PartKinds>();
     let mut shown = std::mem::take(&mut *world.get_resource_or_init::<Shown>());
     let kinds = world.resource::<PartKinds>().clone();
+    let source = file;
+    let mut patterns = world.get_resource_or_init::<Patterns>();
+    let (file, origins) = pattern::filled(&mut patterns, source, folder);
     let tree = file.tree();
     let there: HashSet<ObjectId> = (tree.iter())
         .filter(|b| b.is_on)
@@ -135,7 +160,9 @@ pub fn show(world: &mut World, file: &SceneFile, folder: &Path) {
     }
     let suns = tree.iter().filter_map(|b| shown.entity(b.object.id));
     set_sun(world, suns.collect());
-    shown.file = file.clone();
+    shown.source = source.has_links().then(|| source.clone());
+    shown.origins = origins;
+    shown.file = Arc::new(file.into_owned());
     shown.folder = folder.into();
     world.insert_resource(shown);
 }

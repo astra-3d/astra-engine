@@ -229,6 +229,32 @@ impl Field for ScenePath {
     }
 }
 
+/// An object with a file of its own, which is chosen in the editor, for
+/// [`Me::spawn_pattern`](crate::Me::spawn_pattern). It is empty until then.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pattern(pub String);
+
+impl Pattern {
+    /// None, until one is chosen.
+    pub const NONE: Self = Self(String::new());
+}
+
+impl Field for Pattern {
+    type End = ();
+
+    fn holds(self, _: Option<RangeInclusive<()>>, _: &'static str) -> Holds {
+        Holds::File(&[ae_scene::Patterns::EXTENSION])
+    }
+
+    fn fits(holds: &Holds) -> bool {
+        matches!(holds, Holds::File(_))
+    }
+
+    fn read(from: &Settings<'_>, key: &str) -> Self {
+        Self(from.text(key).into())
+    }
+}
+
 /// Another object of the scene, which is chosen in the editor. Unlike a name, it stays right
 /// when that object is renamed. [`Me::target`](crate::Me::target) gives its entity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

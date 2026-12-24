@@ -18,7 +18,9 @@ use astra::ui::{
 use astra::widgets::{Dialog, Dropdown, MenuEntry, TextCache, TitleBar};
 use astra::{NamedKey, Point, PointerButton, Rect, WindowAction};
 use astra_engine_client::prelude::Vec3;
-use astra_engine_client::scene::{CAMERA, LIGHT, Part, PartKinds, SHAPE, SUN, SceneFile, Value};
+use astra_engine_client::scene::{
+    CAMERA, LIGHT, Part, PartKinds, Patterns, SHAPE, SUN, SceneFile, Value,
+};
 
 /// Where the menus begin, after the name of the program.
 const MENUS: f32 = 140.;
@@ -348,6 +350,14 @@ pub fn objects(d: Document, at: Option<Vec3>) -> Vec<MenuEntry> {
         let entry = item(look::MODEL, &name, move |_| d.add_file(&path, at));
         entry.detail(folder.unwrap_or_default())
     });
+    let own = d.files.get_untracked().with_endings(&[Patterns::EXTENSION]);
+    let no_own = own.is_empty();
+    let own = own.into_iter().map(|path| {
+        let name = path.rsplit('/').next().unwrap_or_default().to_owned();
+        let folder = path.rsplit_once('/').map(|(f, _)| f.to_owned());
+        let entry = item(look::OBJECT, &name, move |_| d.add_file(&path, at));
+        entry.detail(folder.unwrap_or_default())
+    });
     let cone = Part::new(LIGHT).with("shines", Value::Text("In a cone".into()));
     let mut all = vec![
         add("Empty object", vec![]),
@@ -355,6 +365,9 @@ pub fn objects(d: Document, at: Option<Vec3>) -> Vec<MenuEntry> {
         MenuEntry::submenu("Model", None, models.collect())
             .icon(look::MODEL)
             .disabled(no_models),
+        MenuEntry::submenu("From a file", None, own.collect())
+            .icon(look::OBJECT)
+            .disabled(no_own),
         MenuEntry::separator(),
         add("Lamp", vec![Part::new(LIGHT)]),
         add("Spotlight", vec![cone]),
@@ -412,6 +425,20 @@ pub fn on_objects(d: Document) -> Vec<MenuEntry> {
         inside("Camera", vec![Part::new(CAMERA)]),
     ];
     children.extend(offers(d, inside));
+    let link = d.active().and_then(|id| d.now().get(id)?.pattern.clone());
+    let file = match link {
+        Some(path) => vec![
+            MenuEntry::separator(),
+            item(look::OPEN, "Open its file", move |cx| {
+                open_link(cx, d, &path)
+            }),
+            item(look::CHAIN, "Unlink from its file", move |_| d.unlink()),
+        ],
+        None => vec![
+            MenuEntry::separator(),
+            item(look::OBJECT, "Make a file of it", move |_| d.make_pattern()),
+        ],
+    };
     let more = [
         MenuEntry::separator(),
         MenuEntry::submenu("Add inside", None, children).icon(look::ADD),
@@ -421,7 +448,12 @@ pub fn on_objects(d: Document) -> Vec<MenuEntry> {
         }),
         item(look::SHOW, "Show", move |_| d.focus()).shortcut("F"),
     ];
-    selected(d).into_iter().chain(more).collect()
+    selected(d).into_iter().chain(file).chain(more).collect()
+}
+/// Opens the file that an object is linked to, to change all that are.
+pub fn open_link(cx: &mut EventCx<'_>, d: Document, path: &str) {
+    let full = d.files.get_untracked().folder.join(path);
+    crate::files::open_recent(cx, d, full);
 }
 fn object(d: Document) -> Vec<MenuEntry> {
     let none = d.selection.with(Vec::is_empty);

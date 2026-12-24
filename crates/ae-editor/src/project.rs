@@ -14,7 +14,7 @@ use astra::ui::{
 };
 use astra::widgets::{Dialog, Dropdown, MenuEntry, ScrollArea, TextCache, Tooltip, mark_found};
 use astra::{Color, CursorIcon, NamedKey, Point, PointerButton, Rect, ScrollDelta};
-use astra_engine_client::scene::SceneFile;
+use astra_engine_client::scene::{Patterns, SceneFile};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -149,6 +149,12 @@ fn has_ending(path: &str, endings: &[&str]) -> bool {
 pub fn is_model(path: &str) -> bool {
     has_ending(path, &["glb", "gltf"])
 }
+pub fn is_pattern(path: &str) -> bool {
+    has_ending(path, &[Patterns::EXTENSION])
+}
+pub fn is_pattern_file(path: &Path) -> bool {
+    path.to_str().is_some_and(is_pattern)
+}
 fn is_code(path: &str) -> bool {
     has_ending(path, &["rs", "wgsl", "toml", "json", "ron", "md", "txt"])
 }
@@ -161,6 +167,8 @@ fn icon(path: &str, is_file: bool) -> (Icon, Color, &'static str) {
         (look::FOLDER, look::hex(0x8FA3B0), "Folder")
     } else if is_scene(path) {
         (look::SCENE, look::SELECTED, "Scene")
+    } else if is_pattern(path) {
+        (look::OBJECT, look::EDGE, "Object")
     } else if is_model(path) {
         (look::MODEL, look::hex(0xFFB43D), "Model")
     } else if has_ending(
@@ -292,7 +300,7 @@ impl Place {
         let document = self.document;
         if !entry.is_file {
             self.go(&entry.path);
-        } else if is_scene(&entry.path) {
+        } else if is_scene(&entry.path) || is_pattern(&entry.path) {
             files::open_recent(cx, document, self.full(&entry.path));
         } else if is_model(&entry.path) {
             document.add_file(&entry.path, None);
@@ -308,7 +316,7 @@ impl Place {
             let (path, full) = (entry.path.clone(), self.full(&entry.path));
             let opened = entry.clone();
             let title = match entry.is_file {
-                true if is_scene(&path) => Some(("Open", look::OPEN)),
+                true if is_scene(&path) || is_pattern(&path) => Some(("Open", look::OPEN)),
                 true if is_model(&path) => Some(("Add to the scene", look::ADD)),
                 true if is_code(&path) => Some(("Open", look::CODE)),
                 true => None,
@@ -317,6 +325,12 @@ impl Place {
             if let Some((title, icon)) = title {
                 let open = move |cx: &mut EventCx<'_>| self.open(cx, &opened);
                 entries.push(MenuEntry::item(title, None, open).icon(icon));
+            }
+            if is_pattern(&path) {
+                let path = path.clone();
+                let add = move |_: &mut EventCx<'_>| self.document.add_file(&path, None);
+                let add = MenuEntry::item("Add to the scene", None, add);
+                entries.push(add.icon(look::ADD));
             }
             let copy = move |cx: &mut EventCx<'_>| cx.set_clipboard_text(&path);
             entries.push(MenuEntry::item("Copy the path", None, copy).icon(look::COPY));
@@ -333,14 +347,14 @@ impl Place {
         }
         Dropdown::new(entries).open_at(cx, Rect::from_xywh(at.x, at.y, 0., 0.));
     }
-    /// Takes a model along with the pointer.
+    /// Takes a model or an object along with the pointer.
     fn drag(self, held: &mut Held, cx: &mut EventCx<'_>, at: Point) {
         let Some((entry, from, away)) = held else {
             return;
         };
         let by = at - *from;
         *away |= by.x.hypot(by.y) > 6.;
-        if *away && is_model(&entry.path) {
+        if *away && (is_model(&entry.path) || is_pattern(&entry.path)) {
             cx.set_cursor(CursorIcon::Grabbing);
             let path = entry.path.clone();
             self.document.carried.set(Some(Carried { path, at }));

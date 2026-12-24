@@ -44,6 +44,7 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 |---|---|
 | [`Branch`](branch.md) | An object of [`SceneFile::tree`](scenefile.md#tree). |
 | [`Child`](child.md) | Moves along with another entity. |
+| [`Filled`](filled.md) | A scene in which every link to a pattern has become the objects of that pattern. |
 | [`Follow`](follow.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which children move to where their parents have gone. |
 | [`FromScene`](fromscene.md) | The object of the scene file that an entity is. |
 | [`Inside`](inside.md) | What is directly inside of an entity, kept in step with every [`Child`](child.md). |
@@ -57,6 +58,7 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 | [`Part`](part.md) | Something that an object is or does, such as a shape or a light. |
 | [`PartKind`](partkind.md) | A kind of part: what it is called, what it can be set to and what it becomes. |
 | [`PartKinds`](partkinds.md) | All kinds of parts that a project has. |
+| [`Patterns`](patterns.md) | The files of patterns that were read. |
 | [`Place`](place.md) | Where an object is, relative to its parent. |
 | [`Property`](property.md) | Something that a part can be set to. |
 | [`SceneFile`](scenefile.md) | A scene: objects, in the order in which people see them. |
@@ -242,6 +244,29 @@ Gives nothing if the scene that is [shown](index.md#show) has no such object.
 - `world`: `&mut World`
 - `object`: [`ObjectId`](objectid.md)
 - `at`: [`Option<(Sector, Transform)>`](../ae-world/sector.md)
+
+**Returns** `Option<Entity>`
+
+### spawn_pattern
+
+```rust
+fn spawn_pattern(
+    world: &mut World,
+    path: &str,
+    at: (Sector, Transform),
+) -> Option<Entity>
+```
+
+Puts a new one of a [pattern](patterns.md) into the world. `path` is that of its file,
+in the folder in which files of the shown scene are looked for.
+
+Gives nothing if the file cannot be used, which the console explains.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `path`: `&str`
+- `at`: [`(Sector, Transform)`](../ae-world/sector.md)
 
 **Returns** `Option<Entity>`
 
