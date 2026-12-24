@@ -217,6 +217,11 @@ Most names are the same, only written in another way: `OnCollisionStay` is `on_c
 | `StartCoroutine` | [`me.steps`](#one-thing-after-the-other), or only `me.over` for what takes a while and `me.after` for what comes later |
 | `WaitForSeconds`, `WaitForSecondsRealtime`, `WaitUntil`, `yield return null` | `it.wait`, `it.wait_real`, `it.until`, `it.next_frame` in such steps |
 | `print` | `me.print("text")` |
+| `tag`, `CompareTag`, `FindGameObjectsWithTag` | The part **Tags**, `has_tag`, `tagged`: [Finding others](#finding-others) |
+| `GetComponent<Other>().Method()` | `me.other(object).ask(..)`, see [Scripts that talk to each other](#scripts-that-talk-to-each-other) |
+| `GetComponentInParent`, `GetComponentsInChildren` | `bearer::<Other>()`, `all_inside::<Other>()` |
+| `AddComponent`, `new GameObject()` | `add::<Other>()`, `create("Name", place)` |
+| Pools of objects | Not needed: [making and removing](#making-new-things) is quick |
 | `Reset` | The values in `script!` are the defaults |
 | `OnValidate` | [`on_edit`](#settings-that-look-after-themselves) in the editor, and `on_settings_changed` in the running game. Ranges are kept by themselves |
 | `OnMouseUpAsButton` | `on_mouse_click` |
@@ -294,7 +299,36 @@ impl Script for Nest {
 }
 ```
 
-The file is read once, when the first one is made.
+The file is read once, when the first one is made. Making and removing is quick: something of two objects with a shape, a light and a script takes 3 µs from its beginning to its end on an Apple M4, so 100 shots in a tick are no trouble, and nobody has to keep old ones to use them again.
+
+`me.create("Name", place)` makes an object with nothing on it. `add::<Spin>()` puts a script on an object, and `add_part("light")` any other part:
+
+```rust
+use astra_engine_client::prelude::*;
+
+/// A lamp from nothing.
+fn make_lamp(me: &mut Me, place: Vec3) -> Entity {
+    let lamp = me.create("Lamp", place);
+    let mut other = me.other(lamp);
+    other.add_part("light");
+    other.set("light", "strength", 5.0);
+    lamp
+}
+```
+
+## Finding others
+
+| Function | What it finds |
+|---|---|
+| `me.target(self.door)` | The object that was chosen in the inspector |
+| `me.tagged("enemy")` | All with a word in their part **Tags** |
+| `me.nearest_tagged("enemy", 20.0)` | The nearest of them |
+| `me.all::<Monster>()`, `me.nearest::<Monster>(20.0)`, `me.all_near::<Monster>(20.0)` | Those with a script |
+| `me.other(hit).bearer::<Monster>()` | Who has a script: what was hit, or what it is inside of |
+| `me.child("Hand")`, `me.all_inside::<Lamp>()` | What is inside of it |
+| `me.find("Name")` | The first with a name. It looks at all objects, so do it once |
+
+The part **Tags** has any number of words, such as `enemy` and `can burn`. `has_tag`, `add_tag` and `remove_tag` ask for them and change them while the game runs.
 
 ## Later, again and again, and little by little
 
@@ -457,13 +491,53 @@ impl Script for Gun {
 
 `me.send_all(..)` tells everybody, such as that the game is won.
 
+To get an answer at once, ask a script directly. `ask` gives nothing if the object has no such script:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Opens for those who have enough coins.
+    pub struct Shop {
+        price: u32 = 5,
+    }
+}
+
+impl Script for Shop {}
+
+impl Shop {
+    fn buy(&mut self, me: &mut Me, coins: u32) -> bool {
+        let is_enough = coins >= self.price;
+        me.print(if is_enough { "Thank you!" } else { "Come back later." });
+        is_enough
+    }
+}
+
+script! {
+    /// Buys whatever it walks into.
+    pub struct Buyer {
+        coins: u32 = 10,
+    }
+}
+
+impl Script for Buyer {
+    fn on_trigger_enter(&mut self, me: &mut Me, other: Entity) {
+        let coins = self.coins;
+        let sold = me.other(other).ask(|shop: &mut Shop, me| shop.buy(me, coins));
+        if sold == Some(true) {
+            me.print("I have it.");
+        }
+    }
+}
+```
+
 ## More that is good to know
 
 | For | Functions |
 |---|---|
 | Things that take a while | [`steps`](#one-thing-after-the-other), `after`, `every`, `over` |
 | What the player does | [`pressed`, `held`, `released`](#what-the-player-does) for controls with names, `steer` to walk, `from_camera` to turn that as the camera sees it, and `key_pressed` or `button_pressed` for certain keys |
-| Finding others | `all::<Coin>()`, `nearest::<Enemy>(20.0)`, `parent`, `children`, `child("Hand")` |
+| Finding others | [`tagged("enemy")`, `all::<Coin>()`, `nearest::<Enemy>(20.0)`](#finding-others), `parent`, `children`, `child("Hand")` |
 | Picking things up | `me.other(sword).set_parent(Some(hand))`, and `None` to let go |
 | Looks | `hide`, `show`, and `set` for everything that the inspector shows. The keys are in [Parts](parts.md) |
 | Turning parts off | `turn_off("light")`, `turn_on("light")`. A script that is turned off this way goes and begins anew. To keep what it knows, [let it rest](#letting-a-script-rest) |

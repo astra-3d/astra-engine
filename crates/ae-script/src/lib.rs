@@ -62,6 +62,9 @@ mod dice;
 mod edit;
 mod event;
 mod field;
+mod find;
+#[cfg(test)]
+mod find_tests;
 mod me;
 mod message;
 mod note;

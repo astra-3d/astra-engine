@@ -25,3 +25,7 @@ serde_json = "1.0.157"
 [[bench]]
 name = "many"
 harness = false
+
+[[bench]]
+name = "spawn"
+harness = false

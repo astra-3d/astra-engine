@@ -35,11 +35,12 @@ mod form;
 mod kind;
 mod pattern;
 mod shown;
+mod tags;
 
-pub use builtin::{CAMERA, LIGHT, SHAPE, SUN, shape};
+pub use builtin::{CAMERA, LIGHT, SHAPE, SUN, TAGS, shape};
 pub use family::{
-    Child, Follow, Inside, Loose, Objects, Regrouped, despawn, entity_of, follow, put_in, spawn,
-    spawn_pattern, with_inside,
+    Child, Follow, Inside, Loose, Objects, Regrouped, create, despawn, entity_of, follow, put_in,
+    spawn, spawn_pattern, with_inside,
 };
 #[doc(hidden)]
 pub use family::{follow as __follow, is_needed as __is_needed};
@@ -50,6 +51,7 @@ pub use pattern::{Filled, Patterns};
 pub use shown::{
     FromScene, Order, SceneFileGem, Shown, add_part, open, part, set, show, take_part,
 };
+pub use tags::{Tagged, Tags};
 
 /// A colour as people and files write it, to the linear light that the renderer takes.
 pub fn linear(color: [f32; 3]) -> [f32; 3] {

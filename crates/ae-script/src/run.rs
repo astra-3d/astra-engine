@@ -206,6 +206,19 @@ pub(crate) fn call<S: Script>(
     what: &str,
     call: impl FnOnce(&mut S, &mut Me<'_>),
 ) -> bool {
+    let is_unused = call_only(world, entity, is_tick, what, call);
+    settle(world);
+    is_unused
+}
+
+/// The same from inside of another script, whose wishes have to wait for its end.
+pub(crate) fn call_only<S: Script>(
+    world: &mut World,
+    entity: Entity,
+    is_tick: bool,
+    what: &str,
+    call: impl FnOnce(&mut S, &mut Me<'_>),
+) -> bool {
     let live = world.get_mut::<Live<S>>(entity);
     let Some(mut script) = live.and_then(|mut l| l.script.take()) else {
         return false;
@@ -222,7 +235,6 @@ pub(crate) fn call<S: Script>(
     if let Some(mut live) = world.get_mut::<Live<S>>(entity) {
         live.script = Some(script);
     }
-    settle(world);
     is_unused
 }
 
@@ -486,7 +498,7 @@ fn kind<S: Script>() -> PartKind {
                     script.read(set);
                     if is_awake {
                         let what = "on_settings_changed";
-                        call::<S>(world, entity, false, what, S::on_settings_changed);
+                        call_only::<S>(world, entity, false, what, S::on_settings_changed);
                     }
                 }
                 return;

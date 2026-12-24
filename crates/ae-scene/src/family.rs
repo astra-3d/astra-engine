@@ -268,6 +268,19 @@ pub fn despawn(world: &mut World, entity: Entity) {
     }
 }
 
+/// Puts a new object without any parts into the world. It goes with the scene that is
+/// [shown](crate::show), and parts can be [added](crate::add_part) to it.
+pub fn create(world: &mut World, name: &str, at: (Sector, Transform)) -> Entity {
+    let shown = world.get_resource::<Shown>();
+    let order = shown.map_or(0, |s| s.file.objects().len() as u32);
+    let copied = Copied {
+        all: Arc::new([]),
+        is_closed: false,
+    };
+    let name = ae_ecs::name::Name::new(name.to_owned());
+    world.spawn((name, Order(order), at, copied)).id()
+}
+
 /// Puts another one of an object of the scene into the world, with everything inside of it.
 /// The object may be turned off, so that it is only a pattern for others. Without a place it
 /// is where the object is in the scene.
