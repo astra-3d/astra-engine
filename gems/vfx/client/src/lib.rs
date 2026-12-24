@@ -26,8 +26,8 @@ pub use ground::VfxGround;
 
 use ae_gem_atmosphere_client::{AirOnGpu, AirStartup};
 pub use ae_gem_vfx::{
-    Attachment, CAPACITY, Controls, EffectId, Handle, Parameters, Playback, Space, Start, Value,
-    VfxGem,
+    Attachment, CAPACITY, Controls, EffectEnded, EffectId, Handle, Parameters, Playback, Space,
+    Start, Value, VfxGem,
 };
 pub use asset::{VfxAsset, VfxAssets};
 use astra_engine_client::prelude::*;
@@ -183,7 +183,7 @@ fn prepare(
     mut playback: ResMut<Playback>,
     (time, frame): (Res<TickTime>, Res<FrameTime>),
     parents: follow::Parents,
-    mut stats: ResMut<VfxStats>,
+    (mut stats, mut commands): (ResMut<VfxStats>, Commands),
 ) {
     let Some(mut player) = player else { return };
     if playback.is_empty() && player.last.is_empty() {
@@ -220,6 +220,14 @@ fn prepare(
             target = target.max(previous.step);
         }
         if player.assets[index].1.is_some_and(|end| target > end) {
+            let socket = playback.controls(handle).and_then(|c| c.attachment);
+            if let Some(socket) = socket {
+                let id = start.id;
+                let ended = EffectEnded { id, handle };
+                commands.queue(move |world: &mut World| {
+                    astra_engine_client::script::tell(world, Some(socket.entity), ended);
+                });
+            }
             player.expired.push(handle);
             continue;
         }

@@ -9,9 +9,9 @@ use ae_input::{Input, MouseButton};
 use ae_look::{Watched, Watching};
 use ae_scene::{Inside, Regrouped};
 
-use crate::Script;
 use crate::run::{Live, call};
-use crate::touch::{Touching, upwards};
+use crate::touch::{Bumps, Touching, upwards};
+use crate::{Collision, Script, Sketch};
 
 /// Something that a script is told.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +32,8 @@ pub(crate) enum Event {
     Parent(Tick),
     CollisionStay(Entity),
     TriggerStay(Entity),
+    Bump(Collision),
+    Sketch,
 }
 
 impl Event {
@@ -52,6 +54,8 @@ impl Event {
             Self::Parent(_) => "on_parent_changed",
             Self::CollisionStay(_) => "on_collision_stay",
             Self::TriggerStay(_) => "on_trigger_stay",
+            Self::Bump(_) => "on_bump",
+            Self::Sketch => "on_sketch",
         }
     }
 
@@ -73,6 +77,8 @@ impl Event {
             Self::Parent(_) => 12,
             Self::CollisionStay(_) => 13,
             Self::TriggerStay(_) => 14,
+            Self::Bump(_) => 15,
+            Self::Sketch => 16,
         }
     }
 }
@@ -101,7 +107,10 @@ fn send<S: Script>(world: &mut World, entity: Entity, event: Event) {
     {
         return;
     }
-    let is_tick = matches!(event, Event::CollisionStay(_) | Event::TriggerStay(_));
+    let is_tick = matches!(
+        event,
+        Event::CollisionStay(_) | Event::TriggerStay(_) | Event::Bump(_)
+    );
     let is_unused = call::<S>(world, entity, is_tick, event.name(), |s, me| match event {
         Event::MouseEnter => s.on_mouse_enter(me),
         Event::MouseOver => s.on_mouse_over(me),
@@ -118,6 +127,8 @@ fn send<S: Script>(world: &mut World, entity: Entity, event: Event) {
         Event::Parent(_) => s.on_parent_changed(me),
         Event::CollisionStay(other) => s.on_collision_stay(me, other),
         Event::TriggerStay(other) => s.on_trigger_stay(me, other),
+        Event::Bump(hit) => s.on_bump(me, &hit),
+        Event::Sketch => s.on_sketch(me),
     });
     if is_unused {
         world.get_resource_or_init::<Unused<S>>().0 |= event.bit();
@@ -285,6 +296,33 @@ pub(crate) fn stay<S: Script>(world: &mut World, mut own: Local<Vec<(Entity, Eve
         if uses::<S>(world, event) {
             send::<S>(world, entity, event);
         }
+    }
+}
+
+/// Tells the scripts of one kind what their characters walk against.
+pub(crate) fn bump<S: Script>(world: &mut World, mut own: Local<Vec<(Entity, Collision)>>) {
+    let Some(bumps) = world.get_resource::<Bumps>() else {
+        return;
+    };
+    let Some((_, first)) = bumps.0.first() else {
+        return;
+    };
+    if !uses::<S>(world, Event::Bump(*first)) {
+        return;
+    }
+    let all = bumps.0.iter().copied();
+    own.extend(all.filter(|(entity, _)| world.get::<Live<S>>(*entity).is_some()));
+    for (entity, hit) in own.drain(..) {
+        if uses::<S>(world, Event::Bump(hit)) {
+            send::<S>(world, entity, Event::Bump(hit));
+        }
+    }
+}
+
+/// Lets the scripts of one kind draw their lines, if somebody shows them.
+pub(crate) fn sketch<S: Script>(world: &mut World) {
+    if world.contains_resource::<Sketch>() {
+        send_all::<S>(world, Event::Sketch);
     }
 }
 
@@ -555,6 +593,26 @@ mod tests {
         app.world_mut().resource_mut::<Meetings>().0 = vec![(c, Meeting::Broke)];
         app.run_ticks(1).unwrap();
         assert_eq!(heard(&mut app), ["A inside", "C break", "C inside"]);
+    }
+
+    script! {
+        struct Draws {}
+    }
+    impl Script for Draws {
+        fn on_sketch(&mut self, me: &mut Me<'_>) {
+            say(me, "draws");
+        }
+    }
+
+    #[test]
+    fn lines_are_only_worked_out_if_somebody_looks() {
+        let (mut app, [a, ..]) = game();
+        app.add_script::<Draws>();
+        ae_scene::add_part(app.world_mut(), a, Part::new("Draws"));
+        frame(&mut app);
+        assert!(frame(&mut app).is_empty());
+        app.init_resource::<Sketch>();
+        assert_eq!(frame(&mut app), ["A draws"]);
     }
 
     #[test]

@@ -46,6 +46,11 @@ pub enum Meeting {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Meetings(pub Vec<(Entity, Meeting)>);
 
+/// What characters walk against in this tick. Whoever moves them replaces it before
+/// [`Reactions`](crate::Reactions).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Bumps(pub Vec<(Entity, Collision)>);
+
 /// Two colliders that touch.
 #[derive(Clone, Copy, Debug)]
 struct Pair {

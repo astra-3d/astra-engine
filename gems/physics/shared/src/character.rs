@@ -114,6 +114,8 @@ pub struct Footing {
     rests: u32,
     /// What it pushes: a body, where, and how much.
     shoves: [Option<(r::RigidBodyHandle, Vec3, Vec3)>; 2],
+    /// What it walks against: a collider, where, the way out of it, and how fast.
+    bump: Option<(Entity, Position, Vec3, f32)>,
     moves: Option<Vec3>,
 }
 
@@ -126,6 +128,12 @@ impl Footing {
     /// The way out of the ground, or zero in the air.
     pub fn normal(&self) -> Vec3 {
         self.normal
+    }
+
+    /// What it walked against in the last tick, where that was, the way out of it, and how fast it
+    /// was. Not the ground.
+    pub fn bump(&self) -> Option<(Entity, Position, Vec3, f32)> {
+        self.bump
     }
 
     /// Its speed over the ground, without that of a lift or a ship on which it stands.
@@ -567,6 +575,7 @@ impl Physics {
     ) {
         footing.moves = None;
         footing.shoves = [None; 2];
+        footing.bump = None;
         let (Some(body), Some(own)) = (self.bodies.get(&entity), self.colliders.get(&entity))
         else {
             return;
@@ -679,8 +688,18 @@ impl Physics {
         };
         let before = at;
         let mut shoves = [None; 2];
+        let mut first = None;
+        let steep = feet.steep;
         let mut shove = |bump: &Bump| {
             let world = &self.world;
+            if first.is_none()
+                && bump.normal.y < steep
+                && let Some(other) = world.colliders.get(bump.handle)
+            {
+                let at = Position::new(self.origin, bump.at);
+                let fast = -level.dot(bump.normal);
+                first = Some((entity_of(other.user_data), at, bump.normal, fast.max(0.0)));
+            }
             let handle = world.colliders.get(bump.handle).and_then(|c| c.parent());
             let Some((handle, body)) = handle.and_then(|h| Some((h, world.bodies.get(h)?))) else {
                 return;
@@ -759,6 +778,7 @@ impl Physics {
         }
         footing.speed = speed;
         footing.shoves = shoves;
+        footing.bump = first;
         // Smaller ways are only rounding.
         if at.is_finite() && at.distance_squared(start) > 1e-10 {
             footing.moves = Some(at);

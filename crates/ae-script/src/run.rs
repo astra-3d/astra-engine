@@ -505,7 +505,9 @@ impl AddScript for App {
             )
             .add_systems(
                 FixedUpdate,
-                (react::<S>, event::stay::<S>).chain().in_set(Reactions),
+                (react::<S>, event::stay::<S>, event::bump::<S>)
+                    .chain()
+                    .in_set(Reactions),
             )
             .add_systems(Update, start::<S>.in_set(Starts))
             .add_systems(
@@ -513,6 +515,9 @@ impl AddScript for App {
                 (event::hear::<S>, answer::<S>).chain().in_set(Answers),
             )
             .add_systems(Update, update::<S>.in_set(Scripts))
-            .add_systems(Update, late_update::<S>.in_set(Late))
+            .add_systems(
+                Update,
+                (late_update::<S>, event::sketch::<S>).chain().in_set(Late),
+            )
     }
 }

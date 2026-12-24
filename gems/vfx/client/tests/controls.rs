@@ -245,3 +245,59 @@ fn editing_one_slot_at_a_frozen_tick_leaves_the_other_alone() {
     app.world_mut().resource_mut::<Playback>().cancel(second);
     assert_eq!(Picture::take(&mut app, SIZE), first);
 }
+
+#[derive(Resource, Default)]
+struct Ends(Vec<Handle>);
+
+script! {
+    /// Waits for its effect.
+    struct Waits {}
+}
+impl Script for Waits {
+    fn start(&mut self, me: &mut Me<'_>) {
+        me.listen(|_: &mut Self, me: &mut Me<'_>, ended: &EffectEnded| {
+            assert_eq!(ended.id, ID);
+            me.world().resource_mut::<Ends>().0.push(ended.handle);
+        });
+    }
+}
+
+#[test]
+fn a_script_hears_once_that_the_effect_of_its_object_has_ended() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let at = Position::new(SECTOR, Vec3::ZERO);
+    // An envelope says when an effect is over. Without one, dust goes on for ever.
+    let node = r#"{"id":5,"kind":"envelope","name":"Puff","at":[0,310],"settings":{}},"#;
+    let short = std::str::from_utf8(DUST).unwrap();
+    let short = short.replace("\"nodes\": [", &format!("\"nodes\": [{node}"));
+    let (mut app, h) = setup(
+        &gpu,
+        VfxAsset::from_bytes(ID, short.as_bytes()).unwrap(),
+        at,
+        None,
+    );
+    app.add_script::<Waits>().init_resource::<Ends>();
+    let entity = app.world_mut().spawn((at.sector, Transform::at(at.local)));
+    let entity = entity.id();
+    let part = astra_engine_client::scene::Part::new("Waits");
+    astra_engine_client::scene::add_part(app.world_mut(), entity, part);
+    let socket = Attachment {
+        entity,
+        offset: Vec3::ZERO,
+        space: Space::Local,
+    };
+    set(&mut app, h, &[], Some(socket));
+    app.run_ticks(1).unwrap();
+    Picture::take(&mut app, SIZE);
+    app.run_ticks(1).unwrap();
+    assert!(
+        app.world().resource::<Ends>().0.is_empty(),
+        "it still plays"
+    );
+    app.run_ticks(1200).unwrap();
+    for _ in 0..2 {
+        Picture::take(&mut app, SIZE);
+        app.run_ticks(2).unwrap();
+    }
+    assert_eq!(app.world().resource::<Ends>().0, [h]);
+}

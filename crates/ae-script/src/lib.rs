@@ -88,7 +88,7 @@ pub use sketch::{Sketch, SketchLine, sketch};
 pub use state::{State, Stateful, StatefulOne, States};
 pub use store::Saves;
 pub use timer::{Timer, ease};
-pub use touch::{Collision, Meeting, Meetings, Signal, Signals, Touching, bearer};
+pub use touch::{Bumps, Collision, Meeting, Meetings, Signal, Signals, Touching, bearer};
 
 /// What an object does. All times are optional.
 ///
@@ -149,6 +149,19 @@ pub trait Script: Fields {
 
     /// When it is out again. What was in there may be gone already.
     fn on_trigger_exit(&mut self, me: &mut Me<'_>, other: Entity) {}
+
+    /// Every tick in which it walks against something that it cannot go through, if it is a
+    /// character. The ground does not count.
+    fn on_bump(&mut self, me: &mut Me<'_>, hit: &Collision) {
+        me.mark_unused();
+    }
+
+    /// Every frame, if somebody looks at what scripts draw, as in the editor. For
+    /// [`Me::draw_line`] and [`Me::draw_ball`], so that a finished game does not even work out
+    /// where the lines would be.
+    fn on_sketch(&mut self, me: &mut Me<'_>) {
+        me.mark_unused();
+    }
 
     /// When what held it to something else was pulled too hard and broke.
     fn on_joint_break(&mut self, me: &mut Me<'_>) {}

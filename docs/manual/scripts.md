@@ -129,15 +129,54 @@ All of them are optional.
 
 | Function | When |
 |---|---|
+| `awake` | Once, before the `start` of all scripts that came at the same time |
 | `start` | Once, before all others |
 | `update` | In every frame. For what is seen, and for keys that were just pressed |
 | `late_update` | In every frame, after everything has moved. For cameras |
 | `fixed_update` | In every tick, always after the same time. For everything that moves |
-| `on_collision_enter`, `on_collision_exit` | It begins or stops to touch something solid |
-| `on_trigger_enter`, `on_trigger_exit` | Something comes into a trigger or leaves it |
-| `on_destroy` | It goes away |
+| `on_collision_enter`, `on_collision_stay`, `on_collision_exit` | It begins to touch something solid, goes on, or stops |
+| `on_trigger_enter`, `on_trigger_stay`, `on_trigger_exit` | Something comes into a trigger, stays there, or leaves it |
+| `on_bump` | It is a character and walks against something |
+| `on_joint_break` | What held it to something else broke |
+| `on_mouse_enter`, `on_mouse_over`, `on_mouse_exit` | The pointer comes over it, stays, or goes away. It needs a collider, as for the next ones |
+| `on_mouse_down`, `on_mouse_drag`, `on_mouse_up` | The left button is pressed over it, held, and let go anywhere |
+| `on_mouse_click` | The button is pressed and let go over it |
+| `on_visible` | Its shape comes into the picture or leaves it |
+| `on_children_changed`, `on_parent_changed` | Something comes into it or goes, or it goes into something else |
+| `on_settings_changed` | Somebody changes its settings while it runs |
+| `on_focus` | The player goes to another window or comes back |
+| `on_pause` | The editor holds the game, or it goes on |
+| `on_quit` | The game ends, before the first script goes |
+| `on_sketch` | Every frame in the editor, to [draw lines](#seeing-what-a-script-does) |
+| `on_destroy` | It goes away, or the game ends |
 
-If you know Unity: these are `Start`, `Update`, `LateUpdate`, `FixedUpdate`, `OnCollisionEnter` and so on.
+A function that a script does not have costs nothing.
+
+## For those who know Unity
+
+Most names are the same, only written in another way: `OnCollisionStay` is `on_collision_stay`. These are different:
+
+| In Unity | Here |
+|---|---|
+| `OnEnable`, `OnDisable` | `start` and `on_destroy`. A script that is turned off goes, and begins anew when it is turned on |
+| `Invoke`, `InvokeRepeating` | `me.after`, `me.every` |
+| `CancelInvoke`, `StopCoroutine`, `IsInvoking` | `me.cancel(timer)`, `me.is_waiting(timer)` |
+| `CancelInvoke()`, `StopAllCoroutines` | `me.cancel_all::<Self>()` |
+| `StartCoroutine` | `me.over` for what takes a while, `me.after` for what comes later |
+| `print` | `me.print("text")` |
+| `Reset` | The values in `script!` are the defaults |
+| `OnValidate` | `on_settings_changed`, while the game runs. Ranges are kept by themselves |
+| `OnMouseUpAsButton` | `on_mouse_click` |
+| `OnControllerColliderHit` | `on_bump` |
+| `OnBecameVisible`, `OnBecameInvisible` | `on_visible` with true or false |
+| `OnTransformChildrenChanged`, `OnTransformParentChanged` | `on_children_changed`, `on_parent_changed` |
+| `OnApplicationFocus`, `OnApplicationPause`, `OnApplicationQuit` | `on_focus`, `on_pause`, `on_quit` |
+| `OnDrawGizmos` | `on_sketch`, in the running game |
+| `OnGUI`, `OnRectTransformDimensionsChange` | The [interface](interface.md) is made of objects, which fit themselves to their place |
+| `OnAnimatorIK`, `OnAnimatorMove` | `reach`, `look_with_head` and `animation_travel` of [animation](animation.md), from `fixed_update` |
+| `OnParticleSystemStopped` | Listen to `EffectEnded` of the effects gem |
+| `OnCollisionEnter2D` and the like | There is no physics in two dimensions |
+| `OnPreRender`, `OnPostRender`, `OnRenderImage` and the like | A gem adds a pass to the render graph |
 
 ## What a script can do
 
@@ -167,6 +206,7 @@ impl Script for Dropper {
 - `me.other(entity)` is another object, with the same functions.
 - `me.target(self.door)` is the object that was chosen for a field `door: Target = Target::NONE`. It stays right when that object gets another name.
 - `me.find("Name")` looks for an object by its name. Do it in `start` and keep the result.
+- `me.print("text")` writes a line into the console, with the name of the object.
 - `me.get::<C>()` and `me.get_mut::<C>()` reach the components of the engine.
 
 ## Making new things
@@ -312,7 +352,7 @@ Gems have more functions: [physics](physics.md) for speeds, pushes, walking and 
 
 ## Seeing what a script does
 
-`me.draw_line(from, to, Hue::hex(0xFFCC00), 0.0)` and `me.draw_ball(middle, radius, color, seconds)` draw lines over the running game in the editor. The last number is how many seconds they stay, and 0 is only for now. They are also seen through walls. The pencil above the game turns them off, and players of the finished game never see them.
+`me.draw_line(from, to, Hue::hex(0xFFCC00), 0.0)` and `me.draw_ball(middle, radius, color, seconds)` draw lines over the running game in the editor. The last number is how many seconds they stay, and 0 is only for now. Do it in `on_sketch`, which players' computers never run. They are also seen through walls. The pencil above the game turns them off, and players of the finished game never see them.
 
 ## What the player does
 

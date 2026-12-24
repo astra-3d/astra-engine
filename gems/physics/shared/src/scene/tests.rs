@@ -510,3 +510,44 @@ fn scripts_hear_what_stays_breaks_and_is_clicked() {
     let own: Vec<_> = told.iter().filter(|t| t.starts_with("Body")).collect();
     assert_eq!(own, ["Body leaves Floor"]);
 }
+
+script! {
+    /// Walks to the right and tells what is in its way.
+    struct Walker {}
+}
+impl Script for Walker {
+    fn fixed_update(&mut self, me: &mut Me<'_>) {
+        me.go(Vec3::X * 3.0);
+    }
+    fn on_bump(&mut self, me: &mut Me<'_>, hit: &Collision) {
+        assert!(hit.normal.x < -0.9 && hit.speed > 1.0, "{hit:?}");
+        Witness::tell(me, "bumps into", hit.other);
+    }
+}
+
+#[test]
+fn a_character_hears_what_it_walks_against() {
+    let mut app = app();
+    app.add_script::<Walker>();
+    let mut scene = SceneFile::default();
+    let solid = || vec![shape("Cube"), part(COLLIDER)];
+    let floor = [[0.0, -0.5, 0.0], [20.0, 1.0, 20.0]];
+    add(&mut scene, "Floor", None, floor, solid());
+    let wall = [[4.0, 1.0, 0.0], [1.0, 4.0, 9.0]];
+    add(&mut scene, "Wall", None, wall, solid());
+    let hero = vec![part(CHARACTER), part("Walker")];
+    add(&mut scene, "Hero", None, [[0.0; 3], [1.0; 3]], hero);
+    show(app.world_mut(), &scene, Path::new("."));
+    app.run_ticks(10).unwrap();
+    assert!(
+        told(&app).is_empty(),
+        "the ground is no bump: {:?}",
+        told(&app)
+    );
+    app.run_ticks(40).unwrap();
+    let all = told(&app);
+    assert!(
+        all.len() > 5 && all.iter().all(|t| t == "Hero bumps into Wall"),
+        "{all:?}"
+    );
+}

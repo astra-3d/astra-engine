@@ -49,6 +49,32 @@ pub struct Start {
     pub tick: u64,
 }
 
+/// What scripts hear when an effect that is attached to their object has played to its end.
+/// One that is stopped early, or that never ends, does not tell. Never on a server.
+///
+/// ```
+/// use ae_gem_vfx::EffectEnded;
+/// use astra_engine::prelude::*;
+///
+/// script! {
+///     /// Goes when its smoke is gone.
+///     pub struct Smokes {}
+/// }
+///
+/// impl Script for Smokes {
+///     fn start(&mut self, me: &mut Me) {
+///         me.listen(|_: &mut Self, me: &mut Me, _: &EffectEnded| me.destroy());
+///     }
+/// }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectEnded {
+    /// Which asset it was.
+    pub id: EffectId,
+    /// Which of the effects it was.
+    pub handle: Handle,
+}
+
 /// Maximum number of effects in a region, including the primary slot.
 pub const CAPACITY: usize = 1024;
 

@@ -12,10 +12,10 @@ use astra_engine::math::{Affine3A, Quat};
 use astra_engine::prelude::*;
 use astra_engine::scene::{Child, Follow, Loose};
 use astra_engine::script::{
-    Answers, Meeting, Meetings, Pointed, Reactions, Scripts, Touching, pointer_ray,
+    Answers, Bumps, Meeting, Meetings, Pointed, Reactions, Scripts, Touching, pointer_ray,
 };
 
-use crate::{Body, Character, Collider, Joint, Look, Moves, PartOf, Physics, Simulate};
+use crate::{Body, Character, Collider, Footing, Joint, Look, Moves, PartOf, Physics, Simulate};
 
 pub use cast::{Cast, Casts};
 pub use joints::JOINT;
@@ -27,6 +27,7 @@ pub(crate) fn add(app: &mut App) {
     joints::add(app);
     app.init_resource::<Meetings>()
         .init_resource::<Touching>()
+        .init_resource::<Bumps>()
         .init_resource::<Pointed>()
         .add_systems(Update, point.before(Answers))
         .configure_sets(
@@ -39,7 +40,10 @@ pub(crate) fn add(app: &mut App) {
                 .chain()
                 .in_set(Prepare),
         )
-        .add_systems(FixedUpdate, tell.after(Simulate).before(Reactions));
+        .add_systems(
+            FixedUpdate,
+            (tell, tell_bumps).after(Simulate).before(Reactions),
+        );
 }
 
 /// What scenes say becomes what physics needs.
@@ -129,6 +133,23 @@ fn settle(
             _ => {}
         }
     }
+}
+
+/// Passes on what characters walk against.
+fn tell_bumps(all: Query<(Entity, &Footing)>, parts: Query<&PartOf>, mut bumps: ResMut<Bumps>) {
+    let bumps = &mut bumps.bypass_change_detection().0;
+    bumps.clear();
+    bumps.extend(all.iter().filter_map(|(entity, footing)| {
+        let (part, place, normal, speed) = footing.bump()?;
+        let hit = Collision {
+            other: parts.get(part).map_or(part, |p| p.body),
+            part,
+            place,
+            normal,
+            speed,
+        };
+        Some((entity, hit))
+    }));
 }
 
 /// Finds what is under the pointer, for scripts that want to know about the mouse.
