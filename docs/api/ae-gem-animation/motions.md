@@ -1,0 +1,120 @@
+---
+title: "Motions"
+description: "The skeleton and the movements in a file."
+kind: "struct"
+package: "ae-gem-animation"
+source: "gems/animation/shared/src/motions.rs"
+generated: true
+---
+
+# Motions
+
+```rust
+use ae_gem_animation::Motions;
+```
+
+The skeleton and the movements in a file.
+
+## Fields
+
+### joints
+
+[`Vec<Joint>`](joint.md)
+
+Parents come before their children.
+
+### all
+
+[`Vec<Motion>`](motion.md)
+
+In the order of the file.
+
+## Functions
+
+| Name | What it does |
+|---|---|
+| [`read`](#read) | Reads the skeleton and the movements of a `.gltf` or `.glb` file. |
+| [`find`](#find) | The number of a movement. |
+| [`joint`](#joint) | The number of a joint. |
+| [`sample`](#sample) | The spots of all joints at a part of a movement, from 0 to 1, each seen from the joint above. |
+| [`stand`](#stand) | Changes spots that are seen from the joint above into ones seen from the model. |
+
+### read
+
+```rust
+fn read(path: impl AsRef<Path>) -> Result<Self, MotionsError>
+```
+
+Reads the skeleton and the movements of a `.gltf` or `.glb` file.
+
+A joint that grows by another amount in each direction grows by their middle in all.
+
+#### Errors
+
+If the file cannot be read or is damaged.
+
+**Parameters**
+
+- `path`: `impl AsRef<Path>`
+
+**Returns** [`Result<Self, MotionsError>`](motionserror.md)
+
+### find
+
+```rust
+fn find(&self, name: &str) -> Option<usize>
+```
+
+The number of a movement. Large and small letters do not matter, and neither does what
+some programs write in front, as in `Armature|Walk`.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `Option<usize>`
+
+### joint
+
+```rust
+fn joint(&self, name: &str) -> Option<usize>
+```
+
+The number of a joint.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `Option<usize>`
+
+### sample
+
+```rust
+fn sample(&self, motion: usize, part: f32, into: &mut Vec<Spot>)
+```
+
+The spots of all joints at a part of a movement, from 0 to 1, each seen from the joint
+above. `into` is emptied first.
+
+**Parameters**
+
+- `motion`: `usize`
+- `part`: `f32`
+- `into`: [`&mut Vec<Spot>`](spot.md)
+
+### stand
+
+```rust
+fn stand(&self, spots: &mut [Spot])
+```
+
+Changes spots that are seen from the joint above into ones seen from the model.
+
+**Parameters**
+
+- `spots`: [`&mut [Spot]`](spot.md)
+
+## Traits
+
+`Clone`, `Debug`, `Default`, `PartialEq`

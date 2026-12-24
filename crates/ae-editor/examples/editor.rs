@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 
 use ae_editor::{Project, Shown};
+use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
 use ae_gem_physics_client::PhysicsClientGem;
 use ae_gem_strategic_camera_client::StrategicCameraGem;
@@ -25,6 +26,7 @@ fn game(audio: AudioClientGem) -> App {
     app.add_gem(StrategicCameraGem)
         .add_gem(PhysicsClientGem)
         .add_gem(UiClientGem)
+        .add_gem(AnimationClientGem)
         .add_gem(audio)
         .set_tick_rate(TickRate::new(60).expect("more than none"));
     scripts::add(&mut app);

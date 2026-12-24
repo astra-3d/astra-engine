@@ -63,6 +63,8 @@ fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEn
 pub struct SceneBuffers {
     view: wgpu::Buffer,
     vertices: Growing,
+    skins: Growing,
+    poses: Growing,
     indices: Growing,
     materials: Growing,
     meshes: Growing,
@@ -133,6 +135,8 @@ impl SceneBuffers {
                 mapped_at_creation: false,
             }),
             vertices: Growing::new(gpu, "vertices", Usage::VERTEX | Usage::COPY_DST),
+            skins: Growing::new(gpu, "skins", storage),
+            poses: Growing::new(gpu, "poses", storage | Usage::COPY_SRC),
             indices: Growing::new(gpu, "indices", Usage::INDEX | Usage::COPY_DST),
             materials: Growing::new(gpu, "materials", storage),
             meshes: Growing::new(gpu, "meshes", storage),
@@ -164,6 +168,8 @@ impl SceneBuffers {
                         entry(3, read),
                         shade_map,
                         shade_sampler,
+                        entry(6, read),
+                        entry(7, read),
                     ],
                 }),
             draw_group: None,
@@ -203,6 +209,9 @@ impl SceneBuffers {
         let sent = &mut self.sent;
         if scene.changes.geometry {
             self.vertices.fill(gpu, "vertices", &scene.vertices, sent);
+            if !scene.skins.is_empty() {
+                new |= self.skins.fill(gpu, "skins", &scene.skins, sent);
+            }
             self.indices.fill(gpu, "indices", &scene.indices, sent);
             new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
             let materials: Vec<u32> = scene.buckets.iter().map(|b| b.material).collect();
@@ -348,6 +357,8 @@ impl SceneBuffers {
                 entry(3, self.sector_ways.buffer.as_entire_binding()),
                 shade_map,
                 shade_sampler,
+                entry(6, self.skins.buffer.as_entire_binding()),
+                entry(7, self.poses.buffer.as_entire_binding()),
             ],
         }));
     }
@@ -386,6 +397,27 @@ impl SceneBuffers {
                     .copy_from_slice(bytemuck::bytes_of(&[way.x, way.z]));
             }
         }
+    }
+
+    /// Makes room for the rows of bones, of 16 bytes each. What was there may be gone after it.
+    pub fn reserve_poses(&mut self, gpu: &Gpu, rows: u32) {
+        if self.poses.reserve(gpu, "poses", u64::from(rows) * 16) {
+            // The passes of this frame need it already.
+            self.bind(gpu);
+        }
+    }
+
+    /// The bones of all entities with [`Posed`](super::Posed), as rows of matrices. A gem for
+    /// animation fills it before [`OPAQUE_PASS`](super::OPAQUE_PASS).
+    pub fn poses(&self) -> &wgpu::Buffer {
+        &self.poses.buffer
+    }
+
+    /// The buffers with the `View`, the array of `Instance` and the ways to the sectors, as
+    /// [`SCENE_WGSL`] describes them, for passes that look at instances. Others may be there in
+    /// the next frame.
+    pub fn seen(&self) -> [&wgpu::Buffer; 3] {
+        [&self.view, &self.instances.buffer, &self.sector_ways.buffer]
     }
 
     /// Records the culling: the GPU finds the visible instances and prepares the draws.

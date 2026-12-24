@@ -1,0 +1,344 @@
+//! The figure of the example project moves.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ae_gem_animation_client::{
+    ANIMATION, Act, Animated, AnimationClientGem, Animator, Gait, Goes, Joint, Motions, Spot,
+    count, seconds,
+};
+use astra_engine_client::app::FrameTime;
+use astra_engine_client::prelude::*;
+use astra_engine_client::render::{Hidden, Picture, Posed, SceneBuffers, SceneGem, Screen};
+use astra_engine_client::scene::{
+    CAMERA, Part, Place, SHAPE, SceneFile, SceneFileGem, Value, show,
+};
+
+fn folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/ae-editor/examples/project")
+}
+
+fn motions() -> Motions {
+    Motions::read(folder().join("models/figure.glb")).unwrap()
+}
+
+fn text(text: &str) -> Value {
+    Value::Text(text.into())
+}
+
+fn figure() -> Vec<Part> {
+    let shape = Part::new(SHAPE)
+        .with("form", text("Model"))
+        .with("model", text("models/figure.glb"));
+    vec![shape, Part::new(ANIMATION)]
+}
+
+fn app(add: impl FnOnce(&mut App)) -> App {
+    let mut app = App::new();
+    app.add_gem(SceneFileGem::default())
+        .add_gem(SceneGem)
+        .add_gem(AnimationClientGem)
+        .set_tick_rate(TickRate::new(60).unwrap());
+    add(&mut app);
+    app
+}
+
+fn start(app: &mut App, scene: &SceneFile) {
+    app.run_ticks(0).unwrap();
+    show(app.world_mut(), scene, &folder());
+}
+
+fn play(app: &mut App, seconds: f32) {
+    for _ in 0..(seconds * 60.0).round() as u32 {
+        let frame = Duration::from_secs_f64(1.0 / 60.0);
+        if app.world().contains_resource::<Gpu>() {
+            app.frame(frame);
+        } else {
+            app.advance(frame);
+            app.world_mut().run_schedule(Update);
+        }
+    }
+}
+
+fn entity(app: &mut App, name: &str) -> Entity {
+    let mut all = app.world_mut().query::<(Entity, &Name)>();
+    let found = all.iter(app.world()).find(|(_, n)| n.as_str() == name);
+    found.unwrap().0
+}
+
+fn does(app: &App, entity: Entity) -> String {
+    let animator = app.world().get::<Animator>(entity).unwrap();
+    animator.motions().all[animator.motion()].name.clone()
+}
+
+#[test]
+fn a_file_has_a_skeleton_and_movements() {
+    let motions = motions();
+    let names: Vec<&str> = motions.all.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Idle", "Walk", "Run", "Attack", "Wave", "Jump", "Dance"]
+    );
+    assert_eq!(motions.find("walk"), Some(1));
+    // The feet tell how fast it walks.
+    let speed = |name: &str| motions.all[motions.find(name).unwrap()].ground_speed;
+    assert_eq!(speed("Idle"), 0.0);
+    assert!((speed("Walk") - 1.45).abs() < 0.12, "{}", speed("Walk"));
+    assert!((speed("Run") - 4.6).abs() < 0.4, "{}", speed("Run"));
+}
+
+script! {
+    struct Runner {}
+}
+#[derive(Component)]
+struct Way(f32);
+
+impl Script for Runner {
+    fn fixed_update(&mut self, me: &mut Me) {
+        let way = me.get::<Way>().map_or(0.0, |w| w.0);
+        let step = Vec3::NEG_Z * way * me.delta();
+        me.set_position(me.position() + step);
+    }
+    fn update(&mut self, me: &mut Me) {
+        if me.key_pressed(KeyCode::KeyE) {
+            assert!(me.animate(Act::once("attack")));
+            assert!(me.is_animating("Attack"));
+        }
+        if me.key_pressed(KeyCode::KeyX) {
+            assert!(!me.animate("Fly"));
+        }
+        if me.key_pressed(KeyCode::KeyT) {
+            assert!(me.animate("Dance"));
+        }
+        if me.key_pressed(KeyCode::KeyG) {
+            me.walk_again();
+        }
+    }
+}
+
+#[test]
+fn it_walks_by_how_fast_it_goes_and_strikes_in_between() {
+    let mut app = app(|app| {
+        app.init_resource::<Input>();
+        app.add_script::<Runner>();
+    });
+    let mut scene = SceneFile::default();
+    let mut parts = figure();
+    parts.push(Part::new("Runner"));
+    scene.add("One", None, parts);
+    start(&mut app, &scene);
+    let one = entity(&mut app, "One");
+    let set = |app: &mut App, way: f32| {
+        app.world_mut().entity_mut(one).insert(Way(way));
+        play(app, 1.0);
+    };
+    let press = |app: &mut App, key: KeyCode| {
+        let mut input = app.world_mut().resource_mut::<Input>();
+        input.set_key(key, true);
+        play(app, 1.0 / 60.0);
+        let mut input = app.world_mut().resource_mut::<Input>();
+        input.set_key(key, false);
+        input.end_frame();
+    };
+    play(&mut app, 0.1);
+    assert_eq!(does(&app, one), "Idle");
+    set(&mut app, 1.5);
+    assert_eq!(does(&app, one), "Walk");
+    let speed = app.world().get::<Goes>(one).unwrap().speed;
+    assert!((speed - 1.5).abs() < 0.02, "{speed}");
+    set(&mut app, 6.0);
+    assert_eq!(does(&app, one), "Run");
+    let rate = app.world().get::<Animator>(one).unwrap().speed();
+    assert!((rate - 6.0 / 4.6).abs() < 0.15, "{rate}");
+    press(&mut app, KeyCode::KeyE);
+    play(&mut app, 0.3);
+    assert_eq!(does(&app, one), "Attack");
+    play(&mut app, 1.0);
+    assert_eq!(does(&app, one), "Run");
+    press(&mut app, KeyCode::KeyX);
+    assert_eq!(does(&app, one), "Run");
+    press(&mut app, KeyCode::KeyT);
+    set(&mut app, 0.0);
+    assert_eq!(does(&app, one), "Dance");
+    press(&mut app, KeyCode::KeyG);
+    set(&mut app, 0.0);
+    assert_eq!(does(&app, one), "Idle");
+}
+
+/// The rows of the bones of an entity on the GPU.
+fn bones(app: &App, gpu: &Gpu, entity: Entity, count: usize) -> Vec<f32> {
+    use astra_engine_client::render::wgpu;
+    let Posed(first) = *app.world().get::<Posed>(entity).unwrap();
+    let size = count as u64 * 48;
+    let copy = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let poses = app.world().resource::<SceneBuffers>().poses();
+    encoder.copy_buffer_to_buffer(poses, u64::from(first) * 16, &copy, 0, Some(size));
+    gpu.queue.submit([encoder.finish()]);
+    let bytes = gpu.read(&copy);
+    let words = bytes.as_chunks::<4>().0.iter();
+    words.map(|w| f32::from_le_bytes(*w)).collect()
+}
+
+/// A scene with a camera, and figures at places.
+fn stage(gpu: &Gpu, figures: &[(&str, [f32; 3])]) -> App {
+    let mut app = app(|_| {});
+    Picture::set_up(&mut app, gpu);
+    let mut scene = SceneFile::default();
+    let camera = scene.add("Camera", None, vec![Part::new(CAMERA)]);
+    scene.get_mut(camera).unwrap().place = Place::at([0.0, 1.0, 4.0]);
+    for (name, place) in figures {
+        let id = scene.add(name, None, figure());
+        scene.get_mut(id).unwrap().place = Place::at(*place);
+    }
+    start(&mut app, &scene);
+    app.world_mut().insert_resource(Screen::of([320, 240]));
+    play(&mut app, 0.1);
+    app
+}
+
+/// Lets it do a movement, and nothing else by itself.
+fn repeat(app: &mut App, entity: Entity, motion: &str, fade: f32) {
+    let now = seconds(app.world().resource::<TickTime>());
+    let mut entity = app.world_mut().entity_mut(entity);
+    entity.remove::<Gait>();
+    let mut animator = entity.get_mut::<Animator>().unwrap();
+    let motion = animator.motions().find(motion).unwrap();
+    animator.repeat(motion, now, 1.0, fade);
+}
+
+fn draw(app: &mut App, frames: u32) {
+    for _ in 0..frames {
+        play(app, 1.0 / 60.0);
+        Picture::take(app, [320, 240]);
+    }
+}
+
+/// Where the joints are on the GPU. The figure stands in its file as it is drawn, so a bone
+/// takes the place of its joint at rest to where the joint is.
+fn joints(app: &App, gpu: &Gpu, entity: Entity, file: &Motions) -> Vec<Vec3> {
+    let mut rest: Vec<_> = file.joints.iter().map(|j| j.rest).collect();
+    file.stand(&mut rest);
+    let rows = bones(app, gpu, entity, file.joints.len());
+    let rows = rows.as_chunks::<12>().0;
+    let place = |(joint, rest): (&Joint, &Spot)| {
+        // The last one is the node with the shape, and no bone.
+        let rows = rows[..file.joints.len() - 1].get(joint.node)?;
+        let from = rest.translation.extend(1.0).to_array();
+        let row = |i: usize| (0..4).map(|k| rows[i * 4 + k] * from[k]).sum::<f32>();
+        Some(Vec3::new(row(0), row(1), row(2)))
+    };
+    file.joints.iter().zip(&rest).filter_map(place).collect()
+}
+
+fn agrees(app: &App, gpu: &Gpu, entity: Entity, file: &Motions) {
+    let world = app.world();
+    let ticks = world.resource::<TickTime>();
+    let fraction = f64::from(world.resource::<FrameTime>().fraction);
+    let now = seconds(ticks) - ticks.delta.as_secs_f64() * (1.0 - fraction);
+    let mut spots = Vec::new();
+    world.get::<Animator>(entity).unwrap().pose(now, &mut spots);
+    let are = joints(app, gpu, entity, file);
+    assert!(are.len() > 50, "{}", are.len());
+    let known = file.joints.iter().zip(&spots);
+    let known = known.filter(|(j, _)| j.node < file.joints.len() - 1);
+    for (is, (joint, spot)) in are.iter().zip(known) {
+        let should = spot.translation;
+        assert!(is.distance(should) < 2e-3, "{}: {is} {should}", joint.name);
+    }
+}
+
+#[test]
+fn the_gpu_agrees_with_the_skeleton() {
+    let Some(gpu) = Gpu::for_test() else {
+        return;
+    };
+    let places = [
+        ("One", [0.0; 3]),
+        ("Two", [1.0, 0.0, 0.0]),
+        ("Behind", [0.0, 0.0, 30.0]),
+    ];
+    let mut app = stage(&gpu, &places);
+    let still = Picture::take(&mut app, [320, 240]);
+    let file = motions();
+    let one = entity(&mut app, "One");
+    for (motion, fade) in [("Run", 0.0), ("Attack", 0.1), ("Dance", 0.3)] {
+        repeat(&mut app, one, motion, fade);
+        draw(&mut app, 30);
+        agrees(&app, &gpu, one, &file);
+    }
+    assert_eq!(count(app.world()), 3);
+    assert_ne!(Picture::take(&mut app, [320, 240]), still);
+    // Nobody works for somebody who is not seen.
+    let unseen = entity(&mut app, "Behind");
+    let rows = bones(&app, &gpu, unseen, file.joints.len());
+    assert!(rows.iter().all(|v| *v == 0.0));
+    // Who was hidden does what was begun in the meantime.
+    app.world_mut().entity_mut(one).insert(Hidden);
+    draw(&mut app, 3);
+    repeat(&mut app, one, "Walk", 0.2);
+    draw(&mut app, 3);
+    app.world_mut().entity_mut(one).remove::<Hidden>();
+    draw(&mut app, 20);
+    agrees(&app, &gpu, one, &file);
+    // What goes away makes room.
+    app.world_mut().entity_mut(one).despawn();
+    play(&mut app, 0.1);
+    assert_eq!(count(app.world()), 2);
+    let two = entity(&mut app, "Two");
+    draw(&mut app, 3);
+    agrees(&app, &gpu, two, &file);
+}
+
+#[test]
+fn a_movement_can_be_interrupted_without_a_jump() {
+    let Some(gpu) = Gpu::for_test() else {
+        return;
+    };
+    let mut app = stage(&gpu, &[("One", [0.0; 3])]);
+    let file = motions();
+    let one = entity(&mut app, "One");
+    let mut farthest = |fade: f32| {
+        repeat(&mut app, one, "Idle", 0.0);
+        draw(&mut app, 5);
+        let mut before = joints(&app, &gpu, one, &file);
+        let mut most = 0.0_f32;
+        // Each one begins while the one before still fades in.
+        for motion in ["Dance", "Idle", "Wave", "Idle", "Dance", "Idle"] {
+            repeat(&mut app, one, motion, fade);
+            for _ in 0..6 {
+                draw(&mut app, 1);
+                let now = joints(&app, &gpu, one, &file);
+                let ways = now.iter().zip(&before).map(|(a, b)| a.distance(*b));
+                most = ways.fold(most, f32::max);
+                before = now;
+            }
+        }
+        most
+    };
+    let (soft, hard) = (farthest(0.3), farthest(0.0));
+    // In metres, in one picture.
+    assert!(soft < 0.12 && hard > 0.4, "{soft} {hard}");
+}
+
+#[test]
+fn it_still_moves_after_weeks() {
+    let Some(gpu) = Gpu::for_test() else {
+        return;
+    };
+    let mut app = stage(&gpu, &[("One", [0.0; 3])]);
+    let file = motions();
+    let one = entity(&mut app, "One");
+    repeat(&mut app, one, "Dance", 0.3);
+    draw(&mut app, 30);
+    for days in [7, 14] {
+        app.world_mut().resource_mut::<TickTime>().tick += days * 24 * 3600 * 60;
+        draw(&mut app, 10);
+        agrees(&app, &gpu, one, &file);
+    }
+}

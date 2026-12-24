@@ -31,6 +31,20 @@ The triangles that an entity shows, if it is a shape of a scene.
 
 **Returns** [`Option<&Arc<Mesh>>`](../ae-render/mesh.md)
 
+### file
+
+```rust
+fn file(&self, entity: Entity) -> Option<&Path>
+```
+
+The file of the model that an entity shows.
+
+**Parameters**
+
+- `entity`: `Entity`
+
+**Returns** `Option<&Path>`
+
 ### form
 
 ```rust

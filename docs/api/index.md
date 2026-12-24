@@ -28,6 +28,8 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 
 | Package | What it is |
 |---|---|
+| [ae-gem-animation](ae-gem-animation/index.md) | Skeletons, movements from glTF files, and who does which of them, on servers too. |
+| [ae-gem-animation-client](ae-gem-animation-client/index.md) | Characters that move: thousands of them on the GPU, with a part for scenes and functions for scripts. |
 | [ae-gem-atmosphere-client](ae-gem-atmosphere-client/index.md) | A gem with sky, sun and haze. |
 | [ae-gem-audio-client](ae-gem-audio-client/index.md) | Sounds at places in the world, music, and how loud everything is. |
 | [ae-gem-clouds-client](ae-gem-clouds-client/index.md) | A gem with volumetric clouds, weather and cloud shadows. |

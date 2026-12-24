@@ -7,12 +7,14 @@ mod buffers;
 mod draw;
 mod model;
 mod pick;
+mod pose;
 mod smooth;
 mod sync;
 mod texture;
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use ae_ecs::prelude::*;
 use ae_world::Sector;
@@ -25,8 +27,9 @@ pub use draw::{
 };
 pub use model::{Model, ModelError};
 pub use pick::{Hit, Picker};
+pub use pose::{Bone, Posed, Rig, Skin};
 pub use smooth::Smooth;
-pub use sync::{Hidden, MeshInstance};
+pub use sync::{Hidden, Instances, MeshInstance};
 pub(crate) use texture::MAX_TEXTURES;
 pub use texture::{Image, ImageError, ImageKind};
 
@@ -183,8 +186,8 @@ struct InstanceRecord {
     /// The place of its sector in the scene's list.
     sector: u32,
     flags: u32,
-    /// Reserved for changes of the material.
-    material: u32,
+    /// The first row of its bones, or 0 without a pose.
+    pose: u32,
 }
 
 impl InstanceRecord {
@@ -247,10 +250,21 @@ struct Changes {
     is_listed: Vec<bool>,
 }
 
+/// What a mesh with bones has besides.
+#[derive(Clone, Debug)]
+struct Rigged {
+    rig: Arc<Rig>,
+    way: u32,
+}
+
 /// Everything there is to draw.
 #[derive(Resource, Debug)]
 pub struct Scene {
     vertices: Vec<Vertex>,
+    /// Only of meshes with bones.
+    skins: Vec<Skin>,
+    /// By the mesh.
+    rigs: HashMap<u32, Rigged>,
     indices: Vec<u32>,
     materials: Vec<Material>,
     /// Taken out when they are sent, since they are large.
@@ -304,6 +318,8 @@ impl Default for Scene {
     fn default() -> Self {
         Self {
             vertices: Vec::new(),
+            skins: Vec::new(),
+            rigs: HashMap::new(),
             indices: Vec::new(),
             materials: vec![Material::default()],
             new_images: vec![Image::WHITE],
@@ -412,6 +428,51 @@ impl Scene {
         self.changes.geometry = true;
         self.changes.counts = true;
         Ok(MeshId(id))
+    }
+
+    /// Lets bones move a mesh. There is one skin for each of its corners.
+    ///
+    /// # Panics
+    ///
+    /// If the number of skins is not that of the corners. They have to be the last that were
+    /// added.
+    fn add_rig(&mut self, mesh: MeshId, skins: &[Skin], rig: Arc<Rig>) {
+        let first = self.vertices.len().checked_sub(skins.len());
+        let first = first.expect("one skin for each corner") as u32;
+        let way = (self.skins.len() as u32).wrapping_sub(first);
+        self.skins.extend_from_slice(skins);
+        self.rigs.insert(mesh.0, Rigged { rig, way });
+    }
+
+    /// The bones of a mesh, if its model has some.
+    pub fn rig(&self, mesh: MeshId) -> Option<&Arc<Rig>> {
+        self.rigs.get(&mesh.0).map(|r| &r.rig)
+    }
+
+    /// What has to be added to the number of a corner to find its [`Skin`], going round at the
+    /// end of the numbers. [`Posed`] says where the shader looks for it.
+    pub fn skin_way(&self, mesh: MeshId) -> Option<u32> {
+        self.rigs.get(&mesh.0).map(|r| r.way)
+    }
+
+    /// The ball that holds a mesh. What is outside of the view is not drawn.
+    pub fn bounds(&self, mesh: MeshId) -> (Vec3, f32) {
+        let mesh = &self.meshes[mesh.0 as usize];
+        (mesh.center.into(), mesh.radius)
+    }
+
+    /// Changes the ball that holds a mesh, for one whose bones reach further than its shape.
+    pub fn set_bounds(&mut self, mesh: MeshId, center: Vec3, radius: f32) {
+        let mesh = &mut self.meshes[mesh.0 as usize];
+        (mesh.center, mesh.radius) = (center.into(), radius);
+        self.changes.geometry = true;
+    }
+
+    /// Lets an instance have the bones at a place, as [`Posed`] says, or none.
+    pub fn set_pose(&mut self, id: InstanceId, pose: Option<Posed>) {
+        let mut record = self.instances[id.0 as usize];
+        record.pose = pose.map_or(0, |p| p.0);
+        self.write(id.0, record);
     }
 
     /// Places a mesh in the scene. The matrix is relative to the middle of the sector.

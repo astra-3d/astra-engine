@@ -57,7 +57,8 @@ pub struct Instances {
 }
 
 impl Instances {
-    pub(super) fn id(&self, entity: Entity) -> Option<InstanceId> {
+    /// The instance that shows an entity.
+    pub fn id(&self, entity: Entity) -> Option<InstanceId> {
         self.of.get(&entity).map(|&(_, id)| id)
     }
 
@@ -79,8 +80,14 @@ type Drawn = (
     &'static MeshInstance,
     &'static Sector,
     &'static Transform,
+    Option<&'static super::Posed>,
 );
-type Moved = Or<(Changed<MeshInstance>, Changed<Sector>, Changed<Transform>)>;
+type Moved = Or<(
+    Changed<MeshInstance>,
+    Changed<Sector>,
+    Changed<Transform>,
+    Changed<super::Posed>,
+)>;
 
 pub(super) fn sync(
     mut scene: ResMut<Scene>,
@@ -93,10 +100,11 @@ pub(super) fn sync(
             scene.remove_instance(id);
         }
     }
-    for (entity, &MeshInstance(mesh), &sector, transform) in &changed {
-        match of.get(&entity) {
+    for (entity, &MeshInstance(mesh), &sector, transform, pose) in &changed {
+        let id = match of.get(&entity) {
             Some(&(before, id)) if before == mesh => {
                 scene.move_instance(id, sector, transform.matrix());
+                id
             }
             before => {
                 if let Some(&(_, id)) = before {
@@ -109,8 +117,10 @@ pub(super) fn sync(
                     entities.resize(slot + 1, Entity::PLACEHOLDER);
                 }
                 entities[slot] = entity;
+                id
             }
-        }
+        };
+        scene.set_pose(id, pose.copied());
     }
 }
 

@@ -1,6 +1,6 @@
 # Animation: the plan
 
-Nothing here is built yet (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
+Stage 1 is built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
 
 ## What decides the design
 
@@ -27,7 +27,7 @@ A character can go from one to the other, for example when it comes near.
 
 Each one ends with something to try in the editor, a benchmark, and a look at it in motion.
 
-1. **Characters move.** Bones in the scene, skeletons and clips from glTF, crowds on the GPU, soft changes. An `Animation` part, functions for scripts, and walking and running that fit the speed so that feet do not slide.
+1. **Characters move** (built). Bones in the scene, skeletons and clips from glTF, crowds on the GPU, soft changes. An `Animation` part, functions for scripts, and walking and running that fit the speed so that feet do not slide.
 2. **Graphs.** States with conditions, blends by one or two values, layers for parts of the body, added poses, clips played over everything once (attacks, waving), events at a time in a clip, movement of the root.
 3. **The world touches the body.** Feet on uneven ground, hands at places, looking at something, things held in the hand, and bodies that fall through the physics gem and get up again.
 4. **The editor.** Graphs with a live view of what runs, a timeline for clips and events, a preview of a character.
@@ -38,8 +38,22 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 
 ## Targets
 
-To be measured on an M4 and written here with the name of the benchmark. Until then they are only targets.
+Only targets until a benchmark has measured them.
 
-- 5,000 characters of a crowd with 65 bones: at most 0.3 ms on the CPU and 1.5 ms on the GPU, without drawing.
+- 5,000 characters of a crowd with 65 bones: at most 0.3 ms on the CPU and 1.5 ms on the GPU, without drawing. Measured with 52 bones below.
 - 100 heroes with a graph, feet on the ground and layers: at most 1 ms on the CPU.
 - A tick in which nothing begins or ends allocates nothing.
+
+## Measured
+
+`cargo bench -p ae-gem-animation-client` on an Apple M4 at 2560 × 1440, 2026-12-24. Everybody is in view, has 52 bones and 3,028 triangles, and the times are milliseconds in one frame, the middle of 60. The CPU has one tick and one frame.
+
+| Characters | CPU | Bones on the GPU | Drawing on the GPU |
+|---|---|---|---|
+| 1,000 standing | 0.02 | 0.11 | 1.4 |
+| 1,000 walking | 0.05 | 0.11 | 1.4 |
+| 5,000 standing | 0.07 | 0.67 | 6.4 |
+| 5,000 walking | 0.20 | 0.67 | 6.5 |
+| 10,000 walking | 0.38 | 1.55 | 12.6 |
+
+Drawing is what costs now: a figure that is a few pixels high has as many triangles as a near one. Shapes with fewer triangles far away would help, and come with the asset pipeline.

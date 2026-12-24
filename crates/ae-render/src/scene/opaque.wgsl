@@ -16,6 +16,10 @@ struct Material {
 @group(0) @binding(3) var<storage, read> sectors: array<vec2f>;
 @group(0) @binding(4) var shade_map: texture_2d<f32>;
 @group(0) @binding(5) var shade_sampler: sampler;
+// Four numbers of bones, and four weights.
+@group(0) @binding(6) var<storage, read> skins: array<vec2u>;
+// Three rows for each bone.
+@group(0) @binding(7) var<storage, read> poses: array<vec4f>;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -37,20 +41,41 @@ struct VertexOut {
     @location(3) @interpolate(flat) material: u32,
 }
 
+// Where the bones have moved a corner, as the rows of a matrix.
+fn bones(pose: u32, corner: u32) -> mat3x4f {
+    let skin = skins[corner + bitcast<u32>(poses[pose - 1u].x)];
+    let weights = unpack4x8unorm(skin.y);
+    var rows = mat3x4f();
+    for (var i = 0u; i < 4u; i++) {
+        if weights[i] > 0.0 {
+            let row = pose + extractBits(skin.x, i * 8u, 8u) * 3u;
+            rows += weights[i] * mat3x4f(poses[row], poses[row + 1u], poses[row + 2u]);
+        }
+    }
+    return rows;
+}
+
 @vertex
-fn vertex(in: VertexIn) -> VertexOut {
+fn vertex(in: VertexIn, @builtin(vertex_index) corner: u32) -> VertexOut {
     let instance = instances[in.slot_and_material.x];
+    var position = in.position;
+    var facing = in.normal;
+    if instance.pose != 0u {
+        let rows = bones(instance.pose, corner);
+        position = vec4f(position, 1.0) * rows;
+        facing = normalize(vec4f(facing, 0.0) * rows);
+    }
     // Normals need the inverse transpose, which these cross products are up to a factor.
     let x = instance.row_x.xyz;
     let y = instance.row_y.xyz;
     let z = instance.row_z.xyz;
     var out: VertexOut;
-    out.place = place(instance, sectors[instance.sector], in.position, view.camera);
+    out.place = place(instance, sectors[instance.sector], position, view.camera);
     out.position = view.view_projection * vec4f(out.place, 1.0);
     out.normal = normalize(vec3f(
-        dot(cross(y, z), in.normal),
-        dot(cross(z, x), in.normal),
-        dot(cross(x, y), in.normal),
+        dot(cross(y, z), facing),
+        dot(cross(z, x), facing),
+        dot(cross(x, y), facing),
     ));
     out.uv = in.uv;
     out.material = in.slot_and_material.y;

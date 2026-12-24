@@ -82,6 +82,16 @@ impl Meshes {
         self.of.get(&entity).map(|(_, shape)| shape)
     }
 
+    /// The file of the model that an entity shows.
+    pub fn file(&self, entity: Entity) -> Option<&Path> {
+        let (mesh, _) = self.of.get(&entity)?;
+        let is_it = |m: &Option<(MeshId, _)>| m.as_ref().is_some_and(|(id, _)| id == mesh);
+        let mut models = self.models.iter();
+        models
+            .find(|(_, m)| is_it(m))
+            .map(|((path, _), _)| path.as_path())
+    }
+
     /// The name of the form that an entity shows, such as `Box`. Nothing for a model.
     pub fn form(&self, entity: Entity) -> Option<&'static str> {
         let (mesh, _) = self.of.get(&entity)?;

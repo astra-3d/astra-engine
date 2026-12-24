@@ -38,6 +38,16 @@ If the file cannot be read, is damaged or needs something unsupported.
 
 **Returns** [`Result<Self, ModelError>`](modelerror.md)
 
+### rig
+
+```rust
+fn rig(&self) -> Option<&Rig>
+```
+
+The bones, if something in the file can move.
+
+**Returns** [`Option<&Rig>`](rig.md)
+
 ### mesh
 
 ```rust

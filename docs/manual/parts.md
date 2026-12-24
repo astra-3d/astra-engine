@@ -12,6 +12,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Light](#light)
 - [Sun](#sun)
 - [Camera](#camera)
+- [Animation](#animation)
 - [Sound](#sound)
 - [Body](#body)
 - [Character](#character)
@@ -71,6 +72,19 @@ Takes the picture of the game. The first one in the scene counts. (`camera`)
 |---|---|---|---|---|
 | Field of view | `view` | The angle between the bottom and the top of the picture. | 1 to 170 ° | 45 |
 | Near | `near` | Anything closer is not drawn. | 0.001 to 100 m | 0.1 |
+
+## Animation
+
+Lets a model with bones move. The model is that of its shape. (`animation`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Does | `does` | It stands, walks and runs by how fast it goes, so that its feet do not slide. Or it does one movement again and again. | To how fast it goes, One movement | To how fast it goes |
+| Movement | `motion` | Its name in the file of the model. If it is empty, it is the first one. Only if Does is One movement. | Text |  |
+| Speed | `speed` | 2 is twice as fast, and less than 0 is backwards. Only if Does is One movement. | -10 to 10 | 1 |
+| Standing | `idle` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Idle |
+| Walking | `walk` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Walk |
+| Running | `run` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Run |
 
 ## Sound
 

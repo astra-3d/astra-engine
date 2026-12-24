@@ -25,6 +25,11 @@ Everything there is to draw.
 | [`add_material`](#add_material) | Adds a material. |
 | [`set_material`](#set_material) | Changes how everything with this material looks. |
 | [`add_mesh`](#add_mesh) | Adds a mesh. |
+| [`rig`](#rig) | The bones of a mesh, if its model has some. |
+| [`skin_way`](#skin_way) | What has to be added to the number of a corner to find its [`Skin`](skin.md), going round at the end of the numbers. |
+| [`bounds`](#bounds) | The ball that holds a mesh. |
+| [`set_bounds`](#set_bounds) | Changes the ball that holds a mesh, for one whose bones reach further than its shape. |
+| [`set_pose`](#set_pose) | Lets an instance have the bones at a place, as [`Posed`](posed.md) says, or none. |
 | [`add_instance`](#add_instance) | Places a mesh in the scene. |
 | [`move_instance`](#move_instance) | Moves an instance. |
 | [`remove_instance`](#remove_instance) | Removes an instance. |
@@ -135,6 +140,76 @@ Refuses a mesh that the GPU could not draw.
 - `mesh`: [`&Mesh`](mesh.md)
 
 **Returns** [`Result<MeshId, MeshError>`](meshid.md)
+
+### rig
+
+```rust
+fn rig(&self, mesh: MeshId) -> Option<&Arc<Rig>>
+```
+
+The bones of a mesh, if its model has some.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+
+**Returns** [`Option<&Arc<Rig>>`](rig.md)
+
+### skin_way
+
+```rust
+fn skin_way(&self, mesh: MeshId) -> Option<u32>
+```
+
+What has to be added to the number of a corner to find its [`Skin`](skin.md), going round at the
+end of the numbers. [`Posed`](posed.md) says where the shader looks for it.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+
+**Returns** `Option<u32>`
+
+### bounds
+
+```rust
+fn bounds(&self, mesh: MeshId) -> (Vec3, f32)
+```
+
+The ball that holds a mesh. What is outside of the view is not drawn.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+
+**Returns** `(Vec3, f32)`
+
+### set_bounds
+
+```rust
+fn set_bounds(&mut self, mesh: MeshId, center: Vec3, radius: f32)
+```
+
+Changes the ball that holds a mesh, for one whose bones reach further than its shape.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+- `center`: `Vec3`
+- `radius`: `f32`
+
+### set_pose
+
+```rust
+fn set_pose(&mut self, id: InstanceId, pose: Option<Posed>)
+```
+
+Lets an instance have the bones at a place, as [`Posed`](posed.md) says, or none.
+
+**Parameters**
+
+- `id`: [`InstanceId`](instanceid.md)
+- `pose`: [`Option<Posed>`](posed.md)
 
 ### add_instance
 

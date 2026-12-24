@@ -1,0 +1,315 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -46,
+          -40,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.1,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.45,
+              0.52,
+              0.62
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          300,
+          1,
+          300
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.4,
+              0.42,
+              0.4
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Player",
+      "place": {
+        "position": [
+          0,
+          0.9,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "Hero"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Body",
+      "parent": 3,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/figure.glb"
+          }
+        },
+        {
+          "kind": "animation"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          2.6,
+          5.2
+        ],
+        "rotation": [
+          -15,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        },
+        {
+          "kind": "FollowCamera",
+          "settings": {
+            "whom": {
+              "object": 3
+            },
+            "closeness": 9
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Walker",
+      "place": {
+        "position": [
+          3,
+          0,
+          -5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/figure.glb"
+          }
+        },
+        {
+          "kind": "animation"
+        },
+        {
+          "kind": "Stroller"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Crowd",
+      "place": {
+        "position": [
+          0,
+          0,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "Horde",
+          "settings": {
+            "count": 2000,
+            "of": "Walker",
+            "room": 2.6
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Interface",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 9,
+      "name": "Hint",
+      "parent": 8,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "WASD to walk   Shift to run   Space to jump   Click to strike   E to wave",
+            "size": 24,
+            "bold": false,
+            "opacity": 0.8
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Bottom",
+            "y": 32
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -25,6 +25,7 @@ that add passes to the graph.
 
 | Name | What it is |
 |---|---|
+| [`Bone`](bone.md) | A bone of a model, seen from its shape. |
 | [`Camera`](camera.md) | Takes the picture, from the place of its [`Transform`](../ae-world/transform.md) along its negative z axis. |
 | [`Frame`](frame.md) | A picture to draw into, to be handed back with [`Frame::present`](frame.md#present). |
 | [`Gpu`](gpu.md) | The GPU instance, adapter, device and queue. |
@@ -32,6 +33,7 @@ that add passes to the graph.
 | [`Hit`](hit.md) | An entity that a ray meets. |
 | [`Image`](image.md) | A picture for a surface, row by row from the top. |
 | [`InstanceId`](instanceid.md) | An instance of a [`Scene`](scene.md). |
+| [`Instances`](instances.md) | Which entity is which instance, and what has disappeared since the last frame. |
 | [`LocalLights`](locallights.md) | The lamps of a frame on the GPU, for passes that shade something. |
 | [`Look`](look.md) | How the light of the scene becomes a picture. |
 | [`Material`](material.md) | How a surface looks. |
@@ -45,10 +47,12 @@ that add passes to the graph.
 | [`Picker`](picker.md) | Finds what is under the pointer, in the places where the last frame showed it. |
 | [`Picture`](picture.md) | A finished picture, four bytes per pixel, row by row from the top left. |
 | [`PointLight`](pointlight.md) | A lamp that shines to all sides from the place of its [`Transform`](../ae-world/transform.md). |
+| [`Posed`](posed.md) | Where the bones of an entity are in [`SceneBuffers::poses`](scenebuffers.md#poses), for an entity whose mesh has a [`Rig`](rig.md). |
 | [`Primitive`](primitive.md) | The part of a mesh that has one material. |
 | [`Rays`](rays.md) | The directions in which the pixels of a picture look, for passes that cover the screen. |
 | [`RenderGraph`](rendergraph.md) | The passes of a frame. |
 | [`RenderStartup`](renderstartup.md) | Runs once, when [`Gpu`](gpu.md) and [`RenderGraph`](rendergraph.md) have just been created and before the first frame is drawn. |
+| [`Rig`](rig.md) | The bones of a model that can move. |
 | [`Scene`](scene.md) | Everything there is to draw. |
 | [`SceneBuffers`](scenebuffers.md) | The GPU's copy of a [`Scene`](scene.md), and the lists that culling writes. |
 | [`SceneGem`](scenegem.md) | Draws entities that have a [`MeshInstance`](meshinstance.md), seen by the entity with a [`Camera`](camera.md), in the light of the [`Sun`](sun.md) and of all entities with a [`PointLight`](pointlight.md) or a [`SpotLight`](spotlight.md). |
@@ -56,6 +60,7 @@ that add passes to the graph.
 | [`Screen`](screen.md) | What the next frame is drawn on. |
 | [`ShadeArea`](shadearea.md) | The part of the world that a [`SunShade`](sunshade.md) is for. |
 | [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
+| [`Skin`](skin.md) | How a corner hangs on bones: up to four of them, and how much each counts, in parts of 255. |
 | [`Smooth`](smooth.md) | Draws an entity between its places in the last two ticks, so that what moves 20 times a second looks smooth at any frame rate. |
 | [`SpotLight`](spotlight.md) | A lamp that shines in a cone, along the negative z axis of its [`Transform`](../ae-world/transform.md), as a camera looks. |
 | [`Sun`](sun.md) | The light of the sun and the sky. |

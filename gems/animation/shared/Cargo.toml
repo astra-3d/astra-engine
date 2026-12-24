@@ -1,0 +1,20 @@
+[package]
+name = "ae-gem-animation"
+description = "Skeletons, movements from glTF files, and who does which of them, on servers too."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-engine.workspace = true
+# Reads the files. Without its pictures, which a server does not need.
+gltf = { version = "1.4.1", default-features = false, features = ["import", "names", "utils"] }
+
+[dev-dependencies]
+stats_alloc = "0.1.10"

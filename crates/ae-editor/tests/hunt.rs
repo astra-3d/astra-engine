@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
 use ae_gem_physics_client::PhysicsClientGem;
 use ae_gem_ui_client::{Text, UiClientGem};
@@ -26,6 +27,7 @@ fn game_of(scene: &str) -> App {
         .add_gem(SceneGem)
         .add_gem(PhysicsClientGem)
         .add_gem(UiClientGem)
+        .add_gem(AnimationClientGem)
         .add_gem(AudioClientGem::silent())
         .set_tick_rate(TickRate::new(60).unwrap());
     // Nothing of an earlier game, and nothing is left behind.

@@ -63,6 +63,7 @@ impl Gem for SceneGem {
             );
         app.add_systems(FixedLast, smooth::remember.after(Settle));
         app.world_mut().add_observer(sync::forget);
+        app.world_mut().add_observer(super::pose::forget);
         app.world_mut().add_observer(sync::hide);
         app.world_mut().add_observer(sync::unhide);
         app.world_mut().add_observer(lights::forget_point);

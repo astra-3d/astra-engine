@@ -4,6 +4,7 @@
 use std::fmt::Write;
 use std::path::Path;
 
+use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
 use ae_gem_physics_client::PhysicsClientGem;
 use ae_gem_ui_client::UiClientGem;
@@ -77,6 +78,7 @@ fn the_manual_has_all_parts() {
     app.add_gem(SceneFileGem::default())
         .add_gem(PhysicsClientGem)
         .add_gem(UiClientGem)
+        .add_gem(AnimationClientGem)
         .add_gem(AudioClientGem::silent());
     app.build().unwrap();
     let page = page(app.world().resource());

@@ -27,10 +27,10 @@ pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDes
 pub use lights::{LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, PointLight, SpotLight};
 pub use picture::Picture;
 pub use scene::{
-    COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, Hidden, Hit, Image, ImageError,
-    ImageKind, InstanceId, LIGHT_WGSL, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance,
-    Model, ModelError, OPAQUE_PASS, Picker, Primitive, SCENE_WGSL, Scene, SceneBuffers, SceneGem,
-    SceneStartup, Smooth, TextureId, Vertex,
+    Bone, COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, Hidden, Hit, Image, ImageError,
+    ImageKind, InstanceId, Instances, LIGHT_WGSL, Material, MaterialId, Mesh, MeshError, MeshId,
+    MeshInstance, Model, ModelError, OPAQUE_PASS, Picker, Posed, Primitive, Rig, SCENE_WGSL, Scene,
+    SceneBuffers, SceneGem, SceneStartup, Skin, Smooth, TextureId, Vertex,
 };
 pub use schedule::{RenderSet, RenderStartup, Screen, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};

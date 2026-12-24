@@ -170,6 +170,7 @@ dependencies = [
 name = "ae-editor"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-animation-client",
  "ae-gem-audio-client",
  "ae-gem-physics-client",
  "ae-gem-strategic-camera-client",
@@ -180,6 +181,24 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "ae-gem-animation"
+version = "0.0.0"
+dependencies = [
+ "astra-engine",
+ "gltf",
+ "stats_alloc",
+]
+
+[[package]]
+name = "ae-gem-animation-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-animation",
+ "astra-engine-client",
+ "bytemuck",
 ]
 
 [[package]]

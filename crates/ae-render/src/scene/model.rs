@@ -1,20 +1,21 @@
 //! Models from glTF 2.0 files.
 //!
-//! Read: the triangles of all nodes, base colours, roughness and metal, with textures. Not
-//! read yet: normal maps, light that surfaces give off, transparency, vertex colours, bones
-//! and animations. The asset pipeline replaces this at run time later.
+//! Read: the triangles of all nodes, base colours, roughness and metal, with textures, and
+//! how bones move the shape. Movements are read by the gem for animation. Not read yet: normal
+//! maps, light that surfaces give off, transparency and vertex colours. The asset pipeline replaces this at run time later.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
-use ae_world::glam::{Mat3, Mat4, Vec3};
+use ae_world::glam::{Affine3A, Mat3, Mat4, Vec3};
 use gltf::image::Format;
 use gltf::mesh::Mode;
 
 use super::{
-    Image, ImageError, ImageKind, Material, MaterialId, Mesh, MeshError, MeshId, Primitive, Scene,
-    TextureId, Vertex,
+    Bone, Image, ImageError, ImageKind, Material, MaterialId, Mesh, MeshError, MeshId, Primitive,
+    Rig, Scene, Skin, TextureId, Vertex,
 };
 
 /// A shape with its materials and textures, not yet part of a [`Scene`].
@@ -28,6 +29,9 @@ pub struct Model {
     /// Their textures are places in `images`.
     materials: Vec<Material>,
     images: Vec<Image>,
+    /// One for each corner, or none if nothing in the file can move.
+    skins: Vec<Skin>,
+    rig: Rig,
 }
 
 /// Why a model could not be used.
@@ -73,6 +77,8 @@ impl Model {
             model: Self::default(),
             primitives: HashMap::new(),
             textures: HashMap::new(),
+            bones: HashMap::new(),
+            moves: document.skins().len() > 0 || document.animations().len() > 0,
         };
         let scene = document
             .default_scene()
@@ -80,18 +86,32 @@ impl Model {
             .ok_or(ModelError::Damaged("it has no scene"))?;
         let mut nodes: Vec<_> = scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
         let mut left = document.nodes().len();
+        // Skins need the places of all nodes, so shapes come last.
+        let mut places = vec![Mat4::IDENTITY; left];
+        let mut shapes = Vec::new();
         while let Some((node, parent)) = nodes.pop() {
             // Each node has one parent at most, so more visits than nodes mean a circle.
             left = left
                 .checked_sub(1)
                 .ok_or(ModelError::Damaged("its nodes form a circle"))?;
             let matrix = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
-            for primitive in node.mesh().iter().flat_map(gltf::Mesh::primitives) {
-                reader.add(&primitive, matrix)?;
-            }
+            places[node.index()] = matrix;
             nodes.extend(node.children().map(|child| (child, matrix)));
+            if node.mesh().is_some() {
+                shapes.push(node);
+            }
+        }
+        for node in shapes {
+            for primitive in node.mesh().iter().flat_map(gltf::Mesh::primitives) {
+                reader.add(&primitive, &node, &places)?;
+            }
         }
         Ok(reader.model)
+    }
+
+    /// The bones, if something in the file can move.
+    pub fn rig(&self) -> Option<&Rig> {
+        (!self.rig.bones.is_empty()).then_some(&self.rig)
     }
 
     /// The shape. Its materials belong to the model and not to a scene.
@@ -108,13 +128,83 @@ struct Reader {
     primitives: HashMap<Option<usize>, usize>,
     /// The place of each image of the file that is in use.
     textures: HashMap<(usize, ImageKind), TextureId>,
+    /// By the node and the skin that uses it, if any.
+    bones: HashMap<(usize, Option<usize>), u8>,
+    moves: bool,
+}
+
+/// The bones of a skin, and from the shape in the file to the one that is drawn.
+struct Hanging {
+    bones: Vec<u8>,
+    matrix: Mat4,
 }
 
 impl Reader {
-    fn add(&mut self, primitive: &gltf::Primitive<'_>, matrix: Mat4) -> Result<(), ModelError> {
+    fn bone(
+        &mut self,
+        node: usize,
+        skin: Option<usize>,
+        bind: Option<Mat4>,
+    ) -> Result<u8, ModelError> {
+        if let Some(&bone) = self.bones.get(&(node, skin)) {
+            return Ok(bone);
+        }
+        let bones = &mut self.model.rig.bones;
+        let bone = u8::try_from(bones.len())
+            .map_err(|_| ModelError::Unsupported("more than 256 bones"))?;
+        bones.push(Bone {
+            node,
+            bind: bind.map(Affine3A::from_mat4),
+            bounds: [Vec3::INFINITY, Vec3::NEG_INFINITY],
+        });
+        self.bones.insert((node, skin), bone);
+        Ok(bone)
+    }
+
+    fn hang(&mut self, skin: &gltf::Skin<'_>, places: &[Mat4]) -> Result<Hanging, ModelError> {
+        let reader = skin.reader(|buffer| Some(&self.buffers.get(buffer.index())?.0));
+        let joints: Vec<usize> = skin.joints().map(|j| j.index()).collect();
+        let mut binds: Vec<Mat4> = reader
+            .read_inverse_bind_matrices()
+            .map_or_else(Vec::new, |all| {
+                all.map(|m| Mat4::from_cols_array_2d(&m)).collect()
+            });
+        binds.resize(joints.len(), Mat4::IDENTITY);
+        // The shape may have been made at any size and lie on its back. The first bone tells how
+        // it stands in the file.
+        let first = joints.first().zip(binds.first());
+        let (&joint, &bind) = first.ok_or(ModelError::Damaged("a skin has no bones"))?;
+        let matrix = places[joint] * bind;
+        let back = matrix.inverse();
+        if !back.is_finite() || binds.iter().any(|b| !b.is_finite()) {
+            return Err(ModelError::Damaged("a bone has no size"));
+        }
+        let mut bones = Vec::with_capacity(joints.len());
+        for (joint, bind) in joints.into_iter().zip(binds) {
+            bones.push(self.bone(joint, Some(skin.index()), Some(bind * back))?);
+        }
+        Ok(Hanging { bones, matrix })
+    }
+
+    fn add(
+        &mut self,
+        primitive: &gltf::Primitive<'_>,
+        node: &gltf::Node<'_>,
+        places: &[Mat4],
+    ) -> Result<(), ModelError> {
         if primitive.mode() != Mode::Triangles {
             return Err(ModelError::Unsupported("points, lines, strips or fans"));
         }
+        let has_joints = primitive.get(&gltf::Semantic::Joints(0)).is_some();
+        let hanging = match node.skin().filter(|_| has_joints) {
+            Some(skin) => Some(self.hang(&skin, places)?),
+            None => None,
+        };
+        let matrix = hanging.as_ref().map_or(places[node.index()], |h| h.matrix);
+        let fixed = match hanging {
+            None if self.moves => Some(self.bone(node.index(), None, None)?),
+            _ => None,
+        };
         let place = self.primitive(&primitive.material())?;
 
         let reader = primitive.reader(|buffer| Some(&self.buffers.get(buffer.index())?.0));
@@ -136,6 +226,31 @@ impl Reader {
             Some(indices) => indices.into_u32().collect(),
             None => (0..positions.len() as u32).collect(),
         };
+        let skins: Vec<Skin> = if let Some(hanging) = &hanging {
+            let (Some(joints), Some(weights)) = (reader.read_joints(0), reader.read_weights(0))
+            else {
+                return Err(ModelError::Damaged("a shape hangs on no bones"));
+            };
+            let skins = joints.into_u16().zip(weights.into_f32());
+            let skins: Option<Vec<Skin>> = skins.map(|(j, w)| skin(&hanging.bones, j, w)).collect();
+            skins.ok_or(ModelError::Damaged(
+                "a shape hangs on a bone that is not there",
+            ))?
+        } else {
+            fixed.map_or_else(Vec::new, |bone| {
+                let bones = [bone, 0, 0, 0];
+                vec![
+                    Skin {
+                        bones,
+                        weights: [255, 0, 0, 0]
+                    };
+                    positions.len()
+                ]
+            })
+        };
+        if self.moves && skins.len() != positions.len() {
+            return Err(ModelError::Damaged("some corners hang on no bones"));
+        }
         if !indices.len().is_multiple_of(3) {
             return Err(ModelError::Mesh(MeshError::IncompleteTriangle));
         }
@@ -158,6 +273,7 @@ impl Reader {
         if let Some(normals) = normals {
             let normal = |i: usize| normals.get(i).copied().unwrap_or(Vec3::Y);
             vertices.extend((0..positions.len()).map(|i| vertex(i, normal(i))));
+            self.model.skins.extend(&skins);
         } else {
             // Without normals each triangle is flat, so none can share a corner.
             for triangle in indices.as_chunks::<3>().0 {
@@ -165,7 +281,19 @@ impl Reader {
                 let normal = (b - a).cross(c - a).normalize_or(Vec3::Y);
                 vertices.extend(triangle.map(|i| vertex(i as usize, normal)));
             }
+            if self.moves {
+                let skins = indices.iter().map(|&i| skins[i as usize]);
+                self.model.skins.extend(skins);
+            }
             indices = (0..indices.len() as u32).collect();
+        }
+        let new = vertices.iter().zip(&self.model.skins).skip(first as usize);
+        for (vertex, skin) in new {
+            for (&bone, _) in skin.bones.iter().zip(skin.weights).filter(|(_, w)| *w > 0) {
+                let [low, high] = &mut self.model.rig.bones[bone as usize].bounds;
+                *low = low.min(vertex.position.into());
+                *high = high.max(vertex.position.into());
+            }
         }
         if matrix.determinant() < 0.0 {
             // A mirror turns triangles inside out.
@@ -231,6 +359,33 @@ impl Reader {
     }
 }
 
+/// None if one of the bones is not there.
+fn skin(all: &[u8], joints: [u16; 4], weights: [f32; 4]) -> Option<Skin> {
+    let weights = weights.map(|w| if w.is_finite() { w.max(0.0) } else { 0.0 });
+    let sum: f32 = weights.iter().sum();
+    let mut skin = Skin::default();
+    if sum <= 0.0 {
+        // Some programs leave corners out. They go with the first bone.
+        skin.weights[0] = 255;
+        skin.bones[0] = *all.first()?;
+        return Some(skin);
+    }
+    for i in 0..4 {
+        skin.weights[i] = (weights[i] / sum * 255.0).round() as u8;
+        if skin.weights[i] > 0 {
+            skin.bones[i] = *all.get(joints[i] as usize)?;
+        }
+    }
+    // Together they have to be whole, or the shape would shrink.
+    let most = (0..4).max_by_key(|&i| skin.weights[i])?;
+    let rest: u16 = (0..4)
+        .filter(|&i| i != most)
+        .map(|i| u16::from(skin.weights[i]))
+        .sum();
+    skin.weights[most] = (255 - rest.min(255)) as u8;
+    Some(skin)
+}
+
 /// Any whole-number format as four channels of 8 bits.
 fn pixels(data: &gltf::image::Data) -> Result<Vec<[u8; 4]>, ModelError> {
     let (channels, bytes) = match data.format {
@@ -290,6 +445,10 @@ impl Scene {
         for primitive in &mut mesh.primitives {
             primitive.material = materials[primitive.material.0 as usize];
         }
-        self.add_mesh(&mesh).map_err(ModelError::Mesh)
+        let id = self.add_mesh(&mesh).map_err(ModelError::Mesh)?;
+        if !model.rig.bones.is_empty() {
+            self.add_rig(id, &model.skins, Arc::new(model.rig));
+        }
+        Ok(id)
     }
 }

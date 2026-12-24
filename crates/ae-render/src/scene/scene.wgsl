@@ -22,7 +22,8 @@ struct Instance {
     mesh: u32,
     sector: u32,
     flags: u32,
-    material: u32,
+    // The first row of its bones, or 0 without a pose.
+    pose: u32,
 }
 
 const LIVE: u32 = 1u;

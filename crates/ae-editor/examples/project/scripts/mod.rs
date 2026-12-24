@@ -18,12 +18,16 @@ pub mod follow_camera;
 pub mod goal;
 #[path = "guard.rs"]
 pub mod guard;
+#[path = "hero.rs"]
+pub mod hero;
 #[path = "horde.rs"]
 pub mod horde;
 #[path = "hud.rs"]
 pub mod hud;
 #[path = "spin.rs"]
 pub mod spin;
+#[path = "stroller.rs"]
+pub mod stroller;
 #[path = "trampoline.rs"]
 pub mod trampoline;
 #[path = "walker.rs"]
@@ -39,9 +43,11 @@ pub fn add(app: &mut App) {
     app.add_script::<follow_camera::FollowCamera>();
     app.add_script::<goal::Goal>();
     app.add_script::<guard::Guard>();
+    app.add_script::<hero::Hero>();
     app.add_script::<horde::Horde>();
     app.add_script::<hud::Hud>();
     app.add_script::<spin::Spin>();
+    app.add_script::<stroller::Stroller>();
     app.add_script::<trampoline::Trampoline>();
     app.add_script::<walker::Walker>();
 }

@@ -205,7 +205,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `water` | Open sea with its bed, shores, foam, lakes, rivers, wakes, and floating (`FloatGem`, optional) | M4 |
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
-| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | from M5 on |
+| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stage 1 of 8 built |
 | `navigation` | Path finding on tiles and in open water, group movement, avoidance | M5 |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
 | `persistence` | Durable world state, journal, migrations | M6 |
@@ -656,7 +656,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Scripts keep values in one JSON file with a version, replaced as a whole | A crash leaves the old file or the new one. A file that cannot be read is put aside and never overwritten |
 | 2026-12-24 | Required | Animation is to rival that of Unreal, and effects are to rival Niagara. Both are built in stages | The user asked for it. See the [plan for animation](docs/animation.md); effects are in Astra VFX |
 | 2026-12-24 | Proposed | Heroes are animated on the CPU with graphs, crowds on the GPU, and both fill the same buffer of bones | Rules on a server need poses and events without a GPU, and thousands of monsters need neither graphs nor work for the CPU |
-| 2026-12-24 | Required | Materials get a graph of nodes, like those of Unreal's materials and Unity's Shader Graph | The user asked for it. It is planned after the first stages of animation. It is to use `astra-nodegraph`, as Astra VFX does, and to become one WGSL shader per kind of material. It is not a visual language for game rules; those stay in Rust scripts |
+| 2026-12-24 | Proposed | A movement goes over to the next one from the pose that was shown last, and not by mixing two movements | It can be interrupted at any time without a jump, and costs one movement and not two. The pose stays on the GPU |
+| 2026-12-24 | Proposed | `gltf` is also used by `ae-gem-animation` | Servers need skeletons and movements, and the renderer, which has it already, is not on a server. Without pictures it brings little along |
+| 2026-12-24 | Required | Materials get a graph of nodes, like those of Unreal's materials and Unity's Shader Graph | The user asked for it. It is planned after the first stages of animation. It is to use `astra-nodegraph`, as Astra VFX does, and to become one WGSL shader per kind of material. It is called the material graph. It has no fixed list of effects: whatever a surface can look like should be possible to build from nodes, as in Unreal, and new nodes can be added. Texture bombing, parallax, a glowing or holographic sword and brushes that paint the ground were only examples of the user. It works together with Astra VFX, such as for flames that leave a sword. It is not a visual language for game rules; those stay in Rust scripts |
 
 ## Open items
 

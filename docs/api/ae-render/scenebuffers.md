@@ -32,6 +32,9 @@ The vertices, and for each instance its slot and material.
 | [`new`](#new) | Empty buffers and the pipelines that fill them. |
 | [`update`](#update) | Sends what has changed in the scene since the last call. |
 | [`set_view`](#set_view) | Sets the view that the next [`cull`](scenebuffers.md#cull) and [`draw`](scenebuffers.md#draw) use. |
+| [`reserve_poses`](#reserve_poses) | Makes room for the rows of bones, of 16 bytes each. |
+| [`poses`](#poses) | The bones of all entities with [`Posed`](posed.md), as rows of matrices. |
+| [`seen`](#seen) | The buffers with the `View`, the array of `Instance` and the ways to the sectors, as [`SCENE_WGSL`](index.md#scene_wgsl) describes them, for passes that look at instances. |
 | [`cull`](#cull) | Records the culling: the GPU finds the visible instances and prepares the draws. |
 | [`draw`](#draw) | Records the draws that culling prepared. |
 | [`draw_layouts`](#draw_layouts) | The groups of pipelines that draw the scene. |
@@ -79,6 +82,42 @@ Sets the view that the next [`cull`](scenebuffers.md#cull) and [`draw`](scenebuf
 
 - `gpu`: [`&Gpu`](gpu.md)
 - `view`: [`&View`](view.md)
+
+### reserve_poses
+
+```rust
+fn reserve_poses(&mut self, gpu: &Gpu, rows: u32)
+```
+
+Makes room for the rows of bones, of 16 bytes each. What was there may be gone after it.
+
+**Parameters**
+
+- `gpu`: [`&Gpu`](gpu.md)
+- `rows`: `u32`
+
+### poses
+
+```rust
+fn poses(&self) -> &Buffer
+```
+
+The bones of all entities with [`Posed`](posed.md), as rows of matrices. A gem for
+animation fills it before [`OPAQUE_PASS`](index.md#opaque_pass).
+
+**Returns** `&Buffer`
+
+### seen
+
+```rust
+fn seen(&self) -> [&Buffer; 3]
+```
+
+The buffers with the `View`, the array of `Instance` and the ways to the sectors, as
+[`SCENE_WGSL`](index.md#scene_wgsl) describes them, for passes that look at instances. Others may be there in
+the next frame.
+
+**Returns** `[&Buffer; 3]`
 
 ### cull
 

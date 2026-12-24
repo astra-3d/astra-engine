@@ -1,0 +1,21 @@
+[package]
+name = "ae-gem-animation-client"
+description = "Characters that move: thousands of them on the GPU, with a part for scenes and functions for scripts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+astra-engine-client.workspace = true
+ae-gem-animation.workspace = true
+bytemuck = { version = "1.25.2", features = ["derive"] }
+
+[[bench]]
+name = "crowd"
+harness = false
