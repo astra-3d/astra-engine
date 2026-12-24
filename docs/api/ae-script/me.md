@@ -39,6 +39,7 @@ Places are in metres from the middle of the world. Very far away, use
 | [`chance`](#chance) | Whether something happens that does so in this part of all cases, from 0 to 1. |
 | [`pick`](#pick) | Any of several things. |
 | [`random_way`](#random_way) | Any direction, with a length of 1. |
+| [`of`](#of) | An object as a script in a tick has it, for gems and tests that come from outside. |
 | [`entity`](#entity) | The object. |
 | [`other`](#other) | Another object, to do the same things with it. |
 | [`is_there`](#is_there) | Whether the object is still there. |
@@ -342,6 +343,21 @@ fn random_way(&mut self) -> Vec3
 Any direction, with a length of 1.
 
 **Returns** `Vec3`
+
+### of
+
+```rust
+fn of(world: &'w mut World, entity: Entity) -> Self
+```
+
+An object as a script in a tick has it, for gems and tests that come from outside.
+
+**Parameters**
+
+- `world`: `&'w mut World`
+- `entity`: `Entity`
+
+**Returns** `Self`
 
 ### entity
 

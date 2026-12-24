@@ -22,3 +22,7 @@ astra-engine-client.workspace = true
 [[bench]]
 name = "senses"
 harness = false
+
+[[bench]]
+name = "plans"
+harness = false

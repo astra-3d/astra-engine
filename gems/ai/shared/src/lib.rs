@@ -1,7 +1,8 @@
 //! Characters that notice, remember, decide and work together.
 //!
 //! Give somebody [`Senses`] and a [`Side`], and [`Memory`] fills with what they see and hear of
-//! others. Scripts ask with [`Aware`], or [`AwareOne`] in a crowd.
+//! others. Scripts ask with [`Aware`], or [`AwareOne`] in a crowd. With a [`plan`] they decide what
+//! to do.
 //!
 //! # Network
 //!
@@ -9,6 +10,9 @@
 
 mod aware;
 mod parts;
+#[cfg(test)]
+mod plan_tests;
+mod plans;
 mod sense;
 #[cfg(test)]
 mod tests;
@@ -20,6 +24,7 @@ use astra_engine::script::Scripts;
 
 pub use aware::{Aware, AwareOne};
 pub use parts::{SENSES, SIDE};
+pub use plans::{Does, plan, plan_one, rise};
 pub use sense::{Forgotten, How, Known, Memory, Noise, Noises, Noticed, Senses, Side};
 
 /// The part of [`FixedUpdate`] in which everybody looks around. It runs before scripts.
@@ -44,6 +49,7 @@ impl Gem for AiGem {
         parts::add(app);
         app.init_resource::<Noises>()
             .init_resource::<sense::News>()
+            .init_resource::<plans::Plans>()
             .configure_sets(FixedUpdate, Sense.before(Scripts))
             .add_systems(
                 FixedUpdate,

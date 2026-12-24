@@ -48,6 +48,11 @@ impl<'w> Me<'w> {
         }
     }
 
+    /// An object as a script in a tick has it, for gems and tests that come from outside.
+    pub fn of(world: &'w mut World, entity: Entity) -> Self {
+        Self::new(world, entity, true)
+    }
+
     pub(crate) fn look(&self) -> &World {
         self.world
     }

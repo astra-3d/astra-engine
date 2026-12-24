@@ -145,3 +145,88 @@ impl Script for Watchman {
 Scripts are told `Noticed` when they become sure of somebody, and `Forgotten` later. In a crowd all of this is there too, with `AwareOne`.
 
 Measured on an Apple M4: 10,000 who look for one player take 0.3 ms in a tick, and 10,000 in two armies, each of whom knows about ten others, 1.3 ms.
+
+## Deciding with a plan
+
+States are good for a few clear moods. When somebody has many things to do and some matter more than others, write a plan. It is made of small pieces that are put together:
+
+```rust
+use ae_gem_ai::plan::*;
+use ae_gem_ai::{Aware, Does, rise};
+use ae_gem_navigation::Travels;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Guards its place, fights whoever comes, and drinks when it is hurt.
+    pub struct Guard {
+        /// How much it stands.
+        life: f32 = 10.0,
+        home: Vec3,
+        mind: Mind<Guard>,
+    }
+}
+
+impl Guard {
+    fn chase(&mut self, me: &mut Me) -> Does {
+        let Some(foe) = me.foe() else {
+            return Does::Failed;
+        };
+        me.go_to(foe.place.local, 4.0);
+        if me.has_arrived() { Does::Done } else { Does::Busy }
+    }
+}
+
+impl Thinks for Guard {
+    fn plan() -> Plan<Self> {
+        first([
+            all([
+                when(|_, me: &mut Me| me.foe().is_some()),
+                best([
+                    option("fight", |_, _| 0.5, all([
+                        run("chase", Self::chase),
+                        act("strike", |_, me| log::info!("{} strikes", me.name())),
+                        wait(0.8),
+                    ])),
+                    option("heal", |guard: &mut Self, _| rise(guard.life, 6.0, 0.0), all([
+                        wait(2.0),
+                        act("drink", |guard: &mut Self, _| guard.life += 5.0),
+                    ])),
+                ]),
+            ]),
+            act("go home", |guard: &mut Self, me| me.go_to(guard.home, 1.5)),
+        ])
+    }
+
+    fn mind(&mut self) -> &mut Mind<Self> {
+        &mut self.mind
+    }
+}
+
+impl Script for Guard {
+    fn start(&mut self, me: &mut Me) {
+        self.home = me.position();
+    }
+
+    fn fixed_update(&mut self, me: &mut Me) {
+        self.think(me);
+    }
+}
+```
+
+Every piece is either busy, done, or has failed. Those that hold others decide what that means:
+
+| | |
+|---|---|
+| `first([..])` | The first that does not fail. It looks from the beginning in each tick, so what matters more comes first and interrupts the rest |
+| `all([..])` | One after the other. A `when` that was passed has to stay true |
+| `best([option(name, score, plan), ..])` | The one with the highest score. It changes only for something clearly better |
+| `together([..])`, `random([..])` | All at the same time, or any one of them |
+| `run(name, ..)` | Does something and says `Does::Busy`, `Does::Done` or `Does::Failed` |
+| `act(name, ..)`, `when(..)`, `wait(2.0)` | Something short, a question, and a pause |
+| `at_most(5.0, ..)`, `rests(3.0, ..)` | Gives up after some seconds, or cannot be done again for some seconds |
+| `again(..)`, `always(..)`, `opposite(..)` | Repeats until it fails, never fails, or turns done and failed around |
+| `.on_enter(..)`, `.on_leave(..)` | What happens when a piece begins, and when it ends or is interrupted |
+
+`rise(value, low, high)` makes scores: 0 at `low`, 1 at `high`, and between them in between. With `low` above `high` it gets less instead. Multiply several if all of them have to be so.
+
+For thousands, use `plan_one` and `ThinksOne` with `&mut One`, and call `think` in `crowd_update`. Measured on an Apple M4, 10,000 who decide in this way take 0.5 ms in a tick, and 1.2 ms as single scripts.

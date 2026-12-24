@@ -289,7 +289,7 @@ impl<'t> Few<'t> {
 type Others = (Entity, &'static Side, &'static Sector, &'static Transform);
 type Minds = (
     Entity,
-    &'static Senses,
+    Ref<'static, Senses>,
     &'static mut Memory,
     Option<&'static Side>,
     &'static Sector,
@@ -400,6 +400,10 @@ pub(crate) fn sense(
     minds
         .par_iter_mut()
         .for_each(|(own, senses, mut memory, side, sector, transform)| {
+            // Physics learns only at the end of this tick about walls that came with it.
+            if senses.is_added() {
+                return;
+            }
             let middle = Position::new(*sector, transform.translation);
             let looks = Looks {
                 physics,
