@@ -16,10 +16,12 @@
 //! servers and clients read the same ones.
 
 mod cook;
+mod edits;
 mod export;
 mod files;
 mod page;
 mod relief;
+mod sculpt;
 #[cfg(feature = "physics")]
 mod solid;
 
@@ -28,5 +30,6 @@ pub use export::Export;
 pub use files::{Land, Scale};
 pub use page::{LAYERS, LEVELS, PAGE_QUADS, Page, PageId, SPACING, WEIGHT_QUADS};
 pub use relief::Relief;
+pub use sculpt::{Falloff, Flattens, LandBrush, Sculptor, Tool};
 #[cfg(feature = "physics")]
 pub use solid::{SolidLandGem, SolidPage};

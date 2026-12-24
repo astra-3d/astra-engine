@@ -57,6 +57,20 @@ Level ground of the first layer.
 
 **Returns** `Self`
 
+### is_hole
+
+```rust
+fn is_hole(&self, height: usize) -> bool
+```
+
+Whether there is a hole at a height, by its number.
+
+**Parameters**
+
+- `height`: `usize`
+
+**Returns** `bool`
+
 ## Traits
 
 `Clone`, `Debug`, `Eq`, `PartialEq`

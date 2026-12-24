@@ -72,11 +72,7 @@ pub fn cook<S: Source>(
     folder: impl AsRef<Path>,
 ) -> Result<Land> {
     let folder = folder.as_ref();
-    std::fs::create_dir_all(folder)?;
-    if std::fs::read_dir(folder)?.next().is_some() {
-        let text = format!("{} is not empty", folder.display());
-        return Err(std::io::Error::other(text));
-    }
+    take_folder(folder)?;
     let land = Land::new(folder.into(), scale, area.sectors());
     let empty = scale.number(scale.empty);
     let first = PageId::of_sector(area.first);
@@ -107,6 +103,16 @@ pub fn cook<S: Source>(
     }
     land.write_index()?;
     Ok(land)
+}
+
+/// Makes a folder, or takes one that is empty.
+pub(crate) fn take_folder(folder: &Path) -> Result<()> {
+    std::fs::create_dir_all(folder)?;
+    if std::fs::read_dir(folder)?.next().is_some() {
+        let text = format!("{} is not empty", folder.display());
+        return Err(std::io::Error::other(text));
+    }
+    Ok(())
 }
 
 /// Works through the items on all cores, and stops at the first error.

@@ -125,6 +125,11 @@ impl Page {
         }
     }
 
+    /// Whether there is a hole at a height, by its number.
+    pub fn is_hole(&self, height: usize) -> bool {
+        self.normals[height] == HOLE
+    }
+
     pub(crate) fn find_range(&mut self) {
         let start = [u16::MAX, u16::MIN];
         let wider = |[low, high]: [u16; 2], &h: &u16| [low.min(h), high.max(h)];
@@ -162,7 +167,7 @@ impl Page {
         heights.halve(&mut page.heights, |at| {
             at(0, 0).expect("asked only where there is one")
         });
-        normals.halve(&mut page.normals, mean);
+        normals.halve(&mut page.normals, mean_normal);
         for (around, values) in weights.iter().zip(&mut page.weights) {
             around.halve(values, mean);
         }
@@ -220,7 +225,7 @@ impl<T: Copy> Around<T> {
 }
 
 /// What the means are made of.
-trait Channel: Copy {
+pub(crate) trait Channel: Copy {
     fn wide(self) -> i32;
     fn narrow(value: i32) -> Self;
 }
@@ -243,8 +248,22 @@ impl Channel for i8 {
     }
 }
 
+/// In place of a normal where the ground has a hole. No normal is like this, as they are at most
+/// 127 long.
+pub(crate) const HOLE: [i8; 2] = [-128; 2];
+
+/// The same as [`mean`], without holes. A hole stays one where a coarse page has its middle.
+pub(crate) fn mean_normal(at: &dyn Fn(isize, isize) -> Option<[i8; 2]>) -> [i8; 2] {
+    if at(0, 0) == Some(HOLE) {
+        return HOLE;
+    }
+    mean(&|dx, dz| at(dx, dz).filter(|normal| *normal != HOLE))
+}
+
 /// The mean of the up to nine values around, the near ones counting more.
-fn mean<C: Channel, const N: usize>(at: &dyn Fn(isize, isize) -> Option<[C; N]>) -> [C; N] {
+pub(crate) fn mean<C: Channel, const N: usize>(
+    at: &dyn Fn(isize, isize) -> Option<[C; N]>,
+) -> [C; N] {
     let mut sum = [0_i32; N];
     let mut count = 0;
     for (dx, dz) in (-1..=1_isize).flat_map(|z| (-1..=1_isize).map(move |x| (x, z))) {

@@ -28,5 +28,9 @@ name = "crowd"
 harness = false
 required-features = ["physics"]
 
+[[bench]]
+name = "sculpt"
+harness = false
+
 [dev-dependencies]
 tempfile = "3.27.0"

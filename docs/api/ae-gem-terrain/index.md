@@ -31,12 +31,22 @@ servers and clients read the same ones.
 | [`Area`](area.md) | A rectangle of sectors. |
 | [`Export`](export.md) | Land that Astra Terrain exported with its node Export World, set to Godot. |
 | [`Land`](land.md) | Land in a folder. |
+| [`LandBrush`](landbrush.md) | Where and how much something is changed. |
 | [`Page`](page.md) | The land of one page. |
 | [`PageId`](pageid.md) | Names a page. |
 | [`Relief`](relief.md) | The heights of the pages that are loaded. |
 | [`Scale`](scale.md) | What the numbers in pages mean. |
+| [`Sculptor`](sculptor.md) | Changes [`Land`](land.md), stroke by stroke, and takes strokes back. |
 | [`SolidLandGem`](solidlandgem.md) | Makes land solid around everything with a [`Body`](../ae-gem-physics/body.md), for servers and clients. |
 | [`SolidPage`](solidpage.md) | On the entities with the [`Collider`](../ae-gem-physics/collider.md)s of land, so that a game knows what was hit. |
+
+## Enums
+
+| Name | What it is |
+|---|---|
+| [`Falloff`](falloff.md) | How a brush gets weaker towards its edge. |
+| [`Flattens`](flattens.md) | Which places [`Tool::Flatten`](tool.md#flatten) changes. |
+| [`Tool`](tool.md) | What a touch of the brush does. |
 
 ## Traits
 

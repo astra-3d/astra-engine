@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use astra_engine::prelude::*;
 
@@ -63,7 +64,9 @@ pub struct Land {
     folder: PathBuf,
     scale: Scale,
     /// Every page there is, of the level of sectors and above.
-    pages: HashSet<PageId>,
+    pages: Arc<HashSet<PageId>>,
+    /// What was changed since, in all copies.
+    pub(crate) edits: crate::edits::Shared,
 }
 
 impl Land {
@@ -111,7 +114,8 @@ impl Land {
         Self {
             folder,
             scale,
-            pages,
+            pages: Arc::new(pages),
+            edits: Default::default(),
         }
     }
 
@@ -159,18 +163,55 @@ impl Land {
         })
     }
 
-    /// Reads a page. This waits for the disk, so it has no place in a tick or a frame.
+    /// Reads a page, as it is after all changes. This waits for the disk, so it has no place in a tick or a frame.
     ///
     /// # Errors
     ///
-    /// If the page does not exist, or its file is damaged.
+    /// If the page is not in the land, or its file is damaged.
     pub fn read(&self, page: PageId) -> Result<Page> {
-        let (path, place) = place(&self.folder, page);
-        let mut file = File::open(path)?;
+        if let Some(page) = self.edits().get(page) {
+            return Ok((**page).clone());
+        }
+        let (path, place) = self.place(page);
+        let mut file = match File::open(path) {
+            // Nothing has been changed there yet.
+            Err(e) if e.kind() == ErrorKind::NotFound && self.contains(page) => {
+                return Ok(self.untouched());
+            }
+            file => file?,
+        };
         file.seek(SeekFrom::Start(place * PAGE_BYTES as u64))?;
         let mut bytes = vec![0; PAGE_BYTES];
         file.read_exact(&mut bytes)?;
         Ok(decode(&bytes))
+    }
+
+    /// Level ground, as it is in a page without a file.
+    fn untouched(&self) -> Page {
+        Page::flat(self.scale.number(self.scale.empty))
+    }
+
+    /// The path of the file of a page, and how many pages come before it.
+    pub(crate) fn place(&self, page: PageId) -> (PathBuf, u64) {
+        place(&self.folder, page)
+    }
+
+    /// A new file for a page and those that share it.
+    pub(crate) fn level_file(&self, page: PageId) -> Vec<u8> {
+        let count = if page.level > SECTOR_LEVEL { 1 } else { 21 };
+        let mut one = Vec::with_capacity(PAGE_BYTES);
+        encode(&self.untouched(), &mut one);
+        one.repeat(count)
+    }
+
+    /// Writes a page into the bytes of its file.
+    pub(crate) fn put_into(bytes: &mut [u8], place: u64, page: &Page) {
+        let mut own = Vec::with_capacity(PAGE_BYTES);
+        encode(page, &mut own);
+        let from = place as usize * PAGE_BYTES;
+        if let Some(to) = bytes.get_mut(from..from + PAGE_BYTES) {
+            to.copy_from_slice(&own);
+        }
     }
 
     /// Reads a page if there is one.
