@@ -453,6 +453,8 @@ impl Script for Lift {
 
 All three give a `Timer`, which `me.cancel(timer)` stops. They end by themselves when the object or its script goes. If you know Unity: they do what `Invoke` does.
 
+`scenes/ways.ascene` of the example project shows all ways of `Ease` side by side, with colours from a `Gradient` and sizes from a `Curve`. While it plays, F5 saves the game and F9 goes back to that.
+
 ## Following softly
 
 For something that follows a goal which moves itself, take a `Spring`. It is the same at any number of frames:

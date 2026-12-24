@@ -4,6 +4,8 @@ use astra_engine_client::prelude::*;
 
 #[path = "bolt.rs"]
 pub mod bolt;
+#[path = "bookmark.rs"]
+pub mod bookmark;
 #[path = "chaser.rs"]
 pub mod chaser;
 #[path = "coin.rs"]
@@ -50,6 +52,8 @@ pub mod lookout;
 pub mod monster;
 #[path = "mood.rs"]
 pub mod mood;
+#[path = "mover.rs"]
+pub mod mover;
 #[path = "sentry.rs"]
 pub mod sentry;
 #[path = "siege.rs"]
@@ -70,6 +74,7 @@ pub mod walker;
 /// Adds all of them to the game.
 pub fn add(app: &mut App) {
     app.add_script::<bolt::Bolt>();
+    app.add_script::<bookmark::Bookmark>();
     app.add_script::<chaser::Chaser>();
     app.add_script::<coin::Coin>();
     app.add_script::<coin_gate::CoinGate>();
@@ -93,6 +98,7 @@ pub fn add(app: &mut App) {
     app.add_script::<lookout::Lookout>();
     app.add_script::<monster::Monster>();
     app.add_script::<mood::Mood>();
+    app.add_script::<mover::Mover>();
     app.add_script::<sentry::Sentry>();
     app.add_script::<siege::Siege>();
     app.add_script::<spin::Spin>();
