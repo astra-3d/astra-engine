@@ -21,6 +21,7 @@ use crate::dice::Dice;
 use crate::event::{self, Events, Pointed};
 use crate::field::{List, sentence, words};
 use crate::message::{self, Ears, Post, deliver};
+use crate::steps;
 use crate::store::Saves;
 use crate::timer::{self, Timers};
 use crate::touch::upwards;
@@ -74,6 +75,8 @@ pub(crate) enum Wish {
     TurnOn(Entity, String),
     /// Lets the updates of a script rest or go on.
     Run(Entity, bool, fn(&mut World, Entity, bool)),
+    /// Begins the steps of a script.
+    Go(u64),
 }
 
 /// These come true when the script has done what it does now.
@@ -136,6 +139,7 @@ pub(crate) fn settle(world: &mut World) {
         match wish {
             Wish::Destroy(entity) => ae_scene::despawn(world, entity),
             Wish::Run(entity, runs, set) => set(world, entity, runs),
+            Wish::Go(steps) => steps::go(world, steps, None),
             Wish::TurnOff(entity, kind) => {
                 if let Some(part) = ae_scene::take_part(world, entity, &kind)
                     && let Ok(mut entity) = world.get_entity_mut(entity)
@@ -430,6 +434,9 @@ fn finish<S: Script>(world: &mut World, entity: Entity) {
     let started = world.get::<Live<S>>(entity).is_some_and(|l| l.is_started);
     if started {
         call::<S>(world, entity, false, "on_destroy", S::on_destroy);
+    }
+    if let Some(who) = birth::<S>(world, entity) {
+        steps::finish(world, who);
     }
     event::unwatch::<S>(world, entity);
     message::deafen::<S>(world, entity);

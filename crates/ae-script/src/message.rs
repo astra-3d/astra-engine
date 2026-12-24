@@ -10,9 +10,17 @@ use crate::{Me, Script};
 
 type Hear = Arc<dyn Fn(&mut World, Entity, &dyn Any) + Send + Sync>;
 
+/// Whose ear it is.
+#[derive(PartialEq)]
+enum Of {
+    Script(TypeId),
+    /// Steps of a script, which hear it once.
+    Steps(u64),
+}
+
 struct Ear {
     message: TypeId,
-    script: TypeId,
+    of: Of,
     hear: Hear,
 }
 
@@ -33,7 +41,48 @@ pub(crate) struct Post(Vec<Letter>);
 /// A script that goes hears nothing any more.
 pub(crate) fn deafen<S: Script>(world: &mut World, entity: Entity) {
     if let Some(mut ears) = world.get_mut::<Ears>(entity) {
-        ears.0.retain(|e| e.script != TypeId::of::<S>());
+        ears.0.retain(|e| e.of != Of::Script(TypeId::of::<S>()));
+    }
+}
+
+fn put(world: &mut World, entity: Entity, ear: Ear) {
+    let Ok(mut entity) = world.get_entity_mut(entity) else {
+        return;
+    };
+    if !entity.contains::<Ears>() {
+        entity.insert(Ears::default());
+    }
+    if let Some(mut ears) = entity.get_mut::<Ears>() {
+        ears.0
+            .retain(|e| e.message != ear.message || e.of != ear.of);
+        ears.0.push(ear);
+    }
+}
+
+/// Lets steps go on when they hear something, once.
+pub(crate) fn prick<M: Send + Sync + 'static>(
+    world: &mut World,
+    entity: Entity,
+    steps: u64,
+    hear: impl Fn(&M) + Send + Sync + 'static,
+) {
+    let ear = Ear {
+        message: TypeId::of::<M>(),
+        of: Of::Steps(steps),
+        hear: Arc::new(move |world, _, what| {
+            if let Some(what) = what.downcast_ref::<M>() {
+                hear(what);
+                crate::steps::go(world, steps, None);
+            }
+        }),
+    };
+    put(world, entity, ear);
+}
+
+/// Steps that go on for another reason hear nothing any more.
+pub(crate) fn plug(world: &mut World, entity: Entity, steps: u64) {
+    if let Some(mut ears) = world.get_mut::<Ears>(entity) {
+        ears.0.retain(|e| e.of != Of::Steps(steps));
     }
 }
 
@@ -116,21 +165,14 @@ impl Me<'_> {
         }
         let ear = Ear {
             message: TypeId::of::<M>(),
-            script: TypeId::of::<S>(),
+            of: Of::Script(TypeId::of::<S>()),
             hear: Arc::new(move |world, entity, what| {
                 if let Some(what) = what.downcast_ref::<M>() {
                     call::<S>(world, entity, true, "listen", |s, me| hear(s, me, what));
                 }
             }),
         };
-        if world.get::<Ears>(entity).is_none() {
-            world.entity_mut(entity).insert(Ears::default());
-        }
-        if let Some(mut ears) = world.get_mut::<Ears>(entity) {
-            let same = |e: &Ear| (e.message, e.script) == (ear.message, ear.script);
-            ears.0.retain(|e| !same(e));
-            ears.0.push(ear);
-        }
+        put(world, entity, ear);
     }
 
     /// Says something to all scripts of an object that [listen](Self::listen) to it. They hear

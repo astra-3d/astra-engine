@@ -70,6 +70,9 @@ mod sketch;
 mod state;
 #[cfg(test)]
 mod state_tests;
+mod steps;
+#[cfg(test)]
+mod steps_tests;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -88,6 +91,7 @@ pub use note::{Notes, note};
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, Waits, end, sketch_still};
 pub use sketch::{Sketch, SketchLine, sketch};
 pub use state::{State, Stateful, StatefulOne, States};
+pub use steps::Steps;
 pub use store::Saves;
 pub use timer::{Timer, ease};
 pub use touch::{Bumps, Collision, Meeting, Meetings, Signal, Signals, Touching, bearer};

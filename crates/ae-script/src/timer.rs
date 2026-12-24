@@ -7,23 +7,41 @@ use ae_app::{FrameTime, TickTime};
 use ae_ecs::prelude::*;
 
 use crate::run::{Live, birth, call};
+use crate::steps::{self, Walks};
 use crate::{Me, Script};
 
 /// Something that a script does later. The default one is of nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Timer(u64);
 
+impl Timer {
+    pub(crate) fn of(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 /// Does it, and says whether it wants to go on.
 type Act = Box<dyn FnMut(&mut World) -> bool + Send + Sync>;
+enum What {
+    Act(Act),
+    /// Goes on with steps, if they still wait for the same.
+    Walk(u32),
+}
 /// The same with how far the time has come, from 0 to 1.
 type Pass = Box<dyn FnMut(&mut World, f32) -> bool + Send + Sync>;
 
 struct Job {
     who: (Entity, u64),
-    act: Act,
+    what: What,
     /// In ticks, with a fraction, so that nothing gets late after a while.
     next: f64,
     every: Option<f64>,
+}
+
+impl Job {
+    fn due(&self) -> u64 {
+        self.next.round() as u64
+    }
 }
 
 struct Course {
@@ -42,6 +60,7 @@ pub(crate) struct Timers {
     /// By tick, and then in the order in which they were made.
     due: BinaryHeap<Reverse<(u64, u64)>>,
     courses: Vec<Course>,
+    pub(crate) walks: Walks,
 }
 
 impl Timers {
@@ -51,7 +70,7 @@ impl Timers {
     }
 
     fn wait(&mut self, timer: u64, job: Job) {
-        self.due.push(Reverse((job.next.round() as u64, timer)));
+        self.due.push(Reverse((job.due(), timer)));
         self.jobs.insert(timer, job);
         // Cancelled ones leave their time behind.
         if self.due.len() > 64 + 2 * self.jobs.len() {
@@ -61,23 +80,56 @@ impl Timers {
         }
     }
 
-    fn cancel(&mut self, timer: Timer) {
+    /// Wakes the steps of a script at a time, instead of any other time for which they waited.
+    pub(crate) fn wake(&mut self, timer: u64, who: (Entity, u64), turn: u32, next: f64) {
+        let what = What::Walk(turn);
+        match self.jobs.get_mut(&timer) {
+            // As with each frame of something that takes a while.
+            Some(job) if job.due() == next.round() as u64 => (job.what, job.next) = (what, next),
+            _ => {
+                let every = None;
+                self.wait(
+                    timer,
+                    Job {
+                        who,
+                        what,
+                        next,
+                        every,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Ends the steps of a script that goes.
+    pub(crate) fn end_walks(&mut self, who: (Entity, u64)) {
+        for timer in self.walks.remove_of(who) {
+            self.jobs.remove(&timer);
+        }
+    }
+
+    pub(crate) fn cancel(&mut self, timer: Timer) {
         self.jobs.remove(&timer.0);
+        self.walks.remove(timer.0);
         self.courses.retain(|c| c.timer != timer.0);
     }
 
     fn cancel_all(&mut self, who: (Entity, u64)) {
         self.jobs.retain(|_, job| job.who != who);
         self.courses.retain(|c| c.who != who);
+        self.end_walks(who);
     }
 
     fn is_running(&self, timer: Timer) -> bool {
-        self.jobs.contains_key(&timer.0) || self.courses.iter().any(|c| c.timer == timer.0)
+        self.jobs.contains_key(&timer.0)
+            || self.walks.has(timer.0)
+            || self.courses.iter().any(|c| c.timer == timer.0)
     }
 }
 
 /// Runs in every tick, before all scripts.
 pub(crate) fn ring(world: &mut World) {
+    steps::tick(world);
     let tick = world.resource::<TickTime>().tick;
     loop {
         let mut timers = world.resource_mut::<Timers>();
@@ -88,30 +140,41 @@ pub(crate) fn ring(world: &mut World) {
             return;
         }
         timers.due.pop();
+        // Steps that were woken by something else can wait for another time now.
+        if timers.jobs.get(&timer).is_none_or(|job| job.due() != at) {
+            continue;
+        }
         let Some(mut job) = timers.jobs.remove(&timer) else {
             continue;
         };
+        let act = match &mut job.what {
+            What::Walk(turn) => {
+                steps::ring(world, timer, *turn, job.next);
+                continue;
+            }
+            What::Act(act) => act,
+        };
         let Some(every) = job.every else {
-            (job.act)(world);
+            act(world);
             continue;
         };
         // It is there while it runs, so that it can be cancelled from inside.
         job.next = (job.next + every).max((tick + 1) as f64);
-        let act = std::mem::replace(&mut job.act, Box::new(|_| false));
-        timers.wait(timer, job);
-        let mut act = act;
+        let mut act = std::mem::replace(act, Box::new(|_| false));
+        world.resource_mut::<Timers>().wait(timer, job);
         let goes_on = act(world);
         let mut timers = world.resource_mut::<Timers>();
         if !goes_on {
             timers.jobs.remove(&timer);
         } else if let Some(job) = timers.jobs.get_mut(&timer) {
-            job.act = act;
+            job.what = What::Act(act);
         }
     }
 }
 
 /// Runs in every frame, before all scripts.
 pub(crate) fn pass(world: &mut World) {
+    steps::pass(world);
     if world.resource::<Timers>().courses.is_empty() {
         return;
     }
@@ -146,8 +209,15 @@ fn moment(world: &World) -> f64 {
     world.resource::<TickTime>().tick as f64 + fraction
 }
 
+/// Seconds as ticks.
+pub(crate) fn ticks_of(world: &World, seconds: f32) -> f64 {
+    let tick = world.resource::<TickTime>().delta.as_secs_f64();
+    let seconds = if seconds.is_finite() { seconds } else { 0.0 };
+    f64::from(seconds.max(0.0)) / tick.max(1e-9)
+}
+
 /// Runs a script if it is still the one that asked for it.
-fn call_same<S: Script>(
+pub(crate) fn call_same<S: Script>(
     world: &mut World,
     (entity, born): (Entity, u64),
     what: &str,
@@ -162,13 +232,6 @@ fn call_same<S: Script>(
 }
 
 impl Me<'_> {
-    /// Seconds as ticks.
-    fn ticks(&self, seconds: f32) -> f64 {
-        let tick = self.look().resource::<TickTime>().delta.as_secs_f64();
-        let seconds = if seconds.is_finite() { seconds } else { 0.0 };
-        f64::from(seconds.max(0.0)) / tick.max(1e-9)
-    }
-
     fn begin<S: Script>(&self) -> Option<(Entity, u64)> {
         birth::<S>(self.look(), self.entity())
     }
@@ -220,7 +283,7 @@ impl Me<'_> {
         seconds: f32,
         act: impl FnMut(&mut S, &mut Me<'_>) + Send + Sync + 'static,
     ) -> Timer {
-        self.schedule::<S>(seconds, Some(self.ticks(seconds)), act)
+        self.schedule::<S>(seconds, Some(ticks_of(self.look(), seconds)), act)
     }
 
     fn schedule<S: Script>(
@@ -232,11 +295,13 @@ impl Me<'_> {
         let Some(who) = self.begin::<S>() else {
             return Timer::default();
         };
-        let wait = self.ticks(seconds);
+        let wait = ticks_of(self.look(), seconds);
         let now = self.look().resource::<TickTime>().tick;
         let job = Job {
             who,
-            act: Box::new(move |world| call_same::<S>(world, who, "timer", true, &mut act)),
+            what: What::Act(Box::new(move |world| {
+                call_same::<S>(world, who, "timer", true, &mut act)
+            })),
             // Never in the same tick, or it could go on for ever.
             next: (now as f64 + wait).max((now + 1) as f64),
             every,
@@ -263,7 +328,10 @@ impl Me<'_> {
         let Some(who) = self.begin::<S>() else {
             return Timer::default();
         };
-        let (start, length) = (moment(self.look()), self.ticks(seconds).max(1e-9));
+        let (start, length) = (
+            moment(self.look()),
+            ticks_of(self.look(), seconds).max(1e-9),
+        );
         let pass: Pass = Box::new(move |world, part| {
             call_same::<S>(world, who, "over", false, |s, me| act(s, me, part))
         });
