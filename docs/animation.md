@@ -89,6 +89,8 @@ Ten times in a second, or at once when the wish changes suddenly, the numbers of
 
 **Patents** (looked at on 2026-12-24; this is not advice of a lawyer). The plain method has been public since 2016 (Clavet, "Motion Matching and The Road to Next-Gen Animation", GDC), and stands on older papers: Motion Graphs (Kovar and others, 2002) and Motion Fields (Lee and others, 2010). Electronic Arts has US 11,562,523 and 11,995,754: a search of its own for each limb, by a phase that comes from its contacts with the world. Others of theirs are about networks that learn poses. So there is one search for the whole body here, by plain distances, and no phases and no networks. Whoever changes this has to look at them again.
 
+**A limit:** the script moves the object and the movement follows. Who runs and is turned round at once has feet that slide for up to a second, 0.2 to 0.45 m/s in the middle of 24 runs, because no recorded person can do that. Other starts, stops and turns stay below 0.3 m/s, and a steady way far below that.
+
 ## Who is far away
 
 By how large somebody is in the picture, and not by the distance, so it is right for giants and for binoculars.
