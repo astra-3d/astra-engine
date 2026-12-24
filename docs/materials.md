@@ -1,6 +1,6 @@
 # The material graph: the plan
 
-Stage 1 is in work (2026-12-24): the compiler and the kinds in the renderer are there, and materials in scenes are not yet. The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
+Stage 1 is built (2026-12-24); see [the manual](manual/materials.md). The goal is that whatever a surface can look like can be made from nodes, as in Unreal and in Unity's Shader Graph, and that new nodes can be added. Texture bombing, parallax, a sword that glows and brushes that paint the ground are examples, not the limit. Everything is our own design; code of other engines is not a source.
 
 It is not a language for the rules of a game. Those stay in Rust.
 
@@ -14,7 +14,7 @@ It is not a language for the rules of a game. Those stay in Rust.
 
 ## From graph to picture
 
-1. **The file** (`.amaterial`, JSON) has nodes with settings, links, and the parameters that a material may change. A material that only changes parameters is a small file (`.alook`) that names its kind.
+1. **The file** (`.amaterial`, JSON) has nodes with settings, links, and the parameters that a material may change. A material that only changes parameters is a small file with the same ending, which names the other one.
 2. **Check.** Types are numbers with one to four parts, and textures. One number fits everywhere; everything else has to agree. Circles are refused.
 3. **Order and share.** Equal nodes with equal inputs become one, constants are worked out, and what does not reach the output falls away.
 4. **WGSL.** Each node writes a line or calls a function. The result is one function, `surface`, between the engine's own vertex and light code. So light, lamps, shade and fog are the same for all kinds, and a change of them reaches every graph.
@@ -37,7 +37,7 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 
 1. **Kinds.** Files, check, WGSL, several pipelines in the scene, parameters, and materials in scenes. Nodes for numbers, textures, noise, time and place.
 2. **The editor.** The panel "Material" with graph, preview on a ball, a cube or a model of the project, fields of parameters, and undo.
-3. **More than colour.** Normal maps, parallax, holes, light of its own, moved corners such as wind, and textures that do not repeat visibly.
+3. **More than colour.** Normal maps, parallax, holes, light of its own, moved corners such as wind, textures that do not repeat visibly, and places on the thing itself, so that patterns go along with what moves.
 4. **See-through.** Glass, holograms, flames on a sword, soft edges where something touches another, and work with Astra VFX.
 5. **Parts to reuse.** Graphs inside of graphs, a node with own WGSL, layers of materials, and nodes from gems.
 6. **Painting.** Brushes that put materials on the ground and on models, and materials for land.

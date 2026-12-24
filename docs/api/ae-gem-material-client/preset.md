@@ -1,5 +1,5 @@
 ---
-title: "Default"
+title: "Preset"
 description: "What a Parameter is."
 kind: "enum"
 package: "ae-gem-material-client"
@@ -7,10 +7,10 @@ source: "gems/material/client/src/compile.rs"
 generated: true
 ---
 
-# Default
+# Preset
 
 ```rust
-use ae_gem_material_client::Default;
+use ae_gem_material_client::Preset;
 ```
 
 What a [`Parameter`](parameter.md) is.
@@ -31,9 +31,10 @@ Linear red, green and blue.
 
 ### Texture
 
-A file, or nothing for white.
+A picture.
 
-- `String`
+- `file`: `String`. Its file, or nothing for white
+- `is_data`: `bool`. Its numbers are no colours, such as roughness
 
 ## Traits
 

@@ -190,6 +190,8 @@ fn icon(path: &str, is_file: bool) -> (Icon, Color, &'static str) {
         (look::SOUND, look::hex(0xF08CC8), "Sound")
     } else if has_ending(path, &["avfx"]) {
         (look::EFFECT, look::hex(0xB49CF5), "Effect")
+    } else if has_ending(path, &["amaterial"]) {
+        (look::PALETTE, look::hex(0xF2A65A), "Material")
     } else {
         (look::FILE, look::LABEL, "File")
     }

@@ -401,7 +401,7 @@ impl Script for Gun {
 
 `scenes/hunt.ascene` of the example project is a small game that uses most of this: find five coins, and do not get caught.
 
-Gems have more functions: [physics](physics.md) for speeds, pushes, walking and rays, the [interface](interface.md) for texts, buttons and menus, [animation](animation.md) for characters that move, [sound](sound.md), and [films](films.md).
+Gems have more functions: [physics](physics.md) for speeds, pushes, walking and rays, the [interface](interface.md) for texts, buttons and menus, [animation](animation.md) for characters that move, [sound](sound.md), [films](films.md), and [materials](materials.md).
 
 ## Seeing what a script does
 

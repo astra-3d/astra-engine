@@ -1,0 +1,429 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          3.0,
+          9.5
+        ],
+        "rotation": [
+          -12,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -42,
+          -38,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.6,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.3,
+              0.36,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          60,
+          1,
+          60
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/paving.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Lava",
+      "place": {
+        "position": [
+          -5.0,
+          0.9,
+          2.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6,
+          1.6,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/lava.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Ice",
+      "place": {
+        "position": [
+          -3.0,
+          0.9,
+          2.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6,
+          1.6,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/ice.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Old metal",
+      "place": {
+        "position": [
+          -1.0,
+          0.9,
+          2.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6,
+          1.6,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/old-metal.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Copper",
+      "place": {
+        "position": [
+          1.0,
+          0.9,
+          2.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6,
+          1.6,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/copper.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Paving",
+      "place": {
+        "position": [
+          3.0,
+          0.9,
+          2.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6,
+          1.6,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/paving.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Mossy stone",
+      "place": {
+        "position": [
+          5.0,
+          0.9,
+          2.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6,
+          1.6,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/mossy-stone.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Boulder",
+      "place": {
+        "position": [
+          -6.0,
+          -0.3,
+          -4.0
+        ],
+        "rotation": [
+          0,
+          40,
+          0
+        ],
+        "scale": [
+          4.5,
+          4.5,
+          4.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Regolith"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/mossy-stone.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Knight",
+      "place": {
+        "position": [
+          0,
+          0,
+          -2.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.4,
+          1.4,
+          1.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/hologram.amaterial"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {"walk": "Walking_A", "run": "Running_A"}
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Glowing boulder",
+      "place": {
+        "position": [
+          6.0,
+          -0.3,
+          -4.0
+        ],
+        "rotation": [
+          0,
+          190,
+          0
+        ],
+        "scale": [
+          4.5,
+          4.5,
+          4.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/boulder.glb",
+            "lod": "Regolith"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/lava.amaterial"
+          }
+        }
+      ]
+    }
+  ]
+}

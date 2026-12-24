@@ -21,7 +21,8 @@ What a graph becomes.
 
 `String`
 
-The function `surface` and what it calls. [`FRAME_WGSL`](index.md#frame_wgsl) has what it needs.
+The function `surface` and what it calls. It is what a
+[`Kind`](../ae-render/kind.md) needs.
 
 ### parameters
 

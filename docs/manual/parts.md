@@ -16,6 +16,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Animation](#animation)
 - [Sound](#sound)
 - [Film](#film)
+- [Material](#material)
 - [Body](#body)
 - [Character](#character)
 - [Collider](#collider)
@@ -135,6 +136,15 @@ Plays a film: cameras, characters, sounds and effects on one timeline. (`film`)
 |---|---|---|---|---|
 | File | `file` | The film. Double click on it in the files to change it. | A file: afilm |  |
 | At once | `starts` | It begins with the game. Otherwise a script says when. | On or off | On |
+
+## Material
+
+What its surface looks like, made of nodes. (`material`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| File | `file` | The material for all of it. Without one, only the parts below change. | A file: amaterial |  |
+| Single parts | `parts` | Materials for the parts of a model, in their order. An empty one is as above. | A list |  |
 
 ## Body
 

@@ -1,6 +1,6 @@
 //! Graphs become shaders, and mistakes are found.
 
-use ae_gem_material_client::{Default as Preset, *};
+use ae_gem_material_client::*;
 
 fn text(text: &str) -> Value {
     Value::Text(text.into())
@@ -184,4 +184,19 @@ fn a_file_keeps_everything() {
     graph.link((color, "out"), (1, "color"));
     assert_eq!(Graph::from_json(&graph.to_json()).unwrap(), graph);
     assert!(Graph::from_json("{").is_err());
+}
+
+#[test]
+fn a_new_parameter_leaves_the_words_of_the_others() {
+    let mut graph = graph();
+    let old = graph.add("own-number");
+    graph.set(old, "name", text("Old"));
+    graph.link((old, "out"), (1, "opacity"));
+    let new = graph.add("own-color");
+    graph.set(new, "name", text("New"));
+    // This one is used first.
+    graph.link((new, "out"), (1, "color"));
+    let shader = compile(&graph).unwrap();
+    let all: Vec<_> = shader.parameters.iter().map(|p| (&*p.name, p.at)).collect();
+    assert_eq!(all, [("Old", 0), ("New", 1)]);
 }

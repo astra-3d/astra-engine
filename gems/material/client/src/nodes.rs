@@ -82,7 +82,8 @@ pub enum Role {
     Plain,
     /// Numbers in the graph itself, in the value `value`.
     Fixed,
-    /// Numbers that each material has for itself, called by the value `name`.
+    /// What each material has for itself, called by the value `name`. A texture can have
+    /// `numbers` instead of `color` in its value `holds`.
     Parameter,
     /// Where everything ends: how the surface looks.
     Surface,
@@ -247,7 +248,7 @@ pub const NODES: &[NodeKind] = &[
         key: "own-texture",
         name: "Own texture",
         group: "Textures",
-        about: "A texture with a name that each material can set",
+        about: "A texture with a name that each material can set. It holds colours, or numbers such as roughness",
         outputs: &[output("out", "Texture", Texture, "")],
         role: Role::Parameter,
         ..NODE

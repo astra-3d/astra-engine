@@ -1,6 +1,7 @@
 //! Pictures on surfaces.
 
 use std::fmt;
+use std::path::Path;
 
 use crate::Gpu;
 
@@ -54,6 +55,27 @@ impl fmt::Display for ImageError {
 impl std::error::Error for ImageError {}
 
 impl Image {
+    /// Reads a PNG or JPEG file.
+    ///
+    /// # Errors
+    ///
+    /// Tells why the file cannot be read, for people.
+    pub fn read(path: impl AsRef<Path>, kind: ImageKind) -> Result<Self, String> {
+        let read = || {
+            let reader = image::ImageReader::open(path.as_ref())?.with_guessed_format()?;
+            // Its own limits keep a small file from asking for all memory.
+            reader.decode()
+        };
+        let image = read().map_err(|error| error.to_string())?.into_rgba8();
+        let image = Self {
+            size: image.dimensions().into(),
+            pixels: image.pixels().map(|p| p.0).collect(),
+            kind,
+        };
+        image.check().map_err(|error| error.to_string())?;
+        Ok(image)
+    }
+
     pub(super) const WHITE: Self = Self {
         size: [1, 1],
         pixels: Vec::new(),

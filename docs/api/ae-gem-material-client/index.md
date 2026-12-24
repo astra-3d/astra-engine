@@ -29,6 +29,17 @@ let shader = compile(&graph).unwrap();
 assert_eq!(shader.parameters[0].name, "Glow");
 ```
 
+## In a game
+
+[`MaterialGem`](materialgem.md) reads the files of a project. A file has a graph, or it is a [`Look`](look.md): the name
+of another file, and values for its parameters. An entity gets one with [`Wears`](wears.md), and
+[`Painted`](painted.md) lets scripts choose others and change values. Things with the same file have the
+same material, so they are drawn together. A thing whose values a script changes gets one for
+itself, without another shader.
+
+Every eighth picture, one of the files in use is looked at, and read again if it has changed.
+`cargo bench -p ae-gem-material-client` measures what thousands of changes cost.
+
 ## Network
 
 Nothing here is sent. Materials are only looks, and a server does not know them.
@@ -42,21 +53,32 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 | [`Graph`](graph.md) | What a material is made of: nodes, and links between them. |
 | [`Input`](input.md) | Something that goes into a node. |
 | [`Link`](link.md) | Brings what a node gives to an input of another one. |
+| [`Look`](look.md) | A material that is another one with other values. |
+| [`MaterialGem`](materialgem.md) | Gives things in scenes the materials of files, with the part "Material" ([`Wears`](wears.md)). |
+| [`Materials`](materials.md) | The materials of the project that are in use, by their paths in it, such as `materials/lava.amaterial`. |
 | [`Mistake`](mistake.md) | Why a graph cannot be drawn. |
 | [`Node`](node.md) | One step of a [`Graph`](graph.md). |
 | [`NodeKind`](nodekind.md) | A kind of node. |
 | [`Output`](output.md) | Something that comes out of a node. |
+| [`OwnValues`](ownvalues.md) | Values that an entity has for itself, by the names of parameters. |
 | [`Parameter`](parameter.md) | Something that each material of a kind can set. |
+| [`Wears`](wears.md) | The materials of an entity with a [`MeshInstance`](../ae-render/meshinstance.md), in place of those of its mesh. |
 
 ## Enums
 
 | Name | What it is |
 |---|---|
-| [`Default`](default.md) | What a [`Parameter`](parameter.md) is. |
 | [`Holds`](holds.md) | What goes through a port. |
+| [`Preset`](preset.md) | What a [`Parameter`](parameter.md) is. |
 | [`Role`](role.md) | What a node is to the compiler. |
 | [`Unlinked`](unlinked.md) | What an input has without a link. |
 | [`Value`](value.md) | A value in a file. |
+
+## Traits
+
+| Name | What it is |
+|---|---|
+| [`Painted`](painted.md) | Materials for [`Me`](../ae-script/me.md). |
 
 ## Functions
 
@@ -94,13 +116,13 @@ The kind with this key.
 
 ## Constants
 
-### FRAME_WGSL
+### MATERIAL
 
 ```rust
-const FRAME_WGSL: &str = "// What a graph gets for each pixel.\nstruct Pixel {\n    // Where it is in the world, in metres.\n    world: vec3f,\n    // Towards the camera, with a length of 1, and how far away it is in metres.\n    eye: vec3f,\n    far: f32,\n    normal: vec3f,\n    uv: vec2f,\n    // In seconds.\n    time: f32,\n    material: u32,\n}\n// What it gives.\nstruct Surface {\n    color: vec3f,\n    roughness: f32,\n    metallic: f32,\n    normal: vec3f,\n    light: vec3f,\n    opacity: f32,\n}\n// The renderer has the real ones. These are only to check a graph without a renderer.\nfn own_number(material: u32, word: u32) -> f32 { return f32(material + word); }\nfn own_color(material: u32, word: u32) -> vec3f { return vec3f(f32(material + word)); }\nfn own_texture(material: u32, word: u32) -> u32 { return material + word; }\nfn look_up(texture: u32, uv: vec2f) -> vec4f { return vec4f(uv, f32(texture), 1.0); }\n";
+const MATERIAL: &str = "material";
 ```
 
-What the renderer gives to `surface`, and what it gets.
+The key of the part for materials.
 
 ### NODES
 

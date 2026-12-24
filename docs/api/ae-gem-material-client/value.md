@@ -37,4 +37,4 @@ A name, a choice or a file.
 
 ## Traits
 
-`Clone`, `Debug`, `Deserialize`, `PartialEq`, `Serialize`
+`Clone`, `Debug`, `Deserialize`, `From`, `PartialEq`, `Serialize`

@@ -35,6 +35,27 @@ The pixels.
 
 What they mean.
 
+## Functions
+
+### read
+
+```rust
+fn read(path: impl AsRef<Path>, kind: ImageKind) -> Result<Self, String>
+```
+
+Reads a PNG or JPEG file.
+
+#### Errors
+
+Tells why the file cannot be read, for people.
+
+**Parameters**
+
+- `path`: `impl AsRef<Path>`
+- `kind`: [`ImageKind`](imagekind.md)
+
+**Returns** `Result<Self, String>`
+
 ## Traits
 
 `Clone`, `Debug`, `Eq`, `PartialEq`

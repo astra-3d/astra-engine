@@ -28,6 +28,7 @@ Everything there is to draw.
 | [`set_material`](#set_material) | Changes how everything with this material looks. |
 | [`set_words`](#set_words) | Sets what a material has for its kind: decimal numbers as their bits, and textures as [`TextureId::word`](textureid.md#word). |
 | [`dress`](#dress) | The same mesh with other materials for its primitives, or the last of them for the rest. |
+| [`materials`](#materials) | The materials of the primitives of a mesh, as [`dress`](scene.md#dress) takes them. |
 | [`add_mesh`](#add_mesh) | Adds a mesh. |
 | [`rig`](#rig) | The bones of a mesh, if its model has some. |
 | [`skin_way`](#skin_way) | What has to be added to the number of a corner to find its [`Skin`](skin.md), going round at the end of the numbers. |
@@ -202,6 +203,20 @@ If there are no materials, or something is from another scene.
 - `materials`: [`&[MaterialId]`](materialid.md)
 
 **Returns** [`MeshId`](meshid.md)
+
+### materials
+
+```rust
+fn materials(&self, mesh: MeshId) -> Vec<MaterialId>
+```
+
+The materials of the primitives of a mesh, as [`dress`](scene.md#dress) takes them.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+
+**Returns** [`Vec<MaterialId>`](materialid.md)
 
 ### add_mesh
 

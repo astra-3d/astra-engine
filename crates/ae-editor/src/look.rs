@@ -162,6 +162,7 @@ pub const CAMERA: Icon = duotone("\u{e4da}", "\u{e4db}"); // video-camera
 pub const SOUND: Icon = duotone("\u{e44a}", "\u{e44b}"); // speaker-high
 /// Sparkles.
 pub const EFFECT: Icon = duotone("\u{e6a2}", "\u{e6a3}"); // sparkle
+pub const PALETTE: Icon = duotone("\u{e6c8}", "\u{e6c9}");
 /// An arrow that flows.
 pub const GRAPH: Icon = duotone("\u{e6ec}", "\u{e6ed}"); // flow-arrow
 /// A sheet.
@@ -348,6 +349,7 @@ pub fn part(key: &str) -> (Icon, Color) {
         "camera" => (CAMERA, hex(0x4DB2FF)),
         "film" => (SCENE, hex(0x4DB2FF)),
         "effect" => (EFFECT, hex(0xFF9466)),
+        "material" => (PALETTE, hex(0xF2A65A)),
         "body" => (WEIGHT, hex(0xFF9466)),
         "character" => (PERSON, hex(0xFFD166)),
         "joint" => (CHAIN, hex(0xC9A6FF)),
@@ -376,9 +378,9 @@ mod tests {
     fn the_font_has_every_icon() {
         let mut fonts = fonts();
         let all = [
-            LOGO, OBJECT, FOLDER, SCENE, MODEL, IMAGE, CODE, RUST, SOUND, EFFECT, GRAPH, FILE,
-            PART, INFO, WARNING, ERROR, PLAY, PAUSE, STOP, STEP, PLUS, TRASH, EYE, EYE_OFF, DOWN,
-            RIGHT, MORE, RESET, FIT, FULL, SMALL, MOVE, TURN, SIZE, GRID, SIGNS, WORLD, SNAP,
+            LOGO, OBJECT, FOLDER, SCENE, MODEL, IMAGE, CODE, RUST, SOUND, EFFECT, PALETTE, GRAPH,
+            FILE, PART, INFO, WARNING, ERROR, PLAY, PAUSE, STOP, STEP, PLUS, TRASH, EYE, EYE_OFF,
+            DOWN, RIGHT, MORE, RESET, FIT, FULL, SMALL, MOVE, TURN, SIZE, GRID, SIGNS, WORLD, SNAP,
             LAYOUT, NEW_FOLDER, LIST, SEARCH, CROSS, TILES, NEW, OPEN, RECENT, SAVE, SAVE_AS, QUIT,
             UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, RENAME, BIN, ALL, NONE, BALL, CYLINDER, CONE,
             CAPSULE, PLANE, PERSON, WEIGHT, CHAIN, EDGES, SPOT, SHAPES, GROUP, POWER, FROM_HERE,

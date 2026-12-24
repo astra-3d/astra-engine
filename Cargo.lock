@@ -176,6 +176,7 @@ dependencies = [
  "ae-gem-audio-client",
  "ae-gem-film-client",
  "ae-gem-film-editor",
+ "ae-gem-material-client",
  "ae-gem-navigation",
  "ae-gem-physics",
  "ae-gem-strategic-camera-client",
@@ -311,8 +312,10 @@ name = "ae-gem-material-client"
 version = "0.0.0"
 dependencies = [
  "astra-engine-client",
+ "png",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -503,6 +506,7 @@ dependencies = [
  "ae-world",
  "bytemuck",
  "gltf",
+ "image",
  "png",
  "pollster 1.0.3",
  "tempfile",

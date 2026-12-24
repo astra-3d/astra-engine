@@ -15,6 +15,7 @@ description: "The documentation of Astra Engine."
 - [Animation](manual/animation.md): characters that stand, walk, run and strike.
 - [Sound](manual/sound.md): sounds at places, music, and how loud everything is.
 - [Films](manual/films.md): cameras, characters, sounds and effects on one timeline.
+- [Materials](manual/materials.md): surfaces made of nodes, from files, with values that scripts change.
 - [Parts](manual/parts.md): everything that the inspector can set.
 - [API](api/index.md): every public type, with its functions and fields.
 

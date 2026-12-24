@@ -599,6 +599,18 @@ impl Scene {
         MeshId(id)
     }
 
+    /// The materials of the primitives of a mesh, as [`dress`](Self::dress) takes them.
+    pub fn materials(&self, mesh: MeshId) -> Vec<MaterialId> {
+        let record = &self.meshes[mesh.0 as usize];
+        if record.cells > 0 {
+            let all = self.regolith.materials_of(mesh.0).iter();
+            return all.map(|m| MaterialId(*m)).collect();
+        }
+        let first = record.first_bucket as usize;
+        let all = &self.buckets[first..first + record.bucket_count as usize];
+        all.iter().map(|b| MaterialId(b.material)).collect()
+    }
+
     fn kind_of(&self, material: u32) -> usize {
         self.materials[material as usize].kind.0 as usize
     }

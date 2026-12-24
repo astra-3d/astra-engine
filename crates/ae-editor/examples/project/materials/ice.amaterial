@@ -1,0 +1,12 @@
+{
+  "from": "materials/lava.amaterial",
+  "values": {
+    "Glow": [
+      0.05,
+      0.45,
+      1.0
+    ],
+    "Strength": 2.5,
+    "Size": 0.3
+  }
+}

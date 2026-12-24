@@ -71,7 +71,7 @@ use astra::render::{GpuContext, GpuRequest, Renderer};
 use astra::ui::{InputEvent, Ui};
 use astra::{Key, PointerButton, Size};
 use astra_engine_client::prelude::{App, Gpu};
-use astra_engine_client::render::wgpu;
+use astra_engine_client::render::{WaitsForKinds, wgpu};
 use astra_engine_client::scene::SceneFile;
 use document::Document;
 use files::Keeper;
@@ -289,7 +289,15 @@ pub fn screenshot(
     log::listen();
     // The engine has to go before the thread that it was used on.
     let scope = Scope::new();
-    let drawn = scope.run(|| draw(project, shown, path, [width, height]));
+    // One picture cannot wait for materials that come later.
+    let mut project = project.clone();
+    let app = Arc::clone(&project.app);
+    project.app = Arc::new(move || {
+        let mut app = app();
+        app.insert_resource(WaitsForKinds);
+        app
+    });
+    let drawn = scope.run(|| draw(&project, shown, path, [width, height]));
     scope.dispose();
     drawn
 }

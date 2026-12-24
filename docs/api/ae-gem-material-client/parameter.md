@@ -37,7 +37,7 @@ Its first word.
 
 ### default
 
-[`Default`](default.md)
+[`Preset`](preset.md)
 
 What it holds without being set.
 

@@ -27,7 +27,8 @@ Numbers in the graph itself, in the value `value`.
 
 ### Parameter
 
-Numbers that each material has for itself, called by the value `name`.
+What each material has for itself, called by the value `name`. A texture can have
+`numbers` instead of `color` in its value `holds`.
 
 ### Surface
 

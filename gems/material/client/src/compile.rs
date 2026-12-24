@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
+use astra_engine_client::render::SURFACE_WGSL;
 use astra_engine_client::render::wgpu::naga;
 
 use crate::nodes::{Holds, Input, NodeKind, Role, Unlinked, node_kind};
@@ -11,7 +12,8 @@ use crate::{End, Graph, Mistake, Node, Value};
 /// What a graph becomes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Compiled {
-    /// The function `surface` and what it calls. [`FRAME_WGSL`] has what it needs.
+    /// The function `surface` and what it calls. It is what a
+    /// [`Kind`](astra_engine_client::render::Kind) needs.
     pub wgsl: String,
     /// What a material can set.
     pub parameters: Vec<Parameter>,
@@ -29,22 +31,27 @@ pub struct Parameter {
     /// Its first word.
     pub at: u32,
     /// What it holds without being set.
-    pub default: Default,
+    pub default: Preset,
 }
 
 /// What a [`Parameter`] is.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Default {
+pub enum Preset {
     /// A number.
     Number(f32),
     /// Linear red, green and blue.
     Color([f32; 3]),
-    /// A file, or nothing for white.
-    Texture(String),
+    /// A picture.
+    Texture {
+        /// Its file, or nothing for white.
+        file: String,
+        /// Its numbers are no colours, such as roughness.
+        is_data: bool,
+    },
 }
 
-/// What the renderer gives to `surface`, and what it gets.
-pub const FRAME_WGSL: &str = include_str!("frame.wgsl");
+/// Stands in for what the renderer has, to check a graph without a renderer.
+const FRAME_WGSL: &str = include_str!("frame.wgsl");
 
 const LIBRARY: &str = include_str!("library.wgsl");
 
@@ -121,7 +128,14 @@ pub fn compile(graph: &Graph) -> Result<Compiled, Mistake> {
         parameters: Vec::new(),
         words: 0,
     };
-    for id in writer.order(end)? {
+    let mut order = writer.order(end)?;
+    // Parameters first, by their numbers, and they need nothing before them. So a new node does
+    // not move the words of older ones, which the last shader still reads for a moment.
+    order.sort_by_key(|id| match writer.nodes[id].1.role {
+        Role::Parameter => (0, *id),
+        _ => (1, 0),
+    });
+    for id in order {
         writer.node(id)?;
     }
     writer.finish(end)
@@ -251,16 +265,25 @@ impl Writer<'_> {
                     None => String::new(),
                     Some(_) => return Err(Mistake::at(node.id, "its value has to be a file")),
                 };
-                (Default::Texture(file), "own_texture")
+                let is_data = match node.values.get("holds") {
+                    None => false,
+                    Some(Value::Text(text)) if text == "color" => false,
+                    Some(Value::Text(text)) if text == "numbers" => true,
+                    Some(_) => {
+                        let text = "it holds \"color\" or \"numbers\"";
+                        return Err(Mistake::at(node.id, text));
+                    }
+                };
+                (Preset::Texture { file, is_data }, "own_texture")
             }
             Holds::Wide(1) => {
                 let number = numbers(node, "value", 1, &[0.0])?[0];
-                (Default::Number(number), "own_number")
+                (Preset::Number(number), "own_number")
             }
             _ => {
                 let color = numbers(node, "value", 3, &[1.0])?;
                 let color = std::array::from_fn(|i| color[i]);
-                (Default::Color(color), "own_color")
+                (Preset::Color(color), "own_color")
             }
         };
         // Two nodes with one name are the same parameter.
@@ -273,7 +296,7 @@ impl Writer<'_> {
             known.at
         } else {
             let at = self.words;
-            self.words += if matches!(default, Default::Color(_)) {
+            self.words += if matches!(default, Preset::Color(_)) {
                 3
             } else {
                 1
@@ -392,7 +415,7 @@ impl Writer<'_> {
 
 /// What the shader compiler says, before a device sees it.
 fn check(wgsl: &str) -> Result<(), Mistake> {
-    let all = format!("{FRAME_WGSL}{wgsl}");
+    let all = format!("{}\n{FRAME_WGSL}{wgsl}", SURFACE_WGSL.source);
     let mistake = |text: String| Mistake {
         node: None,
         text: format!("the shader is wrong: {text}"),

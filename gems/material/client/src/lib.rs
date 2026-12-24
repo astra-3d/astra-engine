@@ -20,14 +20,56 @@
 //! assert_eq!(shader.parameters[0].name, "Glow");
 //! ```
 //!
+//! # In a game
+//!
+//! [`MaterialGem`] reads the files of a project. A file has a graph, or it is a [`Look`]: the name
+//! of another file, and values for its parameters. An entity gets one with [`Wears`], and
+//! [`Painted`] lets scripts choose others and change values. Things with the same file have the
+//! same material, so they are drawn together. A thing whose values a script changes gets one for
+//! itself, without another shader.
+//!
+//! Every eighth picture, one of the files in use is looked at, and read again if it has changed.
+//! `cargo bench -p ae-gem-material-client` measures what thousands of changes cost.
+//!
 //! # Network
 //!
 //! Nothing here is sent. Materials are only looks, and a server does not know them.
 
+/// The code in the manual has to work.
+#[cfg(doctest)]
+#[doc = include_str!("../../../../docs/manual/materials.md")]
+mod manual {}
+
 mod compile;
+mod files;
 mod graph;
 mod nodes;
+mod part;
 
-pub use compile::{Compiled, Default, FRAME_WGSL, Parameter, compile};
+pub use compile::{Compiled, Parameter, Preset, compile};
+pub use files::{Look, Materials};
 pub use graph::{End, Graph, Link, Mistake, Node, Value};
 pub use nodes::{Holds, Input, NODES, NodeKind, Output, Role, Unlinked, node_kind};
+pub use part::{MATERIAL, OwnValues, Painted, Wears};
+
+use astra_engine_client::prelude::*;
+use astra_engine_client::script::Late;
+
+/// Gives things in scenes the materials of files, with the part "Material" ([`Wears`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MaterialGem;
+
+impl Gem for MaterialGem {
+    fn info(&self) -> GemInfo {
+        gem_info!()
+    }
+
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Materials>();
+        part::add(app);
+        // Without a scene, as on a server, there is nothing to dress.
+        let has_scene = resource_exists::<Scene>;
+        let systems = (files::watch, part::wear).chain().run_if(has_scene);
+        app.add_systems(Update, systems.after(Late));
+    }
+}

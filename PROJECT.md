@@ -707,6 +707,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | Triangles of Regolith meshes are sorted by kind after they are chosen | A cell can have several kinds, so cells cannot be sorted. A brainstorm with EGM advised ranges with an upper bound and another format of cells. Sorting leaves the format as it is, and takes 0.5 ms for 1.2 million triangles (same benchmark) |
 | 2026-12-24 | Proposed | No depth pass before the solid surfaces yet | Nothing has measured that costly materials need it. It is to be measured when see-through materials come |
 | 2026-12-24 | Proposed | `serde` and `serde_json` in `ae-gem-material-client` | Graphs are JSON files, as those of animation and films |
+| 2026-12-24 | Proposed | `image` with PNG and JPEG in `ae-render` | Materials read pictures from files. `gltf` brings the same version along already |
+| 2026-12-24 | Proposed | Files of materials in use are looked at while the game runs, one in every eighth picture | A change is seen at once, also from other programs. Without changes it costs 0.015 ms with 101 files, and 10,000 things that change a value of their own take 2.4 ms (`cargo bench -p ae-gem-material-client`, M4) |
 
 ## Open items
 

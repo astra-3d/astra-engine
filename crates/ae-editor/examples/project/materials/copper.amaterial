@@ -1,0 +1,16 @@
+{
+  "from": "materials/old-metal.amaterial",
+  "values": {
+    "Metal": [
+      0.93,
+      0.42,
+      0.22
+    ],
+    "Rust": [
+      0.07,
+      0.3,
+      0.22
+    ],
+    "How old": 0.52
+  }
+}

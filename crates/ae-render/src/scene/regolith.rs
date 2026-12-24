@@ -132,6 +132,12 @@ impl RegolithMeshes {
         &self.materials
     }
 
+    /// Those of one mesh.
+    pub fn materials_of(&self, mesh: u32) -> &[u32] {
+        let part = self.of.get(&mesh);
+        part.map_or(&[], |part| &self.materials[part.materials.clone()])
+    }
+
     /// Those of each mesh.
     pub fn used(&self) -> impl Iterator<Item = (u32, &[u32])> {
         let all = self.of.iter();

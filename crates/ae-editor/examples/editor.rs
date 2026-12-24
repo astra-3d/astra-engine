@@ -15,6 +15,7 @@ use ae_gem_ai::AiGem;
 use ae_gem_animation_client::AnimationClientGem;
 use ae_gem_audio_client::AudioClientGem;
 use ae_gem_film_client::FilmClientGem;
+use ae_gem_material_client::MaterialGem;
 use ae_gem_navigation::NavigationGem;
 use ae_gem_physics::PhysicsGem;
 use ae_gem_strategic_camera_client::StrategicCameraGem;
@@ -36,6 +37,7 @@ fn game(audio: AudioClientGem) -> App {
         .add_gem(VfxGem)
         .add_gem(VfxViewGem)
         .add_gem(FilmClientGem)
+        .add_gem(MaterialGem)
         .add_gem(audio)
         .set_tick_rate(TickRate::new(60).expect("more than none"));
     scripts::add(&mut app);
