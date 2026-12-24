@@ -61,6 +61,7 @@ and frame. A shear, as from turning inside of a stretched parent, is left out.
 | [`Patterns`](patterns.md) | The files of patterns that were read. |
 | [`Place`](place.md) | Where an object is, relative to its parent. |
 | [`Property`](property.md) | Something that a part can be set to. |
+| [`Regrouped`](regrouped.md) | Who was put into something else or taken out, and when. |
 | [`SceneFile`](scenefile.md) | A scene: objects, in the order in which people see them. |
 | [`SceneFileGem`](scenefilegem.md) | Lets an application use scene files, and shows one when it starts. |
 | [`Settings`](settings.md) | What a part is set to. |

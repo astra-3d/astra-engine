@@ -62,15 +62,16 @@ is faster still, as it goes through memory in order.
 
 ## Limits
 
-[`Script::on_destroy`](script.md#on_destroy) is not called when the whole program ends. Scripts run in clients
-only, as scenes do. A kind of script without an `update` is not asked in every frame, so one
-that gets its first by hot patching has to be started again.
+A kind of script without an `update` is not asked in every frame, and
+one without another function not again for that either. So one that gets its first by hot
+patching has to be started again.
 
 ## Structs
 
 | Name | What it is |
 |---|---|
 | [`Answers`](answers.md) | The part of [`Update`](../ae-app/update.md) in which scripts are told about [`Signals`](signals.md), before their `update`. |
+| [`Bumps`](bumps.md) | What characters walk against in this tick. |
 | [`Collision`](collision.md) | What an object has met. |
 | [`Control`](control.md) | Something that the player can do, and what it is done with. |
 | [`Controls`](controls.md) | The controls of the game, and those that the player has chosen instead. |
@@ -82,6 +83,7 @@ that gets its first by hot patching has to be started again.
 | [`Notes`](notes.md) | What objects say about themselves with [`Me::note`](me.md#note). |
 | [`One`](one.md) | One of many scripts that run at the same time, in [`Script::crowd_update`](script.md#crowd_update). |
 | [`Pattern`](pattern.md) | An object with a file of its own, which is chosen in the editor, for [`Me::spawn_pattern`](me.md#spawn_pattern). |
+| [`Pointed`](pointed.md) | What is under the pointer: the nearest thing with a collider. |
 | [`Reactions`](reactions.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). |
 | [`Saves`](saves.md) | What [`Me::save`](me.md#save) has kept, and the file in which it is. |
 | [`ScenePath`](scenepath.md) | A scene of the project, which is chosen in the editor, for [`Me::open_scene`](me.md#open_scene). |
@@ -92,6 +94,7 @@ that gets its first by hot patching has to be started again.
 | [`States`](states.md) | Which state it is in. |
 | [`Target`](target.md) | Another object of the scene, which is chosen in the editor. |
 | [`Timer`](timer.md) | Something that a script does later. |
+| [`Touching`](touching.md) | Everything that touches now. |
 
 ## Enums
 
@@ -252,7 +255,8 @@ Lets something that goes evenly from 0 to 1 begin and end gently.
 fn end(world: &mut World)
 ```
 
-Ends all scripts, as if their objects were gone. For programs that throw a world away.
+Ends all scripts, as if the game was over. For programs that throw a world away. An
+application that runs does it by itself.
 
 **Parameters**
 
@@ -272,6 +276,20 @@ Notes something about an object, if somebody watches it. For gems.
 - `who`: `Entity`
 - `name`: `&str`
 - `text`: `impl Display`
+
+### pointer_ray
+
+```rust
+fn pointer_ray(world: &mut World) -> Option<(Position, Vec3)>
+```
+
+From the camera through the pointer, as [`Me::pointer_ray`](me.md#pointer_ray) gives it. For gems.
+
+**Parameters**
+
+- `world`: `&mut World`
+
+**Returns** [`Option<(Position, Vec3)>`](../ae-world/position.md)
 
 ### sketch
 

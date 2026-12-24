@@ -8,8 +8,10 @@ use std::path::Path;
 use std::time::Instant;
 
 use ae_app::{App, Update};
+use ae_ecs::name::Name;
+use ae_ecs::prelude::*;
 use ae_scene::{Part, Place, SceneFile, SceneFileGem, show};
-use ae_script::{AddScript, Me, One, Script, script};
+use ae_script::{AddScript, Me, One, Script, Touching, script};
 use ae_world::glam::{Quat, Vec3};
 
 struct Nudge(f32);
@@ -113,8 +115,22 @@ impl Script for Hears {
     }
 }
 
+script! {
+    /// Is told in each tick that it still touches something.
+    struct Stays {
+        count: u32,
+    }
+}
+impl Script for Stays {
+    fn on_collision_stay(&mut self, _: &mut Me, _: Entity) {
+        self.count += 1;
+    }
+}
+
 fn main() {
-    for kind in ["Idle", "Waits", "Rings", "Moves", "Crowd", "Swarm", "Hears"] {
+    for kind in [
+        "Idle", "Waits", "Rings", "Moves", "Crowd", "Swarm", "Hears", "Stays",
+    ] {
         for count in [1_000_u16, 10_000, 50_000] {
             let mut app = App::new();
             app.add_gem(SceneFileGem::default());
@@ -124,7 +140,8 @@ fn main() {
                 .add_script::<Rings>()
                 .add_script::<Crowd>()
                 .add_script::<Swarm>()
-                .add_script::<Hears>();
+                .add_script::<Hears>()
+                .add_script::<Stays>();
             app.run_ticks(0).unwrap();
             let mut file = SceneFile::default();
             for i in 0..count {
@@ -133,6 +150,17 @@ fn main() {
                 file.get_mut(id).unwrap().place = place;
             }
             show(app.world_mut(), &file, Path::new(""));
+            if kind == "Stays" {
+                // Each touches the next one.
+                let mut all = app.world_mut().query_filtered::<Entity, With<Name>>();
+                let all: Vec<Entity> = all.iter(app.world()).collect();
+                let mut touching = Touching::default();
+                for pair in all.as_chunks::<2>().0 {
+                    touching.begin(*pair, *pair, false);
+                }
+                touching.go_on();
+                app.insert_resource(touching);
+            }
             app.run_ticks(20).unwrap();
             let median = |app: &mut App, step: fn(&mut App)| {
                 let mut times: Vec<f64> = (0..200)

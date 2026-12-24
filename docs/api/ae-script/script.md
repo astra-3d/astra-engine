@@ -22,20 +22,53 @@ kind comes first is not promised.
 
 | Name | What it does |
 |---|---|
+| [`awake`](#awake) | Once, before the [`start`](script.md#start) of all scripts that came at the same time. |
 | [`start`](#start) | Once, before the first of the others. |
 | [`update`](#update) | Every frame. |
 | [`late_update`](#late_update) | Every frame, after everything has moved and children have followed their parents. |
 | [`fixed_update`](#fixed_update) | Every tick, which always takes the same time. |
 | [`crowd_update`](#crowd_update) | Every tick, for thousands: all scripts of this kind run at the same time, on all cores. |
 | [`on_collision_enter`](#on_collision_enter) | When the object, or a part of its body, begins to touch something solid. |
+| [`on_collision_stay`](#on_collision_stay) | Every tick while it goes on touching something solid, after the one in which that began. |
 | [`on_collision_exit`](#on_collision_exit) | When it no longer touches something solid, which may be gone already. |
 | [`on_trigger_enter`](#on_trigger_enter) | When something comes into it, if it is a trigger, or when it goes into one. |
+| [`on_trigger_stay`](#on_trigger_stay) | Every tick while something stays in it, if it is a trigger, or while it is in one. |
 | [`on_trigger_exit`](#on_trigger_exit) | When it is out again. |
+| [`on_bump`](#on_bump) | Every tick in which it walks against something that it cannot go through, if it is a character. |
+| [`on_sketch`](#on_sketch) | Every frame, if somebody looks at what scripts draw, as in the editor. |
+| [`on_joint_break`](#on_joint_break) | When what held it to something else was pulled too hard and broke. |
+| [`on_mouse_enter`](#on_mouse_enter) | When the pointer of the mouse comes over it, or over something inside of it. |
+| [`on_mouse_over`](#on_mouse_over) | Every frame while the pointer is over it. |
+| [`on_mouse_exit`](#on_mouse_exit) | When the pointer is no longer over it. |
+| [`on_mouse_down`](#on_mouse_down) | When the left button is pressed over it. |
+| [`on_mouse_drag`](#on_mouse_drag) | Every frame while the button that was pressed over it is held, wherever the pointer is. |
+| [`on_mouse_up`](#on_mouse_up) | When the button that was pressed over it is let go, wherever the pointer is. |
+| [`on_mouse_click`](#on_mouse_click) | When the button is let go over it, after it was pressed over it. |
+| [`on_visible`](#on_visible) | When its own shape comes into the picture or leaves it. |
+| [`on_children_changed`](#on_children_changed) | When something comes into it or leaves it, directly and not deeper. |
+| [`on_parent_changed`](#on_parent_changed) | When it was put into something else, or taken out. |
+| [`on_settings_changed`](#on_settings_changed) | When somebody changes its settings while it runs, in the editor or with [`Me::set`](me.md#set). |
+| [`on_focus`](#on_focus) | When the player goes to another window or comes back. |
+| [`on_pause`](#on_pause) | When the whole game is held from outside, as with the pause of the editor, or goes on. |
+| [`on_quit`](#on_quit) | When the game ends, before [`on_destroy`](script.md#on_destroy) of any script. |
 | [`on_click`](#on_click) | When a button is clicked, which is this object or anywhere inside of it. |
 | [`on_change`](#on_change) | When the player moves a slider, which is this object or anywhere inside of it. |
 | [`on_write`](#on_write) | Whenever the player writes something else into a field, which is this object or anywhere inside of it. |
 | [`on_enter`](#on_enter) | When the player presses Enter in a field, which ends writing. |
-| [`on_destroy`](#on_destroy) | When the object or this script on it goes, and when the game stops in the editor. |
+| [`on_destroy`](#on_destroy) | When the object or this script on it goes, and when the game ends. |
+
+### awake
+
+```rust
+fn awake(&mut self, me: &mut Me<'_>)
+```
+
+Once, before the [`start`](script.md#start) of all scripts that came at the same time. For what
+others look for in their `start`.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
 
 ### start
 
@@ -115,6 +148,19 @@ two colliders. This and the three below need a gem that notices it, such as phys
 - `me`: [`&mut Me<'_>`](me.md)
 - `hit`: [`&Collision`](collision.md)
 
+### on_collision_stay
+
+```rust
+fn on_collision_stay(&mut self, me: &mut Me<'_>, other: Entity)
+```
+
+Every tick while it goes on touching something solid, after the one in which that began.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `other`: `Entity`
+
 ### on_collision_exit
 
 ```rust
@@ -141,6 +187,19 @@ When something comes into it, if it is a trigger, or when it goes into one.
 - `me`: [`&mut Me<'_>`](me.md)
 - `other`: `Entity`
 
+### on_trigger_stay
+
+```rust
+fn on_trigger_stay(&mut self, me: &mut Me<'_>, other: Entity)
+```
+
+Every tick while something stays in it, if it is a trigger, or while it is in one.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `other`: `Entity`
+
 ### on_trigger_exit
 
 ```rust
@@ -153,6 +212,222 @@ When it is out again. What was in there may be gone already.
 
 - `me`: [`&mut Me<'_>`](me.md)
 - `other`: `Entity`
+
+### on_bump
+
+```rust
+fn on_bump(&mut self, me: &mut Me<'_>, hit: &Collision)
+```
+
+Every tick in which it walks against something that it cannot go through, if it is a
+character. The ground does not count.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `hit`: [`&Collision`](collision.md)
+
+### on_sketch
+
+```rust
+fn on_sketch(&mut self, me: &mut Me<'_>)
+```
+
+Every frame, if somebody looks at what scripts draw, as in the editor. For
+[`Me::draw_line`](me.md#draw_line) and [`Me::draw_ball`](me.md#draw_ball), so that a finished game does not even work out
+where the lines would be.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_joint_break
+
+```rust
+fn on_joint_break(&mut self, me: &mut Me<'_>)
+```
+
+When what held it to something else was pulled too hard and broke.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_enter
+
+```rust
+fn on_mouse_enter(&mut self, me: &mut Me<'_>)
+```
+
+When the pointer of the mouse comes over it, or over something inside of it. This and the
+six below need a gem that knows where things are, such as physics, and a collider. The
+interface of a game is in front of everything.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_over
+
+```rust
+fn on_mouse_over(&mut self, me: &mut Me<'_>)
+```
+
+Every frame while the pointer is over it.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_exit
+
+```rust
+fn on_mouse_exit(&mut self, me: &mut Me<'_>)
+```
+
+When the pointer is no longer over it.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_down
+
+```rust
+fn on_mouse_down(&mut self, me: &mut Me<'_>)
+```
+
+When the left button is pressed over it.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_drag
+
+```rust
+fn on_mouse_drag(&mut self, me: &mut Me<'_>)
+```
+
+Every frame while the button that was pressed over it is held, wherever the pointer is.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_up
+
+```rust
+fn on_mouse_up(&mut self, me: &mut Me<'_>)
+```
+
+When the button that was pressed over it is let go, wherever the pointer is.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_mouse_click
+
+```rust
+fn on_mouse_click(&mut self, me: &mut Me<'_>)
+```
+
+When the button is let go over it, after it was pressed over it.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_visible
+
+```rust
+fn on_visible(&mut self, me: &mut Me<'_>, is_visible: bool)
+```
+
+When its own shape comes into the picture or leaves it. Something behind a wall counts as
+in the picture. Never on a server.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `is_visible`: `bool`
+
+### on_children_changed
+
+```rust
+fn on_children_changed(&mut self, me: &mut Me<'_>)
+```
+
+When something comes into it or leaves it, directly and not deeper.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_parent_changed
+
+```rust
+fn on_parent_changed(&mut self, me: &mut Me<'_>)
+```
+
+When it was put into something else, or taken out.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_settings_changed
+
+```rust
+fn on_settings_changed(&mut self, me: &mut Me<'_>)
+```
+
+When somebody changes its settings while it runs, in the editor or with
+[`Me::set`](me.md#set). For what it has made of them.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+
+### on_focus
+
+```rust
+fn on_focus(&mut self, me: &mut Me<'_>, has_focus: bool)
+```
+
+When the player goes to another window or comes back.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `has_focus`: `bool`
+
+### on_pause
+
+```rust
+fn on_pause(&mut self, me: &mut Me<'_>, is_paused: bool)
+```
+
+When the whole game is held from outside, as with the pause of the editor, or goes on.
+[`Me::set_game_speed`](me.md#set_game_speed) does not count.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
+- `is_paused`: `bool`
+
+### on_quit
+
+```rust
+fn on_quit(&mut self, me: &mut Me<'_>)
+```
+
+When the game ends, before [`on_destroy`](script.md#on_destroy) of any script.
+
+**Parameters**
+
+- `me`: [`&mut Me<'_>`](me.md)
 
 ### on_click
 
@@ -215,7 +490,7 @@ When the player presses Enter in a field, which ends writing.
 fn on_destroy(&mut self, me: &mut Me<'_>)
 ```
 
-When the object or this script on it goes, and when the game stops in the editor.
+When the object or this script on it goes, and when the game ends.
 
 **Parameters**
 

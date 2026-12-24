@@ -59,6 +59,7 @@ assert_eq!(app.world().resource::<Score>().0, 3);
 | [`GemErrors`](gemerrors.md) | What is wrong with a project's list of gems. |
 | [`GemInfo`](geminfo.md) | The name and version of a gem. |
 | [`GemTimes`](gemtimes.md) | The time spent in the systems of each gem since the application started. |
+| [`Leave`](leave.md) | Runs once when an application that [runs](app.md#run) ends, however that came. |
 | [`Render`](render.md) | Runs every frame after [`Update`](update.md), and draws. |
 | [`Requirements`](requirements.md) | The gems that a gem cannot work without. |
 | [`Resume`](resume.md) | Runs when the game goes on after [`Suspend`](suspend.md). |

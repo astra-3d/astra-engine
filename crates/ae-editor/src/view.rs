@@ -253,6 +253,10 @@ fn feed(input: &mut Input, event: &Event, r: Rect, scale: f32, last: Option<Poin
         PointerButton::Middle => Some(MouseButton::Middle),
         _ => None,
     };
+    // Coming back to the window does not tell the panel, which had the focus all the time.
+    if matches!(event, Event::PointerDown { .. } | Event::Key(_)) {
+        input.set_focus(true);
+    }
     if let Some(p) = event.position() {
         input.set_pointer(Some(place(p)));
     }
@@ -296,8 +300,13 @@ fn feed(input: &mut Input, event: &Event, r: Rect, scale: f32, last: Option<Poin
             ImeEvent::Disabled => Typed::Composing(String::new(), None),
             ImeEvent::Enabled => return true,
         }),
+        Event::FocusIn => {
+            input.set_focus(true);
+            return false;
+        }
         Event::FocusOut | Event::WindowFocusLost => {
             input.release_all();
+            input.set_focus(false);
             return false;
         }
         _ => return false,

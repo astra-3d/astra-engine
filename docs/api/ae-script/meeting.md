@@ -41,6 +41,10 @@ Something left a trigger.
 
 - `Entity`
 
+### Broke
+
+What held it to something else broke.
+
 ## Traits
 
 `Clone`, `Copy`, `Debug`, `PartialEq`

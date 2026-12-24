@@ -28,6 +28,7 @@ No particles, previous frames or persistent state travel with it.
 |---|---|
 | [`Attachment`](attachment.md) | A socket in metres from the entity origin, before rotation. |
 | [`Controls`](controls.md) | The settings belong to the handle generation that installed them. |
+| [`EffectEnded`](effectended.md) | What scripts hear when an effect that is attached to their object has played to its end. |
 | [`EffectId`](effectid.md) | A name in the game's asset list, never a file path. |
 | [`Handle`](handle.md) | A slot and its generation. |
 | [`Parameters`](parameters.md) | Effects use their file values unless overridden. |

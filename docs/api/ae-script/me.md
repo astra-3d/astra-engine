@@ -43,6 +43,7 @@ Places are in metres from the middle of the world. Very far away, use
 | [`other`](#other) | Another object, to do the same things with it. |
 | [`is_there`](#is_there) | Whether the object is still there. |
 | [`name`](#name) | Its name in the scene. |
+| [`print`](#print) | Writes a line into the log, with the name of the object. |
 | [`delta`](#delta) | Seconds since the last frame, or the length of a tick in [`fixed_update`](script.md#fixed_update). |
 | [`time`](#time) | Seconds that the game has run. |
 | [`real_delta`](#real_delta) | Seconds since the last frame as a clock shows them, also while the game is paused. |
@@ -124,6 +125,7 @@ Places are in metres from the middle of the world. Very far away, use
 | [`every`](#every) | Does something again and again, the first time after `seconds`. |
 | [`over`](#over) | Does something in every frame for some seconds, such as fading or opening. |
 | [`cancel`](#cancel) | Lets something not happen, or stops it. |
+| [`cancel_all`](#cancel_all) | Stops everything that a script on the object wanted to do later: `me.cancel_all::<Self>()`. |
 | [`is_waiting`](#is_waiting) | Whether something will still happen. |
 
 ### pressed
@@ -384,6 +386,18 @@ fn name(&self) -> &str
 Its name in the scene.
 
 **Returns** `&str`
+
+### print
+
+```rust
+fn print(&self, text: impl Display)
+```
+
+Writes a line into the log, with the name of the object. The editor shows it.
+
+**Parameters**
+
+- `text`: `impl Display`
 
 ### delta
 
@@ -1481,6 +1495,14 @@ Lets something not happen, or stops it.
 **Parameters**
 
 - `timer`: [`Timer`](timer.md)
+
+### cancel_all
+
+```rust
+fn cancel_all<S: Script>(&mut self)
+```
+
+Stops everything that a script on the object wanted to do later: `me.cancel_all::<Self>()`.
 
 ### is_waiting
 

@@ -32,3 +32,5 @@ scene and its scripts are the same on both sides.
 | [`Smooth`](smooth.md) | Draws an entity between its places in the last two ticks, so that what moves 20 times a second looks smooth at any frame rate. |
 | [`SpotLight`](spotlight.md) | A lamp that shines in a cone, along the negative z axis of its [`Transform`](../ae-world/transform.md), as a camera looks. |
 | [`Sun`](sun.md) | The light of the sun and the sky. |
+| [`Watched`](watched.md) | On an entity of which somebody wants to know whether it is in the picture. |
+| [`Watching`](watching.md) | There is a renderer that answers for [`Watched`](watched.md). |

@@ -46,6 +46,8 @@ miss a frame or run several times in one.
 | [`gamepad`](#gamepad) | The gamepad at a place, counted from 0. |
 | [`gamepads`](#gamepads) | All connected gamepads. |
 | [`set_key`](#set_key) | Presses or releases a key. |
+| [`has_focus`](#has_focus) | Whether the player looks at the game, and not at another window. |
+| [`set_focus`](#set_focus) | Says whether the player looks at the game, like [`set_key`](input.md#set_key). |
 | [`set_button`](#set_button) | Presses or releases a mouse button, like [`set_key`](input.md#set_key). |
 | [`set_view_size`](#set_view_size) | Says how large the picture is, like [`set_key`](input.md#set_key). |
 | [`set_pointer`](#set_pointer) | Says where the pointer is, like [`set_key`](input.md#set_key). |
@@ -346,6 +348,28 @@ show a game inside of something else, and for tests.
 
 - `key`: [`KeyCode`](keycode.md)
 - `pressed`: `bool`
+
+### has_focus
+
+```rust
+fn has_focus(&self) -> bool
+```
+
+Whether the player looks at the game, and not at another window.
+
+**Returns** `bool`
+
+### set_focus
+
+```rust
+fn set_focus(&mut self, has_focus: bool)
+```
+
+Says whether the player looks at the game, like [`set_key`](input.md#set_key).
+
+**Parameters**
+
+- `has_focus`: `bool`
 
 ### set_button
 
