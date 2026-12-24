@@ -665,5 +665,6 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 
 **To find out**
 
+- **Things that tremble when the camera moves.** Put off on 2026-12-24. Upright and level edges jump by whole pixels, as the filter for edges cannot know where in a pixel they run; `docs/architecture.md` describes it. To try: remember the distance to the edge while drawing, and if that is not enough, MSAA as a setting. Clouds were seen to tremble too. That has not been measured, and the picture kept from earlier frames is only a suspicion. Compare a walk past them with exact pictures.
 - **Astra Terrain as a library.** It is an application today. Using its nodes to generate land on a server would need its evaluation split into a crate without a window. Decide before M6.
 - **Hot patching on Windows and Linux.** It was only tried on macOS.
