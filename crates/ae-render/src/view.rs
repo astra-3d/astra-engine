@@ -129,6 +129,13 @@ impl View {
         let center = center.extend(1.0);
         self.uniform.planes.iter().all(|p| p.dot(center) >= -radius)
     }
+
+    /// About how many pixels something of a length has at a place, so that work can be saved for
+    /// what is small in the picture.
+    pub fn pixels(&self, sector: Sector, center: Vec3, length: f32) -> f32 {
+        let way = center - self.uniform.camera + sector.way_from(self.sector);
+        length / (way.length() * self.uniform.detail).max(1e-6)
+    }
 }
 
 fn with_padding([r, g, b]: [f32; 3]) -> [f32; 4] {
@@ -138,6 +145,24 @@ fn with_padding([r, g, b]: [f32; 3]) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn twice_as_far_away_is_half_as_large() {
+        let camera = Camera::default();
+        let place = Transform::at(Vec3::ZERO).looking_at(Vec3::NEG_Z);
+        let view = View::new(
+            &camera,
+            (Sector::ORIGIN, &place),
+            &Sun::default(),
+            [400, 300],
+        );
+        let at = |z: f32| view.pixels(Sector::ORIGIN, Vec3::NEG_Z * z, 1.0);
+        assert!((at(10.0) / at(20.0) - 2.0).abs() < 1e-4);
+        // As large as the picture is high where it is as high as that.
+        let ray = camera.ray([400, 300], [200.0, 0.0]);
+        let high = 2.0 * ray.y / -ray.z * 10.0;
+        assert!((at(10.0) * high - 300.0).abs() < 3.0, "{}", at(10.0) * high);
+    }
 
     #[test]
     fn rays_go_through_the_pixels_they_name() {

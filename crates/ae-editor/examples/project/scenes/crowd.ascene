@@ -1030,6 +1030,136 @@
           }
         }
       ]
+    },
+    {
+      "id": 29,
+      "name": "Knight who dances",
+      "place": {
+        "position": [
+          -2.7,
+          0,
+          -2.6
+        ],
+        "rotation": [
+          0,
+          -140,
+          0
+        ],
+        "scale": [
+          0.72,
+          0.72,
+          0.72
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "does": "One movement",
+            "motion": "Dance",
+            "more": {
+              "list": [
+                "models/mannequin.glb"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Knight who fences",
+      "place": {
+        "position": [
+          2.6,
+          0,
+          -2.2
+        ],
+        "rotation": [
+          0,
+          145,
+          0
+        ],
+        "scale": [
+          0.72,
+          0.72,
+          0.72
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "does": "One movement",
+            "motion": "Sword_Attack",
+            "more": {
+              "list": [
+                "models/mannequin.glb"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Knight who walks",
+      "place": {
+        "position": [
+          1.2,
+          0,
+          -4.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.72,
+          0.72,
+          0.72
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "walk": "mannequin:Walk",
+            "run": "mannequin:Jog_Fwd",
+            "idle": "mannequin:Idle",
+            "more": {
+              "list": [
+                "models/mannequin.glb"
+              ]
+            }
+          }
+        },
+        {
+          "kind": "Stroller"
+        }
+      ]
     }
   ]
 }

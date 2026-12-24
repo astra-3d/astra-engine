@@ -69,6 +69,13 @@ The left and the right leg.
 
 The left and the right joint of the toes.
 
+### fingers
+
+`[[Vec<usize>; 5]; 2]`
+
+The joints of the fingers of the left and the right hand, from the hand outwards: thumb,
+index, middle, ring and little finger. Empty for those that are missing.
+
 ## Functions
 
 ### of

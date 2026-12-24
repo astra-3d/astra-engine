@@ -529,3 +529,38 @@ fn a_graph_in_a_file_drives_a_model() {
     play(&mut app, 1.0);
     assert!(does(&app, "Walk") && !does(&app, "Dance"));
 }
+
+#[test]
+fn who_is_far_away_moves_with_fewer_joints_and_less_often() {
+    let Some(gpu) = Gpu::for_test() else {
+        return;
+    };
+    // The nearest ones have all joints, and the last one is a few pixels large.
+    let places = [("Far", [0.0, 0.0, -30.0]), ("Dot", [0.0, 0.0, -150.0])];
+    let mut app = stage(&gpu, &places);
+    let file = motions();
+    for (name, near) in [("Far", 0.16), ("Dot", 0.3)] {
+        let who = entity(&mut app, name);
+        repeat(&mut app, who, "Dance", 0.0);
+        draw(&mut app, 40);
+        let mut pictures = 0;
+        let mut before = bones(&app, &gpu, who, file.joints.len());
+        for _ in 0..8 {
+            draw(&mut app, 1);
+            let now = bones(&app, &gpu, who, file.joints.len());
+            pictures += u32::from(now != before);
+            before = now;
+        }
+        assert!((1..=4).contains(&pictures), "{name} {pictures}");
+        // The body is where it should be, a few frames ago at most, and nothing flies away.
+        let animator = app.world().get::<Animator>(who).unwrap();
+        let mut spots = Vec::new();
+        let now = seconds(app.world().resource::<TickTime>()) - 1.0 / 60.0;
+        animator.pose(now, &mut spots);
+        for (joint, is) in joints(&app, &gpu, who, &file) {
+            let should = spots[joint].translation;
+            let name = &file.joints[joint].name;
+            assert!(is.distance(should) < near, "{name}: {is} {should}");
+        }
+    }
+}

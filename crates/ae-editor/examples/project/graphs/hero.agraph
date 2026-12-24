@@ -30,7 +30,7 @@
       ]
     },
     {
-      "joint": "DEF-spine.001",
+      "joint": "upper body",
       "states": [
         { "name": "Free", "does": "nothing" },
         { "name": "Guard", "does": { "motion": "Sword_Idle" } }

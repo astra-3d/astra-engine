@@ -395,20 +395,49 @@ impl Open {
         files
     }
 
+    /// The files with movements of others that a model has in the scene.
+    fn more_for(self, model: &str) -> Vec<String> {
+        let lent = |desk: Desk, id: ObjectId| {
+            let is = desk.setting(id, "shape", "model");
+            if !matches!(is, Some(Value::Text(is)) if is == model) {
+                return None;
+            }
+            let Some(Value::List { list }) = desk.setting(id, "animation", "more") else {
+                return None;
+            };
+            let files = list.into_iter().filter_map(|value| match value {
+                Value::Text(file) if !file.is_empty() => Some(file),
+                _ => None,
+            });
+            Some(files.collect::<Vec<_>>()).filter(|files| !files.is_empty())
+        };
+        untrack(|| {
+            let id = self.desk.find(|desk, id| lent(desk, id).is_some());
+            id.and_then(|id| lent(self.desk, id)).unwrap_or_default()
+        })
+    }
+
     /// Shows another model in the preview.
     pub fn show_model(self, model: Option<String>) {
         let folder = self.desk.folder();
+        let more = model.as_ref().map(|m| self.more_for(m)).unwrap_or_default();
         let motions = model.as_ref().and_then(|m| {
             let read = Motions::read(folder.join(m));
             let read = read.map_err(|e| self.desk.complain(format!("{m}: {e}")));
-            read.ok().map(Arc::new)
+            let mut read = read.ok()?;
+            for file in &more {
+                if let Err(e) = read.borrow_file(&folder.join(file)) {
+                    self.desk.complain(format!("{file}: {e}"));
+                }
+            }
+            Some(Arc::new(read))
         });
         let path = self.path.get_untracked();
         batch(|| {
             self.model.set(model.clone());
             self.motions.set(motions);
         });
-        let scene = tried::scene(model.as_deref(), path.as_deref());
+        let scene = tried::scene(model.as_deref(), &more, path.as_deref());
         self.preview.get_untracked().show(scene);
         self.send();
     }

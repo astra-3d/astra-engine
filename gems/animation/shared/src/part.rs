@@ -32,16 +32,21 @@ pub(crate) struct Animation {
     graph: Option<String>,
     /// The feet look for the ground.
     feet: bool,
+    /// Files with movements of others.
+    more: Vec<String>,
 }
 
 /// The movements could not be read, which was said once.
 #[derive(Component)]
 pub(crate) struct Still;
 
+/// A file, and when it was changed.
+type Version = (PathBuf, Option<SystemTime>);
+
 /// The movements that were read.
 #[derive(Resource, Default)]
 pub(crate) struct Library {
-    files: HashMap<(PathBuf, Option<SystemTime>), Option<Arc<Motions>>>,
+    files: HashMap<Vec<Version>, Option<Arc<Motions>>>,
     graphs: HashMap<(PathBuf, Option<SystemTime>, usize), Option<Arc<Plan>>>,
     missed: HashSet<(PathBuf, String)>,
 }
@@ -51,13 +56,20 @@ fn changed(path: &Path) -> Option<SystemTime> {
 }
 
 impl Library {
-    fn read(&mut self, path: &Path) -> Option<Arc<Motions>> {
-        let key = (path.to_owned(), changed(path));
+    /// The movements of a model, with those of other files.
+    fn read(&mut self, path: &Path, more: &[PathBuf]) -> Option<Arc<Motions>> {
+        let files = std::iter::once(path).chain(more.iter().map(PathBuf::as_path));
+        let key = files.map(|f| (f.to_owned(), changed(f))).collect();
         let known = self.files.entry(key).or_insert_with(|| {
-            Motions::read(path)
+            let mut motions = Motions::read(path)
                 .inspect_err(|error| log::error!(file = %path.display(), "{error}"))
-                .ok()
-                .map(Arc::new)
+                .ok()?;
+            for file in more {
+                if let Err(error) = motions.borrow_file(file) {
+                    log::error!(file = %file.display(), "{error}");
+                }
+            }
+            Some(Arc::new(motions))
         });
         known.clone().filter(|m| !m.all.is_empty())
     }
@@ -148,6 +160,21 @@ const PROPERTIES: &[Property] = &[
         Holds::Text("Run"),
     )
     .only("does", &[FITS]),
+    Property::new(
+        "more",
+        "Movements of others",
+        "Files with movements that were made for somebody else. People can do those of all other \
+         people, however tall they are and whatever their joints are called.",
+        Holds::List {
+            of: &[Property::new(
+                Settings::ITEM,
+                "File",
+                "A model with bones and movements.",
+                Holds::File(&["glb", "gltf"]),
+            )],
+            default: &[],
+        },
+    ),
 ];
 
 fn animation(set: &Settings<'_>) -> Animation {
@@ -164,6 +191,11 @@ fn animation(set: &Settings<'_>) -> Animation {
         gait: fits.then_some(gait),
         feet: has_graph && set.switch("feet"),
         graph: has_graph.then(|| set.text("graph").to_owned()),
+        more: set
+            .list("more")
+            .map(|item| item.text(Settings::ITEM).to_owned())
+            .filter(|file| !file.is_empty())
+            .collect(),
     }
 }
 
@@ -276,7 +308,10 @@ fn wake(world: &mut World, entity: Entity) -> bool {
         return false;
     };
     let file = model(world, entity).map(Path::to_owned);
-    let motions = file.and_then(|file| world.resource_mut::<Library>().read(&file));
+    let folder = world.get_resource::<Shown>().map(|s| s.folder().to_owned());
+    let folder = folder.unwrap_or_default();
+    let more: Vec<_> = wish.more.iter().map(|file| folder.join(file)).collect();
+    let motions = file.and_then(|file| world.resource_mut::<Library>().read(&file, &more));
     let Some(motions) = motions else {
         world.entity_mut(entity).insert(Still);
         return false;
@@ -302,8 +337,8 @@ fn wake(world: &mut World, entity: Entity) -> bool {
     animator.begin_at(start);
     let graph = wish.graph.filter(|path| !path.is_empty());
     let plan = graph.and_then(|path| {
-        let path = world.get_resource::<Shown>()?.folder().join(path);
-        world.resource_mut::<Library>().graph(&path, &motions)
+        let mut library = world.resource_mut::<Library>();
+        library.graph(&folder.join(path), &motions)
     });
     let mut entity = world.entity_mut(entity);
     entity.insert(animator);

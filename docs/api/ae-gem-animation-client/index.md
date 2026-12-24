@@ -38,9 +38,9 @@ the pose that was shown last, so it can be interrupted at any time.
 
 ## Limits
 
-Each character does one movement at a time. The body does not know about the ground yet, and
-nothing can be held in a hand. In the editor a character stands as in its file until the game
-runs. Shapes far away have as many triangles as near ones.
+In the crowd each character does one movement at a time and does not know the ground. Whoever
+needs more has a [`Figure`](../ae-gem-animation/figure.md). In the editor a character stands as in its file until the game
+runs.
 
 ## Network
 

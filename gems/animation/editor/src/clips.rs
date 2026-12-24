@@ -42,8 +42,9 @@ impl Clips {
         let search = self.search.get().to_lowercase();
         self.open.motions.with(|m| {
             let all = m.iter().flat_map(|m| &m.all);
-            let all = all.filter(|m| m.name.to_lowercase().contains(&search));
-            let mut all: Vec<_> = all.map(|m| (m.name.clone(), m.length)).collect();
+            let all = all.map(|m| (m.full_name(), m.length));
+            let all = all.filter(|(name, _)| name.to_lowercase().contains(&search));
+            let mut all: Vec<_> = all.collect();
             // Those that begin with it come first.
             all.sort_by_key(|(name, _)| {
                 Reverse(!search.is_empty() && name.to_lowercase().starts_with(&search))

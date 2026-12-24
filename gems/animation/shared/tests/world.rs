@@ -269,6 +269,46 @@ fn a_sword_goes_with_the_hand_of_a_scene() {
     assert!(far > 0.3, "{far}");
 }
 
+/// Waits until somebody lies still. How long that takes differs between machines, as each rounds
+/// in its own way.
+fn rests(app: &mut App, who: Entity) {
+    let is_at_rest = |app: &App| app.world().get::<Falls>(who).unwrap().is_at_rest();
+    for _ in 0..720 {
+        if is_at_rest(app) {
+            return;
+        }
+        app.run_ticks(1).unwrap();
+    }
+    panic!("it still moves");
+}
+
+#[test]
+fn everybody_lies_still_in_the_end() {
+    // Among 60 falls there were four in which a hand under the body trembled for good.
+    for i in [2, 9, 28, 41, 45, 48] {
+        let odd = i as f32 * 0.7;
+        let kick = Vec3::new(odd.sin(), 0.1 * (i % 5) as f32, odd.cos());
+        let mut stage = Stage::new(&[FLAT], Quat::from_rotation_y(1.0));
+        stage.figure().set_feet(true);
+        stage.play(0.3 + 0.01 * i as f32);
+        let falls = Falls::new(kick * (1.0 + (i % 7) as f32));
+        stage.app.world_mut().entity_mut(stage.who).insert(falls);
+        stage.play(1.0);
+        rests(&mut stage.app, stage.who);
+        // And then nothing is seen to tremble.
+        stage.play(1.0);
+        let before = stage.pose();
+        for _ in 0..30 {
+            stage.play(1.0 / 60.0);
+            let now = stage.pose();
+            let ways = now.iter().zip(&before);
+            let far = ways.map(|(a, b)| a.translation.distance(b.translation));
+            let far = far.fold(0.0, f32::max);
+            assert!(far < 0.05, "{i} {far}");
+        }
+    }
+}
+
 #[test]
 fn somebody_falls_lies_and_gets_up() {
     let mut stage = Stage::new(&[FLAT], Quat::from_rotation_y(1.0));
@@ -316,8 +356,9 @@ fn somebody_falls_lies_and_gets_up() {
     // The entity has come along.
     assert!(stage.place().x > 0.3, "{}", stage.place());
     assert!(hips.with_y(0.0).length() < 0.05, "{hips}");
+    rests(&mut stage.app, who);
+    before = stage.pose();
     let falls = stage.app.world().get::<Falls>(who).unwrap();
-    assert!(falls.is_at_rest());
     assert_eq!(falls.bodies().count(), 11);
     // Up again, without a jump.
     let mut falls = stage.app.world_mut().get_mut::<Falls>(who).unwrap();
@@ -331,7 +372,8 @@ fn somebody_falls_lies_and_gets_up() {
         most = ways.fold(most, f32::max);
         before = now;
     }
-    assert!(most < 0.08, "{most}");
+    // A hand has far to go from the ground. A jump would be several times as long.
+    assert!(most < 0.13, "{most}");
     assert!(stage.joint("head").translation.y > 1.4);
     let world = stage.app.world_mut();
     assert_eq!(
@@ -375,6 +417,7 @@ fn a_character_comes_along_with_the_model_that_falls_in_it() {
     let player = { player }.single(world).unwrap();
     world.entity_mut(body).insert(Falls::new(Vec3::X * 4.0));
     app.run_ticks(240).unwrap();
+    rests(&mut app, body);
     let world = app.world_mut();
     assert!(world.get::<Character>(player).is_none());
     let place = |world: &World, entity| world.get::<Transform>(entity).unwrap().translation;

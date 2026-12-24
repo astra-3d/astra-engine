@@ -205,7 +205,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `water` | Open sea with its bed, shores, foam, lakes, rivers, wakes, and floating (`FloatGem`, optional) | M4 |
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
-| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 4 of 8 built |
+| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 5 of 8 built |
 | `navigation` | Path finding on tiles, and avoidance, for characters of `physics`. Open water and group movement later | started before M5 |
 | `ai` | Sight, hearing and memory of characters, and plans that decide what they do, for `physics` and `navigation` | in work |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
@@ -684,6 +684,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | The part for animation and its functions for scripts are in the shared crate | Scenes and scripts run on servers now, and a server decides whom a sword hits and who falls |
 | 2026-12-24 | Proposed | Gems add panels to the editor, from crates that end in `-editor`. These may depend on `ae-editor`, and the layering test allows only them | It was planned from the beginning. The editor does not have to know any gem, and a gem from outside can do the same |
 | 2026-12-24 | Proposed | Graphs of animation are drawn as cards and arrows on `astra-canvas`, and not with `astra-nodegraph` | States go back and forth. With a port for each way the wires ran behind the cards and could not be read. The graph of materials is one for `astra-nodegraph` |
+| 2026-12-24 | Proposed | Movements are carried over to other bodies when a model is read, and not while the game runs | It costs nothing in a frame, and the crowd on the GPU has it too. The names of joints say what is what, so nobody has to set up a skeleton as in Unreal |
+| 2026-12-24 | Proposed | Movements are packed with our own simple form: 16 bits for a number, what stands still once, and fewer samples for slow ones. CPU and GPU read it without unpacking | 5.5 times smaller, and no slower. Better packing is known, but it needs a decoder with a state, or several reads for one joint |
+| 2026-12-24 | Proposed | Who is small in the picture has fewer joints and fewer poses in a second | The bones of 5,000 take 0.13 ms on the GPU and not 0.66 ms (`cargo bench -p ae-gem-animation-client`, M4) |
 
 ## Open items
 

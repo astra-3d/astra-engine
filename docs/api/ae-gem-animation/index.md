@@ -55,6 +55,7 @@ began, so that is all there will be to send.
 | [`Play`](play.md) | A movement that is played over whatever a character does, for [`Figure::play`](figure.md#play). |
 | [`Spot`](spot.md) | A place, a turn and a size, seen from the joint above. |
 | [`State`](state.md) | Something that a character does until a way leads to another state. |
+| [`Track`](track.md) | How one joint moves. |
 | [`Way`](way.md) | A way from one state to another. |
 
 ## Enums

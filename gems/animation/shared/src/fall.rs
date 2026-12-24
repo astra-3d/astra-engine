@@ -26,7 +26,9 @@ pub struct Falls {
     carrier: Option<(Entity, Option<Character>, Option<Collider>)>,
     /// Seconds since nothing moves any more.
     rests: f32,
-    is_calm: bool,
+    /// Where the hips, the chest and all others were when that began.
+    lies: Vec<(Position, Quat)>,
+    calm: Calm,
     gets_up: Option<f32>,
 }
 
@@ -72,6 +74,17 @@ impl Falls {
 const LOOSE: [f32; 2] = [0.1, 2.5];
 /// The same when hardly anything moves any more.
 const CALM: [f32; 2] = [2.0, 14.0];
+/// The same for somebody who lies still. A hand that is caught under the body trembles otherwise.
+const STILL: [f32; 2] = [8.0, 50.0];
+
+/// How much still moves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Calm {
+    #[default]
+    Falls,
+    Rolls,
+    Lies,
+}
 
 /// How a limb is made for physics. Lengths are in metres of the model.
 struct Limb {
@@ -427,7 +440,9 @@ pub(crate) fn fall(
         }
         let hips = read(world, entity, &falls.parts, &mut pose);
         let gets_up = falls.gets_up;
-        if let Some(mut figure) = world.get_mut::<Figure>(entity) {
+        if (falls.rests <= 1.0 || gets_up.is_some())
+            && let Some(mut figure) = world.get_mut::<Figure>(entity)
+        {
             figure.lie(&pose, gets_up);
         }
         let Some((hips, _)) = hips.zip(Some(()).filter(|()| gets_up.is_none())) else {
@@ -440,19 +455,48 @@ pub(crate) fn fall(
             .iter()
             .filter_map(|p| world.get::<Velocity>(p.entity));
         let most = speeds.fold(0.0, |most, v| v.linear.length().max(most));
+        // How fast a limb is says little about who lies: one that is caught trembles on the spot.
+        // So it counts how far they have come.
+        let places = falls.parts.iter().filter_map(|p| {
+            let own = world.get::<Transform>(p.entity)?;
+            let sector = *world.get::<Sector>(p.entity)?;
+            Some((Position::new(sector, own.translation), own.rotation))
+        });
+        let places: Vec<_> = places.collect();
+        let is_same = places.len() == falls.lies.len()
+            && std::iter::zip(&places, &falls.lies)
+                .all(|(a, b)| (a.0 - b.0).length() < 0.02 && a.1.angle_between(b.1) < 0.15);
+        if is_same {
+            falls.rests += tick;
+        } else {
+            falls.rests = 0.0;
+            falls.lies = places;
+        }
         // Real bodies come to rest. These would go on to roll a little for a long time.
-        let is_calm = most < 0.7;
-        if is_calm != falls.is_calm {
-            falls.is_calm = is_calm;
-            let [drag, spin_drag] = if is_calm { CALM } else { LOOSE };
+        let calm = if falls.is_at_rest() {
+            Calm::Lies
+        } else if most < 0.7 {
+            Calm::Rolls
+        } else {
+            Calm::Falls
+        };
+        if calm != falls.calm {
+            falls.calm = calm;
+            let [drag, spin_drag] = match calm {
+                Calm::Falls => LOOSE,
+                Calm::Rolls => CALM,
+                Calm::Lies => STILL,
+            };
             for part in &falls.parts {
                 if let Some(mut body) = world.get_mut::<Body>(part.entity) {
                     (body.drag, body.spin_drag) = (drag, spin_drag);
                 }
             }
         }
-        falls.rests = if most < 0.15 { falls.rests + tick } else { 0.0 };
-        if let Some((carrier, ..)) = falls.carrier {
+        // Who has been lying for a moment is shown as before, without that trembling.
+        let is_shown = falls.rests > 1.0;
+        if let Some((carrier, ..)) = falls.carrier.as_ref().filter(|_| !is_shown) {
+            let carrier = *carrier;
             come_along(world, entity, carrier, hips);
             // The pose is seen from the model, which is somewhere else now.
             if read(world, entity, &falls.parts, &mut pose).is_some()

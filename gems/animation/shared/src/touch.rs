@@ -88,6 +88,8 @@ pub(crate) struct Around<'a> {
     pub here: Position,
     pub transform: Transform,
     pub tick: f32,
+    /// Counts the ticks, and begins somewhere else for each entity.
+    pub turn: u64,
 }
 
 impl Around<'_> {
@@ -191,7 +193,7 @@ pub(crate) fn set_turn(pose: &mut [Spot], motions: &Motions, joint: usize, turn:
 }
 
 /// Brings the end of a limb to a place, and keeps the direction of the end.
-fn bring(pose: &mut [Spot], motions: &Motions, limb: Limb, goal: Vec3, bends: Vec3) {
+pub(crate) fn bring(pose: &mut [Spot], motions: &Motions, limb: Limb, goal: Vec3, bends: Vec3) {
     let all = [limb.upper, limb.lower, limb.end].map(|j| spot(pose, motions, j));
     let turns = reach(all.map(|s| s.translation), goal, bends);
     set_turn(pose, motions, limb.upper, turns[0] * all[0].rotation);

@@ -26,14 +26,14 @@ struct Drive {
 
 /// The preview, still without a character.
 pub fn preview(desk: Desk) -> Preview {
-    Preview::new(desk, scene(None, None), |app| {
+    Preview::new(desk, scene(None, &[], None), |app| {
         app.world_mut().init_resource::<Drive>();
         app.add_systems(FixedUpdate, go);
     })
 }
 
 /// A character on a ground with lines.
-pub fn scene(model: Option<&str>, graph: Option<&str>) -> SceneFile {
+pub fn scene(model: Option<&str>, more: &[String], graph: Option<&str>) -> SceneFile {
     let mut scene = SceneFile::default();
     // The first one, so that `character` finds it.
     if let (Some(model), Some(graph)) = (model, graph) {
@@ -43,7 +43,13 @@ pub fn scene(model: Option<&str>, graph: Option<&str>) -> SceneFile {
             .with("model", text(model));
         let moves = Part::new(ANIMATION)
             .with("does", text("What a graph says"))
-            .with("graph", text(graph));
+            .with("graph", text(graph))
+            .with(
+                "more",
+                Value::List {
+                    list: more.iter().map(|file| text(file)).collect(),
+                },
+            );
         scene.add(NAME, None, vec![shape, moves]);
     }
     let sun = Part::new("sun")
@@ -196,5 +202,5 @@ pub fn can_move(path: &Path) -> bool {
         Ok(text)
     };
     let has = |text: &[u8], key: &str| text.windows(key.len()).any(|w| w == key.as_bytes());
-    read().is_ok_and(|text| has(&text, "\"animations\"") && has(&text, "\"skins\""))
+    read().is_ok_and(|text| has(&text, "\"skins\""))
 }

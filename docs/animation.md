@@ -31,7 +31,7 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 2. **Graphs** (built). States with conditions, blends by one or two values, layers for parts of the body, added poses, clips played over everything once (attacks, waving), events at a time in a clip, movement of the root.
 3. **The world touches the body** (built). Feet on uneven ground, hands at places, looking at something, things held in the hand, and bodies that fall through the physics gem and get up again.
 4. **The editor** (built). Graphs with a live view of what runs, a timeline for clips and events, a preview of a character.
-5. **One clip for every body.** Clips move from one skeleton to another with other proportions. Compressed clips. Fewer bones and fewer updates far away.
+5. **One clip for every body** (built). Clips move from one skeleton to another with other proportions. Compressed clips. Fewer bones and fewer updates far away.
 6. **Choosing by itself.** Motion matching: the next pose is searched in a library of movements by where the character wants to go. Patents have to be checked first.
 7. **Faces and control.** Shapes that blend, for faces, and rigs that are animated in the editor.
 8. **Films.** A timeline for cameras, characters, sound and effects together.
@@ -55,6 +55,34 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 
 Left out for now: turns of the root (only its way is told), and graphs inside of graphs.
 
+## How a movement gets to another body
+
+It is done once, when the model is read, and the result is an ordinary movement of the new skeleton. So it costs nothing while the game runs.
+
+- **All seen from the model.** Each part of the body turns as far as that of the other one has turned since it stood still. It does not matter which way the axes of a joint point in a file. A back with three joints bends like one with five.
+- **Arms and legs point the same way.** Some models are drawn with their arms out, others with their arms down. Without this step the arms would be wrong by that angle all the time. If the nodes of a file stand in the middle of a movement, the pose in which the skin was put on the skeleton counts.
+- **Steps are as long as the legs are.** The hips and ankles go the ways of the other body, times the length of the legs. The legs are bent for that at the end. The hips are wider or narrower only in one place and not in the ways of the feet, or each step would slide a little.
+- **Feet have a length too.** When the heel goes up, the ball of the foot stays where it is. A long foot on a short leg lifts its ankle further for that. Before this was done, the knight slid with every step; now a foot that stands moves with 7% of the speed of the ground, and with 1% on the body that the walk was made for.
+- **Hands that are close to each other** are brought together again, however wide the shoulders are.
+
+Left out for now: hands that touch the own body, such as on the hips.
+
+## How movements are packed
+
+- **What stands still is written once.** Most joints never change their place, and many do not turn in a movement.
+- **16 bits for a number.** A turn has four and a place with its size four, between the least and the most of this joint.
+- **Only as many samples as needed.** A slow movement has fewer in a second. All joints and what hangs on them stay within half a millimetre for a person, or the next denser one is taken.
+- **No unpacking.** CPU and GPU read the samples as they are, at any time of the movement.
+
+The 46 movements of the mannequin need 628 KB instead of 3,469 KB.
+
+## Who is far away
+
+By how large somebody is in the picture, and not by the distance, so it is right for giants and for binoculars.
+
+- **Fewer joints.** First the fingers stand still, then hands, feet and the head. What reaches less far than two and a half pixels is not worked out, and its skin goes with the joint above.
+- **Fewer poses.** Below 70 pixels there are 30 in a second and below 35 there are 15, taken in turns, so that no frame has to do all of them. Heroes on the CPU do the same with ticks, and what is shown goes on from pose to pose. States, events and ways go on in each tick, so rules do not change.
+
 ## How the world touches a body
 
 - **Which joint is what** is found by the names that Blender, Mixamo, Unreal and VRM use, and is called a `Build`. So `right hand` means the same for every person, and nothing has to be set up.
@@ -63,7 +91,7 @@ Left out for now: turns of the root (only its way is told), and graphs inside of
 - **Eyes.** Chest, neck and head share the turn. It ends at 70 degrees to a side, and nobody turns to what is behind.
 - **Hands** reach with two bones by the law of cosines, which is exact and needs no steps.
 - **What is held** is moved after the pose, in the same tick, with all that is inside of it.
-- **Falling.** Eleven bodies of physics take over the pose and its speed, with hinges for knees and elbows and sockets for the rest. The limbs do not collide with each other. The object, or the character around it, comes along with the hips. When hardly anything moves any more, the limbs are slowed down more, or an arm would roll for minutes.
+- **Falling.** Eleven bodies of physics take over the pose and its speed, with hinges for knees and elbows and sockets for the rest. The limbs do not collide with each other. The object, or the character around it, comes along with the hips. When hardly anything moves any more, the limbs are slowed down more, or an arm would roll for minutes. Whether somebody lies still is asked by how far the limbs have come and not by their speed: a hand under the body can tremble on the spot for good.
 - **Getting up** needs no movement in the file: the pose goes over to a crouch, and from there to what the graph says, with no foot under the ground. With a movement that gets up, begun at the same moment, it goes over to that.
 
 ## Targets
@@ -80,11 +108,13 @@ Only targets until a benchmark has measured them.
 
 | Characters | CPU | Bones on the GPU | Drawing on the GPU |
 |---|---|---|---|
-| 1,000 standing | 0.02 | 0.11 | 1.0 |
-| 1,000 walking | 0.05 | 0.11 | 1.0 |
-| 5,000 standing | 0.07 | 0.66 | 3.0 |
-| 5,000 walking | 0.20 | 0.66 | 3.0 |
-| 10,000 walking | 0.39 | 1.48 | 4.8 |
+| 1,000 standing | 0.05 | 0.09 | 1.4 |
+| 1,000 walking | 0.06 | 0.07 | 1.0 |
+| 5,000 standing | 0.08 | 0.13 | 3.0 |
+| 5,000 walking | 0.22 | 0.13 | 3.0 |
+| 10,000 walking | 0.40 | 0.24 | 4.8 |
+
+Before movements were packed and those far away were worked out less often, the bones of 5,000 took 0.66 ms and those of 10,000 took 1.48 ms.
 
 With all triangles for everybody, drawing 5,000 took 27.8 ms. Those who are small in the picture have fewer, see "Detail" in `architecture.md`.
 
@@ -92,19 +122,19 @@ With all triangles for everybody, drawing 5,000 took 27.8 ms. Those who are smal
 
 | Heroes | Graphs and poses in a tick | Sending them in a frame | Bones on the GPU |
 |---|---|---|---|
-| 50 | 0.05 | 0.06 | 0.09 |
-| 100 | 0.06 | 0.10 | 0.12 |
-| 1,000 | 0.37 | 0.63 | 0.16 |
-| 1,000 outside of the picture | 0.09 | 0.08 | 0.00 |
-| 5,000 | 2.17 | 3.52 | 0.93 |
+| 50 | 0.03 | 0.05 | 0.07 |
+| 100 | 0.03 | 0.08 | 0.07 |
+| 1,000 | 0.25 | 0.55 | 0.08 |
+| 1,000 outside of the picture | 0.10 | 0.08 | 0.00 |
+| 5,000 | 1.00 | 2.84 | 0.16 |
 
 The same characters with physics, on ground with steps of 10 cm:
 
 | Heroes | Without feet, a tick | Feet on the ground, a tick | All of them falling, a tick |
 |---|---|---|---|
-| 100 | 0.07 | 0.10 | 1.12 |
-| 1,000 | 0.34 | 0.52 | not measured |
+| 100 | 0.03 | 0.07 | 1.12 |
+| 1,000 | 0.25 | 0.35 | not measured |
 
-So 100 heroes with everything take 0.18 ms with sending, and the target was 1 ms. Falling is nearly all physics: 1,100 bodies with joints.
+So 100 heroes with everything take 0.15 ms with sending, and the target was 1 ms. Falling is nearly all physics: 1,100 bodies with joints.
 
 From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.

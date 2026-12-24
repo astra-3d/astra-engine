@@ -25,7 +25,9 @@ mod fall;
 mod figure;
 mod gait;
 mod graph;
+mod lend;
 mod limb;
+mod motion;
 mod motions;
 mod part;
 mod touch;
@@ -45,7 +47,8 @@ pub use graph::{
     Auto, Does, Graph, GraphError, GraphValue, Layer, MOST_MIXED, Moment, Much, Plan, State, Test,
     Way,
 };
-pub use motions::{Joint, Motion, Motions, MotionsError, SAMPLES, Spot};
+pub use motion::{Motion, Track};
+pub use motions::{Joint, Motions, MotionsError, SAMPLES, Spot};
 pub use part::{ANIMATION, Act, Animated, HELD, Happened, change_graph};
 pub use touch::{Goal, Held};
 

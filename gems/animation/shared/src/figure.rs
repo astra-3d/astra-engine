@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ae_gem_physics::Physics;
+use astra_engine::math::Vec4;
 use astra_engine::prelude::*;
 
 use crate::graph::{Auto, Check, Number, Plan, ReadyLayer, ReadyState, Shares};
@@ -55,8 +56,13 @@ impl Shown {
     /// Goes on towards a weight.
     fn step(&mut self, weight: f32, tick: f32) {
         let share = self.fade.step(tick);
-        // What was not seen need not go over softly.
-        self.share = if self.weight < 1e-3 { 1.0 } else { share };
+        // What was not seen need not go over softly. Otherwise the ways of all ticks since the
+        // last pose count.
+        self.share = if self.weight < 1e-3 {
+            1.0
+        } else {
+            1.0 - (1.0 - self.share) * (1.0 - share)
+        };
         self.weight += (weight - self.weight) * share;
     }
 
@@ -72,6 +78,7 @@ impl Shown {
                 *spot = spot.mix(*to, self.share);
             }
         }
+        self.share = 0.0;
     }
 }
 
@@ -146,6 +153,11 @@ pub struct Figure {
     /// Room to work in.
     room: Vec<Spot>,
     is_watched: bool,
+    /// Every how many ticks there is a new pose, and how many ticks have gone by without one.
+    pace: u8,
+    skipped: u8,
+    /// How many ticks are between the last two poses.
+    apart: u8,
     /// The poses are old, and nothing goes on from them.
     is_stale: bool,
     /// Something hangs on a joint, so the pose is needed even if nobody sees it.
@@ -186,6 +198,9 @@ impl Figure {
             poses: [rest.clone(), rest.clone()],
             room: rest,
             is_watched: true,
+            pace: 1,
+            skipped: 0,
+            apart: 1,
             is_stale: true,
             is_held: false,
             touches: Touches::default(),
@@ -298,6 +313,7 @@ impl Figure {
         }
         self.poses = old.poses;
         self.is_stale = old.is_stale;
+        (self.pace, self.skipped, self.apart) = (old.pace, old.skipped, old.apart);
         self.before = old.before;
         self.touches = old.touches;
         self.lying = old.lying;
@@ -459,8 +475,25 @@ impl Figure {
         self.is_watched = is_watched;
     }
 
-    /// The poses after the last tick but one and after the last one. Each spot is seen from the
-    /// joint above.
+    /// Every how many ticks there is a new pose. 1 is the usual.
+    pub fn pace(&self) -> u8 {
+        self.pace
+    }
+
+    /// Works out poses less often, for somebody who is far away. States, moments and ways go on
+    /// in each tick.
+    pub fn set_pace(&mut self, pace: u8) {
+        self.pace = pace.max(1);
+    }
+
+    /// How many ticks have gone by since the last pose, and how many are between it and the one
+    /// before. What is shown goes from one to the other in the same time.
+    pub fn between(&self) -> [u8; 2] {
+        [self.skipped, self.apart]
+    }
+
+    /// The last two poses, which are those of the last two ticks unless the [pace](Self::pace)
+    /// is slower. Each spot is seen from the joint above.
     pub fn poses(&self) -> [&[Spot]; 2] {
         self.poses.each_ref().map(Vec::as_slice)
     }
@@ -496,7 +529,19 @@ impl Figure {
         self.overs
             .retain(|o| !(o.is_ending && o.shown.fade.left <= 0.0));
         if self.is_watched || std::mem::take(&mut self.is_held) || self.lying.is_some() {
-            self.work_out(&plan, animator, now, around);
+            // Everybody has another turn, so that no tick has to do all of them.
+            let is_due = around.turn.is_multiple_of(u64::from(self.pace));
+            if is_due || self.is_stale || self.skipped >= self.pace || self.lying.is_some() {
+                let apart = self.skipped + 1;
+                let around = Around {
+                    tick: tick * f32::from(apart),
+                    ..*around
+                };
+                self.work_out(&plan, animator, now, &around);
+                (self.skipped, self.apart) = (0, self.pace);
+            } else {
+                self.skipped += 1;
+            }
         } else {
             // It begins without a soft change when somebody looks again.
             let all = self.layers.iter_mut().map(|l| &mut l.shown);
@@ -725,41 +770,30 @@ fn blend(
     joints: &Range<usize>,
     into: &mut [Spot],
 ) {
-    let count = motions.joints.len();
     let mut is_first = true;
     for (number, share) in shares.iter() {
         let motion = &motions.all[number];
-        let steps = motion.steps(count);
-        let at = part.clamp(0.0, 1.0) * steps as f32;
-        let step = (at as usize).min(steps - 1);
-        let between = at - step as f32;
-        let samples = |step: usize| &motion.spots[step * count..][joints.clone()];
-        let pairs = samples(step).iter().zip(samples(step + 1));
         // The turns are added up, and get their length back at the end.
-        let (a, b) = (share * (1.0 - between), share * between);
-        for (spot, (from, to)) in into.iter_mut().zip(pairs) {
-            let turn = from.rotation * a + to.rotation * b;
-            let way = from.translation * a + to.translation * b;
-            let scale = from.scale * a + to.scale * b;
+        motion.raw(part, joints.clone(), |i, turn, way, scale| {
+            let spot = &mut into[i];
+            let (turn, way, scale) = (turn * share, way * share, scale * share);
+            let own = Vec4::from(spot.rotation);
             if is_first {
-                (spot.rotation, spot.translation, spot.scale) = (turn, way, scale);
+                (spot.translation, spot.scale) = (way, scale);
+                spot.rotation = Quat::from_vec4(turn);
             } else {
-                let near = if spot.rotation.dot(turn) < 0.0 {
-                    -turn
-                } else {
-                    turn
-                };
-                spot.rotation += near;
+                let near = if own.dot(turn) < 0.0 { -turn } else { turn };
+                spot.rotation = Quat::from_vec4(own + near);
                 spot.translation += way;
                 spot.scale += scale;
             }
-        }
+        });
         is_first = false;
         if let Some(root) = motion.root.filter(|r| travels && joints.contains(r)) {
             let (_, own) = carried(
                 motions,
                 root,
-                motion.spots[root],
+                motions.spot(number, root, 0.0),
                 motions.spot(number, root, part),
             );
             into[root - joints.start].translation -= own * share;
@@ -944,7 +978,13 @@ impl Over {
     }
 }
 
-type Moving<'a> = (&'a mut Figure, &'a Animator, &'a Sector, &'a Transform);
+type Moving<'a> = (
+    Entity,
+    &'a mut Figure,
+    &'a Animator,
+    &'a Sector,
+    &'a Transform,
+);
 
 /// From so many on, the work is shared between the cores. Handing it out costs more than it
 /// saves for fewer, and it is the only thing here that touches the heap.
@@ -965,7 +1005,8 @@ pub(crate) fn step(
         let (sector, transform) = places.get(entity).ok()?;
         Some((Position::new(*sector, transform.translation), *transform))
     };
-    let step = |(mut figure, animator, sector, transform): (
+    let step = |(entity, mut figure, animator, sector, transform): (
+        Entity,
         Mut<'_, Figure>,
         &Animator,
         &Sector,
@@ -977,6 +1018,7 @@ pub(crate) fn step(
             here: Position::new(*sector, transform.translation),
             transform: *transform,
             tick,
+            turn: time.tick + u64::from(entity.index_u32()),
         };
         figure.step(animator, now, &around);
     };

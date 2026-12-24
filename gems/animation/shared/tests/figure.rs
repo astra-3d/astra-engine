@@ -388,3 +388,32 @@ fn a_changed_graph_goes_on_where_it_was() {
         assert!(a.rotation.angle_between(b.rotation) < 0.2);
     }
 }
+
+#[test]
+fn who_is_far_away_does_the_same_with_fewer_poses() {
+    let poses = |pace: u8| {
+        let mut stage = Stage::new(WALKER);
+        stage.figure().set_pace(pace);
+        stage.play(0.5);
+        stage.go(Vec3::NEG_Z * 1.4);
+        stage.play(0.4);
+        stage.figure().play(wave("DEF-upper_arm.R"));
+        let (mut all, mut new) = (Vec::new(), 0);
+        for _ in 0..24 {
+            stage.app.run_ticks(1).unwrap();
+            let [gone, apart] = stage.figure().between();
+            assert!(gone < pace && apart == pace, "{gone} {apart}");
+            new += u32::from(gone == 0);
+            all.push((gone, stage.pose()));
+        }
+        assert_eq!(new, 24 / u32::from(pace));
+        all
+    };
+    for (one, four) in poses(1).iter().zip(poses(4)) {
+        if four.0 == 0 {
+            // Soft changes have gone just as far.
+            let far = apart(&one.1, &four.1);
+            assert!(far < 4.0, "{far}");
+        }
+    }
+}

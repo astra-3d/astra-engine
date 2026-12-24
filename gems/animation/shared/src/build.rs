@@ -38,6 +38,9 @@ pub struct Build {
     pub legs: [Option<Limb>; 2],
     /// The left and the right joint of the toes.
     pub toes: [Option<usize>; 2],
+    /// The joints of the fingers of the left and the right hand, from the hand outwards: thumb,
+    /// index, middle, ring and little finger. Empty for those that are missing.
+    pub fingers: [[Vec<usize>; 5]; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +141,31 @@ fn read(name: &str) -> (Option<Part>, Option<usize>) {
     (Some(part), side)
 }
 
+/// Which finger a name means, from the thumb on.
+fn finger(name: &str) -> Option<usize> {
+    let words = words(name);
+    let has = |word: &str| {
+        let plain = |w: &String| w.trim_end_matches(char::is_numeric) == word;
+        words.iter().any(plain)
+    };
+    if ["metacarpal", "palm", "ik", "ctrl", "target", "end", "tip"]
+        .into_iter()
+        .any(has)
+    {
+        return None;
+    }
+    let names: [&[&str]; 5] = [
+        &["thumb"],
+        &["index"],
+        &["middle"],
+        &["ring"],
+        &["pinky", "little"],
+    ];
+    let is = |all: &&[&str]| all.iter().any(|name| has(name));
+    // Mixamo writes `LeftHandIndex1`, and others `indexFinger1`.
+    names.iter().position(is)
+}
+
 impl Build {
     /// Finds the parts of a skeleton.
     pub fn of(motions: &Motions) -> Self {
@@ -199,6 +227,17 @@ impl Build {
             spine.clear();
         }
         spine.reverse();
+        let fingers = arms.map(|arm| {
+            let mut all: [Vec<usize>; 5] = Default::default();
+            if let Some(arm) = arm {
+                for joint in motions.under(arm.end).skip(1) {
+                    if let Some(finger) = finger(&joints[joint].name) {
+                        all[finger].push(joint);
+                    }
+                }
+            }
+            all
+        });
         Self {
             hips,
             spine,
@@ -208,6 +247,7 @@ impl Build {
             arms,
             legs,
             toes,
+            fingers,
         }
     }
 
@@ -337,6 +377,9 @@ mod tests {
         assert_eq!(build.legs, [limb(15), limb(18)], "{names:?}");
         assert_eq!(build.toes, [None, Some(21)], "{names:?}");
         assert!(build.is_person());
+        let mut fingers: [Vec<usize>; 5] = Default::default();
+        fingers[1].push(10);
+        assert_eq!(build.fingers[0], fingers, "{names:?}");
     }
 
     #[test]

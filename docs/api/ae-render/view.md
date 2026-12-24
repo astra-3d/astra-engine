@@ -26,6 +26,7 @@ What a camera sees.
 | [`position`](#position) | Where the picture is taken from. |
 | [`uniform`](#uniform) | The bytes of `View` in [`SCENE_WGSL`](index.md#scene_wgsl), which needs [`SHADE_WGSL`](index.md#shade_wgsl), for the uniform buffer of a pass of your own. |
 | [`sees`](#sees) | Whether any part of a sphere may be in the picture. |
+| [`pixels`](#pixels) | About how many pixels something of a length has at a place, so that work can be saved for what is small in the picture. |
 
 ### of_frame
 
@@ -126,6 +127,23 @@ Whether any part of a sphere may be in the picture. The culling shader does the 
 - `radius`: `f32`
 
 **Returns** `bool`
+
+### pixels
+
+```rust
+fn pixels(&self, sector: Sector, center: Vec3, length: f32) -> f32
+```
+
+About how many pixels something of a length has at a place, so that work can be saved for
+what is small in the picture.
+
+**Parameters**
+
+- `sector`: [`Sector`](../ae-world/sector.md)
+- `center`: `Vec3`
+- `length`: `f32`
+
+**Returns** `f32`
 
 ## Traits
 

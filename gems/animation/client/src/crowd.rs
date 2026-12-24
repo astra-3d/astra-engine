@@ -7,7 +7,7 @@ use std::sync::Arc;
 use ae_gem_animation::{Animator, Figure, Motions, Spot, seconds};
 use astra_engine_client::app::FrameTime;
 use astra_engine_client::ecs::entity::EntityHashMap;
-use astra_engine_client::math::{Affine3A, Vec3A};
+use astra_engine_client::math::{Affine3A, Vec3A, Vec4};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     CULL_PASS, Hidden, Instances, OPAQUE_PASS, Posed, Rig, SCENE_WGSL, SHADE_WGSL, SceneBuffers,
@@ -27,6 +27,19 @@ const LOOPS: u32 = 1;
 const BACKWARDS: u32 = 2;
 const HERO: u32 = 4;
 
+/// What stands for no joint where a joint has 14 bits.
+const NO_JOINT: u32 = 0x3fff;
+
+/// Joints that reach less far than this, in metres, are no longer worked out when that is only
+/// a few pixels.
+const CUTS: [f32; 2] = [0.13, 0.4];
+
+/// So many pixels tall, somebody is small in the picture, or very small. As in `crowd.wgsl`.
+const SMALL: [f32; 2] = [70.0, 35.0];
+
+/// How often those are worked out who are small and very small in the picture, in seconds.
+const PACES: [f32; 2] = [1.0 / 30.0, 1.0 / 15.0];
+
 /// Seconds in which somebody goes over from the crowd to the heroes, or back.
 const SWITCH: f64 = 0.15;
 
@@ -44,7 +57,8 @@ struct Character {
     period: u32,
     fade_end: u32,
     fade: u32,
-    padding: [u32; 2],
+    stride: u32,
+    padding: u32,
 }
 
 #[repr(C)]
@@ -53,7 +67,9 @@ struct Now {
     time: u32,
     count: u32,
     fraction: f32,
-    padding: u32,
+    frame: u32,
+    paces: [u32; 2],
+    padding: [u32; 2],
 }
 
 /// The movements of a model on the GPU.
@@ -62,8 +78,8 @@ struct Loaded {
     rig: u32,
     /// The rows that each character needs.
     rows: u32,
-    /// The first row and the number of steps of each movement.
-    motions: Vec<[u32; 2]>,
+    /// The first row, the number of steps and what belongs to one step, of each movement.
+    motions: Vec<[u32; 3]>,
 }
 
 struct Known {
@@ -101,7 +117,7 @@ pub(crate) struct Crowd {
     free_rows: HashMap<u32, Vec<u32>>,
     rows: u32,
     /// All rigs and movements, in rows.
-    rigs: Vec<[f32; 4]>,
+    rigs: Vec<[u32; 4]>,
     loaded: HashMap<(MeshId, usize), Loaded>,
     /// Movements stay as long as their address is a key.
     kept: Vec<Arc<Motions>>,
@@ -153,32 +169,43 @@ impl Crowd {
         };
         let first = self.rigs.len() as u32;
         let (joints, count) = (motions.joints.len() as u32, bones.len() as u32);
+        if joints >= NO_JOINT {
+            return false;
+        }
+        let (_, tall) = scene.bounds(mesh);
         let (center, radius) = ball(&rig, &bones, motions, scene.bounds(mesh));
         scene.set_bounds(mesh, center, radius);
-        self.rigs.push([joints, count, way, 0].map(f32::from_bits));
-        self.rigs.push(center.extend(radius).into());
-        for four in motions.joints.chunks(4) {
-            let mut row = [f32::from_bits(u32::MAX); 4];
-            for (to, joint) in row.iter_mut().zip(four) {
-                *to = f32::from_bits(joint.parent.map_or(u32::MAX, |p| p as u32));
-            }
-            self.rigs.push(row);
+        let reaches = reaches(&rig, &bones, motions);
+        let levels = first + 4;
+        self.rigs.push([joints, count, way, 0]);
+        self.rigs
+            .push(center.extend(radius).to_array().map(f32::to_bits));
+        self.rigs.push([0; 4]);
+        let [near, far] = CUTS;
+        self.rigs.push([0.0, near, far, tall].map(f32::to_bits));
+        let mut starts = [levels, 0, 0, 0];
+        for (level, cut) in [0.0, near, far].into_iter().enumerate() {
+            starts[level] = self.rigs.len() as u32;
+            self.level(cut, &bones, &reaches, motions);
         }
-        for (joint, bind) in bones {
-            let [x, y, z] = [0, 1, 2].map(|i| {
-                let m = bind.matrix3.row(i);
-                [m.x, m.y, m.z, bind.translation[i]]
-            });
-            let joint = [f32::from_bits(joint as u32), 0.0, 0.0, 0.0];
-            self.rigs.extend([x, y, z, joint]);
-        }
+        self.rigs[first as usize + 2] = starts;
         let mut places = Vec::with_capacity(motions.all.len());
         for motion in &motions.all {
-            let steps = motion.steps(motions.joints.len()) as u32;
-            places.push([self.rigs.len() as u32, steps]);
-            for spot in &motion.spots {
-                self.rigs.push(spot.rotation.into());
-                self.rigs.push(spot.translation.extend(spot.scale).into());
+            let (steps, stride) = (motion.steps() as u32, motion.stride() as u32);
+            places.push([self.rigs.len() as u32, steps, stride]);
+            for track in motion.tracks() {
+                let turn = Vec4::from(track.still.rotation) * f32::from(i16::MAX);
+                let [a, b] = halves(turn.round().to_array().map(|v| v as i16));
+                let place = track.still.translation.extend(track.still.scale);
+                let wide = track.wide.extend(track.grows);
+                self.rigs.push([a, b, track.turn, track.place]);
+                self.rigs.push(place.to_array().map(f32::to_bits));
+                self.rigs.push(wide.to_array().map(f32::to_bits));
+            }
+            for pair in motion.samples().chunks(2) {
+                let [a, b] = halves(pair[0]);
+                let [c, d] = pair.get(1).map_or([0; 2], |s| halves(*s));
+                self.rigs.push([a, b, c, d]);
             }
         }
         let loaded = Loaded {
@@ -191,6 +218,73 @@ impl Crowd {
         self.has_new_rigs = true;
         true
     }
+
+    /// Writes down which joints are worked out for those who are small in the picture. The bones
+    /// of all others go with the next joint above that is.
+    fn level(&mut self, cut: f32, bones: &[(usize, Affine3A)], reaches: &[f32], motions: &Motions) {
+        let joints = &motions.joints;
+        let is_kept = |joint: usize| reaches[joint] >= cut || joints[joint].parent.is_none();
+        // At which level each of them is no longer worked out.
+        let last = |joint: usize| CUTS.iter().filter(|c| reaches[joint] >= **c).count() as u32;
+        let kept: Vec<usize> = (0..joints.len()).filter(|j| is_kept(*j)).collect();
+        self.rigs.push([kept.len() as u32, 0, 0, 0]);
+        for four in kept.chunks(4) {
+            let mut row = [0; 4];
+            for (to, &joint) in row.iter_mut().zip(four) {
+                let parent = joints[joint].parent.map_or(NO_JOINT, |p| p as u32);
+                *to = joint as u32 | parent << 14 | last(joint) << 28;
+            }
+            self.rigs.push(row);
+        }
+        for &(joint, bind) in bones {
+            let (mut at, mut bind) = (joint, bind);
+            while !is_kept(at)
+                && let Some(parent) = joints[at].parent
+            {
+                bind = matrix(joints[at].rest) * bind;
+                at = parent;
+            }
+            for i in 0..3 {
+                let m = bind.matrix3.row(i);
+                let row = [m.x, m.y, m.z, bind.translation[i]];
+                self.rigs.push(row.map(f32::to_bits));
+            }
+            self.rigs.push([at as u32, 0, 0, 0]);
+        }
+    }
+}
+
+fn halves([a, b, c, d]: [i16; 4]) -> [u32; 2] {
+    let pair = |a: i16, b: i16| u32::from(a as u16) | u32::from(b as u16) << 16;
+    [pair(a, b), pair(c, d)]
+}
+
+/// How far what hangs on each joint reaches from it, in metres of the model, with the skin.
+/// Those with less than one of [`CUTS`] stay still on the joint above when they are only a few
+/// pixels large: first the fingers, then hands, feet and the head.
+fn reaches(rig: &Rig, bones: &[(usize, Affine3A)], motions: &Motions) -> Vec<f32> {
+    let mut rest: Vec<Spot> = motions.joints.iter().map(|j| j.rest).collect();
+    motions.stand(&mut rest);
+    let mut skins: Vec<Vec<Vec3>> = vec![Vec::new(); rest.len()];
+    for (bone, (joint, bind)) in rig.bones.iter().zip(bones) {
+        let [a, b] = bone.bounds;
+        if a.cmpgt(b).any() {
+            continue;
+        }
+        let matrix = matrix(rest[*joint]) * *bind;
+        for corner in 0..8 {
+            let side = |i: usize| if corner >> i & 1 == 0 { a[i] } else { b[i] };
+            let corner = Vec3::new(side(0), side(1), side(2));
+            skins[*joint].push(matrix.transform_point3(corner));
+        }
+    }
+    (0..rest.len())
+        .map(|joint| {
+            let all = skins[motions.under(joint)].iter().flatten();
+            let far = all.map(|corner| corner.distance(rest[joint].translation));
+            far.fold(0.0, f32::max)
+        })
+        .collect()
 }
 
 type Hero = (
@@ -220,6 +314,7 @@ impl Crowd {
                 continue;
             };
             let end = known.switch(true, now);
+            let [gone, pace] = figure.between().map(u32::from);
             let samples = self.heroes.len() as u32;
             let poses = figure.poses();
             let is_there = figure.is_watched()
@@ -240,6 +335,9 @@ impl Crowd {
                 samples,
                 // Without a pose it keeps the last one.
                 steps: u32::from(is_there),
+                // Between its last two poses are so many ticks, and so many have gone by.
+                start: gone,
+                period: pace,
                 fade_end: end.map_or(0, units),
                 fade: end.map_or(0, |_| units(SWITCH)),
                 ..Default::default()
@@ -281,10 +379,10 @@ fn ball(
     let radius = Vec3A::splat(radius);
     let (mut low, mut high) = (Vec3A::from(center) - radius, Vec3A::from(center) + radius);
     let mut spots = Vec::new();
-    for motion in &motions.all {
-        for sample in motion.spots.chunks_exact(motions.joints.len().max(1)) {
-            spots.clear();
-            spots.extend_from_slice(sample);
+    for (number, motion) in motions.all.iter().enumerate() {
+        for step in 0..=motion.steps() {
+            let part = step as f32 / motion.steps() as f32;
+            motions.sample(number, part, &mut spots);
             motions.stand(&mut spots);
             for (bone, (joint, bind)) in rig.bones.iter().zip(bones) {
                 let [a, b] = bone.bounds.map(Vec3A::from);
@@ -388,7 +486,8 @@ pub(crate) fn come_down(gone: On<Remove<Figure>>, mut all: Query<&mut Animator>)
     }
 }
 
-/// Only those who may be in the picture are worked out. Others go on without a pose.
+/// Only those who may be in the picture are worked out, and those who are far away less often.
+/// Others go on without a pose.
 pub(crate) fn watch(
     world: &mut World,
     figures: &mut QueryState<(&mut Figure, &MeshInstance, &Sector, &Transform)>,
@@ -399,15 +498,27 @@ pub(crate) fn watch(
     let Some(view) = view else {
         return;
     };
+    let tick = world.resource::<TickTime>().delta.as_secs_f32();
+    let paces = PACES.map(|pace| (pace / tick.max(1e-3)).round().clamp(1.0, 8.0) as u8);
     world.resource_scope(|world, scene: Mut<Scene>| {
         for (mut figure, &MeshInstance(mesh), sector, transform) in figures.iter_mut(world) {
             let (center, radius) = scene.bounds(mesh);
             let center = transform.translation + transform.rotation * (center * transform.scale);
+            let size = transform.scale.abs().max_element();
             // More than is seen, because the pose comes only with the next tick.
-            let radius = radius * transform.scale.abs().max_element() * 1.5 + 1.0;
-            let is_seen = view.sees(*sector, center, radius);
+            let is_seen = view.sees(*sector, center, radius * size * 1.5 + 1.0);
             if figure.is_watched() != is_seen {
                 figure.set_watched(is_seen);
+            }
+            let tall = figure.plan().motions().size() * size;
+            let pixels = view.pixels(*sector, center, tall);
+            let pace = match pixels {
+                p if p > SMALL[0] => 1,
+                p if p > SMALL[1] => paces[0],
+                _ => paces[1],
+            };
+            if figure.pace() != pace {
+                figure.set_pace(pace);
             }
         }
     });
@@ -438,7 +549,7 @@ pub(crate) fn tell(
         else {
             continue;
         };
-        let (Some(slot), Some(&[samples, steps])) =
+        let (Some(slot), Some(&[samples, steps, stride])) =
             (instances.id(entity), loaded.motions.get(animator.motion()))
         else {
             continue;
@@ -477,7 +588,8 @@ pub(crate) fn tell(
             period,
             fade_end: units(faded),
             fade: units(f64::from(fade)),
-            padding: [0; 2],
+            stride,
+            padding: 0,
         };
         let place = known.place;
         crowd.write(place, character);
@@ -489,7 +601,13 @@ pub(crate) fn tell(
         time: units(now),
         count: crowd.characters.len() as u32,
         fraction: frame.fraction,
-        padding: 0,
+        frame: crowd.now.frame.wrapping_add(1),
+        // On a slow machine everybody is worked out in each frame, or they would stutter.
+        paces: PACES.map(|pace| {
+            let each = frame.delta.as_secs_f32().max(1e-3);
+            ((pace / each).round() as u32).clamp(1, 8)
+        }),
+        padding: [0; 2],
     };
 }
 

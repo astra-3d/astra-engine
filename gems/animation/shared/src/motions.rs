@@ -4,12 +4,13 @@ use std::fmt;
 use std::ops::Range;
 use std::path::Path;
 
-use astra_engine::math::Vec4;
+use astra_engine::math::{Mat4, Vec4};
 use astra_engine::prelude::*;
 use gltf::animation::Interpolation;
 use gltf::animation::util::ReadOutputs;
 
 use crate::Build;
+use crate::motion::{Motion, size, stand};
 
 /// How often a movement is sampled when it is read, in a second.
 pub const SAMPLES: f32 = 30.0;
@@ -70,31 +71,6 @@ pub struct Joint {
     pub rest: Spot,
 }
 
-/// A movement, such as a walk.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Motion {
-    /// Its name in the file.
-    pub name: String,
-    /// How long it takes, in seconds.
-    pub length: f32,
-    /// The spots of all joints for each sample, at even distances from the beginning to the end,
-    /// and both of these are among them.
-    pub spots: Vec<Spot>,
-    /// How fast the ground goes by under the feet, in metres per second. 0 for one that stays
-    /// where it is.
-    pub ground_speed: f32,
-    /// The joint that carries the whole body away, if one does: that of a roll goes ahead with
-    /// it, and that of a walk on the spot does not.
-    pub root: Option<usize>,
-}
-
-impl Motion {
-    /// How many samples there are, without the one at the end. At least 1.
-    pub fn steps(&self, joints: usize) -> usize {
-        self.spots.len() / joints.max(1) - 1
-    }
-}
-
 /// The skeleton and the movements in a file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Motions {
@@ -104,6 +80,9 @@ pub struct Motions {
     pub all: Vec<Motion>,
     /// Which joint is which part of the body.
     pub build: Build,
+    /// How the model was drawn, seen from the model, if its nodes stand in another way.
+    pub(crate) drawn: Vec<Spot>,
+    pub(crate) size: f32,
 }
 
 /// Why movements could not be read.
@@ -113,6 +92,8 @@ pub enum MotionsError {
     Read(gltf::Error),
     /// The file is damaged.
     Damaged(&'static str),
+    /// The movements are for a body that is built in another way.
+    Unlike,
 }
 
 impl fmt::Display for MotionsError {
@@ -120,6 +101,10 @@ impl fmt::Display for MotionsError {
         match self {
             Self::Read(e) => write!(f, "could not read the movements: {e}"),
             Self::Damaged(what) => write!(f, "the movements are damaged: {what}"),
+            Self::Unlike => f.write_str(
+                "the movements are for another kind of body. Both have to be people, or have \
+                 joints with the same names",
+            ),
         }
     }
 }
@@ -308,14 +293,47 @@ impl Motions {
             joints,
             all,
             build: Build::default(),
+            drawn: Vec::new(),
+            size: 0.0,
         };
+        motions.size = size(&motions.joints);
         motions.build = Build::of(&motions);
+        motions.drawn = drawn(&document, &buffers, &motions.joints, &places);
         Ok(motions)
     }
 
+    /// The longest side of a box around the skeleton, in metres.
+    pub fn size(&self) -> f32 {
+        self.size
+    }
+
+    /// How all joints stand before anything moves, seen from the model.
+    pub(crate) fn upright(&self) -> Vec<Spot> {
+        if self.drawn.len() == self.joints.len() {
+            return self.drawn.clone();
+        }
+        let mut rest: Vec<Spot> = self.joints.iter().map(|j| j.rest).collect();
+        self.stand(&mut rest);
+        rest
+    }
+
     /// The number of a movement. Large and small letters do not matter, and neither does what
-    /// some programs write in front, as in `Armature|Walk`.
+    /// some programs write in front, as in `Armature|Walk`. One that was
+    /// [borrowed](Self::borrow) is also found with its file, as in `mannequin:Walk`.
     pub fn find(&self, name: &str) -> Option<usize> {
+        if let Some((from, name)) = name.split_once(':') {
+            let is_from = |m: &&Motion| !m.from.is_empty() && m.from.eq_ignore_ascii_case(from);
+            let found = self.find_in(name, |m| is_from(&m));
+            if found.is_some() {
+                return found;
+            }
+        }
+        // The own ones come first.
+        let own = self.find_in(name, |m| m.from.is_empty());
+        own.or_else(|| self.find_in(name, |m| !m.from.is_empty()))
+    }
+
+    fn find_in(&self, name: &str, fits: impl Fn(&Motion) -> bool) -> Option<usize> {
         let same = |m: &Motion| m.name.eq_ignore_ascii_case(name);
         let parts = |m: &Motion| {
             let mut parts = m.name.rsplit('|');
@@ -328,9 +346,9 @@ impl Motions {
             end.eq_ignore_ascii_case("_loop") && last[..cut].eq_ignore_ascii_case(name)
         };
         let all = || self.all.iter();
-        let exact = all().position(same);
-        let exact = exact.or_else(|| all().position(parts));
-        exact.or_else(|| all().position(repeats))
+        let exact = all().position(|m| fits(m) && same(m));
+        let exact = exact.or_else(|| all().position(|m| fits(m) && parts(m)));
+        exact.or_else(|| all().position(|m| fits(m) && repeats(m)))
     }
 
     /// The number of a joint, by its name in the file. Or by what it is, which is the same for
@@ -349,12 +367,7 @@ impl Motions {
         let Some(motion) = self.all.get(motion) else {
             return own.rest;
         };
-        let count = self.joints.len();
-        let steps = motion.steps(count);
-        let at = part.clamp(0.0, 1.0) * steps as f32;
-        let step = (at as usize).min(steps - 1);
-        let spot = |step: usize| motion.spots[step * count + joint];
-        spot(step).mix(spot(step + 1), at - step as f32)
+        motion.spot(joint, part).unwrap_or(own.rest)
     }
 
     /// A joint and all that hang on it. They follow each other in the list.
@@ -366,28 +379,68 @@ impl Motions {
     /// above. `into` is emptied first.
     pub fn sample(&self, motion: usize, part: f32, into: &mut Vec<Spot>) {
         into.clear();
-        let count = self.joints.len();
-        let Some(motion) = self.all.get(motion).filter(|_| count > 0) else {
+        let Some(motion) = self.all.get(motion) else {
             into.extend(self.joints.iter().map(|j| j.rest));
             return;
         };
-        let steps = motion.steps(count);
-        let at = part.clamp(0.0, 1.0) * steps as f32;
-        let first = (at as usize).min(steps - 1);
-        let from = &motion.spots[first * count..][..count];
-        let to = &motion.spots[(first + 1) * count..][..count];
-        let part = at - first as f32;
-        into.extend(from.iter().zip(to).map(|(a, b)| a.mix(*b, part)));
+        motion.each(part, 0..self.joints.len(), |_, spot| into.push(spot));
     }
 
     /// Changes spots that are seen from the joint above into ones seen from the model.
     pub fn stand(&self, spots: &mut [Spot]) {
-        for i in 0..spots.len().min(self.joints.len()) {
-            if let Some(parent) = self.joints[i].parent {
-                spots[i] = spots[parent].around(spots[i]);
+        stand(&self.joints, spots);
+    }
+}
+
+/// How the skin was put on the skeleton. In some files the nodes stand in the middle of a
+/// movement, and then arms that were drawn stretched out hang down there. Empty if the nodes
+/// stand as drawn.
+fn drawn(
+    document: &gltf::Document,
+    buffers: &[gltf::buffer::Data],
+    joints: &[Joint],
+    places: &[usize],
+) -> Vec<Spot> {
+    let mut rest: Vec<Spot> = joints.iter().map(|j| j.rest).collect();
+    stand(joints, &mut rest);
+    let mut found: Vec<Option<Spot>> = vec![None; joints.len()];
+    for skin in document.skins() {
+        let reader = skin.reader(|b| Some(&buffers.get(b.index())?.0));
+        let Some(binds) = reader.read_inverse_bind_matrices() else {
+            continue;
+        };
+        for (joint, bind) in skin.joints().zip(binds) {
+            let matrix = Mat4::from_cols_array_2d(&bind).inverse();
+            let (scale, rotation, translation) = matrix.to_scale_rotation_translation();
+            let place = places[joint.index()];
+            if matrix.is_finite() && rotation.is_finite() && place < found.len() {
+                found[place] = Some(Spot {
+                    rotation: rotation.normalize(),
+                    translation,
+                    scale: scale.element_sum() / 3.0,
+                });
             }
         }
     }
+    let Some((top, first)) = found.iter().enumerate().find_map(|(i, s)| Some((i, (*s)?))) else {
+        return Vec::new();
+    };
+    // The skin may be somewhere else than the model. The highest joint says where.
+    let scale = rest[top].scale / first.scale.max(1e-6);
+    let rotation = rest[top].rotation * first.rotation.inverse();
+    let whole = Spot {
+        rotation,
+        translation: rest[top].translation - rotation * (first.translation * scale),
+        scale,
+    };
+    let mut all: Vec<Spot> = Vec::with_capacity(joints.len());
+    for (joint, found) in joints.iter().zip(&found) {
+        let above = joint.parent.map_or(Spot::IDENTITY, |p| all[p]);
+        all.push(found.map_or_else(|| above.around(joint.rest), |s| whole.around(s)));
+    }
+    let is_same =
+        std::iter::zip(&all, &rest).all(|(a, b)| a.rotation.dot(b.rotation).abs() > 0.9999);
+    if is_same { Vec::new() } else { all }
 }
 
 fn sample(name: String, joints: &[Joint], tracks: &[Tracks]) -> Result<Motion, MotionsError> {
@@ -431,23 +484,22 @@ fn sample(name: String, joints: &[Joint], tracks: &[Tracks]) -> Result<Motion, M
             spots.push(spot);
         }
     }
-    let mut motion = Motion {
-        name,
-        length,
-        spots,
-        ground_speed: 0.0,
-        root: None,
-    };
-    motion.ground_speed = ground_speed(&motion, joints);
-    motion.root = root(&motion, joints);
-    Ok(motion)
+    Ok(finish(name, length, joints, &spots))
+}
+
+/// Packs a movement, and finds out how it goes over the ground.
+pub(crate) fn finish(name: String, length: f32, joints: &[Joint], spots: &[Spot]) -> Motion {
+    let mut motion = Motion::pack(name, length, joints, spots);
+    motion.ground_speed = ground_speed(length, spots, joints);
+    motion.root = root(spots, joints);
+    motion
 }
 
 /// The highest joint that is somewhere else at the end.
-fn root(motion: &Motion, joints: &[Joint]) -> Option<usize> {
-    let last = motion.steps(joints.len()) * joints.len();
+fn root(spots: &[Spot], joints: &[Joint]) -> Option<usize> {
+    let last = spots.len() - joints.len();
     (0..joints.len()).find(|&i| {
-        let way = motion.spots[last + i].translation - motion.spots[i].translation;
+        let way = spots[last + i].translation - spots[i].translation;
         // Hands and feet can end somewhere else too, but nothing below them is the body.
         let below = joints.iter().skip(i + 1);
         let below = below.take_while(|j| j.parent >= Some(i));
@@ -456,18 +508,14 @@ fn root(motion: &Motion, joints: &[Joint]) -> Option<usize> {
 }
 
 /// The lowest joint stands on the ground, so the ground goes by as fast as it moves.
-fn ground_speed(motion: &Motion, joints: &[Joint]) -> f32 {
-    let steps = motion.steps(joints.len());
-    if motion.length <= 0.0 || steps < 4 {
+fn ground_speed(length: f32, spots: &[Spot], joints: &[Joint]) -> f32 {
+    let steps = (spots.len() / joints.len().max(1)).max(1) - 1;
+    if length <= 0.0 || steps < 4 {
         return 0.0;
     }
     let standing = |step: usize| {
-        let mut all = motion.spots[step * joints.len()..][..joints.len()].to_vec();
-        for i in 0..all.len() {
-            if let Some(parent) = joints[i].parent {
-                all[i] = all[parent].around(all[i]);
-            }
-        }
+        let mut all = spots[step * joints.len()..][..joints.len()].to_vec();
+        stand(joints, &mut all);
         all
     };
     // Nodes that nothing moves, such as the one around all others, lie on the ground too.
@@ -490,7 +538,7 @@ fn ground_speed(motion: &Motion, joints: &[Joint]) -> f32 {
         heights().fold(f32::NEG_INFINITY, f32::max),
     );
     let ground = low + (high - low) * 0.015;
-    let each = motion.length / steps as f32;
+    let each = length / steps as f32;
     let mut speeds: Vec<f32> = all
         .windows(2)
         .filter_map(|pair| {

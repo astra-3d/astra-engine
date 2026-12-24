@@ -50,7 +50,10 @@ An entity that gets it also gets `Transform`.
 | [`heard`](#heard) | The names of the [moments](moment.md) that came in the last tick. |
 | [`is_watched`](#is_watched) | Whether poses are worked out. |
 | [`set_watched`](#set_watched) | Says whether anybody needs the pose. |
-| [`poses`](#poses) | The poses after the last tick but one and after the last one. |
+| [`pace`](#pace) | Every how many ticks there is a new pose. |
+| [`set_pace`](#set_pace) | Works out poses less often, for somebody who is far away. |
+| [`between`](#between) | How many ticks have gone by since the last pose, and how many are between it and the one before. |
+| [`poses`](#poses) | The last two poses, which are those of the last two ticks unless the [pace](figure.md#pace) is slower. |
 | [`pose`](#pose) | The places of all joints after the last tick, seen from the model. |
 
 ### new
@@ -390,14 +393,48 @@ of the work.
 
 - `is_watched`: `bool`
 
+### pace
+
+```rust
+fn pace(&self) -> u8
+```
+
+Every how many ticks there is a new pose. 1 is the usual.
+
+**Returns** `u8`
+
+### set_pace
+
+```rust
+fn set_pace(&mut self, pace: u8)
+```
+
+Works out poses less often, for somebody who is far away. States, moments and ways go on
+in each tick.
+
+**Parameters**
+
+- `pace`: `u8`
+
+### between
+
+```rust
+fn between(&self) -> [u8; 2]
+```
+
+How many ticks have gone by since the last pose, and how many are between it and the one
+before. What is shown goes from one to the other in the same time.
+
+**Returns** `[u8; 2]`
+
 ### poses
 
 ```rust
 fn poses(&self) -> [&[Spot]; 2]
 ```
 
-The poses after the last tick but one and after the last one. Each spot is seen from the
-joint above.
+The last two poses, which are those of the last two ticks unless the [pace](figure.md#pace)
+is slower. Each spot is seen from the joint above.
 
 **Returns** [`[&[Spot]; 2]`](spot.md)
 

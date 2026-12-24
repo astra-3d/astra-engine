@@ -62,6 +62,14 @@ impl Script for Fighter {
 
 [`Animated`](../api/ae-gem-animation-client/part.md) has all of it. A movement can be interrupted at any time and goes over softly to the next one.
 
+## Movements of others
+
+A character can do movements that were made for somebody else. Choose their files under `Movements of others` in the part `Animation`, and all of their movements come after the own ones. In the example project a short knight with a large head dances and fences like the mannequin.
+
+Two people need nothing in common: neither the size, nor the names of the joints, nor how many there are in the back. The joints are found by their usual names, as Blender, Mixamo, Unreal, Unity and VRM write them. Arms and legs point to where those of the other one point, steps are as long as the legs allow, and feet do not slide. Hands that hold the same thing come together. Animals and machines can only take movements from a skeleton with the same names of joints.
+
+If both have a movement with the same name, `Walk` is the own one, and `mannequin:Walk` that of `mannequin.glb`. A graph for several bodies should name parts of the body, such as `upper body` or `right arm`, and not joints of one skeleton.
+
 ## Two things at once
 
 An arm can strike while the legs walk on. `only` takes the name of a joint of the skeleton, and the movement is seen in it and in all that hangs on it. The mannequin has `DEF-spine.001` for the upper body and `DEF-upper_arm.R` for the right arm.

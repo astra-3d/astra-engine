@@ -4,3 +4,4 @@
 |---|---|---|
 | `boulder.glb` | [Namaqualand Boulder 06](https://polyhaven.com/a/namaqualand_boulder_06) by Poly Haven: a scanned rock of 109,114 triangles, with textures of 1k. Packed into one file, without the normal map, which the engine does not read yet | CC0 1.0 |
 | `mannequin.glb` | [Universal Animation Library](https://quaternius.itch.io/universal-animation-library), Standard, by Quaternius: a mannequin with 46 movements. Packed into one file, and turned round to look along -Z | CC0 1.0 |
+| `knight.glb` | [KayKit Adventurers](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0) by Kay Lousberg: a short knight with a large head. Only one sword, one shield and 5 of its 76 movements were kept, and it was turned round to look along -Z | CC0 1.0 |
