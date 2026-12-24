@@ -10,6 +10,8 @@ pub mod coin;
 pub mod coin_gate;
 #[path = "explorer.rs"]
 pub mod explorer;
+#[path = "first_person.rs"]
+pub mod first_person;
 #[path = "follow_camera.rs"]
 pub mod follow_camera;
 #[path = "goal.rs"]
@@ -33,6 +35,7 @@ pub fn add(app: &mut App) {
     app.add_script::<coin::Coin>();
     app.add_script::<coin_gate::CoinGate>();
     app.add_script::<explorer::Explorer>();
+    app.add_script::<first_person::FirstPerson>();
     app.add_script::<follow_camera::FollowCamera>();
     app.add_script::<goal::Goal>();
     app.add_script::<guard::Guard>();

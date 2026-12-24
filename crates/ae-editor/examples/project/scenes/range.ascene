@@ -1,0 +1,1592 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -48,
+          -35,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.0,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.45,
+              0.52,
+              0.62
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          80,
+          1,
+          80
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.36,
+              0.38,
+              0.4
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Player",
+      "place": {
+        "position": [
+          0,
+          0.9,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.7,
+          0.9,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "FirstPerson"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Camera",
+      "parent": 3,
+      "place": {
+        "position": [
+          0,
+          0.8,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Walls",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 6,
+      "name": "North",
+      "parent": 5,
+      "place": {
+        "position": [
+          0,
+          2,
+          -16
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          32,
+          4,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "South",
+      "parent": 5,
+      "place": {
+        "position": [
+          0,
+          2,
+          16
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          32,
+          4,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "West",
+      "parent": 5,
+      "place": {
+        "position": [
+          -16,
+          2,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          4,
+          32
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "East",
+      "parent": 5,
+      "place": {
+        "position": [
+          16,
+          2,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          4,
+          32
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.58,
+              0.55,
+              0.5
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Ramp",
+      "place": {
+        "position": [
+          -9,
+          0.75,
+          -2
+        ],
+        "rotation": [
+          14,
+          0,
+          0
+        ],
+        "scale": [
+          4,
+          0.3,
+          8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5,
+              0.47,
+              0.42
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Platform",
+      "place": {
+        "position": [
+          -9,
+          0.9,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          6,
+          1.95,
+          5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.5,
+              0.47,
+              0.42
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Pile 1",
+      "place": {
+        "position": [
+          0,
+          0,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 13,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          -1.29,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.9,
+              0.45,
+              0.25
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          -0.43,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.9,
+              0.45,
+              0.25
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          0.43,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.9,
+              0.45,
+              0.25
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          1.29,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.9,
+              0.45,
+              0.25
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          -0.86,
+          1.23,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.95,
+              0.75,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          0.0,
+          1.23,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.95,
+              0.75,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          0.86,
+          1.23,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.95,
+              0.75,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          -0.43,
+          2.05,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.35,
+              0.65,
+              0.75
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          0.43,
+          2.05,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.35,
+              0.65,
+              0.75
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Box",
+      "parent": 12,
+      "place": {
+        "position": [
+          0.0,
+          2.87,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.9,
+              0.45,
+              0.25
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Pile 2",
+      "place": {
+        "position": [
+          7,
+          0,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 24,
+      "name": "Box",
+      "parent": 23,
+      "place": {
+        "position": [
+          -0.86,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.95,
+              0.75,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Box",
+      "parent": 23,
+      "place": {
+        "position": [
+          0.0,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.95,
+              0.75,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Box",
+      "parent": 23,
+      "place": {
+        "position": [
+          0.86,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.95,
+              0.75,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Box",
+      "parent": 23,
+      "place": {
+        "position": [
+          -0.43,
+          1.23,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.35,
+              0.65,
+              0.75
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Box",
+      "parent": 23,
+      "place": {
+        "position": [
+          0.43,
+          1.23,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.35,
+              0.65,
+              0.75
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "Box",
+      "parent": 23,
+      "place": {
+        "position": [
+          0.0,
+          2.05,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.9,
+              0.45,
+              0.25
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Pile 3",
+      "place": {
+        "position": [
+          8,
+          0,
+          -11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 31,
+      "name": "Box",
+      "parent": 30,
+      "place": {
+        "position": [
+          -0.86,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.35,
+              0.65,
+              0.75
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Box",
+      "parent": 30,
+      "place": {
+        "position": [
+          0.0,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.35,
+              0.65,
+              0.75
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Box",
+      "parent": 30,
+      "place": {
+        "position": [
+          0.86,
+          0.41,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.35,
+              0.65,
+              0.75
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Box",
+      "parent": 30,
+      "place": {
+        "position": [
+          -0.43,
+          1.23,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.9,
+              0.45,
+              0.25
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Box",
+      "parent": 30,
+      "place": {
+        "position": [
+          0.43,
+          1.23,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.9,
+              0.45,
+              0.25
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Box",
+      "parent": 30,
+      "place": {
+        "position": [
+          0.0,
+          2.05,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.95,
+              0.75,
+              0.3
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "mass": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Interface",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 38,
+      "name": "Cross",
+      "parent": 37,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "+",
+            "size": 40,
+            "bold": false
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Middle"
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "name": "Score",
+      "parent": 37,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "Shoot at the boxes",
+            "size": 34
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Top",
+            "y": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Hint",
+      "parent": 37,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "WASD to walk   Shift to run   Space to jump   Click to shoot   Esc for the mouse",
+            "size": 24,
+            "bold": false,
+            "opacity": 0.8
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Bottom",
+            "y": 32
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -229,6 +229,38 @@ impl Script for Gun {
 
 Gems have more functions: [physics](physics.md) for speeds, pushes, walking and rays, the [interface](interface.md) for texts, buttons and menus, and [sound](sound.md).
 
+## Looking around in the first person
+
+`me.lock_pointer(true)` hides the pointer and holds it, and from then on the mouse only looks around. `me.look_input()` says how far, in degrees, and it knows the right stick of a gamepad too:
+
+```rust
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Turns the camera with the mouse.
+    pub struct Eyes {
+        look: Vec3,
+    }
+}
+
+impl Script for Eyes {
+    fn start(&mut self, me: &mut Me) {
+        me.lock_pointer(true);
+    }
+
+    fn update(&mut self, me: &mut Me) {
+        self.look += me.look_input();
+        self.look.y = self.look.y.clamp(-89.0, 89.0);
+        let [right, up] = [self.look.x, self.look.y].map(f32::to_radians);
+        me.set_rotation(Quat::from_rotation_y(-right) * Quat::from_rotation_x(up));
+    }
+}
+```
+
+Give the pointer back with `me.lock_pointer(false)` when a menu opens. While it is locked, what is pointed at is in the middle of the picture, so `me.pointed(200.0)` is what a shot would hit. In the editor, click into the game to begin, and Escape always gives the mouse back.
+
+`scenes/range.ascene` of the example project is a whole one: walk, jump, and shoot at piles of boxes.
+
 ## Keeping things for the next time
 
 `me.save("best", &points)` keeps a value until the game runs again, and `me.saved("best")` gives it back:

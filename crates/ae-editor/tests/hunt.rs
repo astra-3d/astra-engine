@@ -16,6 +16,10 @@ use astra_engine_client::script::Saves;
 mod scripts;
 
 fn game() -> App {
+    game_of("scenes/hunt.ascene")
+}
+
+fn game_of(scene: &str) -> App {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/project");
     let mut app = App::new();
     app.add_gem(SceneFileGem::default())
@@ -28,7 +32,7 @@ fn game() -> App {
     app.insert_resource(Saves::nowhere());
     scripts::add(&mut app);
     app.run_ticks(0).unwrap();
-    let file = SceneFile::read(folder.join("scenes/hunt.ascene")).unwrap();
+    let file = SceneFile::read(folder.join(scene)).unwrap();
     show(app.world_mut(), &file, &folder);
     app
 }
@@ -165,4 +169,46 @@ fn a_paused_game_stands_still() {
     assert!(!is_open(&app));
     play(&mut app, 2.0);
     assert_ne!(place(&app, guard), before);
+}
+
+#[test]
+fn somebody_looks_around_and_shoots() {
+    let mut app = game_of("scenes/range.ascene");
+    fn input(app: &mut App) -> Mut<'_, Input> {
+        app.world_mut().resource_mut::<Input>()
+    }
+    play(&mut app, 0.5);
+    assert!(input(&mut app).wants_pointer_lock());
+    // Without a window, the test holds the pointer.
+    input(&mut app).set_view_size([800, 600]);
+    input(&mut app).set_pointer_locked(true);
+    let camera = entity(&app, "Camera");
+    let ahead = |app: &App| app.world().get::<Transform>(camera).unwrap().rotation * Vec3::NEG_Z;
+    let shoot = |app: &mut App| {
+        input(app).set_button(MouseButton::Left, true);
+        input(app).set_button(MouseButton::Left, false);
+        play(app, 0.5);
+    };
+    // Up into the sky there is nothing to hit.
+    input(&mut app).add_motion([0.0, -500.0]);
+    play(&mut app, 0.05);
+    assert!(ahead(&app).y > 0.6, "{}", ahead(&app));
+    shoot(&mut app);
+    assert_eq!(says(&app, "Score"), "0 of 1 hit");
+    input(&mut app).add_motion([0.0, 530.0]);
+    play(&mut app, 0.05);
+    shoot(&mut app);
+    assert_eq!(says(&app, "Score"), "1 of 2 hit");
+    // To the right, and ahead is there then.
+    input(&mut app).add_motion([90.0 / 0.08, 0.0]);
+    play(&mut app, 0.05);
+    assert!(ahead(&app).x > 0.95, "{}", ahead(&app));
+    let player = entity(&app, "Player");
+    let before = place(&app, player);
+    input(&mut app).set_key(KeyCode::KeyW, true);
+    play(&mut app, 1.0);
+    let way = place(&app, player) - before;
+    assert!(way.x > 3.0 && way.z.abs() < 0.3, "{way}");
+    let eye = place(&app, camera) - place(&app, player);
+    assert!((eye.y - 0.72).abs() < 0.05, "{eye}");
 }

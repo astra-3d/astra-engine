@@ -300,6 +300,40 @@ impl<'w> Me<'w> {
         way.clamp_length_max(1.0)
     }
 
+    /// Hides the pointer of the mouse and holds it in the middle, for games in the first person,
+    /// or gives it back, for menus. The player can always get it back by going to another
+    /// window, and in the editor with Escape.
+    pub fn lock_pointer(&mut self, locked: bool) {
+        self.world.resource_mut::<Input>().lock_pointer(locked);
+    }
+
+    /// Whether the pointer is locked now. [`pointer_ray`](Self::pointer_ray) then goes through
+    /// the middle of the picture.
+    pub fn is_pointer_locked(&self) -> bool {
+        self.input().is_pointer_locked()
+    }
+
+    /// How far the player looks around in this frame, in degrees: x to the right and y up. With
+    /// the mouse while the pointer is [locked](Self::lock_pointer), or the right stick of a
+    /// gamepad. For [`update`](Script::update).
+    pub fn look_input(&self) -> Vec3 {
+        /// Degrees for one step of the mouse.
+        const MOUSE: f32 = 0.08;
+        /// Degrees in a second.
+        const STICK: f32 = 180.0;
+        let input = self.input();
+        let mut look = Vec3::ZERO;
+        if input.is_pointer_locked() {
+            let [x, y] = input.motion();
+            look += Vec3::new(x, -y, 0.0) * MOUSE;
+        }
+        for pad in input.gamepads() {
+            let [x, y] = pad.right_stick();
+            look += Vec3::new(x, y, 0.0) * STICK * self.delta();
+        }
+        look
+    }
+
     /// A way as the player sees it, as one on level ground: with [`steer`](Self::steer), up on
     /// the screen is away from the camera.
     pub fn from_camera(&mut self, way: Vec3) -> Vec3 {

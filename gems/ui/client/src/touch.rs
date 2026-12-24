@@ -155,9 +155,9 @@ fn listen(world: &mut World, touched: &mut Touched) -> Vec<Act> {
     let scale = world.resource::<Laid>().scale.max(1e-6);
     let input = world.resource::<Input>();
     let mut acts = Vec::new();
-    let pointer = input
-        .pointer()
-        .map(|[x, y]| Point::new(x / scale, y / scale));
+    // A locked pointer is not seen, so it does not touch anything.
+    let pointer = input.pointer().filter(|_| !input.is_pointer_locked());
+    let pointer = pointer.map(|[x, y]| Point::new(x / scale, y / scale));
     let under = |p: Point| {
         touched
             .hits

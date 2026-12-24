@@ -37,6 +37,10 @@ The keyboard, mouse and gamepads in this frame.
 | [`add_typed`](#add_typed) | Types something, like [`set_key`](input.md#set_key). |
 | [`view_size`](#view_size) | Width and height of what the player sees, in the same pixels as the [`pointer`](input.md#pointer). |
 | [`pointer`](#pointer) | Where the pointer is, in physical pixels from the top left, if it is in the window. |
+| [`lock_pointer`](#lock_pointer) | Hides the pointer and holds it, so that the mouse only looks around, or gives it back. |
+| [`wants_pointer_lock`](#wants_pointer_lock) | Whether the game wants the pointer locked. |
+| [`is_pointer_locked`](#is_pointer_locked) | Whether the pointer is locked now. |
+| [`set_pointer_locked`](#set_pointer_locked) | Says whether the pointer is locked, like [`set_key`](input.md#set_key). |
 | [`motion`](#motion) | How far the mouse has just moved. |
 | [`scroll`](#scroll) | How far the wheel or touchpad has just scrolled, in lines. |
 | [`gamepad`](#gamepad) | The gamepad at a place, counted from 0. |
@@ -232,9 +236,55 @@ Width and height of what the player sees, in the same pixels as the
 fn pointer(&self) -> Option<[f32; 2]>
 ```
 
-Where the pointer is, in physical pixels from the top left, if it is in the window.
+Where the pointer is, in physical pixels from the top left, if it is in the window. While
+it is [locked](input.md#is_pointer_locked), that is the middle of the picture.
 
 **Returns** `Option<[f32; 2]>`
+
+### lock_pointer
+
+```rust
+fn lock_pointer(&mut self, locked: bool)
+```
+
+Hides the pointer and holds it, so that the mouse only looks around, or gives it back.
+The window does it as soon as it can: not while another program is in front.
+
+**Parameters**
+
+- `locked`: `bool`
+
+### wants_pointer_lock
+
+```rust
+fn wants_pointer_lock(&self) -> bool
+```
+
+Whether the game wants the pointer locked.
+
+**Returns** `bool`
+
+### is_pointer_locked
+
+```rust
+fn is_pointer_locked(&self) -> bool
+```
+
+Whether the pointer is locked now.
+
+**Returns** `bool`
+
+### set_pointer_locked
+
+```rust
+fn set_pointer_locked(&mut self, locked: bool)
+```
+
+Says whether the pointer is locked, like [`set_key`](input.md#set_key).
+
+**Parameters**
+
+- `locked`: `bool`
 
 ### motion
 

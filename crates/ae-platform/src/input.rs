@@ -64,6 +64,8 @@ pub struct Input {
     /// Until the end of the frame in which the last text was typed, so that the Enter that sends
     /// it does nothing else.
     is_quiet: bool,
+    wants_lock: bool,
+    is_locked: bool,
     /// By place. A place is empty after its gamepad was disconnected.
     pub(crate) gamepads: Vec<Option<Gamepad>>,
 }
@@ -146,9 +148,34 @@ impl Input {
         self.view
     }
 
-    /// Where the pointer is, in physical pixels from the top left, if it is in the window.
+    /// Where the pointer is, in physical pixels from the top left, if it is in the window. While
+    /// it is [locked](Self::is_pointer_locked), that is the middle of the picture.
     pub fn pointer(&self) -> Option<[f32; 2]> {
+        if self.is_locked {
+            return Some(self.view.map(|side| side as f32 / 2.0));
+        }
         self.pointer
+    }
+
+    /// Hides the pointer and holds it, so that the mouse only looks around, or gives it back.
+    /// The window does it as soon as it can: not while another program is in front.
+    pub fn lock_pointer(&mut self, locked: bool) {
+        self.wants_lock = locked;
+    }
+
+    /// Whether the game wants the pointer locked.
+    pub fn wants_pointer_lock(&self) -> bool {
+        self.wants_lock
+    }
+
+    /// Whether the pointer is locked now.
+    pub fn is_pointer_locked(&self) -> bool {
+        self.is_locked
+    }
+
+    /// Says whether the pointer is locked, like [`set_key`](Self::set_key).
+    pub fn set_pointer_locked(&mut self, locked: bool) {
+        self.is_locked = locked;
     }
 
     /// How far the mouse has just moved. Not limited by the edge of the screen.
@@ -288,6 +315,21 @@ mod tests {
         assert!(!input.key_just_pressed(KeyCode::Enter));
         input.end_frame();
         assert!(!input.key_just_pressed(KeyCode::Enter) && input.key(KeyCode::KeyW));
+    }
+
+    #[test]
+    fn a_locked_pointer_is_in_the_middle() {
+        let mut input = Input::default();
+        input.set_view_size([800, 600]);
+        input.set_pointer(Some([3.0, 4.0]));
+        input.lock_pointer(true);
+        assert_eq!(
+            input.pointer(),
+            Some([3.0, 4.0]),
+            "nobody has locked it yet"
+        );
+        input.set_pointer_locked(true);
+        assert_eq!(input.pointer(), Some([400.0, 300.0]));
     }
 
     #[test]

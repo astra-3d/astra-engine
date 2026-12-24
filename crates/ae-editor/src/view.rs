@@ -133,8 +133,30 @@ pub fn game(document: Document) -> Element {
         },
     );
     let mut has_caret = false;
+    let mut is_free = false;
     let picture = picture.on_event(move |cx, event| {
-        if document.running.get_untracked() == Running::No {
+        let running = document.running.get_untracked();
+        // Escape always gives the pointer back, until the next click.
+        match event {
+            Event::Key(k) if k.pressed && k.key.is(NamedKey::Escape) => is_free = true,
+            Event::PointerDown { .. } => is_free = false,
+            _ => {}
+        }
+        let mut wants_lock = false;
+        document.stage(|s| s.input(|input| wants_lock = input.wants_pointer_lock()));
+        let has_lock = cx.has_pointer_lock();
+        // It begins with something that the player does in the game, not with a pointer that
+        // passes by.
+        let is_act = matches!(event, Event::PointerDown { .. } | Event::PointerUp { .. })
+            || matches!(event, Event::Key(_)) && !cx.modifiers().command();
+        let is_lost = matches!(event, Event::FocusOut | Event::WindowFocusLost);
+        let locks =
+            running == Running::Yes && wants_lock && !is_free && !is_lost && (has_lock || is_act);
+        if locks != has_lock {
+            cx.lock_pointer(locks);
+        }
+        document.stage(|s| s.input(|input| input.set_pointer_locked(locks)));
+        if running == Running::No {
             return Propagation::Continue;
         }
         let r = cx.rect();
@@ -202,6 +224,7 @@ fn feed(input: &mut Input, event: &Event, r: Rect, scale: f32, last: Option<Poin
                 input.add_motion([by.x * scale, by.y * scale]);
             }
         }
+        Event::PointerMotion { delta } => input.add_motion([delta.x, delta.y]),
         Event::PointerDown { button: b, .. } => {
             if let Some(b) = button(b) {
                 input.set_button(b, true);

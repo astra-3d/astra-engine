@@ -13,7 +13,7 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 use crate::gamepad::Gamepads;
 use crate::pace::Pace;
@@ -147,6 +147,28 @@ impl Handler<'_> {
         self.app.world_mut().resource_mut::<Input>()
     }
 
+    /// Does what the game wants with the pointer, as long as the window is in front.
+    fn lock_pointer(&mut self) {
+        let input = self.app.world().resource::<Input>();
+        let locked = input.wants_pointer_lock() && self.has_focus;
+        if locked == input.is_pointer_locked() {
+            return;
+        }
+        let window = &self.app.world().resource::<MainWindow>().window;
+        let done = if locked {
+            // Not every system can hold it still, and then it stays in the window.
+            let grab = window.set_cursor_grab(CursorGrabMode::Locked);
+            grab.or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined))
+        } else {
+            window.set_cursor_grab(CursorGrabMode::None)
+        };
+        if let Err(error) = done {
+            log::warn!("the pointer cannot be held: {error}");
+        }
+        window.set_cursor_visible(!locked);
+        self.input().set_pointer_locked(locked);
+    }
+
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         if self.frames_left == 0 {
             return self.end(event_loop, AppExit::Success);
@@ -161,6 +183,7 @@ impl Handler<'_> {
         let exit = self.app.frame(self.pace.step(elapsed));
         let typing = self.input().typing();
         self.input().end_frame();
+        self.lock_pointer();
         if typing != self.typing {
             let window = &self.app.world().resource::<MainWindow>().window;
             if typing.is_some() != self.typing.is_some() {
@@ -222,6 +245,7 @@ impl ApplicationHandler for Handler<'_> {
                 self.has_focus = has_focus;
                 if !has_focus {
                     self.input().release_all();
+                    self.lock_pointer();
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {

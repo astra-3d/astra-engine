@@ -16,7 +16,8 @@ use astra_engine_client::prelude::*;
 Draws an entity between its places in the last two ticks, so that what moves 20 times a
 second looks smooth at any frame rate. It is shown up to one tick late.
 
-For entities that rules move in ticks. What moves every frame does not need it.
+For entities that rules move in ticks. What is moved or turned in frames is shown as it is, each
+for itself: a camera that walks in ticks and looks around in frames does both smoothly.
 
 Insert a new one to make the entity jump, for example when it is teleported.
 

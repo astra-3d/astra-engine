@@ -62,6 +62,9 @@ Places are in metres from the middle of the world. Very far away, use
 | [`key_released`](#key_released) | Whether a key was let go in this frame. |
 | [`axis`](#axis) | -1 while the first key is held, 1 while the second is, and 0 for none or both. |
 | [`steer`](#steer) | Where the player wants to go: W, A, S and D, the arrow keys, or the left stick of a gamepad. x is to the right and -z ahead, and it is never longer than 1. |
+| [`lock_pointer`](#lock_pointer) | Hides the pointer of the mouse and holds it in the middle, for games in the first person, or gives it back, for menus. |
+| [`is_pointer_locked`](#is_pointer_locked) | Whether the pointer is locked now. |
+| [`look_input`](#look_input) | How far the player looks around in this frame, in degrees: x to the right and y up. |
 | [`from_camera`](#from_camera) | A way as the player sees it, as one on level ground: with [`steer`](me.md#steer), up on the screen is away from the camera. |
 | [`camera`](#camera) | The object with the camera through which the player sees. |
 | [`pointer_ray`](#pointer_ray) | From the camera through the pointer: where it begins, and its direction. |
@@ -582,6 +585,43 @@ fn steer(&self) -> Vec3
 
 Where the player wants to go: W, A, S and D, the arrow keys, or the left stick of a
 gamepad. x is to the right and -z ahead, and it is never longer than 1.
+
+**Returns** `Vec3`
+
+### lock_pointer
+
+```rust
+fn lock_pointer(&mut self, locked: bool)
+```
+
+Hides the pointer of the mouse and holds it in the middle, for games in the first person,
+or gives it back, for menus. The player can always get it back by going to another
+window, and in the editor with Escape.
+
+**Parameters**
+
+- `locked`: `bool`
+
+### is_pointer_locked
+
+```rust
+fn is_pointer_locked(&self) -> bool
+```
+
+Whether the pointer is locked now. [`pointer_ray`](me.md#pointer_ray) then goes through
+the middle of the picture.
+
+**Returns** `bool`
+
+### look_input
+
+```rust
+fn look_input(&self) -> Vec3
+```
+
+How far the player looks around in this frame, in degrees: x to the right and y up. With
+the mouse while the pointer is [locked](me.md#lock_pointer), or the right stick of a
+gamepad. For [`update`](script.md#update).
 
 **Returns** `Vec3`
 
