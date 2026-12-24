@@ -765,7 +765,16 @@ fn too_many_lamps_fade_and_never_jump() {
             assert!(count > LocalLights::MOST - 20 && count <= LocalLights::MOST);
             if let Some(before) = &before {
                 let pairs = picture.pixels.iter().zip(&before.pixels);
-                let most = pairs.map(|(a, b)| a[0].abs_diff(b[0])).max().unwrap();
+                let jumps = pairs.map(|(a, b)| a[0].abs_diff(b[0]));
+                let (at, most) = jumps.clone().enumerate().max_by_key(|j| j.1).unwrap();
+                if most > 5 {
+                    // Where it is tells whether one lamp, a part of the picture or a slab of
+                    // distance is wrong.
+                    let [x, y] = [at % WIDE[0] as usize, at / WIDE[0] as usize];
+                    let (now, old) = (picture.pixels[at], before.pixels[at]);
+                    let many = jumps.filter(|j| *j > 5).count();
+                    println!("step {step}: {many} pixels, at {x} {y} from {old:?} to {now:?}");
+                }
                 worst = worst.max(most);
             }
             before = Some(picture);
