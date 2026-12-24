@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::Gpu;
 
-#[derive(Default)]
 pub struct Timer {
+    /// Whether the device has a clock. Without one, only `used` is known.
+    has_clock: bool,
     /// With the number of passes that there is room for.
     ready: Option<(wgpu::QuerySet, usize)>,
     buffers: Option<[wgpu::Buffer; 2]>,
@@ -17,25 +18,35 @@ pub struct Timer {
 /// Where a pass writes its times.
 #[derive(Clone, Copy)]
 pub struct Place<'a> {
-    set: &'a wgpu::QuerySet,
+    set: Option<&'a wgpu::QuerySet>,
     first: u32,
     is_used: &'a AtomicBool,
 }
 
 impl<'a> Place<'a> {
-    /// The queries for the beginning and the end.
-    pub fn take(self) -> (&'a wgpu::QuerySet, [Option<u32>; 2]) {
+    /// The queries for the beginning and the end, if the device has a clock.
+    pub fn take(self) -> Option<(&'a wgpu::QuerySet, [Option<u32>; 2])> {
         self.is_used.store(true, Ordering::Relaxed);
-        (self.set, [Some(self.first), Some(self.first + 1)])
+        Some((self.set?, [Some(self.first), Some(self.first + 1)]))
     }
 }
 
 impl Timer {
+    pub fn new(has_clock: bool) -> Self {
+        Self {
+            has_clock,
+            ready: None,
+            buffers: None,
+            used: Vec::new(),
+        }
+    }
+
     /// Begins a frame with so many passes.
     pub fn begin(&mut self, gpu: &Gpu, passes: usize) {
         self.used.clear();
         self.used.resize_with(passes, AtomicBool::default);
-        if self.ready.as_ref().is_some_and(|ready| ready.1 == passes) || passes == 0 {
+        let is_ready = self.ready.as_ref().is_some_and(|ready| ready.1 == passes);
+        if !self.has_clock || is_ready || passes == 0 {
             return;
         }
         let set = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
@@ -61,12 +72,16 @@ impl Timer {
 
     /// Where the pass at this step writes its times.
     pub fn at(&self, step: usize) -> Option<Place<'_>> {
-        let (set, _) = self.ready.as_ref()?;
         Some(Place {
-            set,
+            set: self.ready.as_ref().map(|(set, _)| set),
             first: step as u32 * 2,
             is_used: self.used.get(step)?,
         })
+    }
+
+    /// The steps that have asked for their place in this frame.
+    pub fn used(&self) -> impl Iterator<Item = bool> {
+        self.used.iter().map(|used| used.load(Ordering::Relaxed))
     }
 
     pub fn read(
@@ -88,8 +103,7 @@ impl Timer {
         gpu.queue.submit([encoder.finish()]);
         let bytes = gpu.read(outer);
         let ticks: &[[u64; 2]] = bytemuck::cast_slice(&bytes);
-        let used = self.used.iter().map(|used| used.load(Ordering::Relaxed));
-        let written = names.zip(ticks).zip(used);
+        let written = names.zip(ticks).zip(self.used());
         let written = written.filter(|((_, t), used)| *used && t[0] != 0 && t[1] >= t[0]);
         let written: Vec<_> = written.map(|(pass, _)| pass).collect();
         let first = written.iter().map(|(_, t)| t[0]).min().unwrap_or(0);

@@ -61,6 +61,7 @@ itself and hands it over with [`shared`](gpu.md#shared), as the editor does.
 | [`shared`](#shared) | Uses a device that something else opened, with all limits of its adapter. |
 | [`read`](#read) | Waits for all submitted work and copies a buffer that has the usage `MAP_READ`. |
 | [`for_test`](#for_test) | The device for tests that draw, or `None` with a message on a machine without a GPU. |
+| [`is_software`](#is_software) | Whether the CPU does the work of the GPU, as on servers and in CI. |
 | [`summary`](#summary) | The adapter in words, for logs and benchmark reports. |
 | [`shader`](#shader) | Compiles a shader made of parts. |
 
@@ -137,6 +138,16 @@ GPU.
 If there is no GPU although `AE_REQUIRE_GPU` is set, so that CI cannot skip unnoticed.
 
 **Returns** `Option<Self>`
+
+### is_software
+
+```rust
+fn is_software(&self) -> bool
+```
+
+Whether the CPU does the work of the GPU, as on servers and in CI.
+
+**Returns** `bool`
 
 ### summary
 

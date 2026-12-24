@@ -345,12 +345,14 @@ fn without_a_change_there_is_no_work() {
     app.world_mut()
         .resource_mut::<RenderGraph>()
         .time_passes(&gpu);
+    let has_worked = |app: &App| {
+        let worked = app.world().resource::<RenderGraph>().worked();
+        worked.contains(&"cloud reflection")
+    };
     let still = |app: &mut App| {
         app.frame(Duration::ZERO);
         let picture = Picture::take(app, SIZE);
-        let times = app.world().resource::<RenderGraph>().times(&gpu);
-        let has_worked = times.iter().any(|(name, _)| *name == "cloud reflection");
-        (picture, has_worked)
+        (picture, has_worked(app))
     };
     for _ in 0..20 {
         take(&mut app, "still");
@@ -360,13 +362,12 @@ fn without_a_change_there_is_no_work() {
         still(&mut app);
     }
     let (first, _) = still(&mut app);
-    let (second, has_worked) = still(&mut app);
-    assert!(!has_worked);
+    let (second, again) = still(&mut app);
+    assert!(!again);
     assert!(first.pixels == second.pixels);
     app.frame(FRAME);
     Picture::take(&mut app, SIZE);
-    let times = app.world().resource::<RenderGraph>().times(&gpu);
-    assert!(times.iter().any(|(name, _)| *name == "cloud reflection"));
+    assert!(has_worked(&app));
 }
 
 #[test]

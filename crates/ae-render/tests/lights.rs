@@ -482,18 +482,12 @@ fn a_scene_without_lamps_is_the_same_to_the_bit() {
     }
     let eye = Transform::at(Vec3::new(0.0, 30.0, 90.0)).looking_at(Vec3::ZERO);
     app.world_mut().spawn((Camera::default(), eye));
-    let can_time = app
-        .world_mut()
+    app.world_mut()
         .resource_mut::<RenderGraph>()
         .time_passes(&gpu);
-    let passes = |app: &App| {
-        let times = app.world().resource::<RenderGraph>().times(&gpu);
-        times.iter().map(|(name, _)| *name).collect::<Vec<_>>()
-    };
     let before = Picture::take(&mut app, WIDE);
-    if can_time {
-        assert_eq!(passes(&app), ["cull", "opaque", "tone"]);
-    }
+    let worked = app.world().resource::<RenderGraph>().worked();
+    assert_eq!(worked, ["cull", "opaque", "tone"]);
     let lights = |app: &App| {
         let lights = app.world().resource::<LocalLights>();
         (lights.count(), lights.bytes_sent())

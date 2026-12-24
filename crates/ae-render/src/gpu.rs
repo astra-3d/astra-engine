@@ -189,6 +189,11 @@ impl Gpu {
         }
     }
 
+    /// Whether the CPU does the work of the GPU, as on servers and in CI.
+    pub fn is_software(&self) -> bool {
+        self.adapter.get_info().device_type == wgpu::DeviceType::Cpu
+    }
+
     /// The adapter in words, for logs and benchmark reports.
     pub fn summary(&self) -> String {
         let info = self.adapter.get_info();

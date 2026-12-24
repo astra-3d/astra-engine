@@ -164,10 +164,13 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             .before(OPAQUE_PASS)
             .always()
             .run(|world, cx| {
+                let buffers = world.resource::<SceneBuffers>();
+                if !buffers.has_regolith() {
+                    return;
+                }
                 if let Some(view) = View::of_frame(world, cx.size) {
                     let how = (&view, cx.size, *world.resource::<Shows>());
                     let timing = cx.compute_timing();
-                    let buffers = world.resource::<SceneBuffers>();
                     buffers.place_regolith(cx.gpu, cx.encoder, timing, how);
                 }
             }),

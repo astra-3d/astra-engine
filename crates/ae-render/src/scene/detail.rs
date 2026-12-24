@@ -389,13 +389,27 @@ impl<'a> Shape<'a> {
             let k = at.iter().position(|p| *p == from).unwrap_or_default();
             let Triangle { corners, part, .. } = self.triangles[t as usize];
             let corner = corners[k];
-            if self.moves.iter().any(|(here, _)| *here == corner) {
-                continue;
-            }
-            let Some(other) = self.like(corner, to, part) else {
-                return false;
+            let known = self.moves.iter().find(|(here, _)| *here == corner);
+            let other = if let Some((_, other)) = known {
+                *other
+            } else {
+                let Some(other) = self.like(corner, to, part) else {
+                    return false;
+                };
+                self.moves.push((corner, other));
+                other
             };
-            self.moves.push((corner, other));
+            // Nor little by little, over many pulls: it has to face where its corners do, if it
+            // did so far.
+            let faces = |across: DVec3, corners: [u32; 3]| {
+                let normals = corners.map(|i| Vec3::from(self.vertices[i as usize].normal));
+                across.dot(normals.iter().sum::<Vec3>().as_dvec3()) > 0.0
+            };
+            let mut new = corners;
+            new[k] = other;
+            if !faces(after, new) && faces(before, corners) {
+                return false;
+            }
         }
         true
     }

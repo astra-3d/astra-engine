@@ -125,7 +125,7 @@ impl<'a> PassContext<'a> {
     /// For the `timestamp_writes` of the render pass that does the work, so that
     /// [`RenderGraph::times`] knows this pass. Use it for one render pass or compute pass.
     pub fn timing(&self) -> Option<wgpu::RenderPassTimestampWrites<'a>> {
-        let (query_set, [begin, end]) = self.timer?.take();
+        let (query_set, [begin, end]) = self.timer?.take()?;
         Some(wgpu::RenderPassTimestampWrites {
             query_set,
             beginning_of_pass_write_index: begin,
@@ -135,7 +135,7 @@ impl<'a> PassContext<'a> {
 
     /// Like [`timing`](Self::timing), for a compute pass.
     pub fn compute_timing(&self) -> Option<wgpu::ComputePassTimestampWrites<'a>> {
-        let (query_set, [begin, end]) = self.timer?.take();
+        let (query_set, [begin, end]) = self.timer?.take()?;
         Some(wgpu::ComputePassTimestampWrites {
             query_set,
             beginning_of_pass_write_index: begin,
@@ -268,11 +268,11 @@ impl RenderGraph {
     }
 
     /// Measures from now on how long the GPU needs for each pass. For benchmarks and tools.
-    /// Returns false where the device cannot do that.
+    /// Returns false where the device cannot do that; [`worked`](Self::worked) is known anyway.
     pub fn time_passes(&mut self, gpu: &Gpu) -> bool {
         let can = gpu.device.features();
         let can = can.contains(wgpu::Features::TIMESTAMP_QUERY);
-        self.timer = can.then(Timer::default);
+        self.timer = Some(Timer::new(can));
         can
     }
 
@@ -286,6 +286,18 @@ impl RenderGraph {
         };
         let names = ready.plan.order.iter().map(|&i| self.passes[i].node.name);
         timer.read(gpu, names)
+    }
+
+    /// The passes that did something in the last recorded frame, in order, after
+    /// [`time_passes`](Self::time_passes). It needs no clock, so it is right on every device,
+    /// while [`times`](Self::times) leaves out what a coarse clock does not see.
+    pub fn worked(&self) -> Vec<&'static str> {
+        let (Some(timer), Some(ready)) = (&self.timer, &self.ready) else {
+            return Vec::new();
+        };
+        let steps = ready.plan.order.iter().zip(timer.used());
+        let worked = steps.filter(|(_, used)| *used);
+        worked.map(|(&i, _)| self.passes[i].node.name).collect()
     }
 
     fn prepare(&self, gpu: &Gpu, size: [u32; 2]) -> Result<Ready, GraphError> {

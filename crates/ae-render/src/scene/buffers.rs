@@ -503,6 +503,11 @@ impl SceneBuffers {
             .place(gpu, encoder, timing, how, self.instance_count);
     }
 
+    /// Whether any mesh is a Regolith one.
+    pub(super) fn has_regolith(&self) -> bool {
+        self.regolith.is_used()
+    }
+
     /// Records the draw of Regolith meshes, with a pipeline of its own.
     pub(super) fn draw_regolith(
         &self,

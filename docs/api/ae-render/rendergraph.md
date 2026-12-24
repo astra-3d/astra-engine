@@ -28,6 +28,7 @@ The passes of a frame.
 | [`record`](#record) | Records all passes that are needed. |
 | [`time_passes`](#time_passes) | Measures from now on how long the GPU needs for each pass. |
 | [`times`](#times) | When each pass of the last recorded frame began and ended on the GPU, in milliseconds after the first one. |
+| [`worked`](#worked) | The passes that did something in the last recorded frame, in order, after [`time_passes`](rendergraph.md#time_passes). |
 
 ### new
 
@@ -142,7 +143,7 @@ fn time_passes(&mut self, gpu: &Gpu) -> bool
 ```
 
 Measures from now on how long the GPU needs for each pass. For benchmarks and tools.
-Returns false where the device cannot do that.
+Returns false where the device cannot do that; [`worked`](rendergraph.md#worked) is known anyway.
 
 **Parameters**
 
@@ -166,6 +167,18 @@ waits for the GPU, so it is not for play.
 - `gpu`: [`&Gpu`](gpu.md)
 
 **Returns** `Vec<(&'static str, [f64; 2])>`
+
+### worked
+
+```rust
+fn worked(&self) -> Vec<&'static str>
+```
+
+The passes that did something in the last recorded frame, in order, after
+[`time_passes`](rendergraph.md#time_passes). It needs no clock, so it is right on every device,
+while [`times`](rendergraph.md#times) leaves out what a coarse clock does not see.
+
+**Returns** `Vec<&'static str>`
 
 ## Traits
 
