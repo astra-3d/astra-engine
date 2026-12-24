@@ -11,6 +11,7 @@ mod model;
 mod pick;
 mod pose;
 mod regolith;
+mod shapes;
 mod smooth;
 mod sync;
 mod texture;
@@ -270,6 +271,7 @@ struct Changes {
 struct Rigged {
     rig: Arc<Rig>,
     way: u32,
+    shaped: Option<[u32; 2]>,
 }
 
 /// Everything there is to draw.
@@ -278,6 +280,8 @@ pub struct Scene {
     vertices: Vec<Vertex>,
     /// Only of meshes with bones.
     skins: Vec<Skin>,
+    /// How shapes that blend move corners, see `shapes.rs`.
+    shapes: Vec<u32>,
     /// By the mesh.
     rigs: HashMap<u32, Rigged>,
     indices: Vec<u32>,
@@ -335,6 +339,7 @@ impl Default for Scene {
         Self {
             vertices: Vec::new(),
             skins: Vec::new(),
+            shapes: Vec::new(),
             rigs: HashMap::new(),
             indices: Vec::new(),
             materials: vec![Material::default()],
@@ -546,7 +551,23 @@ impl Scene {
         let first = first.expect("one skin for each corner") as u32;
         let way = (self.skins.len() as u32).wrapping_sub(first);
         self.skins.extend_from_slice(skins);
-        self.rigs.insert(mesh.0, Rigged { rig, way });
+        let shaped = None;
+        self.rigs.insert(mesh.0, Rigged { rig, way, shaped });
+    }
+
+    /// Lets shapes blend on the mesh that was added last. It has so many corners, and a rig.
+    fn add_shapes(&mut self, mesh: MeshId, shapes: &shapes::Shapes, corners: usize) {
+        let Some(rigged) = self.rigs.get_mut(&mesh.0) else {
+            return;
+        };
+        if shapes.names.is_empty() {
+            return;
+        }
+        let base = self.shapes.len() as u32;
+        let first = (self.vertices.len() - corners) as u32;
+        let (words, most) = shapes.words(corners, base);
+        self.shapes.extend(words);
+        rigged.shaped = Some([base.wrapping_sub(first), most.to_bits()]);
     }
 
     /// The bones of a mesh, if its model has some.
@@ -558,6 +579,12 @@ impl Scene {
     /// end of the numbers. [`Posed`] says where the shader looks for it.
     pub fn skin_way(&self, mesh: MeshId) -> Option<u32> {
         self.rigs.get(&mesh.0).map(|r| r.way)
+    }
+
+    /// The two words that stand in front of the weights of a face, for a mesh with shapes that
+    /// blend. See [`SceneBuffers::set_faces`].
+    pub fn shape_head(&self, mesh: MeshId) -> Option<[u32; 2]> {
+        self.rigs.get(&mesh.0)?.shaped
     }
 
     /// The ball that holds a mesh. What is outside of the view is not drawn.

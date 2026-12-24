@@ -1,8 +1,9 @@
 //! Models from glTF 2.0 files.
 //!
 //! Read: the triangles of all nodes, base colours, roughness and metal, with textures, and
-//! how bones move the shape. Movements are read by the gem for animation. Not read yet: normal
-//! maps, light that surfaces give off, transparency and vertex colours. The asset pipeline replaces this at run time later.
+//! how bones and shapes that blend move it. Movements are read by the gem for animation. Not read
+//! yet: normal maps, light that surfaces give off, transparency and vertex colours. The asset
+//! pipeline replaces this at run time later.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -15,6 +16,7 @@ use gltf::mesh::Mode;
 
 use super::cells::{Cells, PARTS};
 use super::detail::{self, Detail, Level};
+use super::shapes::{self, Shapes};
 use super::{
     Bone, Image, ImageError, ImageKind, Material, MaterialId, Mesh, MeshError, MeshId, Primitive,
     Rig, Scene, Skin, TextureId, Vertex,
@@ -34,6 +36,7 @@ pub struct Model {
     /// One for each corner, or none if nothing in the file can move.
     skins: Vec<Skin>,
     rig: Rig,
+    shapes: Shapes,
     own: Own,
     detail: Detail,
     kept: Option<PathBuf>,
@@ -98,7 +101,9 @@ impl Model {
             primitives: HashMap::new(),
             textures: HashMap::new(),
             bones: HashMap::new(),
-            moves: document.skins().len() > 0 || document.animations().len() > 0,
+            moves: document.skins().len() > 0
+                || document.animations().len() > 0
+                || document.meshes().any(|m| has_shapes(&m)),
         };
         let scene = document
             .default_scene()
@@ -160,7 +165,28 @@ impl Model {
             }
         }
         reader.shapes(shapes, &places)?;
+        reader.model.reach();
         Ok(reader.model)
+    }
+
+    /// Bones hold their corners also when shapes move them.
+    fn reach(&mut self) {
+        self.rig.shapes.clone_from(&self.shapes.names);
+        let (own, more) = (&self.mesh.vertices, &self.own.vertices);
+        let vertices = || own.iter().chain(more);
+        let skins: Vec<&Skin> = self.skins.iter().chain(&self.own.skins).collect();
+        let places: Vec<Vec3> = vertices().map(|v| v.position.into()).collect();
+        for (corner, way) in self.shapes.reach() {
+            let (Some(place), Some(skin)) = (places.get(corner), skins.get(corner)) else {
+                continue;
+            };
+            let place = *place + way;
+            for (&bone, _) in skin.bones.iter().zip(skin.weights).filter(|(_, w)| *w > 0) {
+                let [low, high] = &mut self.rig.bones[bone as usize].bounds;
+                *low = low.min(place);
+                *high = high.max(place);
+            }
+        }
     }
 
     /// Chooses the versions with fewer triangles that it is drawn with.
@@ -237,6 +263,10 @@ fn split(name: &str) -> Option<(String, usize)> {
         let name = format!("{}{rest}", before.trim_end_matches(is_gap));
         Some((name, rank.parse().ok()?))
     })
+}
+
+fn has_shapes(mesh: &gltf::Mesh<'_>) -> bool {
+    mesh.primitives().any(|p| p.morph_targets().len() > 0)
 }
 
 struct Reader {
@@ -469,6 +499,14 @@ impl Reader {
             return Err(ModelError::Mesh(MeshError::IndexOutOfRange));
         }
 
+        let targets: Vec<_> = reader
+            .read_morph_targets()
+            .map(|(ways, bends, _)| {
+                let ways = ways.map(|all| all.map(Vec3::from).collect());
+                [ways, bends.map(|all| all.map(Vec3::from).collect())]
+            })
+            .collect();
+
         let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
         let vertex = |i: usize, normal: Vec3| Vertex {
             position: matrix.transform_point3(positions[i]).into(),
@@ -481,6 +519,7 @@ impl Reader {
         };
         let vertices = &mut self.model.mesh.vertices;
         let first = vertices.len() as u32;
+        let mut from = None;
         if let Some(normals) = normals {
             let normal = |i: usize| normals.get(i).copied().unwrap_or(Vec3::Y);
             vertices.extend((0..positions.len()).map(|i| vertex(i, normal(i))));
@@ -496,7 +535,8 @@ impl Reader {
                 let skins = indices.iter().map(|&i| skins[i as usize]);
                 self.model.skins.extend(skins);
             }
-            indices = (0..indices.len() as u32).collect();
+            let flat = (0..indices.len() as u32).collect();
+            from = Some(std::mem::replace(&mut indices, flat));
         }
         let new = vertices.iter().zip(&self.model.skins).skip(first as usize);
         for (vertex, skin) in new {
@@ -511,6 +551,24 @@ impl Reader {
             for triangle in indices.as_chunks_mut::<3>().0 {
                 triangle.swap(1, 2);
             }
+        }
+        if let Some(mesh) = node.mesh().filter(|_| !targets.is_empty()) {
+            let Model {
+                mesh: whole,
+                shapes,
+                ..
+            } = &mut self.model;
+            let part = shapes::Part {
+                mesh: &mesh,
+                targets,
+                vertices: &whole.vertices,
+                first: first as usize,
+                from: from.as_deref(),
+                indices: &indices,
+                matrix: Mat3::from_mat4(matrix),
+            };
+            let too_many = ModelError::Unsupported("more than 65536 shapes");
+            shapes.add(&part).ok_or(too_many)?;
         }
         for corner in &mut indices {
             *corner += first;
@@ -707,6 +765,7 @@ impl Scene {
             .map_err(ModelError::Mesh)?;
         if !model.rig.bones.is_empty() {
             self.add_rig(id, &skins, Arc::new(model.rig));
+            self.add_shapes(id, &model.shapes, skins.len());
         }
         Ok(id)
     }

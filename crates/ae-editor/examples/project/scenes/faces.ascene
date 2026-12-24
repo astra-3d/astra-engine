@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "place": {
+        "position": [
+          0,
+          5,
+          0
+        ],
+        "rotation": [
+          -42,
+          150,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.0,
+            "color": [
+              1,
+              0.94,
+              0.86
+            ],
+            "sky": [
+              0.45,
+              0.52,
+              0.62
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          80,
+          1,
+          80
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.2,
+              0.24,
+              0.26
+            ],
+            "roughness": 0.95
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0.05,
+          1.5,
+          -1.1
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Pedestal",
+      "place": {
+        "position": [
+          -0.2,
+          0.68,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.3,
+          1.36,
+          0.3
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.36,
+              0.4,
+              0.43
+            ],
+            "roughness": 0.8
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Head",
+      "place": {
+        "position": [
+          -0.2,
+          1.36,
+          0
+        ],
+        "rotation": [
+          0,
+          -10,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/head.glb"
+          }
+        },
+        {
+          "kind": "animation"
+        },
+        {
+          "kind": "Mood"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Greeter",
+      "place": {
+        "position": [
+          0.75,
+          0,
+          1.1
+        ],
+        "rotation": [
+          0,
+          20,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "more": {
+              "list": [
+                "movements/wave.aclip"
+              ]
+            },
+            "run": "Jog_Fwd"
+          }
+        },
+        {
+          "kind": "Greeter"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Interface",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 8,
+      "name": "Hint",
+      "parent": 7,
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "1 to 5 for a feeling   T to talk",
+            "size": 24,
+            "bold": false,
+            "opacity": 0.8
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Bottom",
+            "y": 32
+          }
+        }
+      ]
+    }
+  ]
+}

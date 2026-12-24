@@ -197,6 +197,7 @@ pub const RESET: Icon = outline("\u{e039}");
 pub const FIT: Icon = outline("\u{e1d1}");
 pub const FULL: Icon = outline("\u{ed6f}");
 pub const SMALL: Icon = outline("\u{e1cf}");
+/// Four arrows from the middle.
 pub const MOVE: Icon = outline("\u{e0a5}");
 /// Around.
 pub const TURN: Icon = outline("\u{e037}");
@@ -239,6 +240,8 @@ pub const CAPSULE: Icon = duotone("\u{e700}", "\u{e701}");
 pub const PLANE: Icon = duotone("\u{e45e}", "\u{e45f}");
 /// Somebody who walks.
 pub const PERSON: Icon = duotone("\u{e73a}", "\u{e73b}"); // person-simple-walk
+/// Two footprints.
+pub const FEET: Icon = duotone("\u{ea88}", "\u{ea89}");
 pub const WEIGHT: Icon = duotone("\u{e0b6}", "\u{e0b7}"); // barbell
 /// A link of a chain.
 pub const CHAIN: Icon = duotone("\u{e2e2}", "\u{e2e3}"); // link

@@ -8,6 +8,7 @@ use std::ops::Range;
 use astra_engine::math::Vec4;
 use astra_engine::prelude::*;
 
+use crate::face::Curve;
 use crate::{Joint, Spot};
 
 /// How far a joint may be from where the file has it, as a part of the size of the skeleton. For
@@ -50,6 +51,8 @@ pub struct Motion {
     /// The joint that carries the whole body away, if one does: that of a roll goes ahead with
     /// it, and that of a walk on the spot does not.
     pub root: Option<usize>,
+    /// How much of some of [`Motions::shapes`](crate::Motions::shapes) is seen, by their number.
+    pub shapes: Vec<(usize, Curve)>,
     steps: usize,
     tracks: Vec<Track>,
     /// All samples, one after the other.
@@ -124,6 +127,7 @@ impl Motion {
             length,
             ground_speed: 0.0,
             root: None,
+            shapes: Vec::new(),
             steps: whole,
             tracks: Vec::new(),
             samples: Vec::new(),
@@ -267,7 +271,8 @@ impl Motion {
 
     /// How many bytes it needs.
     pub fn bytes(&self) -> usize {
-        size_of_val(&*self.tracks) + size_of_val(&*self.samples)
+        let shapes: usize = self.shapes.iter().map(|(_, c)| c.bytes()).sum();
+        size_of_val(&*self.tracks) + size_of_val(&*self.samples) + shapes
     }
 
     /// Mixes neighbouring samples for some joints. Their turns are not of length 1, so that they

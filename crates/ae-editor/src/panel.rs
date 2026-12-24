@@ -3,6 +3,7 @@
 use crate::dock::Pane;
 use crate::document::Document;
 use crate::eye::Eye;
+use crate::lens::Lens;
 use crate::look::{self, Icon};
 use crate::over::Backdrop;
 use crate::stage::{Engine, Running};
@@ -323,6 +324,24 @@ impl Preview {
         if untrack(|| self.eye.get().target) != place && place.is_finite() {
             self.eye.update(|eye| eye.target = place);
         }
+    }
+
+    /// How it is seen in a part of the window, for what is drawn over it. It is followed.
+    pub fn lens(&self, area: Rect) -> Lens {
+        Lens {
+            eye: self.eye.get(),
+            area,
+        }
+    }
+
+    /// Looks at a whole box from ahead, a little from the side.
+    pub fn frame(&self, corners: [Vec3; 2]) {
+        self.eye.set(Eye {
+            // What is ahead of a model is -Z.
+            yaw: std::f32::consts::PI - 0.45,
+            pitch: 0.12,
+            ..Eye::framing(corners)
+        });
     }
 
     /// The picture. One can go around it with the pointer and nearer with the wheel. `each` is

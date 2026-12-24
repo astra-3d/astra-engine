@@ -11,7 +11,7 @@ use astra_engine::script::tell;
 
 use crate::touch::joint_spot;
 use crate::{
-    Animator, Falls, Figure, Gait, Goal, Goes, Graph, GraphError, Held, Motions, Plan, Play,
+    Animator, Face, Falls, Figure, Gait, Goal, Goes, Graph, GraphError, Held, Motions, Plan, Play,
     seconds,
 };
 
@@ -34,6 +34,8 @@ pub(crate) struct Animation {
     feet: bool,
     /// Files with movements of others.
     more: Vec<String>,
+    /// The eyes blink by themselves.
+    blinks: bool,
 }
 
 /// The movements could not be read, which was said once.
@@ -57,17 +59,24 @@ fn changed(path: &Path) -> Option<SystemTime> {
 
 impl Library {
     /// The movements of a model, with those of other files.
-    fn read(&mut self, path: &Path, more: &[PathBuf]) -> Option<Arc<Motions>> {
-        let files = std::iter::once(path).chain(more.iter().map(PathBuf::as_path));
-        let key = files.map(|f| (f.to_owned(), changed(f))).collect();
+    fn read(&mut self, path: &Path, folder: &Path, more: &[String]) -> Option<Arc<Motions>> {
+        let files = std::iter::once(path.to_owned()).chain(more.iter().map(|f| folder.join(f)));
+        let key = files
+            .map(|f| (changed(&f), f))
+            .map(|(at, f)| (f, at))
+            .collect();
         let known = self.files.entry(key).or_insert_with(|| {
             let mut motions = Motions::read(path)
                 .inspect_err(|error| log::error!(file = %path.display(), "{error}"))
                 .ok()?;
             for file in more {
-                if let Err(error) = motions.borrow_file(file) {
-                    log::error!(file = %file.display(), "{error}");
+                if let Err(error) = motions.add_file(folder, file) {
+                    log::error!(file, "{error}");
                 }
+            }
+            if motions.all.is_empty() && !motions.shapes.is_empty() {
+                // A face can do something without any movement.
+                motions.all.push(motions.still("Still".to_owned(), 1.0));
             }
             Some(Arc::new(motions))
         });
@@ -161,16 +170,24 @@ const PROPERTIES: &[Property] = &[
     )
     .only("does", &[FITS]),
     Property::new(
+        "blinks",
+        "Eyes blink",
+        "Every few seconds, by themselves. Only for models with shapes that close the eyes, such \
+         as eyeBlinkLeft.",
+        Holds::Switch(true),
+    ),
+    Property::new(
         "more",
-        "Movements of others",
-        "Files with movements that were made for somebody else. People can do those of all other \
-         people, however tall they are and whatever their joints are called.",
+        "More movements",
+        "Files with movements: clips that were made in the editor, and models that were made for \
+         somebody else. People can do the movements of all other people, however tall they are and \
+         whatever their joints are called.",
         Holds::List {
             of: &[Property::new(
                 Settings::ITEM,
                 "File",
-                "A model with bones and movements.",
-                Holds::File(&["glb", "gltf"]),
+                "A clip, or a model with movements.",
+                Holds::File(&["aclip", "glb", "gltf"]),
             )],
             default: &[],
         },
@@ -181,6 +198,10 @@ fn animation(set: &Settings<'_>) -> Animation {
     let gait = ["idle", "walk", "run"].map(|key| set.text(key).to_owned());
     let fits = set.choice("does") == FITS;
     let has_graph = set.choice("does") == GRAPH;
+    let more = set.list("more");
+    let more = more.map(|item| item.text(Settings::ITEM).to_owned());
+    let mut more: Vec<String> = more.filter(|file| !file.is_empty()).collect();
+    crate::clip::in_order(&mut more);
     Animation {
         motion: set.text("motion").to_owned(),
         speed: if fits || has_graph {
@@ -190,16 +211,13 @@ fn animation(set: &Settings<'_>) -> Animation {
         },
         gait: fits.then_some(gait),
         feet: has_graph && set.switch("feet"),
+        blinks: set.switch("blinks"),
         graph: has_graph.then(|| set.text("graph").to_owned()),
-        more: set
-            .list("more")
-            .map(|item| item.text(Settings::ITEM).to_owned())
-            .filter(|file| !file.is_empty())
-            .collect(),
+        more,
     }
 }
 
-type Moving = (Animator, Figure, Gait, Goes, Still);
+type Moving = (Animator, Figure, Face, Gait, Goes, Still);
 
 pub(crate) fn add(app: &mut App) {
     add_held(app);
@@ -310,8 +328,11 @@ fn wake(world: &mut World, entity: Entity) -> bool {
     let file = model(world, entity).map(Path::to_owned);
     let folder = world.get_resource::<Shown>().map(|s| s.folder().to_owned());
     let folder = folder.unwrap_or_default();
-    let more: Vec<_> = wish.more.iter().map(|file| folder.join(file)).collect();
-    let motions = file.and_then(|file| world.resource_mut::<Library>().read(&file, &more));
+    let motions = file.and_then(|file| {
+        world
+            .resource_mut::<Library>()
+            .read(&file, &folder, &wish.more)
+    });
     let Some(motions) = motions else {
         world.entity_mut(entity).insert(Still);
         return false;
@@ -323,7 +344,11 @@ fn wake(world: &mut World, entity: Entity) -> bool {
         found.flatten()
     };
     let first = wake(&wish.motion);
-    let gait = wish.gait.map(|names| names.map(|name| wake(&name)));
+    // A head on a stone does not walk, and nobody has to be told so.
+    let gait = wish
+        .gait
+        .filter(|_| motions.build.hips.is_some() || motions.all.len() > 1);
+    let gait = gait.map(|names| names.map(|name| wake(&name)));
     let motion = first.or(gait.and_then(|g| g[0])).unwrap_or(0);
     // Otherwise a crowd would breathe as one.
     let length = f64::from(motions.all[motion].length);
@@ -342,6 +367,12 @@ fn wake(world: &mut World, entity: Entity) -> bool {
     });
     let mut entity = world.entity_mut(entity);
     entity.insert(animator);
+    if !motions.shapes.is_empty() {
+        let mut face = Face::new(Arc::clone(&motions));
+        let chance = entity.id().index_u32().wrapping_mul(7919);
+        face.set_blinks(wish.blinks.then_some(chance));
+        entity.insert(face);
+    }
     if let Some(plan) = plan {
         let mut figure = Figure::new(plan);
         if wish.feet {
@@ -635,6 +666,17 @@ pub trait Animated {
     fn is_down(&self) -> bool;
     /// Whether it has fallen and does not move any more.
     fn lies_still(&self) -> bool;
+    /// Shows so much of a shape that blends, from 0 to 1, whatever its movements say:
+    /// `me.set_shape("jawOpen", 0.4, 0.1)` opens the mouth in a tenth of a second. A name without
+    /// a side means both: `mouthSmile` is `mouthSmile_L` and `mouthSmile_R`. False if the model
+    /// has no such shape.
+    fn set_shape(&mut self, name: &str, value: f32, seconds: f32) -> bool;
+    /// Gives a shape back to its movements, in some seconds. With an empty name all of them.
+    fn free_shape(&mut self, name: &str, seconds: f32);
+    /// How much of a shape is seen. 0 if the model does not have it.
+    fn shape(&self, name: &str) -> f32;
+    /// Lets the eyes blink by themselves, or no longer, such as for somebody who sleeps.
+    fn set_blinking(&mut self, is_on: bool);
     /// Where a joint is, such as `right hand` or a name in the file.
     fn joint_position(&self, joint: &str) -> Option<Position>;
 }
@@ -883,6 +925,45 @@ impl Animated for Me<'_> {
 
     fn lies_still(&self) -> bool {
         self.get::<Falls>().is_some_and(Falls::is_at_rest)
+    }
+
+    fn set_shape(&mut self, name: &str, value: f32, seconds: f32) -> bool {
+        let entity = self.entity();
+        if !wake(self.world(), entity) {
+            return false;
+        }
+        let face = self.get_mut::<Face>();
+        let is_there = face.is_some_and(|mut face| face.set(name, value, seconds));
+        if !is_there
+            && self
+                .world()
+                .resource_mut::<Library>()
+                .misses(Path::new(""), name)
+        {
+            log::warn!("there is no shape {name}");
+        }
+        is_there
+    }
+
+    fn free_shape(&mut self, name: &str, seconds: f32) {
+        if let Some(mut face) = self.get_mut::<Face>() {
+            face.free(name, seconds);
+        }
+    }
+
+    fn shape(&self, name: &str) -> f32 {
+        self.get::<Face>()
+            .and_then(|f| f.get(name))
+            .unwrap_or_default()
+    }
+
+    fn set_blinking(&mut self, is_on: bool) {
+        let entity = self.entity();
+        if wake(self.world(), entity)
+            && let Some(mut face) = self.get_mut::<Face>()
+        {
+            face.set_blinks(is_on.then_some(entity.index_u32().wrapping_mul(7919)));
+        }
     }
 
     fn joint_position(&self, joint: &str) -> Option<Position> {

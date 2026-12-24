@@ -504,7 +504,9 @@ impl Motions {
         let mut new = if self.is_same(other) {
             other.all.clone()
         } else {
-            let fit = Fit::new(self, other).ok_or(MotionsError::Unlike)?;
+            let Some(fit) = Fit::new(self, other) else {
+                return self.borrow_face(other, from);
+            };
             // Each movement is for itself, so the cores can share them.
             let next = std::sync::atomic::AtomicUsize::new(0);
             let work = || {
@@ -533,11 +535,47 @@ impl Motions {
             all.sort_unstable_by_key(|(i, _)| *i);
             all.into_iter().map(|(_, motion)| motion).collect()
         };
-        for motion in &mut new {
+        for (motion, own) in new.iter_mut().zip(&other.all) {
             from.clone_into(&mut motion.from);
+            motion.shapes = self.shapes_of(other, own);
         }
         self.all.extend(new);
         Ok(())
+    }
+
+    /// The shapes that a movement of another model moves, as far as this one has them too.
+    fn shapes_of(&self, other: &Self, motion: &crate::Motion) -> Vec<(usize, crate::Curve)> {
+        let curves = motion.shapes.iter().flat_map(|(shape, curve)| {
+            let own = self.shape(&other.shapes[*shape]);
+            own.into_iter().map(|own| (own, curve.clone()))
+        });
+        curves.collect()
+    }
+
+    /// Takes over what a face does, from a file with another kind of body or with none.
+    fn borrow_face(&mut self, other: &Self, from: &str) -> Result<(), MotionsError> {
+        let mut new = Vec::new();
+        for motion in &other.all {
+            let shapes = self.shapes_of(other, motion);
+            if shapes.is_empty() {
+                continue;
+            }
+            let mut own = self.still(motion.name.clone(), motion.length);
+            (own.from, own.shapes) = (from.to_owned(), shapes);
+            new.push(own);
+        }
+        if new.is_empty() {
+            return Err(MotionsError::Unlike);
+        }
+        self.all.extend(new);
+        Ok(())
+    }
+
+    /// A movement in which nothing moves.
+    pub(crate) fn still(&self, name: String, length: f32) -> crate::Motion {
+        let rest = || self.joints.iter().map(|j| j.rest);
+        let spots: Vec<Spot> = rest().chain(rest()).collect();
+        crate::motions::finish(name, length, &self.joints, &spots)
     }
 
     /// Takes over all movements of another file, see [`borrow`](Self::borrow). They are known by

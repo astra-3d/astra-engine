@@ -45,19 +45,33 @@ away afterwards, so a game can never damage a scene.
 | Name | What it is |
 |---|---|
 | [`Desk`](desk.md) | What a panel can ask the editor, and tell it. |
+| [`Eye`](eye.md) | Where the scene is looked at from. |
 | [`Icon`](icon.md) | An icon of Phosphor, in two tones: a faint body and lines. |
 | [`IconText`](icontext.md) | The laid-out icon, kept from frame to frame. |
+| [`Item`](item.md) | Something on a [`Line`](line.md). |
+| [`Lens`](lens.md) | How a scene is seen in a part of the window. |
+| [`Line`](line.md) | A line of the timeline. |
+| [`Opened`](opened.md) | The file that is open in a [`Panel`](panel.md). |
 | [`Panel`](panel.md) | A panel of the window that is not the editor's own, see [`Project::panel`](project.md#panel). |
 | [`Preview`](preview.md) | A small game of its own in a panel, such as a character that shows a movement. |
 | [`Project`](project.md) | A game that is edited. |
+| [`Sheet`](sheet.md) | What a timeline shows and what is chosen on it. |
 | [`Shown`](shown.md) | What a [`screenshot`](index.md#screenshot) shows. |
 | [`Source`](source.md) | How the program with the editor was built, so that it can be built again. |
+
+## Enums
+
+| Name | What it is |
+|---|---|
+| [`Act`](act.md) | What somebody does on the timeline. |
+| [`Form`](form.md) | How a key looks. |
 
 ## Traits
 
 | Name | What it is |
 |---|---|
 | [`Pictured`](pictured.md) | Puts an icon before the name of an entry of a menu. |
+| [`Saved`](saved.md) | Something that is a file of text. |
 
 ## Macros
 
@@ -166,6 +180,21 @@ A button that draws itself.
 
 **Returns** `Element`
 
+### far
+
+```rust
+fn far(line: &[Point], p: Point) -> f32
+```
+
+How far a place of the window is from a line of several points.
+
+**Parameters**
+
+- `line`: `&[Point]`
+- `p`: `Point`
+
+**Returns** `f32`
+
 ### fonts
 
 ```rust
@@ -217,6 +246,24 @@ The ground of a row that is selected or under the pointer.
 - `selected`: `bool`
 - `near`: `bool`
 
+### head
+
+```rust
+fn head(
+    says: impl Fn() -> (String, Color) + 'static,
+    buttons: impl IntoIterator<Item = Element>,
+) -> Element
+```
+
+A heading that can change, with buttons at its end.
+
+**Parameters**
+
+- `says`: `impl Fn() -> (String, Color) + 'static`
+- `buttons`: `impl IntoIterator<Item = Element>`
+
+**Returns** `Element`
+
 ### hex
 
 ```rust
@@ -257,6 +304,21 @@ A line of text in the middle of a row, cut off where the room ends. Says where i
 
 **Returns** `f32`
 
+### named
+
+```rust
+fn named(name: &str, field: Option<Element>) -> Option<Element>
+```
+
+One field with a name.
+
+**Parameters**
+
+- `name`: `&str`
+- `field`: `Option<Element>`
+
+**Returns** `Option<Element>`
+
 ### read_window
 
 ```rust
@@ -276,6 +338,21 @@ Fails if the scene cannot be read, or something is asked for that is not there.
 - `shown`: [`&Shown`](shown.md)
 
 **Returns** `Result<Vec<String>, Box<dyn Error>>`
+
+### row
+
+```rust
+fn row(name: impl Into<String>, fields: Vec<(f32, Element)>) -> Element
+```
+
+Fields beside each other. A width is a share of the room, or pixels if it is less than 0.
+
+**Parameters**
+
+- `name`: `impl Into<String>`
+- `fields`: `Vec<(f32, Element)>`
+
+**Returns** `Element`
 
 ### run
 
@@ -374,6 +451,21 @@ The theme of the window. Outlines have the colour of the canvas, and fields are 
 dark.
 
 **Returns** `Theme`
+
+### title
+
+```rust
+fn title(text: impl Into<String>, buttons: impl IntoIterator<Item = Element>) -> Element
+```
+
+A heading that stays the same.
+
+**Parameters**
+
+- `text`: `impl Into<String>`
+- `buttons`: `impl IntoIterator<Item = Element>`
+
+**Returns** `Element`
 
 ### width
 
@@ -527,6 +619,14 @@ const EFFECT: Icon = _;
 
 Sparkles.
 
+### FEET
+
+```rust
+const FEET: Icon = _;
+```
+
+Two footprints.
+
 ### FILE
 
 ```rust
@@ -575,6 +675,14 @@ const HALT: Color = _;
 
 It can be stopped.
 
+### HIGH
+
+```rust
+const HIGH: f32 = 34.0;
+```
+
+How high a row is.
+
 ### LABEL
 
 ```rust
@@ -599,6 +707,14 @@ const LIST: Icon = _;
 
 Lines of a list.
 
+### LONG
+
+```rust
+const LONG: f32 = 90.;
+```
+
+How long handles are, in pixels.
+
 ### MARK
 
 ```rust
@@ -622,6 +738,14 @@ const MORE: Icon = _;
 ```
 
 Three dots.
+
+### MOVE
+
+```rust
+const MOVE: Icon = _;
+```
+
+Four arrows from the middle.
 
 ### NEW
 
@@ -838,3 +962,13 @@ const WRONG: Color = _;
 ```
 
 Something that went wrong.
+
+## Type aliases
+
+### Mark
+
+```rust
+type Mark = (String, u32);
+```
+
+An item: the line, and its number.

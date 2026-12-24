@@ -103,7 +103,8 @@ Lets a model with bones move. The model is that of its shape. (`animation`)
 | Standing | `idle` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Idle |
 | Walking | `walk` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Walk |
 | Running | `run` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Run |
-| Movements of others | `more` | Files with movements that were made for somebody else. People can do those of all other people, however tall they are and whatever their joints are called. | A list |  |
+| Eyes blink | `blinks` | Every few seconds, by themselves. Only for models with shapes that close the eyes, such as eyeBlinkLeft. | On or off | On |
+| More movements | `more` | Files with movements: clips that were made in the editor, and models that were made for somebody else. People can do the movements of all other people, however tall they are and whatever their joints are called. | A list |  |
 
 ## Sound
 

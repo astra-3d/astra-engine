@@ -15,13 +15,13 @@ use crate::{Animator, Goal, Graph, GraphError, Motions, Spot, seconds};
 
 /// The way over to something else. It goes on from the pose that was shown last.
 #[derive(Clone, Copy, Debug, Default)]
-struct Fade {
-    left: f32,
-    whole: f32,
+pub(crate) struct Fade {
+    pub left: f32,
+    pub whole: f32,
 }
 
 impl Fade {
-    fn new(seconds: f32) -> Self {
+    pub fn new(seconds: f32) -> Self {
         Self {
             left: seconds,
             whole: seconds,
@@ -29,7 +29,7 @@ impl Fade {
     }
 
     /// How much of the rest of the way is gone in this tick.
-    fn step(&mut self, tick: f32) -> f32 {
+    pub fn step(&mut self, tick: f32) -> f32 {
         if self.left <= 0.0 {
             return 1.0;
         }
@@ -38,7 +38,7 @@ impl Fade {
         ((self.done() - was) / (1.0 - was).max(1e-5)).clamp(0.0, 1.0)
     }
 
-    fn done(self) -> f32 {
+    pub fn done(self) -> f32 {
         let t = 1.0 - (self.left / self.whole).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     }
@@ -486,6 +486,21 @@ impl Figure {
         self.poses[1].extend_from_slice(pose);
     }
 
+    /// Shows a pose and nothing else, each spot seen from the joint above, until
+    /// [`let_go`](Self::let_go). That is for tools in which a pose is made.
+    pub fn hold(&mut self, pose: &[Spot]) {
+        if pose.len() == self.plan.motions.joints.len() {
+            self.lie(pose, None);
+            // Nothing lies between two ticks.
+            self.is_stale = true;
+        }
+    }
+
+    /// Does again what it did before [`hold`](Self::hold).
+    pub fn let_go(&mut self) {
+        self.lying = None;
+    }
+
     /// Something that hangs on a joint needs the pose in the next tick.
     pub(crate) fn keep_pose(&mut self) {
         self.is_held = true;
@@ -543,6 +558,35 @@ impl Figure {
         into.clear();
         into.extend_from_slice(&self.poses[1]);
         self.plan.motions.stand(into);
+    }
+
+    /// How much of each shape of the face is seen in what it does. Also a number that changes with
+    /// its states, and the seconds that the last change takes.
+    pub(crate) fn shapes(&self, into: &mut [f32]) -> (u64, f32) {
+        let all = &self.plan.motions.all;
+        let mut put = |motion: usize, part: f32, much: f32| {
+            for (shape, curve) in &all[motion].shapes {
+                let own = &mut into[*shape];
+                *own += (curve.at(part) - *own) * much;
+            }
+        };
+        let (mut key, mut fade) = (0_u64, 0.0_f32);
+        for (i, (layer, runs)) in self.plan.layers.iter().zip(&self.layers).enumerate() {
+            key = key.wrapping_mul(1009).wrapping_add(runs.state as u64 + 1);
+            fade = fade.max(runs.shown.fade.left);
+            let much = layer.much.get(&self.values).clamp(0.0, 1.0);
+            let much = if i == 0 { 1.0 } else { much };
+            // One after the other, so that each has its share of the whole in the end.
+            let mut sum = 0.0;
+            for (motion, share) in runs.shares.iter() {
+                sum += share;
+                put(motion, runs.part, much * share / sum.max(1e-6));
+            }
+        }
+        for over in &self.overs {
+            put(over.motion, over.part, over.shown.weight);
+        }
+        (key, fade)
     }
 
     /// Goes on for one tick.

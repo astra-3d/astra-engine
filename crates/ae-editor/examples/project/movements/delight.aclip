@@ -1,0 +1,138 @@
+{
+  "model": "models/head.glb",
+  "seconds": 3.0,
+  "shapes": {
+    "browInnerUp": [
+      {
+        "at": 0,
+        "to": 0,
+        "how": "soft"
+      },
+      {
+        "at": 0.35,
+        "to": 0.9,
+        "how": "soft"
+      },
+      {
+        "at": 1.2,
+        "to": 0.7,
+        "how": "soft"
+      },
+      {
+        "at": 2.2,
+        "to": 0,
+        "how": "soft"
+      }
+    ],
+    "eyeWide": [
+      {
+        "at": 0,
+        "to": 0,
+        "how": "soft"
+      },
+      {
+        "at": 0.3,
+        "to": 0.7,
+        "how": "soft"
+      },
+      {
+        "at": 0.9,
+        "to": 0.1,
+        "how": "soft"
+      },
+      {
+        "at": 2.2,
+        "to": 0,
+        "how": "soft"
+      }
+    ],
+    "jawOpen": [
+      {
+        "at": 0,
+        "to": 0,
+        "how": "soft"
+      },
+      {
+        "at": 0.35,
+        "to": 0.35,
+        "how": "soft"
+      },
+      {
+        "at": 0.9,
+        "to": 0.12,
+        "how": "soft"
+      },
+      {
+        "at": 2.2,
+        "to": 0,
+        "how": "soft"
+      }
+    ],
+    "mouthSmile": [
+      {
+        "at": 0.2,
+        "to": 0,
+        "how": "soft"
+      },
+      {
+        "at": 0.9,
+        "to": 0.95,
+        "how": "soft"
+      },
+      {
+        "at": 2.2,
+        "to": 0.8,
+        "how": "soft"
+      },
+      {
+        "at": 3,
+        "to": 0,
+        "how": "soft"
+      }
+    ],
+    "cheekSquint": [
+      {
+        "at": 0.4,
+        "to": 0,
+        "how": "soft"
+      },
+      {
+        "at": 1,
+        "to": 0.7,
+        "how": "soft"
+      },
+      {
+        "at": 2.2,
+        "to": 0.6,
+        "how": "soft"
+      },
+      {
+        "at": 3,
+        "to": 0,
+        "how": "soft"
+      }
+    ],
+    "eyeSquint": [
+      {
+        "at": 0.5,
+        "to": 0,
+        "how": "soft"
+      },
+      {
+        "at": 1.1,
+        "to": 0.5,
+        "how": "soft"
+      },
+      {
+        "at": 2.2,
+        "to": 0.4,
+        "how": "soft"
+      },
+      {
+        "at": 3,
+        "to": 0,
+        "how": "soft"
+      }
+    ]
+  }
+}

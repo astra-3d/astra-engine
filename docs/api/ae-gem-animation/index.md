@@ -16,6 +16,8 @@ entity goes, so that feet do not slide.
 A [`Figure`](figure.md) does more, and is worked out on the CPU: what a [`Graph`](graph.md) with states says,
 different things with different parts of the body, and movements over all of that.
 
+A [`Face`](face.md) has shapes that blend, such as a smile.
+
 Nothing here draws. A server can ask where a hand is with [`Animator::pose`](animator.md#pose) and
 [`Figure::pose`](figure.md#pose).
 
@@ -37,6 +39,9 @@ began, so that is all there will be to send.
 | [`AnimationGem`](animationgem.md) | Lets entities do the movements of their models. |
 | [`Animator`](animator.md) | The movement of an entity. |
 | [`Build`](build.md) | The parts of a body that is built like that of a person. |
+| [`Clip`](clip.md) | A movement that was made in the editor, as its file has it. |
+| [`Curve`](curve.md) | How much of a shape is seen in the course of a movement. |
+| [`Face`](face.md) | The shapes of an entity with an [`Animator`](animator.md) whose model has some. |
 | [`Falls`](falls.md) | On a character that physics moves, limb by limb. |
 | [`Figure`](figure.md) | A character with a [`Graph`](graph.md), or one that does several things at the same time. |
 | [`Gait`](gait.md) | Chooses between three movements by how fast the entity goes over the ground, and does them as fast as their feet have to be. |
@@ -46,13 +51,16 @@ began, so that is all there will be to send.
 | [`Happened`](happened.md) | What scripts hear when a [moment](moment.md) of a graph comes, such as a foot that comes down. |
 | [`Held`](held.md) | On an entity that is held by a joint of a character, such as a sword in a hand. |
 | [`Joint`](joint.md) | A joint of a skeleton. |
+| [`Key`](key.md) | A value at a time. |
 | [`Layer`](layer.md) | States of which one is on at a time, for the body or a part of it. |
 | [`Limb`](limb.md) | An arm or a leg. |
 | [`Moment`](moment.md) | A place in a movement with a name, such as where a foot comes down. |
 | [`Motion`](motion.md) | A movement, such as a walk. |
 | [`Motions`](motions.md) | The skeleton and the movements in a file. |
+| [`Moves`](moves.md) | How something is turned and moved, from key to key. |
 | [`Plan`](plan.md) | A graph that fits to the movements of a model. |
 | [`Play`](play.md) | A movement that is played over whatever a character does, for [`Figure::play`](figure.md#play). |
+| [`Rig`](rig.md) | A [`Clip`](clip.md) on a model. |
 | [`Spot`](spot.md) | A place, a turn and a size, seen from the joint above. |
 | [`State`](state.md) | Something that a character does until a way leads to another state. |
 | [`Track`](track.md) | How one joint moves. |
@@ -63,9 +71,11 @@ began, so that is all there will be to send.
 | Name | What it is |
 |---|---|
 | [`Auto`](auto.md) | Values that nobody has to set. |
+| [`ClipError`](cliperror.md) | Why a clip could not be used. |
 | [`Does`](does.md) | The movements of a state. |
 | [`Goal`](goal.md) | Something to look at or to reach for. |
 | [`GraphError`](grapherror.md) | Why a graph could not be used. |
+| [`How`](how.md) | How a value goes on from a key to the next one. |
 | [`MotionsError`](motionserror.md) | Why movements could not be read. |
 | [`Much`](much.md) | A number, or the name of a value. |
 | [`Test`](test.md) | Something that has to be so. |
@@ -75,8 +85,29 @@ began, so that is all there will be to send.
 | Name | What it is |
 |---|---|
 | [`Animated`](animated.md) | Movements for [`Me`](../ae-script/me.md), for objects with the part `Animation`. |
+| [`Keyed`](keyed.md) | A value that can have keys. |
 
 ## Functions
+
+### at
+
+```rust
+fn at<T: Keyed>(keys: &[Key<T>], time: f32, round: Option<f32>) -> Option<T>
+```
+
+The value at a time. The keys are in the order of their times. `round` is how long the whole
+takes if it begins again at its end: then a curve goes on smoothly from the last key to the
+first one, if they are at both ends and have the same value.
+
+None without keys.
+
+**Parameters**
+
+- `keys`: [`&[Key<T>]`](key.md)
+- `time`: `f32`
+- `round`: `Option<f32>`
+
+**Returns** `Option<T>`
 
 ### change_graph
 
@@ -100,6 +131,21 @@ If the graph does not fit to one of their models. Those keep what they have.
 
 **Returns** [`Result<(), GraphError>`](grapherror.md)
 
+### handle
+
+```rust
+fn handle(motions: &Motions, name: &str) -> Option<Limb>
+```
+
+The arm or leg that a handle holds.
+
+**Parameters**
+
+- `motions`: [`&Motions`](motions.md)
+- `name`: `&str`
+
+**Returns** [`Option<Limb>`](limb.md)
+
 ### seconds
 
 ```rust
@@ -114,6 +160,21 @@ The seconds of the game after the last tick.
 
 **Returns** `f64`
 
+### set
+
+```rust
+fn set<T: Keyed>(keys: &mut Vec<Key<T>>, time: f32, to: T)
+```
+
+Sets the value at a time: that of the key that is there, or a new one goes on like the one
+before it.
+
+**Parameters**
+
+- `keys`: [`&mut Vec<Key<T>>`](key.md)
+- `time`: `f32`
+- `to`: `T`
+
 ## Constants
 
 ### ANIMATION
@@ -124,6 +185,14 @@ const ANIMATION: &str = "animation";
 
 The key of the part that lets a model move.
 
+### CLIP
+
+```rust
+const CLIP: &str = "aclip";
+```
+
+The ending of files with a [`Clip`](clip.md).
+
 ### FALLING
 
 ```rust
@@ -132,6 +201,14 @@ const FALLING: u32 = _;
 
 The bodies of those who fall are in this layer. They do not touch each other, which keeps
 thighs from pushing hips away.
+
+### HANDLES
+
+```rust
+const HANDLES: [&str; 4] = _;
+```
+
+The names of what can be held at a place, see [`Clip::handles`](clip.md#handles).
 
 ### HELD
 
@@ -148,6 +225,14 @@ const MOST_MIXED: usize = 12;
 ```
 
 The most movements that one state can mix.
+
+### SAME
+
+```rust
+const SAME: f32 = 0.004;
+```
+
+Keys that are not further from each other than this, in seconds, are at the same time.
 
 ### SAMPLES
 

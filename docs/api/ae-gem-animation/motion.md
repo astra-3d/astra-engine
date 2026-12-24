@@ -49,6 +49,12 @@ where it is.
 The joint that carries the whole body away, if one does: that of a roll goes ahead with
 it, and that of a walk on the spot does not.
 
+### shapes
+
+[`Vec<(usize, Curve)>`](curve.md)
+
+How much of some of [`Motions::shapes`](motions.md#shapes) is seen, by their number.
+
 ## Functions
 
 | Name | What it does |

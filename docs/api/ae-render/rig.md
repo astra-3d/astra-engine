@@ -23,6 +23,13 @@ The bones of a model that can move.
 
 At most [`Rig::MOST`](rig.md#most).
 
+### shapes
+
+`Vec<String>`
+
+The names of the shapes that blend, such as a smile, in the order of their weights in
+[`SceneBuffers::set_faces`](scenebuffers.md#set_faces).
+
 ## Constants
 
 ### MOST

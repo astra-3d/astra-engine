@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use ae_editor::astra::reactive::{Signal, batch, effect, signal, untrack};
 use ae_editor::{Desk, Preview};
@@ -20,11 +20,14 @@ use crate::{edit, tried};
 /// The endings of files of graphs.
 pub const ENDING: &[&str] = &["agraph"];
 /// The endings of files of models.
-const MODELS: &[&str] = &["glb", "gltf"];
+pub const MODELS: &[&str] = &["glb", "gltf"];
 /// Changes of the same thing that come faster than this are one step to undo.
 const TOGETHER: Duration = Duration::from_millis(900);
 /// Steps that can be undone.
 const STEPS: usize = 200;
+
+/// Files, and when they were changed.
+type Stamps = Vec<(String, Option<SystemTime>)>;
 
 /// What runs at the moment.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -70,6 +73,7 @@ pub struct Open {
     /// The model of the preview, and its movements.
     pub model: Signal<Option<String>>,
     pub motions: Signal<Option<Arc<Motions>>>,
+    stamps: Signal<Stamps>,
     /// What stands in the way of playing it.
     pub trouble: Signal<Option<String>>,
     pub live: Signal<Live>,
@@ -100,6 +104,7 @@ impl Open {
             moment: signal(None),
             model: signal(None),
             motions: signal(None),
+            stamps: signal(Vec::new()),
             trouble: signal(None),
             live: signal(Live::default()),
             tries: signal(BTreeMap::new()),
@@ -425,21 +430,39 @@ impl Open {
             let read = Motions::read(folder.join(m));
             let read = read.map_err(|e| self.desk.complain(format!("{m}: {e}")));
             let mut read = read.ok()?;
-            for file in &more {
-                if let Err(e) = read.borrow_file(&folder.join(file)) {
-                    self.desk.complain(format!("{file}: {e}"));
-                }
+            for (file, e) in read.add_files(&folder, &more) {
+                self.desk.complain(format!("{file}: {e}"));
             }
             Some(Arc::new(read))
         });
         let path = self.path.get_untracked();
         batch(|| {
+            self.stamps.set(self.stamps_of(model.as_deref(), &more));
             self.model.set(model.clone());
             self.motions.set(motions);
         });
         let scene = tried::scene(model.as_deref(), &more, path.as_deref());
         self.preview.get_untracked().show(scene);
         self.send();
+    }
+
+    /// The files with movements that are shown, and when they were changed.
+    fn stamps_of(self, model: Option<&str>, more: &[String]) -> Stamps {
+        let folder = self.desk.folder();
+        let all = model.into_iter().chain(more.iter().map(String::as_str));
+        let at = |file: &str| std::fs::metadata(folder.join(file)).ok()?.modified().ok();
+        all.map(|file| (file.to_owned(), at(file))).collect()
+    }
+
+    /// Reads the movements again if one of their files has changed, or if there are others.
+    pub fn look_at_motions(self) {
+        let Some(model) = self.model.get_untracked() else {
+            return;
+        };
+        let now = self.stamps_of(Some(&model), &self.more_for(&model));
+        if now != self.stamps.get_untracked() {
+            self.show_model(Some(model));
+        }
     }
 
     /// Called after each step of the preview.

@@ -41,13 +41,16 @@ mod dock;
 mod document;
 mod eye;
 mod files;
+mod forms;
 mod gems;
 mod hands;
 mod hierarchy;
 mod inspector;
 pub mod kit;
+mod lens;
 mod log;
 mod look;
+mod opened;
 mod over;
 mod panel;
 mod parts;
@@ -57,6 +60,7 @@ mod rows;
 mod stage;
 #[cfg(test)]
 mod tests;
+pub mod timeline;
 mod view;
 mod window;
 
@@ -77,7 +81,10 @@ use std::time::Duration;
 
 pub use astra;
 pub use build::Source;
+pub use eye::Eye;
+pub use lens::{LONG, Lens, far};
 pub use look::{fonts, theme};
+pub use opened::{Opened, Saved};
 pub use panel::{Desk, Panel, Preview};
 
 /// A game that is edited.
@@ -258,7 +265,8 @@ pub struct Shown {
     /// Panels that are in front.
     pub panels: Vec<String>,
     /// Controls and entries of menus that are clicked one after the other, by their names.
-    /// `type:light` types something instead, and `wait:10` draws as many pictures.
+    /// `type:light` types something instead, `wait:10` draws as many pictures, and
+    /// `drag:Lamp:40,-10` drags something by as many pixels to the right and down.
     pub clicks: Vec<String>,
     /// How many ticks the game has run, if it is played.
     pub ticks: Option<u32>,
@@ -339,17 +347,30 @@ fn click(ui: &mut Ui, clicks: &[String], draw: &mut dyn FnMut(&mut Ui) -> Done) 
             draw(ui)?;
             continue;
         }
+        let dragged = name.strip_prefix("drag:").and_then(|n| n.rsplit_once(':'));
+        let (name, by) = dragged.unwrap_or((name, ""));
         let tree = ui.access_tree();
-        let found = tree.nodes.iter().rfind(|n| n.label.as_ref() == Some(name));
+        let found = tree
+            .nodes
+            .iter()
+            .rfind(|n| n.label.as_deref() == Some(name));
         let at = found
             .ok_or_else(|| format!("there is no {name}"))?
             .rect
             .center();
         ui.handle_input(InputEvent::PointerMove(at));
-        for pressed in [true, false] {
-            let button = PointerButton::Primary;
-            ui.handle_input(InputEvent::PointerButton { button, pressed });
+        let button = PointerButton::Primary;
+        let press = |pressed| InputEvent::PointerButton { button, pressed };
+        ui.handle_input(press(true));
+        if let Some((x, y)) = by.split_once(',') {
+            let by = astra::Vec2::new(x.parse()?, y.parse()?);
+            for step in 1..=4_u8 {
+                let to = at + by * (f32::from(step) / 4.);
+                ui.handle_input(InputEvent::PointerMove(to));
+                draw(ui)?;
+            }
         }
+        ui.handle_input(press(false));
         draw(ui)?;
         draw(ui)?;
     }

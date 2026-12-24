@@ -33,6 +33,7 @@ The vertices, and for each instance its slot and material.
 | [`update`](#update) | Sends what has changed in the scene since the last call. |
 | [`set_view`](#set_view) | Sets the view that the next [`cull`](scenebuffers.md#cull) and [`draw`](scenebuffers.md#draw) use. |
 | [`reserve_poses`](#reserve_poses) | Makes room for the rows of bones, of 16 bytes each. |
+| [`set_faces`](#set_faces) | Sends how much of each shape is seen on each face, in every frame in which that changes. |
 | [`poses`](#poses) | The bones of all entities with [`Posed`](posed.md), as rows of matrices. |
 | [`seen`](#seen) | The buffers with the `View`, the array of `Instance` and the ways to the sectors, as [`SCENE_WGSL`](index.md#scene_wgsl) describes them, for passes that look at instances. |
 | [`cull`](#cull) | Records the culling: the GPU finds the visible instances and prepares the draws. |
@@ -96,6 +97,24 @@ Makes room for the rows of bones, of 16 bytes each. What was there may be gone a
 
 - `gpu`: [`&Gpu`](gpu.md)
 - `rows`: `u32`
+
+### set_faces
+
+```rust
+fn set_faces(&mut self, gpu: &Gpu, words: &[u32])
+```
+
+Sends how much of each shape is seen on each face, in every frame in which that changes.
+
+The first word is not used. A face has the two words of [`Scene::shape_head`](scene.md#shape_head), and then a
+decimal number for each of [`Rig::shapes`](rig.md#shapes). The third word in front of
+the bones, see [`Posed`](posed.md), has the place of the first of these numbers times
+4, or less than 4 for one without a face.
+
+**Parameters**
+
+- `gpu`: [`&Gpu`](gpu.md)
+- `words`: `&[u32]`
 
 ### poses
 

@@ -26,6 +26,8 @@ pub mod first_person;
 pub mod follow_camera;
 #[path = "goal.rs"]
 pub mod goal;
+#[path = "greeter.rs"]
+pub mod greeter;
 #[path = "guard.rs"]
 pub mod guard;
 #[path = "hero.rs"]
@@ -42,6 +44,8 @@ pub mod lantern;
 pub mod lookout;
 #[path = "monster.rs"]
 pub mod monster;
+#[path = "mood.rs"]
+pub mod mood;
 #[path = "sentry.rs"]
 pub mod sentry;
 #[path = "siege.rs"]
@@ -71,6 +75,7 @@ pub fn add(app: &mut App) {
     app.add_script::<first_person::FirstPerson>();
     app.add_script::<follow_camera::FollowCamera>();
     app.add_script::<goal::Goal>();
+    app.add_script::<greeter::Greeter>();
     app.add_script::<guard::Guard>();
     app.add_script::<hero::Hero>();
     app.add_script::<horde::Horde>();
@@ -79,6 +84,7 @@ pub fn add(app: &mut App) {
     app.add_script::<lantern::Lantern>();
     app.add_script::<lookout::Lookout>();
     app.add_script::<monster::Monster>();
+    app.add_script::<mood::Mood>();
     app.add_script::<sentry::Sentry>();
     app.add_script::<siege::Siege>();
     app.add_script::<spin::Spin>();

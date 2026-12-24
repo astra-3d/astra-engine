@@ -64,11 +64,53 @@ impl Script for Fighter {
 
 ## Movements of others
 
-A character can do movements that were made for somebody else. Choose their files under `Movements of others` in the part `Animation`, and all of their movements come after the own ones. In the example project a short knight with a large head dances and fences like the mannequin.
+A character can do movements that were made for somebody else. Choose their files under `More movements` in the part `Animation`, and all of their movements come after the own ones. In the example project a short knight with a large head dances and fences like the mannequin.
 
 Two people need nothing in common: neither the size, nor the names of the joints, nor how many there are in the back. The joints are found by their usual names, as Blender, Mixamo, Unreal, Unity and VRM write them. Arms and legs point to where those of the other one point, steps are as long as the legs allow, and feet do not slide. Hands that hold the same thing come together. Animals and machines can only take movements from a skeleton with the same names of joints.
 
 If both have a movement with the same name, `Walk` is the own one, and `mannequin:Walk` that of `mannequin.glb`. A graph for several bodies should name parts of the body, such as `upper body` or `right arm`, and not joints of one skeleton.
+
+## Making a movement
+
+A double click on a file that ends in `.aclip` opens the panel "Movement", and "Open a movement" at its top makes a new one. Keys say what is where at which time, and everything between them follows. `movements/wave.aclip` of the example project is one: the mannequin waves while it goes on breathing.
+
+1. **Model and what is below.** At the right, choose the model, and under "Changes" a movement that the keys change. Without one they change how the model stands.
+2. **Take hold of something.** Click a joint in the picture or in the list. W moves and E turns; with Cmd or Ctrl it turns in steps of 15 degrees. Every change puts a key at the time that is shown.
+3. **Hands and feet.** The orange rings hold them at a place, and arms and legs bend for that. The button with the footprints holds both feet where they are. Then pull the hips down, and the character crouches.
+4. **Faces.** A model with shapes has a slider for each. A name without a side moves both; search for it to find each side.
+5. **Time.** Click above the lines to go to a time, and press Space to play. Drag keys, or a rectangle around several. A double click on a line puts a key there, Backspace removes the chosen ones, and Cmd C and Cmd V copy them to the time that is shown. The wheel above the lines zooms.
+6. **From key to key.** "Goes on" says whether a chosen key leads smoothly, evenly or at once to the next.
+
+Everything is saved by itself. To use a movement, add its file under `More movements` in the part `Animation`. It has the name of its file: `me.animate(Act::once("wave"))`, or a state in a graph. Other people can do it as well, however tall they are.
+
+## Faces
+
+A model with shapes that blend, also called morph targets, blend shapes or shape keys, has the part `Animation` for them too. Movements of the file and of the panel "Movement" move them, and scripts can:
+
+```rust
+use ae_gem_animation_client::Animated;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Is glad about visitors.
+    pub struct Host {}
+}
+
+impl Script for Host {
+    fn on_trigger_enter(&mut self, me: &mut Me, _: Entity) {
+        // So much of it, in how many seconds. Both sides, as the name has none.
+        me.set_shape("mouthSmile", 0.8, 0.3);
+        me.set_shape("browInnerUp", 0.4, 0.2);
+    }
+
+    fn on_trigger_exit(&mut self, me: &mut Me, _: Entity) {
+        // Its movements have the whole face again.
+        me.free_shape("", 0.6);
+    }
+}
+```
+
+Names are those of the file; many use the 52 of ARKit, such as `jawOpen` and `eyeBlinkLeft`. Eyes blink by themselves if there are shapes for it. The part has a switch for that, and scripts have `me.set_blinking`. In a graph, a layer for the joint `face` moves only the face. `scenes/faces.ascene` of the example project has a head with five feelings.
 
 ## Two things at once
 

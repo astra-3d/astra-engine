@@ -1,12 +1,13 @@
-//! The panel "Animation" of the editor.
+//! The panels "Animation" and "Movement" of the editor.
 //!
-//! It opens `.agraph` files: states as cards, ways as wires, the movements of the model, a
+//! The first opens `.agraph` files: states as cards, ways as wires, the movements of the model, a
 //! timeline with moments, and a character that shows at once what a change does. While a game
 //! runs, the cards show what the selected character does, and changes arrive there too.
 //!
 //! ```no_run
 //! let project = ae_editor::Project::new("my-game", astra_engine_client::prelude::App::new)
-//!     .panel(ae_gem_animation_editor::panel());
+//!     .panel(ae_gem_animation_editor::panel())
+//!     .panel(ae_gem_animation_editor::movement());
 //! ```
 
 mod canvas;
@@ -14,6 +15,7 @@ mod clips;
 mod edit;
 mod fields;
 mod open;
+mod rig;
 mod side;
 mod timeline;
 mod tried;
@@ -42,6 +44,12 @@ const BAR: f32 = 34.0;
 /// The panel, for [`Project::panel`](ae_editor::Project::panel).
 pub fn panel() -> Panel {
     Panel::new("Animation", icons::PERSON, body).opens(ENDING)
+}
+
+/// The panel "Movement", in which `.aclip` files are made: joints, hands, feet and faces are
+/// taken hold of, and keys are put on a timeline.
+pub fn movement() -> Panel {
+    rig::panel()
 }
 
 fn body(desk: Desk) -> Element {
@@ -312,6 +320,7 @@ impl Widget for Whole {
                         self.open.save();
                     } else if self.rounds.is_multiple_of(4) && !cx.rect().is_empty() {
                         self.open.look_again();
+                        self.open.look_at_motions();
                     }
                 }
             }

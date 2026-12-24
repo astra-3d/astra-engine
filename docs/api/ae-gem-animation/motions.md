@@ -35,17 +35,26 @@ In the order of the file.
 
 Which joint is which part of the body.
 
+### shapes
+
+`Vec<String>`
+
+The names of the shapes that blend, such as a smile, of all its meshes.
+
 ## Functions
 
 | Name | What it does |
 |---|---|
 | [`under`](#under) | A joint and all that hang on it, by its number. |
+| [`add_file`](#add_file) | Takes over the movements of a file of a project: those of a model, see [`borrow`](motions.md#borrow), or a [`Clip`](clip.md), which is known by the name of its file. |
+| [`add_files`](#add_files) | Takes over the movements of several files, those of models first, so that clips can change them. |
 | [`borrow`](#borrow) | Takes over all movements of another skeleton. |
 | [`borrow_file`](#borrow_file) | Takes over all movements of another file, see [`borrow`](motions.md#borrow). |
 | [`read`](#read) | Reads the skeleton and the movements of a `.gltf` or `.glb` file. |
 | [`size`](#size) | The longest side of a box around the skeleton, in metres. |
 | [`find`](#find) | The number of a movement. |
 | [`joint`](#joint) | The number of a joint, by its name in the file. |
+| [`shape`](#shape) | The numbers of the shapes with a name. |
 | [`spot`](#spot) | The spot of one joint at a part of a movement, from 0 to 1, seen from the joint above. |
 | [`below`](#below) | A joint and all that hang on it. |
 | [`sample`](#sample) | The spots of all joints at a part of a movement, from 0 to 1, each seen from the joint above. |
@@ -64,6 +73,42 @@ A joint and all that hang on it, by its number.
 - `joint`: `usize`
 
 **Returns** `Range<usize>`
+
+### add_file
+
+```rust
+fn add_file(&mut self, folder: &Path, file: &str) -> Result<(), ClipError>
+```
+
+Takes over the movements of a file of a project: those of a model, see
+[`borrow`](motions.md#borrow), or a [`Clip`](clip.md), which is known by the name of its file.
+
+#### Errors
+
+If it cannot be read, or does not fit to this model.
+
+**Parameters**
+
+- `folder`: `&Path`
+- `file`: `&str`
+
+**Returns** [`Result<(), ClipError>`](cliperror.md)
+
+### add_files
+
+```rust
+fn add_files(&mut self, folder: &Path, files: &[String]) -> Vec<(String, ClipError)>
+```
+
+Takes over the movements of several files, those of models first, so that clips can
+change them. Says which ones cannot be used.
+
+**Parameters**
+
+- `folder`: `&Path`
+- `files`: `&[String]`
+
+**Returns** [`Vec<(String, ClipError)>`](cliperror.md)
 
 ### borrow
 
@@ -170,6 +215,22 @@ every [person](build.md): `hips`, `upper body`, `chest`, `neck`, `head`, and wit
 
 **Returns** `Option<usize>`
 
+### shape
+
+```rust
+fn shape(&self, name: &str) -> Vec<usize>
+```
+
+The numbers of the shapes with a name. Large and small letters, `_` and whether it ends with
+`Left` or `L` do not matter. A name without a side finds both: `mouthSmile` those of
+`mouthSmile_L` and `mouthSmileRight`.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `Vec<usize>`
+
 ### spot
 
 ```rust
@@ -193,6 +254,8 @@ fn below(&self, name: &str) -> Option<Range<usize>>
 ```
 
 A joint and all that hang on it. They follow each other in the list.
+
+`face` is no joint and has none below it, but movements for it still move shapes.
 
 **Parameters**
 

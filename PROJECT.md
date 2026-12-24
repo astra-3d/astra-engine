@@ -205,7 +205,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `water` | Open sea with its bed, shores, foam, lakes, rivers, wakes, and floating (`FloatGem`, optional) | M4 |
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
-| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 6 of 8 built |
+| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | stages 1 to 7 of 8 built |
 | `navigation` | Path finding on tiles with jumps, ladders, doors and lifts, areas, avoidance, patrol and flight, for characters of `physics`. Open water later | started before M5 |
 | `ai` | Sight, hearing and memory of characters, plans that decide what they do, squads, cover and formations, for `physics` and `navigation` | in work |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
@@ -692,6 +692,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Required | `on_edit` lets a script correct its settings and those of its own object while a scene is edited. It gets `Edited` and not `Me` | The user asked for it. The result is in the scene and in the same step of the history, so the file, the inspector and the picture always agree. With `Me` a script could change what no file knows |
 | 2026-12-24 | Proposed | Motion matching is the plain one of 2016: one search for the whole body, by distances | Electronic Arts has patents on a search for each limb by its phase, and on networks that learn poses. The plain method is public and older. See [how a movement chooses itself](docs/animation.md#how-a-movement-chooses-itself) |
 | 2026-12-24 | Proposed | The example project has recorded walks of the 100STYLE dataset, which is CC BY 4.0 | Choosing needs recordings with starts and turns, and no CC0 ones were found that fit. The licence asks for the names of the authors, which are in `models/README.md` |
+| 2026-12-24 | Proposed | Each corner has a list of only those shapes that move it | A head has 57 shapes, and most corners are moved by few. 40 large faces that change take 0.55 ms more on the GPU, and 5,000 that are too small to blend take 0.2 ms in a tick (`cargo bench -p ae-gem-animation-client --bench faces`, M4) |
+| 2026-12-24 | Proposed | Movements of the editor are `.aclip` files with keys that differ from another movement, and become ordinary movements when they are read | They are small, can be compared, and change a recording without copying it. Nothing else has to know them |
+| 2026-12-24 | Proposed | The editor has a timeline and open files with undo for all panels of gems | The panel for movements and the one for films need the same |
+| 2026-12-24 | Proposed | The example project has a head of ICT-FaceKit | MIT, and it has the usual names of shapes. No CC0 one was found with as many |
 
 ## Open items
 

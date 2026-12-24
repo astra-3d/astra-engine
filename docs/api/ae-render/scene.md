@@ -27,6 +27,7 @@ Everything there is to draw.
 | [`add_mesh`](#add_mesh) | Adds a mesh. |
 | [`rig`](#rig) | The bones of a mesh, if its model has some. |
 | [`skin_way`](#skin_way) | What has to be added to the number of a corner to find its [`Skin`](skin.md), going round at the end of the numbers. |
+| [`shape_head`](#shape_head) | The two words that stand in front of the weights of a face, for a mesh with shapes that blend. |
 | [`bounds`](#bounds) | The ball that holds a mesh. |
 | [`set_bounds`](#set_bounds) | Changes the ball that holds a mesh, for one whose bones reach further than its shape. |
 | [`set_pose`](#set_pose) | Lets an instance have the bones at a place, as [`Posed`](posed.md) says, or none. |
@@ -169,6 +170,21 @@ end of the numbers. [`Posed`](posed.md) says where the shader looks for it.
 - `mesh`: [`MeshId`](meshid.md)
 
 **Returns** `Option<u32>`
+
+### shape_head
+
+```rust
+fn shape_head(&self, mesh: MeshId) -> Option<[u32; 2]>
+```
+
+The two words that stand in front of the weights of a face, for a mesh with shapes that
+blend. See [`SceneBuffers::set_faces`](scenebuffers.md#set_faces).
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+
+**Returns** `Option<[u32; 2]>`
 
 ### bounds
 

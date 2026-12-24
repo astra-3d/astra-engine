@@ -26,6 +26,7 @@ Scenes are files that end in `.ascene`. They are text, so two versions can be co
 | Gems | The gems of the game, and how long each takes |
 | Controls | What the player can do, and with which keys, buttons and sticks |
 | Animation | The graph of a character, see [Animation](animation.md#the-panel). It comes from a gem, and other gems can bring panels too |
+| Movement | A movement that is made by hand, see [Animation](animation.md#making-a-movement) |
 
 Drag a panel by its tab to put it somewhere else. **Window**, **Layouts** has some arrangements and keeps your own.
 

@@ -9,8 +9,8 @@ use astra_engine::prelude::*;
 use gltf::animation::Interpolation;
 use gltf::animation::util::ReadOutputs;
 
-use crate::Build;
 use crate::motion::{Motion, size, stand};
+use crate::{Build, Curve};
 
 /// How often a movement is sampled when it is read, in a second.
 pub const SAMPLES: f32 = 30.0;
@@ -80,6 +80,8 @@ pub struct Motions {
     pub all: Vec<Motion>,
     /// Which joint is which part of the body.
     pub build: Build,
+    /// The names of the shapes that blend, such as a smile, of all its meshes.
+    pub shapes: Vec<String>,
     /// How the model was drawn, seen from the model, if its nodes stand in another way.
     pub(crate) drawn: Vec<Spot>,
     pub(crate) size: f32,
@@ -120,6 +122,9 @@ struct Tracks {
     ways: Track<Vec3>,
     sizes: Track<Vec3>,
 }
+
+/// How much of some shapes is seen: their numbers, the times, and the values for each time.
+type Weights = (Vec<usize>, Track<f32>);
 
 /// The value at a time. `mix` goes from one to another, and `curve` adds four parts up.
 fn at<T: Copy>(
@@ -257,10 +262,12 @@ impl Motions {
         }) {
             return Err(MotionsError::Damaged("a node is not at a finite place"));
         }
+        let mut shapes = Vec::new();
         let mut all = Vec::new();
         for (i, animation) in document.animations().enumerate() {
             let mut tracks: Vec<Tracks> = Vec::new();
             tracks.resize_with(joints.len(), Tracks::default);
+            let mut weights: Vec<Weights> = Vec::new();
             for channel in animation.channels() {
                 let place = places[channel.target().node().index()];
                 let Some(here) = tracks.get_mut(place) else {
@@ -280,19 +287,32 @@ impl Motions {
                     Some(ReadOutputs::Scales(all)) => {
                         here.sizes = track(times, all.map(Vec3::from).collect(), kind)?;
                     }
-                    // Shapes that blend.
-                    Some(ReadOutputs::MorphTargetWeights(_)) => {}
+                    Some(ReadOutputs::MorphTargetWeights(all)) => {
+                        let mesh = channel.target().node().mesh();
+                        let own = mesh.map_or_else(Vec::new, |m| numbers(&m, &mut shapes));
+                        let times =
+                            times.ok_or(MotionsError::Damaged("a movement has no times"))?;
+                        let all = all.into_f32().collect();
+                        weights.push((own, Some((times, all, kind))));
+                    }
                     None => return Err(MotionsError::Damaged("a movement has no values")),
                 }
             }
             let name = animation.name().map(str::to_owned);
             let name = name.unwrap_or_else(|| format!("Animation {}", i + 1));
-            all.push(sample(name, &joints, &tracks)?);
+            let mut motion = sample(name, &joints, &tracks, &weights)?;
+            motion.shapes = curves(&weights, motion.length)?;
+            all.push(motion);
+        }
+        // Also those that no movement needs.
+        for mesh in document.nodes().filter_map(|n| n.mesh()) {
+            numbers(&mesh, &mut shapes);
         }
         let mut motions = Self {
             joints,
             all,
             build: Build::default(),
+            shapes,
             drawn: Vec::new(),
             size: 0.0,
         };
@@ -359,6 +379,39 @@ impl Motions {
         exact.or_else(|| self.build.joint(name))
     }
 
+    /// The numbers of the shapes with a name. Large and small letters, `_` and whether it ends with
+    /// `Left` or `L` do not matter. A name without a side finds both: `mouthSmile` those of
+    /// `mouthSmile_L` and `mouthSmileRight`.
+    pub fn shape(&self, name: &str) -> Vec<usize> {
+        // Mostly it is written like in the file, and this is asked very often.
+        if let Some(exact) = self.shapes.iter().position(|s| s == name) {
+            return vec![exact];
+        }
+        let sides = |is_side: &dyn Fn(&str) -> bool| -> Vec<usize> {
+            let all = self.shapes.iter().enumerate();
+            all.filter(|(_, s)| is_side(s)).map(|(i, _)| i).collect()
+        };
+        let ends = ["_L", "_R", "Left", "Right"];
+        let both = sides(&|s| s.strip_prefix(name).is_some_and(|end| ends.contains(&end)));
+        if both.len() == 2 {
+            return both;
+        }
+        let mut all = self.shapes.iter();
+        if let Some(like) = all.position(|s| plain(s).eq(plain(name))) {
+            return vec![like];
+        }
+        if plain(name).next().is_none() {
+            return Vec::new();
+        }
+        let is_side = |shape: &str| {
+            let mut letters = plain(shape);
+            plain(name).all(|c| letters.next() == Some(c))
+                && matches!(letters.next(), Some('l' | 'r'))
+                && letters.next().is_none()
+        };
+        sides(&is_side)
+    }
+
     /// The spot of one joint at a part of a movement, from 0 to 1, seen from the joint above.
     pub fn spot(&self, motion: usize, joint: usize, part: f32) -> Spot {
         let Some(own) = self.joints.get(joint) else {
@@ -371,8 +424,12 @@ impl Motions {
     }
 
     /// A joint and all that hang on it. They follow each other in the list.
+    ///
+    /// `face` is no joint and has none below it, but movements for it still move shapes.
     pub fn below(&self, name: &str) -> Option<Range<usize>> {
-        self.joint(name).map(|joint| self.under(joint))
+        let joints = self.joint(name).map(|joint| self.under(joint));
+        let is_face = name.eq_ignore_ascii_case("face") && !self.shapes.is_empty();
+        joints.or(is_face.then_some(0..0))
     }
 
     /// The spots of all joints at a part of a movement, from 0 to 1, each seen from the joint
@@ -443,14 +500,91 @@ fn drawn(
     if is_same { Vec::new() } else { all }
 }
 
-fn sample(name: String, joints: &[Joint], tracks: &[Tracks]) -> Result<Motion, MotionsError> {
+/// The name of a shape without what programs write in different ways.
+fn plain(name: &str) -> impl Iterator<Item = char> {
+    let name = name.trim_end_matches('_');
+    let side = [("left", 'l'), ("right", 'r')].into_iter();
+    let mut side = side.filter_map(|(long, short)| {
+        let from = name.len().checked_sub(long.len()).filter(|f| *f > 0)?;
+        let is_side = name.get(from..)?.eq_ignore_ascii_case(long);
+        is_side.then_some((&name[..from], Some(short)))
+    });
+    let (name, side) = side.next().unwrap_or((name, None));
+    let letters = name.chars().filter(|c| c.is_alphanumeric());
+    letters.flat_map(char::to_lowercase).chain(side)
+}
+
+/// The numbers of the shapes of a mesh. Meshes with a shape of the same name share it. The names
+/// are those that the renderer gives them.
+fn numbers(mesh: &gltf::Mesh<'_>, all: &mut Vec<String>) -> Vec<usize> {
+    let count = mesh.primitives().map(|p| p.morph_targets().len()).max();
+    let extras = mesh.extras().as_ref();
+    let extras = extras.and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok());
+    let names = extras
+        .as_ref()
+        .and_then(|e| e.get("targetNames")?.as_array());
+    let name = |i: usize| names.and_then(|names| names.get(i)?.as_str().map(str::to_owned));
+    let number = |i: usize| {
+        let name = name(i).unwrap_or_else(|| format!("Shape {}", i + 1));
+        all.iter().position(|n| *n == name).unwrap_or_else(|| {
+            all.push(name);
+            all.len() - 1
+        })
+    };
+    (0..count.unwrap_or(0)).map(number).collect()
+}
+
+fn curves(weights: &[Weights], length: f32) -> Result<Vec<(usize, Curve)>, MotionsError> {
+    let mut curves: Vec<(usize, Curve)> = Vec::new();
+    for (shapes, all) in weights {
+        let (count, Some((times, values, kind))) = (shapes.len(), all) else {
+            continue;
+        };
+        let each = if *kind == Interpolation::CubicSpline {
+            3
+        } else {
+            1
+        };
+        for (i, &shape) in shapes.iter().enumerate() {
+            // For each time come all shapes, and for a curve first all slopes before it.
+            let own = (0..times.len() * each).map(|row| values.get(row * count + i).copied());
+            let own = own.collect::<Option<Vec<f32>>>();
+            let own = own.ok_or(MotionsError::Damaged("a face has too few values"))?;
+            let own = track(Some(times.clone()), own, *kind)?;
+            let steps = ((length * SAMPLES).ceil() as usize).max(1);
+            let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+            let curve = |parts: [f32; 4], much: [f32; 4]| {
+                std::iter::zip(parts, much).map(|(p, m)| p * m).sum()
+            };
+            let all = (0..=steps).map(|step| {
+                let time = length * step as f32 / steps as f32;
+                at(&own, time, mix, curve).unwrap_or(0.0)
+            });
+            let curve = Curve::new(&all.collect::<Vec<f32>>());
+            curves.retain(|(other, _)| *other != shape);
+            curves.push((shape, curve));
+        }
+    }
+    curves.sort_by_key(|(shape, _)| *shape);
+    Ok(curves)
+}
+
+fn sample(
+    name: String,
+    joints: &[Joint],
+    tracks: &[Tracks],
+    weights: &[Weights],
+) -> Result<Motion, MotionsError> {
     let ends = tracks.iter().flat_map(|t| {
         let turns = t.turns.as_ref().and_then(|t| t.0.last());
         let ways = t.ways.as_ref().and_then(|t| t.0.last());
         let sizes = t.sizes.as_ref().and_then(|t| t.0.last());
         [turns, ways, sizes].into_iter().flatten().copied()
     });
-    let length = ends.fold(0.0, f32::max);
+    let faces = weights
+        .iter()
+        .filter_map(|(_, track)| track.as_ref()?.0.last().copied());
+    let length = ends.chain(faces).fold(0.0, f32::max);
     if length > LONGEST {
         return Err(MotionsError::Damaged(
             "a movement takes more than ten minutes",

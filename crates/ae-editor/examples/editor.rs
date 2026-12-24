@@ -72,7 +72,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let project = Project::new(folder, move || game(audio))
         .scripts(ae_editor::source!())
-        .panel(ae_gem_animation_editor::panel());
+        .panel(ae_gem_animation_editor::panel())
+        .panel(ae_gem_animation_editor::movement());
     if let Some(path) = picture {
         shown.scene = scene;
         return ae_editor::screenshot(&project, &shown, &path, size);

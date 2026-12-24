@@ -35,7 +35,8 @@ struct Character {
     fade: u32,
     // How many samples belong to one step.
     stride: u32,
-    padding: u32,
+    // Where the weights of its face are, or 0.
+    face: u32,
 }
 
 const LOOPS: u32 = 1u;
@@ -162,7 +163,9 @@ fn crowd(@builtin(global_invocation_id) id: vec3u) {
     let head = who.pose - 1u;
     let before = bitcast<vec4u>(poses[head]);
     let passed = now.time - before.y;
-    let is_shown = before.z != 0u && before.w == who.rig && passed <= RECENT;
+    // The level of its last pose and 1, and 0 without one. Above that is its face.
+    let shown_level = before.z & 3u;
+    let is_shown = shown_level != 0u && before.w == who.rig && passed <= RECENT;
     let cuts = bitcast<vec4f>(rigs[who.rig + 3u]);
     let ball = bitcast<vec4f>(rigs[who.rig + 1u]);
     let far = length(place(instance, sectors[instance.sector], ball.xyz, view.camera));
@@ -172,6 +175,7 @@ fn crowd(@builtin(global_invocation_id) id: vec3u) {
     let tall = 2.0 * cuts.w * pixels;
     let pace = select(select(1u, now.paces.x, tall < SMALL.x), now.paces.y, tall < SMALL.y);
     if is_shown && passed < LONGEST && (now.frame + id.x) % pace != 0u {
+        poses[head].z = bitcast<f32>(shown_level | (who.face << 2u));
         return;
     }
     let level = select(select(0u, 1u, cuts.y * pixels < FINE), 2u, cuts.z * pixels < FINE);
@@ -225,7 +229,7 @@ fn crowd(@builtin(global_invocation_id) id: vec3u) {
             spot = moved(who, joints, i, step, between);
         }
         // What was too small to be worked out has no pose to go on from.
-        if share < 1.0 && (entry >> 28u) + 1u >= before.z {
+        if share < 1.0 && (entry >> 28u) + 1u >= shown_level {
             spot.turn = mix_turns(poses[shown + i * 2u], spot.turn, share);
             spot.place = mix(poses[shown + i * 2u + 1u], spot.place, share);
         }
@@ -260,5 +264,5 @@ fn crowd(@builtin(global_invocation_id) id: vec3u) {
         poses[who.pose + i * 3u + 1u] = bone[1];
         poses[who.pose + i * 3u + 2u] = bone[2];
     }
-    poses[head] = bitcast<vec4f>(vec4u(counts.z, now.time, level + 1u, who.rig));
+    poses[head] = bitcast<vec4f>(vec4u(counts.z, now.time, (level + 1u) | (who.face << 2u), who.rig));
 }

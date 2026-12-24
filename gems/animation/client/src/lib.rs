@@ -72,7 +72,13 @@ impl Gem for AnimationClientGem {
             .add_systems(Render, crowd::enter.before(RenderSet::Prepare))
             .add_systems(
                 Render,
-                (crowd::tell, crowd::send, crowd::watch)
+                (
+                    crowd::tell,
+                    crowd::show_faces,
+                    crowd::send,
+                    crowd::watch,
+                    crowd::watch_faces,
+                )
                     .chain()
                     .after(RenderSet::Prepare)
                     .before(RenderSet::Draw)

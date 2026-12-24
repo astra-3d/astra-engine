@@ -31,6 +31,9 @@ pub struct Bone {
 pub struct Rig {
     /// At most [`Rig::MOST`].
     pub bones: Vec<Bone>,
+    /// The names of the shapes that blend, such as a smile, in the order of their weights in
+    /// [`SceneBuffers::set_faces`](super::SceneBuffers::set_faces).
+    pub shapes: Vec<String>,
 }
 
 impl Rig {

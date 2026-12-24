@@ -3,6 +3,7 @@
 
 use crate::document::{Document, Tool};
 use crate::eye::Eye;
+use crate::lens::{LONG, Lens, far};
 use crate::look::{self, AXES, IconText};
 use crate::parts::changing;
 use crate::view::Side;
@@ -25,8 +26,7 @@ use std::time::Duration;
 pub const PLACE: &str = "place";
 const ALONG: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 const NAMES: [&str; 3] = ["X", "Y", "Z"];
-/// Length of a handle, and how near the pointer has to be to it, in pixels.
-const LONG: f32 = 90.;
+/// How near the pointer has to be to a handle, in pixels.
 const NEAR: f32 = 8.;
 /// Pieces of a ring.
 const ROUND: u8 = 48;
@@ -86,41 +86,8 @@ pub fn ground(document: Document, p: Point) -> Option<Vec3> {
     (far.is_finite() && far > 0. && far < lens.eye.distance * 20.).then(|| from + way * far)
 }
 
-/// From places in the scene to places in the window.
-#[derive(Clone, Copy)]
-struct Lens {
-    eye: Eye,
-    area: Rect,
-}
 /// What a handle does to an object: a new place, or one in the world.
 type Change = Box<dyn Fn(&Place, Affine3A) -> Result<Place, Affine3A>>;
-
-impl Lens {
-    fn shape(self) -> f32 {
-        self.area.width() / self.area.height().max(1.)
-    }
-    fn at(self, p: Vec3) -> Option<Point> {
-        let [x, y] = self.eye.project(p, self.shape())?;
-        let c = self.area.center();
-        let (w, h) = (self.area.width() / 2., self.area.height() / 2.);
-        // Far outside, lines would only cost time.
-        let is_near = x.abs() < 50. && y.abs() < 50.;
-        is_near.then(|| Point::new(c.x + x * w, c.y - y * h))
-    }
-    fn ray(self, p: Point) -> Vec3 {
-        let c = self.area.center();
-        let x = (p.x - c.x) * 2. / self.area.width().max(1.);
-        let y = (c.y - p.y) * 2. / self.area.height().max(1.);
-        self.eye.ray([x, y], self.shape())
-    }
-    fn depth(self, p: Vec3) -> f32 {
-        (p - self.eye.position()).dot(self.eye.axes()[2])
-    }
-    /// How long something at a place has to be to look as long as a handle.
-    fn reach(self, p: Vec3) -> f32 {
-        self.depth(p).max(0.) * Eye::SPREAD * 2. * LONG / self.area.height().max(1.)
-    }
-}
 
 /// What is selected, as far as it can be taken hold of.
 struct Thing {
@@ -165,16 +132,6 @@ impl Thing {
         points.into_iter().map(|p| lens.at(p)).collect()
     }
 }
-fn far(line: &[Point], p: Point) -> f32 {
-    let pieces = line.windows(2).map(|w| {
-        let (v, to) = (w[1] - w[0], p - w[0]);
-        let along = (v.x * to.x + v.y * to.y) / (v.x * v.x + v.y * v.y).max(f32::EPSILON);
-        let off = p - (w[0] + v * along.clamp(0., 1.));
-        off.x.hypot(off.y)
-    });
-    pieces.fold(f32::INFINITY, f32::min)
-}
-
 /// A handle that is pulled.
 struct Pull {
     /// None for the one in the middle.

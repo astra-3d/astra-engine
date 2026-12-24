@@ -47,6 +47,8 @@ An entity that gets it also gets `Transform`.
 | [`velocity`](#velocity) | How fast it goes, in metres per second in the world. |
 | [`want`](#want) | Says how fast and where it wants to go, in metres per second in the world, for states that [choose](does.md#choose) by themselves. |
 | [`is_down`](#is_down) | Whether it falls, lies on the ground or gets up. |
+| [`hold`](#hold) | Shows a pose and nothing else, each spot seen from the joint above, until [`let_go`](figure.md#let_go). |
+| [`let_go`](#let_go) | Does again what it did before [`hold`](figure.md#hold). |
 | [`travel`](#travel) | How far the root has gone in the last tick, in metres, seen from the entity, without its scale. |
 | [`heard`](#heard) | The names of the [moments](moment.md) that came in the last tick. |
 | [`is_watched`](#is_watched) | Whether poses are worked out. |
@@ -363,6 +365,27 @@ fn is_down(&self) -> bool
 Whether it falls, lies on the ground or gets up.
 
 **Returns** `bool`
+
+### hold
+
+```rust
+fn hold(&mut self, pose: &[Spot])
+```
+
+Shows a pose and nothing else, each spot seen from the joint above, until
+[`let_go`](figure.md#let_go). That is for tools in which a pose is made.
+
+**Parameters**
+
+- `pose`: [`&[Spot]`](spot.md)
+
+### let_go
+
+```rust
+fn let_go(&mut self)
+```
+
+Does again what it did before [`hold`](figure.md#hold).
 
 ### travel
 

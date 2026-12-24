@@ -15,7 +15,7 @@ Stages 1 to 6 are built (2026-12-24). The goal is a system that a team could cho
 | Bones in the scene | `ae-render` | Vertices with up to four bones, a buffer of bones, bounds that hold the moving shape. Every pass that draws the scene gets it, later shadows too |
 | `ae-gem-animation` | shared | Skeletons, clips from glTF, graphs, events, movement of the root. Runs on a server |
 | `ae-gem-animation-client` | client | Sends bones, and works out crowds on the GPU |
-| `ae-gem-animation-editor` | editor | The panel "Animation": graph, timeline, preview |
+| `ae-gem-animation-editor` | editor | The panels "Animation", with graph, timeline and preview, and "Movement", in which clips are made |
 
 **Heroes** are worked out on the CPU, many at once with `par_iter`. A graph becomes a flat list of steps when it is loaded, so that running it follows no pointers and allocates nothing.
 
@@ -33,7 +33,7 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 4. **The editor** (built). Graphs with a live view of what runs, a timeline for clips and events, a preview of a character.
 5. **One clip for every body** (built). Clips move from one skeleton to another with other proportions. Compressed clips. Fewer bones and fewer updates far away.
 6. **Choosing by itself** (built). Motion matching: the next pose is searched in a library of movements by where the character wants to go.
-7. **Faces and control.** Shapes that blend, for faces, and rigs that are animated in the editor.
+7. **Faces and control** (built). Shapes that blend, for faces, and movements that are made in the editor.
 8. **Films.** A timeline for cameras, characters, sound and effects together.
 
 ## How the editor shows a graph
@@ -90,6 +90,25 @@ Ten times in a second, or at once when the wish changes suddenly, the numbers of
 **Patents** (looked at on 2026-12-24; this is not advice of a lawyer). The plain method has been public since 2016 (Clavet, "Motion Matching and The Road to Next-Gen Animation", GDC), and stands on older papers: Motion Graphs (Kovar and others, 2002) and Motion Fields (Lee and others, 2010). Electronic Arts has US 11,562,523 and 11,995,754: a search of its own for each limb, by a phase that comes from its contacts with the world. Others of theirs are about networks that learn poses. So there is one search for the whole body here, by plain distances, and no phases and no networks. Whoever changes this has to look at them again.
 
 **A limit:** the script moves the object and the movement follows. Who runs and is turned round at once has feet that slide for up to a second, 0.2 to 0.45 m/s in the middle of 24 runs, because no recorded person can do that. Other starts, stops and turns stay below 0.3 m/s, and a steady way far below that.
+
+## How a face is worked out
+
+A face has some 50 shapes, and each corner of the head is moved by only a few of them. So the renderer keeps a list for each corner with only the shapes that move it: one place and one normal in 12 bytes. The vertex shader goes through that list and adds what is seen of each shape. A corner that no shape moves costs one look into a table.
+
+- The CPU works out one number for each shape and tick: from the movements, over those what scripts want, and over that the eyes that blink. It sends them only for faces that are at least 90 pixels large and show anything.
+- Bounds are as wide as the shapes can go, so nobody disappears at the edge of the picture.
+- Names of shapes are those of the file. `mouthSmile_L`, `MouthSmileLeft` and `mouthSmileL` are the same, and `mouthSmile` means both sides.
+- Curves in movements keep only the keys that they need.
+
+## How a clip is made of keys
+
+A `.aclip` file has no poses. It has keys that say how joints, hands, feet and shapes differ from another movement, or from how the model stands. That is why the same few keys can change a walk or stand alone.
+
+1. The pose below is taken: another movement at this time, or the model at rest.
+2. Joints turn and move, parents first.
+3. Hands and feet that are held go to where they were in the pose below, and by as much as their keys say. Arms and legs bend for that. So the hips can go down, and the feet stay.
+
+Between keys goes a curve that never goes further than its keys (Fritsch and Butland, 1984). A hand that rests between two equal keys does rest, and nobody has to pull at tangents. When the model is read, the clip becomes an ordinary movement with 30 poses in a second. From there on nothing knows that it was made by hand: crowds, graphs, scripts and other bodies can use it.
 
 ## Who is far away
 
@@ -153,5 +172,14 @@ The same characters with physics, on ground with steps of 10 cm:
 So 100 heroes with everything take 0.15 ms with sending, and the target was 1 ms. Falling is nearly all physics: 1,100 bodies with joints.
 
 With a body that chooses by itself among 10,700 moments of seven movements, 1,000 of the first table take 0.31 ms in a tick and not 0.27 ms, both measured in one run, and 5,000 take 1.33 ms and not 1.14 ms. Making the graph ready takes 11 ms.
+
+`cargo bench -p ae-gem-animation-client --bench faces`, same machine, 2026-12-24: heads with 57 shapes, of which everybody begins to change ten every half a second. Those far away are too small to blend, so theirs is what it costs to find that out.
+
+| Faces | A tick | Sending them in a frame | Drawing on the GPU |
+|---|---|---|---|
+| 40 large ones at rest | 0.002 | 0.02 | 0.61 |
+| 40 large ones that change | 0.003 | 0.03 | 1.16 |
+| 1,000 far away that change | 0.05 | 0.05 | 0.38 |
+| 5,000 far away that change | 0.20 | 0.15 | 1.54 |
 
 From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.

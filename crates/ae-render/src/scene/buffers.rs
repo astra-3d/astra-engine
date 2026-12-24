@@ -66,6 +66,8 @@ pub struct SceneBuffers {
     vertices: Growing,
     skins: Growing,
     poses: Growing,
+    shapes: Growing,
+    faces: Growing,
     indices: Growing,
     materials: Growing,
     meshes: Growing,
@@ -128,6 +130,11 @@ impl SceneBuffers {
             count: None,
         };
         let read = wgpu::BufferBindingType::Storage { read_only: true };
+        // A stage cannot have more than a few of them, and pixels need none of these.
+        let of_corners = |binding| wgpu::BindGroupLayoutEntry {
+            visibility: wgpu::ShaderStages::VERTEX,
+            ..entry(binding, read)
+        };
         let [shade_map, shade_sampler] = SunShade::layout(4, wgpu::ShaderStages::FRAGMENT);
         Self {
             view: gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -139,6 +146,8 @@ impl SceneBuffers {
             vertices: Growing::new(gpu, "vertices", Usage::VERTEX | Usage::COPY_DST),
             skins: Growing::new(gpu, "skins", storage),
             poses: Growing::new(gpu, "poses", storage | Usage::COPY_SRC),
+            shapes: Growing::new(gpu, "shapes", storage),
+            faces: Growing::new(gpu, "faces", storage),
             indices: Growing::new(gpu, "indices", Usage::INDEX | Usage::COPY_DST),
             materials: Growing::new(gpu, "materials", storage),
             meshes: Growing::new(gpu, "meshes", storage),
@@ -170,8 +179,10 @@ impl SceneBuffers {
                         entry(3, read),
                         shade_map,
                         shade_sampler,
-                        entry(6, read),
-                        entry(7, read),
+                        of_corners(6),
+                        of_corners(7),
+                        of_corners(8),
+                        of_corners(9),
                     ],
                 }),
             draw_group: None,
@@ -215,6 +226,9 @@ impl SceneBuffers {
             self.regolith.fill(gpu, &mut scene.regolith, sent);
             if !scene.skins.is_empty() {
                 new |= self.skins.fill(gpu, "skins", &scene.skins, sent);
+            }
+            if !scene.shapes.is_empty() {
+                new |= self.shapes.fill(gpu, "shapes", &scene.shapes, sent);
             }
             self.indices.fill(gpu, "indices", &scene.indices, sent);
             new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
@@ -370,6 +384,8 @@ impl SceneBuffers {
                 shade_sampler,
                 entry(6, self.skins.buffer.as_entire_binding()),
                 entry(7, self.poses.buffer.as_entire_binding()),
+                entry(8, self.shapes.buffer.as_entire_binding()),
+                entry(9, self.faces.buffer.as_entire_binding()),
             ],
         }));
     }
@@ -413,6 +429,19 @@ impl SceneBuffers {
     /// Makes room for the rows of bones, of 16 bytes each. What was there may be gone after it.
     pub fn reserve_poses(&mut self, gpu: &Gpu, rows: u32) {
         if self.poses.reserve(gpu, "poses", u64::from(rows) * 16) {
+            // The passes of this frame need it already.
+            self.bind(gpu);
+        }
+    }
+
+    /// Sends how much of each shape is seen on each face, in every frame in which that changes.
+    ///
+    /// The first word is not used. A face has the two words of [`Scene::shape_head`], and then a
+    /// decimal number for each of [`Rig::shapes`](super::Rig::shapes). The third word in front of
+    /// the bones, see [`Posed`](super::Posed), has the place of the first of these numbers times
+    /// 4, or less than 4 for one without a face.
+    pub fn set_faces(&mut self, gpu: &Gpu, words: &[u32]) {
+        if self.faces.fill(gpu, "faces", words, &mut self.sent) {
             // The passes of this frame need it already.
             self.bind(gpu);
         }

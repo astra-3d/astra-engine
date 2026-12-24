@@ -31,6 +31,8 @@ the same.
 | [`run`](#run) | Lets time go on, or stand still. |
 | [`advance`](#advance) | Lets it go on by some time, also if it stands still. |
 | [`look_at`](#look_at) | Moves what is looked at to a place, and leaves the angle and the distance. |
+| [`lens`](#lens) | How it is seen in a part of the window, for what is drawn over it. |
+| [`frame`](#frame) | Looks at a whole box from ahead, a little from the side. |
 | [`element`](#element) | The picture. |
 | [`desk`](#desk) | The desk that it was made with. |
 
@@ -155,6 +157,32 @@ Moves what is looked at to a place, and leaves the angle and the distance.
 **Parameters**
 
 - `place`: `Vec3`
+
+### lens
+
+```rust
+fn lens(&self, area: Rect) -> Lens
+```
+
+How it is seen in a part of the window, for what is drawn over it. It is followed.
+
+**Parameters**
+
+- `area`: `Rect`
+
+**Returns** [`Lens`](lens.md)
+
+### frame
+
+```rust
+fn frame(&self, corners: [Vec3; 2])
+```
+
+Looks at a whole box from ahead, a little from the side.
+
+**Parameters**
+
+- `corners`: `[Vec3; 2]`
 
 ### element
 

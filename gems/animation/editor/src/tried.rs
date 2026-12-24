@@ -32,15 +32,25 @@ pub fn preview(desk: Desk) -> Preview {
     })
 }
 
-/// A character on a ground with lines.
+/// A character that does nothing by itself.
+pub fn still(model: Option<&str>) -> SceneFile {
+    let parts = model.map(|model| vec![shape(model), Part::new(ANIMATION)]);
+    around(parts)
+}
+
+fn text(text: &str) -> Value {
+    Value::Text(text.into())
+}
+
+fn shape(model: &str) -> Part {
+    Part::new("shape")
+        .with("form", text("Model"))
+        .with("model", text(model))
+}
+
+/// A character that does what a graph says.
 pub fn scene(model: Option<&str>, more: &[String], graph: Option<&str>) -> SceneFile {
-    let mut scene = SceneFile::default();
-    // The first one, so that `character` finds it.
-    if let (Some(model), Some(graph)) = (model, graph) {
-        let text = |text: &str| Value::Text(text.into());
-        let shape = Part::new("shape")
-            .with("form", text("Model"))
-            .with("model", text(model));
+    around(model.zip(graph).map(|(model, graph)| {
         let moves = Part::new(ANIMATION)
             .with("does", text("What a graph says"))
             .with("graph", text(graph))
@@ -50,7 +60,16 @@ pub fn scene(model: Option<&str>, more: &[String], graph: Option<&str>) -> Scene
                     list: more.iter().map(|file| text(file)).collect(),
                 },
             );
-        scene.add(NAME, None, vec![shape, moves]);
+        vec![shape(model), moves]
+    }))
+}
+
+/// A character on a ground with lines.
+fn around(character: Option<Vec<Part>>) -> SceneFile {
+    let mut scene = SceneFile::default();
+    // The first one, so that `character` finds it.
+    if let Some(parts) = character {
+        scene.add(NAME, None, parts);
     }
     let sun = Part::new("sun")
         .with("strength", Value::Number(1.1))
@@ -181,7 +200,7 @@ fn whole(at: f32) -> f32 {
     }
 }
 
-/// Whether a model has a skeleton with movements, as far as its description says. The rest of
+/// Whether a model has a skeleton or shapes of a face, as far as its description says. The rest of
 /// the file is not read, as it can be large.
 pub fn can_move(path: &Path) -> bool {
     let read = || -> std::io::Result<Vec<u8>> {
@@ -202,5 +221,5 @@ pub fn can_move(path: &Path) -> bool {
         Ok(text)
     };
     let has = |text: &[u8], key: &str| text.windows(key.len()).any(|w| w == key.as_bytes());
-    read().is_ok_and(|text| has(&text, "\"skins\""))
+    read().is_ok_and(|text| has(&text, "\"skins\"") || has(&text, "\"targets\""))
 }

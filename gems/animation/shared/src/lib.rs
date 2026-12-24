@@ -7,6 +7,8 @@
 //! A [`Figure`] does more, and is worked out on the CPU: what a [`Graph`] with states says,
 //! different things with different parts of the body, and movements over all of that.
 //!
+//! A [`Face`] has shapes that blend, such as a smile.
+//!
 //! Nothing here draws. A server can ask where a hand is with [`Animator::pose`] and
 //! [`Figure::pose`].
 //!
@@ -22,10 +24,13 @@
 mod animator;
 mod build;
 mod choice;
+mod clip;
+mod face;
 mod fall;
 mod figure;
 mod gait;
 mod graph;
+mod keys;
 mod lend;
 mod limb;
 mod motion;
@@ -42,6 +47,8 @@ use astra_engine::world::Settle;
 
 pub use animator::{Animator, seconds};
 pub use build::{Build, Limb};
+pub use clip::{CLIP, Clip, ClipError, HANDLES, Moves, Rig, handle};
+pub use face::{Curve, Face};
 pub use fall::{FALLING, Falls};
 pub use figure::{Figure, Play};
 pub use gait::{Gait, Goes};
@@ -49,6 +56,7 @@ pub use graph::{
     Auto, Does, Graph, GraphError, GraphValue, Layer, MOST_MIXED, Moment, Much, Plan, State, Test,
     Way,
 };
+pub use keys::{How, Key, Keyed, SAME, at, set};
 pub use motion::{Motion, Track};
 pub use motions::{Joint, Motions, MotionsError, SAMPLES, Spot};
 pub use part::{ANIMATION, Act, Animated, HELD, Happened, change_graph};
@@ -80,6 +88,7 @@ impl Gem for AnimationGem {
                 animator::finish,
                 gait::go,
                 figure::step,
+                face::step,
                 fall::fall,
                 touch::carry,
                 // What is inside of a sword goes with it at once.

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ae_gem_animation::{Animator, Figure, Motions, Spot, seconds};
+use ae_gem_animation::{Animator, Face, Figure, Motions, Spot, seconds};
 use astra_engine_client::app::FrameTime;
 use astra_engine_client::ecs::entity::EntityHashMap;
 use astra_engine_client::math::{Affine3A, Vec3A, Vec4};
@@ -43,6 +43,9 @@ const PACES: [f32; 2] = [1.0 / 30.0, 1.0 / 15.0];
 /// Seconds in which somebody goes over from the crowd to the heroes, or back.
 const SWITCH: f64 = 0.15;
 
+/// Nobody sees what a face does if its owner has fewer pixels than this.
+const FACE: f32 = 90.0;
+
 /// As in `crowd.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -58,7 +61,8 @@ struct Character {
     fade_end: u32,
     fade: u32,
     stride: u32,
-    padding: u32,
+    /// Where its weights are among the faces, or 0.
+    face: u32,
 }
 
 #[repr(C)]
@@ -127,6 +131,8 @@ pub(crate) struct Crowd {
     /// The poses of those whom the CPU works out, after the last two ticks.
     heroes: Vec<[f32; 4]>,
     has_new_heroes: bool,
+    /// What the faces show that are near enough, see [`SceneBuffers::set_faces`].
+    faces: Vec<u32>,
     now: Now,
     /// When everybody was written down.
     refreshed: f64,
@@ -340,6 +346,7 @@ impl Crowd {
                 period: pace,
                 fade_end: end.map_or(0, units),
                 fade: end.map_or(0, |_| units(SWITCH)),
+                face: self.characters[known.place as usize].face,
                 ..Default::default()
             };
             let place = known.place;
@@ -479,6 +486,73 @@ pub(crate) fn enter(
     }
 }
 
+/// Only faces that are near enough are worked out.
+pub(crate) fn watch_faces(
+    world: &mut World,
+    faces: &mut QueryState<(&mut Face, &MeshInstance, &Sector, &Transform)>,
+) {
+    let size = world.get_resource::<Screen>().map(|s| s.size);
+    let size = size.filter(|size| !size.contains(&0));
+    let Some(view) = size.and_then(|size| View::of_frame(world, size)) else {
+        return;
+    };
+    world.resource_scope(|world, scene: Mut<Scene>| {
+        for (mut face, &MeshInstance(mesh), sector, transform) in faces.iter_mut(world) {
+            let (center, radius) = scene.bounds(mesh);
+            let center = transform.translation + transform.rotation * (center * transform.scale);
+            let size = transform.scale.abs().max_element();
+            let is_seen = view.sees(*sector, center, radius * size * 1.5)
+                && view.pixels(*sector, center, radius * size * 2.0) > FACE;
+            if face.is_watched() != is_seen {
+                face.set_watched(is_seen);
+            }
+        }
+    });
+}
+
+/// Writes down what all faces show between the last two ticks.
+pub(crate) fn show_faces(
+    mut crowd: ResMut<Crowd>,
+    scene: Res<Scene>,
+    frame: Res<FrameTime>,
+    faces: Query<(Entity, &Face, &MeshInstance), Without<Hidden>>,
+) {
+    let crowd = &mut *crowd;
+    crowd.faces.clear();
+    for (entity, face, &MeshInstance(mesh)) in &faces {
+        let Some(place) = crowd.of.get(&entity).map(|k| k.place) else {
+            continue;
+        };
+        let [before, after] = face.weights();
+        let is_seen =
+            face.is_watched() && [before, after].iter().any(|w| w.iter().any(|v| *v != 0.0));
+        let head = scene.shape_head(mesh).filter(|_| is_seen);
+        // The renderer and the movements have read the same file in the same way.
+        let names = scene.rig(mesh).map(|rig| &rig.shapes);
+        let order = |name: &String| face.motions().shapes.iter().position(|n| n == name);
+        let mut character = crowd.characters[place as usize];
+        character.face = 0;
+        if let (Some(head), Some(names)) = (head, names) {
+            if crowd.faces.is_empty() {
+                // 0 is nobody.
+                crowd.faces.push(0);
+            }
+            crowd.faces.extend(head);
+            character.face = crowd.faces.len() as u32;
+            let same = *names == face.motions().shapes;
+            crowd
+                .faces
+                .extend(names.iter().enumerate().map(|(i, name)| {
+                    let i = if same { Some(i) } else { order(name) };
+                    let weight =
+                        i.map_or(0.0, |i| before[i] + (after[i] - before[i]) * frame.fraction);
+                    weight.to_bits()
+                }));
+        }
+        crowd.write(place, character);
+    }
+}
+
 /// One who is no longer a hero is written down again.
 pub(crate) fn come_down(gone: On<Remove<Figure>>, mut all: Query<&mut Animator>) {
     if let Ok(mut animator) = all.get_mut(gone.entity) {
@@ -589,7 +663,7 @@ pub(crate) fn tell(
             fade_end: units(faded),
             fade: units(f64::from(fade)),
             stride,
-            padding: 0,
+            face: crowd.characters[known.place as usize].face,
         };
         let place = known.place;
         crowd.write(place, character);
@@ -718,6 +792,9 @@ pub(crate) fn send(
         gpu.queue.write_buffer(&on_gpu.rigs, 0, bytes);
     }
     scene.reserve_poses(&gpu, crowd.rows);
+    if !crowd.faces.is_empty() {
+        scene.set_faces(&gpu, &crowd.faces);
+    }
     let each = size_of::<Character>() as u64;
     if let Some([low, high]) = crowd.changed.take() {
         let size = crowd.characters.len() as u64 * each;

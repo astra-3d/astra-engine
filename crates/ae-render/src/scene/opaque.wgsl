@@ -20,6 +20,11 @@ struct Material {
 @group(0) @binding(6) var<storage, read> skins: array<vec2u>;
 // Three rows for each bone.
 @group(0) @binding(7) var<storage, read> poses: array<vec4f>;
+// How shapes that blend move corners, as `shapes.rs` writes it.
+@group(0) @binding(8) var<storage, read> shapes: array<u32>;
+// For each face, where the list of corner 0 is in `shapes`, the length of the longest way, and how
+// much of each shape is seen.
+@group(0) @binding(9) var<storage, read> faces: array<u32>;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -66,12 +71,43 @@ fn bones(pose: u32, corner: u32) -> mat3x4f {
     return rows;
 }
 
+struct Corner {
+    place: vec3f,
+    facing: vec3f,
+}
+
+// Where the shapes of a face have moved a corner. Most corners have few shapes or none.
+fn blend(face: u32, corner: u32, still: Corner) -> Corner {
+    var moved = still;
+    let list = corner + faces[face - 2u];
+    let far = bitcast<f32>(faces[face - 1u]);
+    let end = shapes[list + 1u];
+    for (var i = shapes[list]; i < end; i += 3u) {
+        let second = shapes[i + 1u];
+        let much = bitcast<f32>(faces[face + (second >> 16u)]);
+        if much != 0.0 {
+            let way = vec3f(unpack2x16snorm(shapes[i]), unpack2x16snorm(second).x);
+            moved.place += way * (much * far);
+            let bits = bitcast<i32>(shapes[i + 2u]);
+            let bend = vec3f(vec3i(extractBits(bits, 0u, 10u), extractBits(bits, 10u, 10u), extractBits(bits, 20u, 10u)));
+            moved.facing += bend * (much * 2.0 / 511.0);
+        }
+    }
+    return moved;
+}
+
 @vertex
 fn vertex(in: VertexIn, @builtin(vertex_index) corner: u32) -> VertexOut {
     let instance = instances[in.slot_and_material.x];
     var position = in.position;
     var facing = in.normal;
     if instance.pose != 0u {
+        let face = bitcast<u32>(poses[instance.pose - 1u].z) >> 2u;
+        if face != 0u {
+            let moved = blend(face, corner, Corner(position, facing));
+            position = moved.place;
+            facing = moved.facing;
+        }
         let rows = bones(instance.pose, corner);
         position = vec4f(position, 1.0) * rows;
         facing = normalize(vec4f(facing, 0.0) * rows);

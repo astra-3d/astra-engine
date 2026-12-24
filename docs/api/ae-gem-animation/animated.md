@@ -44,6 +44,10 @@ the model, and large and small letters do not matter.
 | [`get_up`](#get_up) | Gets up from the ground, in some seconds. |
 | [`is_down`](#is_down) | Whether it falls, lies on the ground or gets up. |
 | [`lies_still`](#lies_still) | Whether it has fallen and does not move any more. |
+| [`set_shape`](#set_shape) | Shows so much of a shape that blends, from 0 to 1, whatever its movements say: `me.set_shape("jawOpen", 0.4, 0.1)` opens the mouth in a tenth of a second. |
+| [`free_shape`](#free_shape) | Gives a shape back to its movements, in some seconds. |
+| [`shape`](#shape) | How much of a shape is seen. |
+| [`set_blinking`](#set_blinking) | Lets the eyes blink by themselves, or no longer, such as for somebody who sleeps. |
 | [`joint_position`](#joint_position) | Where a joint is, such as `right hand` or a name in the file. |
 
 ### animate
@@ -367,6 +371,64 @@ fn lies_still(&self) -> bool
 Whether it has fallen and does not move any more.
 
 **Returns** `bool`
+
+### set_shape
+
+```rust
+fn set_shape(&mut self, name: &str, value: f32, seconds: f32) -> bool
+```
+
+Shows so much of a shape that blends, from 0 to 1, whatever its movements say:
+`me.set_shape("jawOpen", 0.4, 0.1)` opens the mouth in a tenth of a second. A name without
+a side means both: `mouthSmile` is `mouthSmile_L` and `mouthSmile_R`. False if the model
+has no such shape.
+
+**Parameters**
+
+- `name`: `&str`
+- `value`: `f32`
+- `seconds`: `f32`
+
+**Returns** `bool`
+
+### free_shape
+
+```rust
+fn free_shape(&mut self, name: &str, seconds: f32)
+```
+
+Gives a shape back to its movements, in some seconds. With an empty name all of them.
+
+**Parameters**
+
+- `name`: `&str`
+- `seconds`: `f32`
+
+### shape
+
+```rust
+fn shape(&self, name: &str) -> f32
+```
+
+How much of a shape is seen. 0 if the model does not have it.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `f32`
+
+### set_blinking
+
+```rust
+fn set_blinking(&mut self, is_on: bool)
+```
+
+Lets the eyes blink by themselves, or no longer, such as for somebody who sleeps.
+
+**Parameters**
+
+- `is_on`: `bool`
 
 ### joint_position
 
