@@ -1,0 +1,478 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0.0,
+          7.5,
+          11.0
+        ],
+        "rotation": [
+          -33.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6.0,
+          9.0,
+          4.0
+        ],
+        "rotation": [
+          -48.0,
+          -35.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.0,
+            "color": [
+              1.0,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.42,
+              0.5,
+              0.6
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          40.0,
+          1.0,
+          40.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.44,
+              0.5,
+              0.36
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Player",
+      "place": {
+        "position": [
+          0.0,
+          0.8,
+          4.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.7,
+          0.8,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Capsule",
+            "color": [
+              0.95,
+              0.75,
+              0.25
+            ],
+            "roughness": 0.5
+          }
+        },
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Walker"
+        },
+        {
+          "kind": "Dodgem"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Toy 1",
+      "place": {
+        "position": [
+          -5.0,
+          0.75,
+          -2.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.1,
+          1.1,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.75,
+              0.3,
+              0.25
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Spin",
+          "settings": {
+            "speed": 60.0
+          }
+        },
+        {
+          "kind": "Toy"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Toy 2",
+      "place": {
+        "position": [
+          -3.0,
+          0.75,
+          -2.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.1,
+          1.1,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.3,
+              0.55,
+              0.75
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Spin",
+          "settings": {
+            "speed": 120.0
+          }
+        },
+        {
+          "kind": "Toy"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Toy 3",
+      "place": {
+        "position": [
+          -1.0,
+          0.75,
+          -2.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.1,
+          1.1,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.4,
+              0.65,
+              0.35
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Spin",
+          "settings": {
+            "speed": 240.0
+          }
+        },
+        {
+          "kind": "Toy"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Crate",
+      "place": {
+        "position": [
+          3.0,
+          0.5,
+          2.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.45,
+              0.28
+            ],
+            "roughness": 0.8
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Draggable"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Lookout",
+      "place": {
+        "position": [
+          4.5,
+          0.9,
+          -2.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.8,
+          1.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder",
+            "color": [
+              0.55,
+              0.55,
+              0.6
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "Lookout"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -4.5,
+          0.6,
+          3.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.4,
+          1.2,
+          4.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.8,
+              0.75,
+              0.66
+            ],
+            "roughness": 0.9
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Texts",
+      "place": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 12,
+      "name": "Hint",
+      "parent": 11,
+      "place": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "parts": [
+        {
+          "kind": "text",
+          "settings": {
+            "text": "Click a toy to hold it   Pull the crate   Arrow keys to walk",
+            "size": 24,
+            "bold": false,
+            "opacity": 0.8
+          }
+        },
+        {
+          "kind": "place",
+          "settings": {
+            "at": "Bottom",
+            "y": 32
+          }
+        }
+      ]
+    }
+  ]
+}

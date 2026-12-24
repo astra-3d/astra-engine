@@ -12,6 +12,10 @@ pub mod coin;
 pub mod coin_gate;
 #[path = "defender.rs"]
 pub mod defender;
+#[path = "dodgem.rs"]
+pub mod dodgem;
+#[path = "draggable.rs"]
+pub mod draggable;
 #[path = "explorer.rs"]
 pub mod explorer;
 #[path = "first_person.rs"]
@@ -28,6 +32,8 @@ pub mod hero;
 pub mod horde;
 #[path = "hud.rs"]
 pub mod hud;
+#[path = "lookout.rs"]
+pub mod lookout;
 #[path = "monster.rs"]
 pub mod monster;
 #[path = "siege.rs"]
@@ -36,6 +42,8 @@ pub mod siege;
 pub mod spin;
 #[path = "stroller.rs"]
 pub mod stroller;
+#[path = "toy.rs"]
+pub mod toy;
 #[path = "trampoline.rs"]
 pub mod trampoline;
 #[path = "walker.rs"]
@@ -48,6 +56,8 @@ pub fn add(app: &mut App) {
     app.add_script::<coin::Coin>();
     app.add_script::<coin_gate::CoinGate>();
     app.add_script::<defender::Defender>();
+    app.add_script::<dodgem::Dodgem>();
+    app.add_script::<draggable::Draggable>();
     app.add_script::<explorer::Explorer>();
     app.add_script::<first_person::FirstPerson>();
     app.add_script::<follow_camera::FollowCamera>();
@@ -56,10 +66,12 @@ pub fn add(app: &mut App) {
     app.add_script::<hero::Hero>();
     app.add_script::<horde::Horde>();
     app.add_script::<hud::Hud>();
+    app.add_script::<lookout::Lookout>();
     app.add_script::<monster::Monster>();
     app.add_script::<siege::Siege>();
     app.add_script::<spin::Spin>();
     app.add_script::<stroller::Stroller>();
+    app.add_script::<toy::Toy>();
     app.add_script::<trampoline::Trampoline>();
     app.add_script::<walker::Walker>();
 }
