@@ -235,6 +235,13 @@ fn two_crowds_pass_each_other_and_share_a_search() {
     }
     app.run_ticks(30).unwrap();
     assert!(app.world().resource::<Paths>().goals() <= 4);
-    let ticks = arrive(&mut app, &all, 60 * 40);
-    assert!(ticks < 60 * 30, "{ticks}");
+    // Forty times it took between 31 and 39 s.
+    let ticks = arrive(&mut app, &all, 60 * 60);
+    assert!(ticks < 60 * 50, "{ticks}");
+    // Whoever waits in the queue is not there yet. A hundred fill a circle of about 5 m.
+    for (i, one) in all.iter().enumerate() {
+        let goal = Vec3::X * if i % 2 == 0 { -20.0 } else { 20.0 };
+        let far = (place(&app, *one) - goal).with_y(0.0).length();
+        assert!(far < 11.0, "{far} m");
+    }
 }

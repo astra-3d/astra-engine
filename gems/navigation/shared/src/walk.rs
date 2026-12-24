@@ -49,6 +49,8 @@ pub(crate) struct Walker {
     pub rests: Option<Position>,
     /// How much it has had enough of waiting, from 0 to 1.
     pub hurry: f32,
+    /// How often it has lost its patience since it last walked freely.
+    pub tries: u8,
     /// Then it tries to its left, because the right did not help.
     pub is_left: bool,
     /// The side on which it goes round others: -1 or 1.

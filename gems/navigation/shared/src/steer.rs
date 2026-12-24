@@ -1,5 +1,7 @@
 //! Lets walkers go round each other.
 
+use std::collections::HashMap;
+
 use ae_gem_physics::{Character, Footing, Walk};
 use astra_engine::prelude::*;
 
@@ -18,6 +20,8 @@ const ASIDE: [f32; 4] = [25.0, 50.0, 80.0, 120.0];
 const PATIENCE: f32 = 1.5;
 /// Then it first keeps this far to its right, in degrees. As all do, they get past each other.
 const RIGHT: f32 = -40.0;
+/// How often it tries to get past those who have arrived, until it stays with them.
+const TRIES: u8 = 3;
 /// How much of a new direction it takes on in a tick.
 const TURN: f32 = 0.3;
 
@@ -36,6 +40,8 @@ struct Other {
 /// Everybody who walks, found by their place.
 #[derive(Default)]
 pub(crate) struct Crowd {
+    /// How many have arrived, by where that is, in whole metres.
+    arrived: HashMap<[i32; 3], u32>,
     others: Vec<Other>,
     first: Vec<u32>,
 }
@@ -96,6 +102,10 @@ impl Crowd {
         }
         count
     }
+}
+
+fn metres(at: Vec3) -> [i32; 3] {
+    at.round().as_ivec3().to_array()
 }
 
 fn square_of(at: Vec3) -> [i32; 2] {
@@ -167,6 +177,13 @@ pub(crate) fn steer(
         }
     });
     crowd.others.extend(others);
+    let Crowd {
+        arrived, others, ..
+    } = &mut *crowd;
+    arrived.clear();
+    for goal in others.iter().filter_map(|other| other.there) {
+        *arrived.entry(metres(goal)).or_default() += 1;
+    }
     crowd.sort();
     let crowd = &*crowd;
     let step = |(entity, trip, mut way, mut walk, footing, sector, transform): <Walking as astra_engine::ecs::query::QueryData>::Item<'_, '_>| {
@@ -198,6 +215,9 @@ pub(crate) fn steer(
             // which could be the one without a wall.
             way.walk.hurry = 0.0;
             way.walk.is_left = !way.walk.is_left;
+            way.walk.tries = way.walk.tries.saturating_add(1);
+        } else if way.walk.hurry == 0.0 {
+            way.walk.tries = 0;
         }
         let hurry = way.walk.hurry;
         if hurry > 0.6 {
@@ -220,7 +240,13 @@ pub(crate) fn steer(
                 let touch = radius + other.radius + 0.15;
                 *far < touch * touch && is_same(other)
             });
-            if is_full {
+            // So many fill a circle of this size. Without a limit, those in a long queue would all
+            // stop where they are. In a narrow room they take more of it, so whoever has tried for a
+            // while stays too.
+            let count = crowd.arrived.get(&metres(to)).copied().unwrap_or(0) as f32;
+            let room = trip.near + radius * (3.0 + 2.6 * count.sqrt());
+            let is_around = (to - at).with_y(0.0).length_squared() < room * room;
+            if is_full && (is_around || way.walk.tries >= TRIES) {
                 way.walk.rests = Some(place);
                 return stop(way, &mut walk, Going::There);
             }
