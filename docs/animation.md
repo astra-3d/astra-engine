@@ -1,6 +1,6 @@
 # Animation: the plan
 
-Stage 1 is built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
+Stages 1 and 2 are built (2026-12-24). The goal is a system that a team could choose over the one of Unreal, for one hero as well as for thousands of monsters. Everything is our own design; papers are fine as a source, code of other engines is not.
 
 ## What decides the design
 
@@ -28,13 +28,25 @@ A character can go from one to the other, for example when it comes near.
 Each one ends with something to try in the editor, a benchmark, and a look at it in motion.
 
 1. **Characters move** (built). Bones in the scene, skeletons and clips from glTF, crowds on the GPU, soft changes. An `Animation` part, functions for scripts, and walking and running that fit the speed so that feet do not slide.
-2. **Graphs.** States with conditions, blends by one or two values, layers for parts of the body, added poses, clips played over everything once (attacks, waving), events at a time in a clip, movement of the root.
+2. **Graphs** (built). States with conditions, blends by one or two values, layers for parts of the body, added poses, clips played over everything once (attacks, waving), events at a time in a clip, movement of the root.
 3. **The world touches the body.** Feet on uneven ground, hands at places, looking at something, things held in the hand, and bodies that fall through the physics gem and get up again.
 4. **The editor.** Graphs with a live view of what runs, a timeline for clips and events, a preview of a character.
 5. **One clip for every body.** Clips move from one skeleton to another with other proportions. Compressed clips. Fewer bones and fewer updates far away.
 6. **Choosing by itself.** Motion matching: the next pose is searched in a library of movements by where the character wants to go. Patents have to be checked first.
 7. **Faces and control.** Shapes that blend, for faces, and rigs that are animated in the editor.
 8. **Films.** A timeline for cameras, characters, sound and effects together.
+
+## How a hero is worked out
+
+- **A graph** (`.agraph`, JSON) is checked once for each model: names become numbers, and what is not there is an error with its name. Many characters share the result, a `Plan`.
+- **A tick** has two parts. The cheap one goes through states, ways, events and the way of the root. The dear one works out the pose, and only for those who may be in the picture. A server can leave it out with `Figure::set_watched`.
+- **Mixing keeps the feet in step.** All movements of a mix are at the same part. If a state `fits`, a step takes as long as it must so that the mixed feet are as fast as the ground.
+- **A soft change** goes on from the pose shown last, as in the crowd, so a way can be left in its middle.
+- **A trunk keeps its direction.** A layer with more than half of the joints, such as the upper body, is turned in the model as its own movement says. Following the hips of another movement, a guard leaned forward as soon as the character walked. An arm follows the trunk.
+- **The CPU sends two poses** of each hero, after the last two ticks, each joint seen from the one above. The GPU mixes them for the moment that is shown, and does the rest with the shader of the crowd. So frames between ticks cost the CPU nothing, and somebody can go from the crowd to the heroes and back without a jump.
+- **Nobody has to be a hero for good.** Who only waves with an arm is one for that time.
+
+Left out for now: turns of the root (only its way is told), and graphs inside of graphs.
 
 ## Targets
 
@@ -57,3 +69,15 @@ Only targets until a benchmark has measured them.
 | 10,000 walking | 0.39 | 1.48 | 4.8 |
 
 With all triangles for everybody, drawing 5,000 took 27.8 ms. Those who are small in the picture have fewer, see "Detail" in `architecture.md`.
+
+`cargo bench -p ae-gem-animation-client --bench heroes` on the same machine and day: characters with a graph. The body mixes standing, walking and running, one layer holds a guard, one adds aiming, and an arm strikes over all of that. Every frame has one tick.
+
+| Heroes | Graphs and poses in a tick | Sending them in a frame | Bones on the GPU |
+|---|---|---|---|
+| 50 | 0.05 | 0.06 | 0.09 |
+| 100 | 0.06 | 0.10 | 0.12 |
+| 1,000 | 0.37 | 0.63 | 0.16 |
+| 1,000 outside of the picture | 0.09 | 0.08 | 0.00 |
+| 5,000 | 2.17 | 3.52 | 0.93 |
+
+The feet on the ground, which are part of the target, come with stage 3. From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.

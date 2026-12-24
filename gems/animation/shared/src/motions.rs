@@ -1,6 +1,7 @@
 //! Movements from glTF files.
 
 use std::fmt;
+use std::ops::Range;
 use std::path::Path;
 
 use astra_engine::math::Vec4;
@@ -80,6 +81,9 @@ pub struct Motion {
     /// How fast the ground goes by under the feet, in metres per second. 0 for one that stays
     /// where it is.
     pub ground_speed: f32,
+    /// The joint that carries the whole body away, if one does: that of a roll goes ahead with
+    /// it, and that of a walk on the spot does not.
+    pub root: Option<usize>,
 }
 
 impl Motion {
@@ -324,6 +328,14 @@ impl Motions {
         self.joints.iter().position(|j| j.name == name)
     }
 
+    /// A joint and all that hang on it. They follow each other in the list.
+    pub fn below(&self, name: &str) -> Option<Range<usize>> {
+        let first = self.joint(name)?;
+        let rest = &self.joints[first + 1..];
+        let count = rest.iter().take_while(|j| j.parent >= Some(first));
+        Some(first..first + 1 + count.count())
+    }
+
     /// The spots of all joints at a part of a movement, from 0 to 1, each seen from the joint
     /// above. `into` is emptied first.
     pub fn sample(&self, motion: usize, part: f32, into: &mut Vec<Spot>) {
@@ -398,9 +410,23 @@ fn sample(name: String, joints: &[Joint], tracks: &[Tracks]) -> Result<Motion, M
         length,
         spots,
         ground_speed: 0.0,
+        root: None,
     };
     motion.ground_speed = ground_speed(&motion, joints);
+    motion.root = root(&motion, joints);
     Ok(motion)
+}
+
+/// The highest joint that is somewhere else at the end.
+fn root(motion: &Motion, joints: &[Joint]) -> Option<usize> {
+    let last = motion.steps(joints.len()) * joints.len();
+    (0..joints.len()).find(|&i| {
+        let way = motion.spots[last + i].translation - motion.spots[i].translation;
+        // Hands and feet can end somewhere else too, but nothing below them is the body.
+        let below = joints.iter().skip(i + 1);
+        let below = below.take_while(|j| j.parent >= Some(i));
+        way.length() > 0.2 && below.count() * 2 > joints.len()
+    })
 }
 
 /// The lowest joint stands on the ground, so the ground goes by as fast as it moves.

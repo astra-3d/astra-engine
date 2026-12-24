@@ -1,0 +1,292 @@
+---
+title: "Figure"
+description: "A character with a Graph, or one that does several things at the same time."
+kind: "component"
+package: "ae-gem-animation"
+source: "gems/animation/shared/src/figure.rs"
+generated: true
+---
+
+# Figure
+
+```rust
+use ae_gem_animation::Figure;
+```
+
+A character with a [`Graph`](graph.md), or one that does several things at the same time.
+
+It needs an [`Animator`](animator.md). If the graph has no layers, as with [`over`](figure.md#over), the
+movement of the `Animator` is what everything else goes over.
+
+An entity that gets it also gets `Transform`.
+
+## Functions
+
+| Name | What it does |
+|---|---|
+| [`new`](#new) | One that does what a graph says. |
+| [`over`](#over) | One that does what its [`Animator`](animator.md) says, and has only come to do something else at the same time. |
+| [`plan`](#plan) | The graph, ready for its model. |
+| [`is_done`](#is_done) | Whether it goes over an [`Animator`](animator.md) and has nothing left to do, so that it can be taken away. |
+| [`set`](#set) | Sets a value of the graph. |
+| [`get`](#get) | A value of the graph, also one of [`Auto`](auto.md). |
+| [`fire`](#fire) | Says that something happens now, such as a jump. |
+| [`state`](#state) | The name of the state of a layer. |
+| [`motion`](#motion) | The movement that is seen most, and how much of it is done, from 0 to 1. |
+| [`does`](#does) | Whether it does a movement, in any layer or over them. |
+| [`play`](#play) | Does a movement over everything else, or over a part of the body. |
+| [`stop`](#stop) | Ends everything that was [played](figure.md#play), softly. |
+| [`set_speed`](#set_speed) | Changes how fast the last movement that was [played](figure.md#play) is. |
+| [`travel`](#travel) | How far the root has gone in the last tick, in metres, seen from the entity, without its scale. |
+| [`heard`](#heard) | The names of the [moments](moment.md) that came in the last tick. |
+| [`is_watched`](#is_watched) | Whether poses are worked out. |
+| [`set_watched`](#set_watched) | Says whether anybody needs the pose. |
+| [`poses`](#poses) | The poses after the last tick but one and after the last one. |
+| [`pose`](#pose) | The places of all joints after the last tick, seen from the model. |
+
+### new
+
+```rust
+fn new(plan: Arc<Plan>) -> Self
+```
+
+One that does what a graph says.
+
+**Parameters**
+
+- `plan`: [`Arc<Plan>`](plan.md)
+
+**Returns** `Self`
+
+### over
+
+```rust
+fn over(motions: Arc<Motions>) -> Self
+```
+
+One that does what its [`Animator`](animator.md) says, and has only come to do something else at the
+same time.
+
+**Parameters**
+
+- `motions`: [`Arc<Motions>`](motions.md)
+
+**Returns** `Self`
+
+### plan
+
+```rust
+fn plan(&self) -> &Arc<Plan>
+```
+
+The graph, ready for its model.
+
+**Returns** [`&Arc<Plan>`](plan.md)
+
+### is_done
+
+```rust
+fn is_done(&self) -> bool
+```
+
+Whether it goes over an [`Animator`](animator.md) and has nothing left to do, so that it can be taken
+away.
+
+**Returns** `bool`
+
+### set
+
+```rust
+fn set(&mut self, name: &str, value: f32) -> bool
+```
+
+Sets a value of the graph. False if there is none with this name.
+
+**Parameters**
+
+- `name`: `&str`
+- `value`: `f32`
+
+**Returns** `bool`
+
+### get
+
+```rust
+fn get(&self, name: &str) -> Option<f32>
+```
+
+A value of the graph, also one of [`Auto`](auto.md).
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `Option<f32>`
+
+### fire
+
+```rust
+fn fire(&mut self, name: &str) -> bool
+```
+
+Says that something happens now, such as a jump. Ways with [`Test::Fired`] hear it in the
+next tick, and it is forgotten after that. False if the graph has no value with this name.
+
+[`Test::Fired`]: crate::Test::Fired
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `bool`
+
+### state
+
+```rust
+fn state(&self, layer: usize) -> Option<&str>
+```
+
+The name of the state of a layer. The first one is 0.
+
+**Parameters**
+
+- `layer`: `usize`
+
+**Returns** `Option<&str>`
+
+### motion
+
+```rust
+fn motion(&self) -> Option<(usize, f32)>
+```
+
+The movement that is seen most, and how much of it is done, from 0 to 1. It is the last
+one that was [played](figure.md#play), or else that of the first layer. None if it is that of
+the [`Animator`](animator.md).
+
+**Returns** `Option<(usize, f32)>`
+
+### does
+
+```rust
+fn does(&self, motion: usize) -> bool
+```
+
+Whether it does a movement, in any layer or over them.
+
+**Parameters**
+
+- `motion`: `usize`
+
+**Returns** `bool`
+
+### play
+
+```rust
+fn play(&mut self, play: Play<'_>) -> bool
+```
+
+Does a movement over everything else, or over a part of the body. Another one for the
+same part ends. False if there is no such movement or joint.
+
+**Parameters**
+
+- `play`: [`Play<'_>`](play.md)
+
+**Returns** `bool`
+
+### stop
+
+```rust
+fn stop(&mut self)
+```
+
+Ends everything that was [played](figure.md#play), softly.
+
+### set_speed
+
+```rust
+fn set_speed(&mut self, speed: f32) -> bool
+```
+
+Changes how fast the last movement that was [played](figure.md#play) is. False if there is
+none.
+
+**Parameters**
+
+- `speed`: `f32`
+
+**Returns** `bool`
+
+### travel
+
+```rust
+fn travel(&self) -> Vec3
+```
+
+How far the root has gone in the last tick, in metres, seen from the entity, without its
+scale. Only movements that travel count.
+
+**Returns** `Vec3`
+
+### heard
+
+```rust
+fn heard(&self) -> &[Arc<str>]
+```
+
+The names of the [moments](moment.md) that came in the last tick.
+
+**Returns** `&[Arc<str>]`
+
+### is_watched
+
+```rust
+fn is_watched(&self) -> bool
+```
+
+Whether poses are worked out. Without it only states, moments and ways go on, which costs
+very little.
+
+**Returns** `bool`
+
+### set_watched
+
+```rust
+fn set_watched(&mut self, is_watched: bool)
+```
+
+Says whether anybody needs the pose. A server that never asks where a hand is saves most
+of the work.
+
+**Parameters**
+
+- `is_watched`: `bool`
+
+### poses
+
+```rust
+fn poses(&self) -> [&[Spot]; 2]
+```
+
+The poses after the last tick but one and after the last one. Each spot is seen from the
+joint above.
+
+**Returns** [`[&[Spot]; 2]`](spot.md)
+
+### pose
+
+```rust
+fn pose(&self, into: &mut Vec<Spot>)
+```
+
+The places of all joints after the last tick, seen from the model. `into` is emptied
+first.
+
+**Parameters**
+
+- `into`: [`&mut Vec<Spot>`](spot.md)
+
+## Traits
+
+`Clone`, `Component`, `Debug`

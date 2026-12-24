@@ -190,6 +190,8 @@ version = "0.0.0"
 dependencies = [
  "astra-engine",
  "gltf",
+ "serde",
+ "serde_json",
  "stats_alloc",
 ]
 

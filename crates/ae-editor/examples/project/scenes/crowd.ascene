@@ -149,7 +149,8 @@
         {
           "kind": "animation",
           "settings": {
-            "run": "Jog_Fwd"
+            "does": "What a graph says",
+            "graph": "graphs/hero.agraph"
           }
         }
       ]
@@ -306,7 +307,7 @@
         {
           "kind": "text",
           "settings": {
-            "text": "WASD to walk   Shift to run   Space to jump   Click to strike   E to roll   T to dance",
+            "text": "WASD to walk   Shift to run   Space to jump   Click to strike   F for the guard   E to roll   T to dance",
             "size": 24,
             "bold": false,
             "opacity": 0.8

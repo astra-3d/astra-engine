@@ -1,11 +1,12 @@
 //! The mannequin of the example project moves.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ae_gem_animation_client::{
-    ANIMATION, Act, Animated, AnimationClientGem, Animator, Gait, Goes, Joint, Motions, count,
-    seconds,
+    ANIMATION, Act, Animated, AnimationClientGem, Animator, Figure, Gait, Goes, Graph, Happened,
+    Joint, Motions, Play, count, seconds,
 };
 use astra_engine_client::app::FrameTime;
 use astra_engine_client::prelude::*;
@@ -342,4 +343,189 @@ fn it_still_moves_after_weeks() {
         draw(&mut app, 10);
         agrees(&app, &gpu, one, &file);
     }
+}
+
+/// Where the joints of a hero should be in this frame, between the last two ticks.
+fn agrees_with_hero(app: &App, gpu: &Gpu, entity: Entity, file: &Motions) {
+    let fraction = app.world().resource::<FrameTime>().fraction;
+    let [before, after] = app.world().get::<Figure>(entity).unwrap().poses();
+    let mixed = before.iter().zip(after).map(|(a, b)| a.mix(*b, fraction));
+    let mut spots: Vec<_> = mixed.collect();
+    file.stand(&mut spots);
+    let are = joints(app, gpu, entity, file);
+    assert!(are.len() > 50);
+    for (joint, is) in are {
+        let (name, should) = (&file.joints[joint].name, spots[joint].translation);
+        assert!(is.distance(should) < 2e-3, "{name}: {is} {should}");
+    }
+}
+
+fn punch(joint: &str) -> Play<'_> {
+    Play {
+        motion: motions().find("Punch_Cross").unwrap(),
+        joint,
+        speed: 1.0,
+        fade: 0.1,
+        is_once: true,
+        travels: false,
+    }
+}
+
+#[test]
+fn heroes_come_out_of_the_crowd_and_go_back() {
+    let Some(gpu) = Gpu::for_test() else {
+        return;
+    };
+    let places = [
+        ("One", [0.0; 3]),
+        ("Two", [1.0, 0.0, 0.0]),
+        ("Behind", [0.0, 0.0, 30.0]),
+    ];
+    let mut app = stage(&gpu, &places);
+    let file = motions();
+    let one = entity(&mut app, "One");
+    let behind = entity(&mut app, "Behind");
+    draw(&mut app, 20);
+    let mut before = joints(&app, &gpu, one, &file);
+    let mut most = 0.0_f32;
+    for entity in [one, behind] {
+        let animator = app.world().get::<Animator>(entity).unwrap();
+        let mut figure = Figure::over(Arc::clone(animator.motions()));
+        assert!(figure.play(punch("DEF-upper_arm.R")));
+        app.world_mut().entity_mut(entity).insert(figure);
+    }
+    for i in 0..90 {
+        // Frames do not fall on ticks.
+        app.frame(Duration::from_secs_f64(1.0 / 75.0));
+        Picture::take(&mut app, [320, 240]);
+        let now = joints(&app, &gpu, one, &file);
+        let ways = now.iter().zip(&before).map(|(a, b)| a.1.distance(b.1));
+        most = ways.fold(most, f32::max);
+        before = now;
+        if i == 30 {
+            agrees_with_hero(&app, &gpu, one, &file);
+            // Nobody works out who is not in the picture.
+            let figure = |e: Entity| app.world().get::<Figure>(e).unwrap();
+            assert!(figure(one).is_watched() && !figure(behind).is_watched());
+        }
+    }
+    // Nothing is much faster than the fist is by itself.
+    let motion = file.find("Punch_Cross").unwrap();
+    let steps = (file.all[motion].length * 75.0) as usize;
+    let mut poses = [Vec::new(), Vec::new()];
+    let mut usual = 0.0_f32;
+    for i in 0..steps {
+        for (pose, i) in poses.iter_mut().zip([i, i + 1]) {
+            file.sample(motion, i as f32 / steps as f32, pose);
+            file.stand(pose);
+        }
+        let ways = poses[0].iter().zip(&poses[1]);
+        let ways = ways.map(|(a, b)| a.translation.distance(b.translation));
+        usual = ways.fold(usual, f32::max);
+    }
+    assert!(most > 0.02 && most < usual * 1.2, "{most} {usual}");
+    assert!(app.world().get::<Figure>(one).is_none());
+    assert!(app.world().get::<Figure>(behind).is_none());
+    draw(&mut app, 20);
+    agrees(&app, &gpu, one, &file);
+}
+
+#[derive(Resource, Default)]
+struct Told(Vec<String>);
+
+script! {
+    struct Listener {}
+}
+
+impl Script for Listener {
+    fn start(&mut self, me: &mut Me) {
+        me.listen(|_: &mut Self, me: &mut Me, happened: &Happened| {
+            let name = me.other(happened.who).name().to_owned();
+            let mut told = me.world().resource_mut::<Told>();
+            told.0.push(format!("{name} {}", happened.what));
+        });
+    }
+}
+
+script! {
+    struct Leader {}
+}
+
+impl Script for Leader {
+    fn update(&mut self, me: &mut Me) {
+        if me.key_pressed(KeyCode::KeyA) {
+            assert!(me.switch_animation("armed", true));
+            assert!(!me.set_animation_value("mood", 1.0));
+        }
+        if me.key_pressed(KeyCode::KeyE) {
+            assert!(me.animate(Act::once("Punch_Cross").only("DEF-upper_arm.R")));
+            assert!(!me.animate(Act::once("Punch_Cross").only("Tail")));
+        }
+        if me.key_pressed(KeyCode::KeyT) {
+            assert!(me.animate("Dance"));
+        }
+        if me.key_pressed(KeyCode::KeyG) {
+            me.walk_again();
+        }
+    }
+}
+
+#[test]
+fn a_graph_in_a_file_drives_a_model() {
+    let folder = folder();
+    let text_of = std::fs::read_to_string(folder.join("graphs/hero.agraph")).unwrap();
+    let graph = Graph::from_text(&text_of).unwrap();
+    graph.plan(Arc::new(motions())).unwrap();
+    let mut app = app(|app| {
+        app.init_resource::<Input>()
+            .init_resource::<Told>()
+            .add_script::<Runner>()
+            .add_script::<Leader>()
+            .add_script::<Listener>();
+    });
+    let mut scene = SceneFile::default();
+    let above = scene.add("Above", None, vec![Part::new("Listener")]);
+    let mut parts = figure();
+    parts[1] = Part::new(ANIMATION)
+        .with("does", text("What a graph says"))
+        .with("graph", text("graphs/hero.agraph"));
+    parts.extend([Part::new("Runner"), Part::new("Leader")]);
+    scene.add("One", Some(above), parts);
+    start(&mut app, &scene);
+    let one = entity(&mut app, "One");
+    let press = |app: &mut App, key: KeyCode| {
+        let mut input = app.world_mut().resource_mut::<Input>();
+        input.set_key(key, true);
+        play(app, 1.0 / 60.0);
+        let mut input = app.world_mut().resource_mut::<Input>();
+        input.set_key(key, false);
+        input.end_frame();
+    };
+    let state = |app: &App, layer: usize| {
+        let figure = app.world().get::<Figure>(one).unwrap();
+        figure.state(layer).unwrap().to_owned()
+    };
+    let does = |app: &App, name: &str| {
+        let figure = app.world().get::<Figure>(one).unwrap();
+        figure.does(motions().find(name).unwrap())
+    };
+    play(&mut app, 0.2);
+    assert_eq!([state(&app, 0), state(&app, 1)], ["Go", "Free"]);
+    app.world_mut().entity_mut(one).insert(Way(1.05));
+    play(&mut app, 3.0);
+    assert!(does(&app, "Walk"));
+    let told = std::mem::take(&mut app.world_mut().resource_mut::<Told>().0);
+    assert!((3..=6).contains(&told.len()), "{told:?}");
+    assert!(told.iter().all(|t| t == "One step"), "{told:?}");
+    press(&mut app, KeyCode::KeyA);
+    play(&mut app, 0.1);
+    assert_eq!(state(&app, 1), "Guard");
+    press(&mut app, KeyCode::KeyE);
+    assert!(does(&app, "Punch_Cross") && does(&app, "Walk"));
+    press(&mut app, KeyCode::KeyT);
+    play(&mut app, 5.0);
+    assert!(does(&app, "Dance") && !does(&app, "Punch_Cross"));
+    press(&mut app, KeyCode::KeyG);
+    play(&mut app, 1.0);
+    assert!(does(&app, "Walk") && !does(&app, "Dance"));
 }

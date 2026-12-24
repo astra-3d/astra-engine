@@ -50,7 +50,7 @@ use astra_engine_client::render::{RenderSet, SceneStartup};
 use astra_engine_client::script::Scripts;
 
 pub use ae_gem_animation::*;
-pub use part::{ANIMATION, Act, Animated};
+pub use part::{ANIMATION, Act, Animated, Happened};
 
 /// Lets characters move, and shows it. It brings [`AnimationGem`] along.
 #[derive(Clone, Copy, Debug, Default)]
@@ -75,17 +75,19 @@ impl Gem for AnimationClientGem {
         app.init_resource::<crowd::Crowd>()
             .add_systems(FixedUpdate, begin())
             .add_systems(Update, begin())
+            .add_systems(FixedLast, part::after.after(Animate))
             .add_systems(RenderStartup, crowd::start.after(SceneStartup))
             .add_systems(Render, crowd::enter.before(RenderSet::Prepare))
             .add_systems(
                 Render,
-                (crowd::tell, crowd::send)
+                (crowd::tell, crowd::send, crowd::watch)
                     .chain()
                     .after(RenderSet::Prepare)
                     .before(RenderSet::Draw)
                     .run_if(resource_exists::<crowd::OnGpu>),
             );
         app.world_mut().add_observer(crowd::leave);
+        app.world_mut().add_observer(crowd::come_down);
         app.world_mut().add_observer(crowd::lose_shape);
     }
 }

@@ -153,6 +153,7 @@ pub const RUST: Icon = outline("\u{f500}");
 pub const RUST_COLOR: Color = hex(0xFF7043);
 pub const SOUND: Icon = duotone("\u{e44a}", "\u{e44b}"); // speaker-high
 pub const EFFECT: Icon = duotone("\u{e6a2}", "\u{e6a3}"); // sparkle
+pub const GRAPH: Icon = duotone("\u{e6ec}", "\u{e6ed}"); // flow-arrow
 pub const FILE: Icon = duotone("\u{e230}", "\u{e231}");
 pub const PART: Icon = duotone("\u{e596}", "\u{e597}"); // puzzle-piece
 pub const INFO: Icon = duotone("\u{e2ce}", "\u{e2cf}");
@@ -318,11 +319,11 @@ mod tests {
     fn the_font_has_every_icon() {
         let mut fonts = fonts();
         let all = [
-            LOGO, OBJECT, FOLDER, SCENE, MODEL, IMAGE, CODE, RUST, SOUND, EFFECT, FILE, PART, INFO,
-            WARNING, ERROR, PLAY, PAUSE, STOP, STEP, PLUS, TRASH, EYE, EYE_OFF, DOWN, RIGHT, MORE,
-            RESET, FIT, FULL, SMALL, MOVE, TURN, SIZE, GRID, SIGNS, WORLD, SNAP, LAYOUT,
-            NEW_FOLDER, LIST, SEARCH, CROSS, TILES, NEW, OPEN, RECENT, SAVE, SAVE_AS, QUIT, UNDO,
-            REDO, CUT, COPY, PASTE, DUPLICATE, RENAME, BIN, ALL, NONE, BALL, CYLINDER, CONE,
+            LOGO, OBJECT, FOLDER, SCENE, MODEL, IMAGE, CODE, RUST, SOUND, EFFECT, GRAPH, FILE,
+            PART, INFO, WARNING, ERROR, PLAY, PAUSE, STOP, STEP, PLUS, TRASH, EYE, EYE_OFF, DOWN,
+            RIGHT, MORE, RESET, FIT, FULL, SMALL, MOVE, TURN, SIZE, GRID, SIGNS, WORLD, SNAP,
+            LAYOUT, NEW_FOLDER, LIST, SEARCH, CROSS, TILES, NEW, OPEN, RECENT, SAVE, SAVE_AS, QUIT,
+            UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, RENAME, BIN, ALL, NONE, BALL, CYLINDER, CONE,
             CAPSULE, PLANE, PERSON, WEIGHT, CHAIN, EDGES, SPOT, SHAPES, GROUP, POWER, FROM_HERE,
             SHOW, EVERYTHING, LOOK_FROM, TO_TOP, TO_BOTTOM, TO_LEFT, TO_RIGHT, FORWARD, TREE,
             CONSOLE, SETTINGS, GAME, KEYS, CLOSE, MARK, ADD, PANEL_ICON, LETTERS, POINTER, LEVEL,

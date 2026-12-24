@@ -208,3 +208,19 @@ Ends all scripts, as if their objects were gone. For programs that throw a world
 **Parameters**
 
 - `world`: `&mut World`
+
+### tell
+
+```rust
+fn tell<M: Send + Sync + 'static>(world: &mut World, to: Option<Entity>, message: M)
+```
+
+Says something to the scripts of an object, or to those of all objects, for gems. Scripts
+[listen](me.md#listen) to it as to what other scripts say, and hear it once the scripts have
+run the next time. Nothing happens without scripts.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `to`: `Option<Entity>`
+- `message`: `M`

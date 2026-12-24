@@ -5,7 +5,9 @@ struct Now {
     // In parts of a second, see `UNIT`. It begins again at the end of the numbers.
     time: u32,
     count: u32,
-    padding: vec2u,
+    // How much of the last tick is shown, from 0 to 1.
+    fraction: f32,
+    padding: u32,
 }
 
 struct Character {
@@ -16,7 +18,8 @@ struct Character {
     // Its first row among the rigs.
     rig: u32,
     flags: u32,
-    // The first row of the movement, and how many samples it has.
+    // The first row of the movement, and how many samples it has. For a hero they are the poses
+    // after the last two ticks.
     samples: u32,
     steps: u32,
     start: u32,
@@ -30,6 +33,8 @@ struct Character {
 
 const LOOPS: u32 = 1u;
 const BACKWARDS: u32 = 2u;
+// Its pose comes from the CPU.
+const HERO: u32 = 4u;
 // A quarter of a second. A pose that was shown longer ago is not worth going on from.
 const RECENT: u32 = 1024u;
 
@@ -44,6 +49,16 @@ const RECENT: u32 = 1024u;
 @group(0) @binding(4) var<storage, read> rigs: array<vec4f>;
 @group(0) @binding(5) var<storage, read> characters: array<Character>;
 @group(0) @binding(6) var<uniform> now: Now;
+// Poses as in a movement, with two rows for each joint.
+@group(0) @binding(7) var<storage, read> heroes: array<vec4f>;
+
+// A row of a movement, or of the poses of a hero.
+fn sample(is_hero: bool, row: u32) -> vec4f {
+    if is_hero {
+        return heroes[row];
+    }
+    return rigs[row];
+}
 
 fn turn(q: vec4f, v: vec3f) -> vec3f {
     let t = 2.0 * cross(q.xyz, v);
@@ -109,6 +124,10 @@ fn crowd(@builtin(global_invocation_id) id: vec3u) {
     if (who.flags & BACKWARDS) != 0u {
         part = 1.0 - part;
     }
+    let is_hero = (who.flags & HERO) != 0u;
+    if is_hero {
+        part = now.fraction;
+    }
     let at = part * f32(who.steps);
     let step = min(u32(at), who.steps - 1u);
     let between = at - f32(step);
@@ -132,8 +151,10 @@ fn crowd(@builtin(global_invocation_id) id: vec3u) {
     let from_here = who.samples + step * joints * 2u;
     let to_there = from_here + joints * 2u;
     for (var i = 0u; i < joints; i++) {
-        var rotation = mix_turns(rigs[from_here + i * 2u], rigs[to_there + i * 2u], between);
-        var spot = mix(rigs[from_here + i * 2u + 1u], rigs[to_there + i * 2u + 1u], between);
+        let a = from_here + i * 2u;
+        let b = to_there + i * 2u;
+        var rotation = mix_turns(sample(is_hero, a), sample(is_hero, b), between);
+        var spot = mix(sample(is_hero, a + 1u), sample(is_hero, b + 1u), between);
         if share < 1.0 {
             rotation = mix_turns(poses[shown + i * 2u], rotation, share);
             spot = mix(poses[shown + i * 2u + 1u], spot, share);

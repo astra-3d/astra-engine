@@ -80,7 +80,8 @@ Lets a model with bones move. The model is that of its shape. (`animation`)
 
 | Setting | Key | What it does | Values | Default |
 |---|---|---|---|---|
-| Does | `does` | It stands, walks and runs by how fast it goes, so that its feet do not slide. Or it does one movement again and again. | To how fast it goes, One movement | To how fast it goes |
+| Does | `does` | It stands, walks and runs by how fast it goes, so that its feet do not slide. Or it does one movement again and again. Or a graph says what it does when, which suits heroes and important enemies. | To how fast it goes, One movement, What a graph says | To how fast it goes |
+| Graph | `graph` | A file of the project with states, the ways between them, and layers for parts of the body. Only if Does is What a graph says. | A file: agraph |  |
 | Movement | `motion` | Its name in the file of the model. If it is empty, it is the first one. Only if Does is One movement. | Text |  |
 | Speed | `speed` | 2 is twice as fast, and less than 0 is backwards. Only if Does is One movement. | -10 to 10 | 1 |
 | Standing | `idle` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Idle |

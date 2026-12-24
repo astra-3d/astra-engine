@@ -19,3 +19,7 @@ bytemuck = { version = "1.25.2", features = ["derive"] }
 [[bench]]
 name = "crowd"
 harness = false
+
+[[bench]]
+name = "heroes"
+harness = false

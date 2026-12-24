@@ -1,16 +1,17 @@
-//! Characters whose bones the GPU works out. It is told only when something begins.
+//! Characters whose bones the GPU works out. It is told only when something begins. For heroes,
+//! which are those with a [`Figure`], it gets the pose of each tick from the CPU.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ae_gem_animation::{Animator, Motions, Spot, seconds};
+use ae_gem_animation::{Animator, Figure, Motions, Spot, seconds};
 use astra_engine_client::app::FrameTime;
 use astra_engine_client::ecs::entity::EntityHashMap;
 use astra_engine_client::math::{Affine3A, Vec3A};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
     CULL_PASS, Hidden, Instances, OPAQUE_PASS, Posed, Rig, SCENE_WGSL, SHADE_WGSL, SceneBuffers,
-    wgpu, wgsl,
+    Screen, View, wgpu, wgsl,
 };
 use bytemuck::{Pod, Zeroable};
 
@@ -24,6 +25,10 @@ const REFRESH: f64 = 24.0 * 3600.0;
 
 const LOOPS: u32 = 1;
 const BACKWARDS: u32 = 2;
+const HERO: u32 = 4;
+
+/// Seconds in which somebody goes over from the crowd to the heroes, or back.
+const SWITCH: f64 = 0.15;
 
 /// As in `crowd.wgsl`.
 #[repr(C)]
@@ -47,7 +52,8 @@ struct Character {
 struct Now {
     time: u32,
     count: u32,
-    padding: [u32; 2],
+    fraction: f32,
+    padding: u32,
 }
 
 /// The movements of a model on the GPU.
@@ -64,6 +70,24 @@ struct Known {
     place: u32,
     pose: u32,
     rows: u32,
+    /// Whether its last pose came from the CPU. None before the first one.
+    is_hero: Option<bool>,
+    /// Until when it goes over from one to the other.
+    switches: f64,
+}
+
+impl Known {
+    /// The end of the way over from the crowd to the heroes or back, if there is one.
+    fn switch(&mut self, is_hero: bool, now: f64) -> Option<f64> {
+        if self
+            .is_hero
+            .replace(is_hero)
+            .is_some_and(|was| was != is_hero)
+        {
+            self.switches = now + SWITCH;
+        }
+        (self.switches > now).then_some(self.switches)
+    }
 }
 
 /// Everybody who moves.
@@ -84,6 +108,9 @@ pub(crate) struct Crowd {
     has_new_rigs: bool,
     /// The first and the one after the last that has changed.
     changed: Option<[u32; 2]>,
+    /// The poses of those whom the CPU works out, after the last two ticks.
+    heroes: Vec<[f32; 4]>,
+    has_new_heroes: bool,
     now: Now,
     /// When everybody was written down.
     refreshed: f64,
@@ -163,6 +190,63 @@ impl Crowd {
         self.kept.push(Arc::clone(motions));
         self.has_new_rigs = true;
         true
+    }
+}
+
+type Hero = (
+    Entity,
+    &'static Figure,
+    &'static Animator,
+    &'static MeshInstance,
+);
+
+impl Crowd {
+    /// Takes the poses of all heroes after a tick.
+    fn bring<'a>(
+        &mut self,
+        now: f64,
+        instances: &Instances,
+        heroes: impl Iterator<Item = (Entity, &'a Figure, &'a Animator, &'a MeshInstance)>,
+    ) {
+        self.heroes.clear();
+        self.has_new_heroes = true;
+        for (entity, figure, animator, &MeshInstance(mesh)) in heroes {
+            let key = (mesh, Arc::as_ptr(animator.motions()) as usize);
+            let (Some(known), Some(loaded)) = (self.of.get_mut(&entity), self.loaded.get(&key))
+            else {
+                continue;
+            };
+            let Some(slot) = instances.id(entity) else {
+                continue;
+            };
+            let end = known.switch(true, now);
+            let samples = self.heroes.len() as u32;
+            let poses = figure.poses();
+            let is_there = figure.is_watched()
+                && poses
+                    .iter()
+                    .all(|p| p.len() == animator.motions().joints.len());
+            if is_there {
+                for spot in poses.into_iter().flatten() {
+                    self.heroes.push(spot.rotation.into());
+                    self.heroes.push(spot.translation.extend(spot.scale).into());
+                }
+            }
+            let character = Character {
+                slot: slot.slot(),
+                pose: known.pose,
+                rig: loaded.rig,
+                flags: HERO,
+                samples,
+                // Without a pose it keeps the last one.
+                steps: u32::from(is_there),
+                fade_end: end.map_or(0, units),
+                fade: end.map_or(0, |_| units(SWITCH)),
+                ..Default::default()
+            };
+            let place = known.place;
+            self.write(place, character);
+        }
     }
 }
 
@@ -273,7 +357,14 @@ pub(crate) fn enter(
                 crowd.characters.push(Character::default());
                 crowd.characters.len() as u32 - 1
             });
-            crowd.of.insert(entity, Known { place, pose, rows });
+            let known = Known {
+                place,
+                pose,
+                rows,
+                is_hero: None,
+                switches: 0.0,
+            };
+            crowd.of.insert(entity, known);
         }
         let pose = Posed(crowd.of[&entity].pose);
         if posed != Some(&pose) {
@@ -290,14 +381,47 @@ pub(crate) fn enter(
     }
 }
 
+/// One who is no longer a hero is written down again.
+pub(crate) fn come_down(gone: On<Remove<Figure>>, mut all: Query<&mut Animator>) {
+    if let Ok(mut animator) = all.get_mut(gone.entity) {
+        animator.set_changed();
+    }
+}
+
+/// Only those who may be in the picture are worked out. Others go on without a pose.
+pub(crate) fn watch(
+    world: &mut World,
+    figures: &mut QueryState<(&mut Figure, &MeshInstance, &Sector, &Transform)>,
+) {
+    let size = world.get_resource::<Screen>().map(|s| s.size);
+    let size = size.filter(|size| !size.contains(&0));
+    let view = size.and_then(|size| View::of_frame(world, size));
+    let Some(view) = view else {
+        return;
+    };
+    world.resource_scope(|world, scene: Mut<Scene>| {
+        for (mut figure, &MeshInstance(mesh), sector, transform) in figures.iter_mut(world) {
+            let (center, radius) = scene.bounds(mesh);
+            let center = transform.translation + transform.rotation * (center * transform.scale);
+            // More than is seen, because the pose comes only with the next tick.
+            let radius = radius * transform.scale.abs().max_element() * 1.5 + 1.0;
+            let is_seen = view.sees(*sector, center, radius);
+            if figure.is_watched() != is_seen {
+                figure.set_watched(is_seen);
+            }
+        }
+    });
+}
+
 /// Writes down what everybody does, after the scene has given them their places.
 pub(crate) fn tell(
     mut crowd: ResMut<Crowd>,
     ticks: Res<TickTime>,
     frame: Res<FrameTime>,
     instances: Res<Instances>,
-    news: Query<Moving, News>,
-    all: Query<Moving, Without<Hidden>>,
+    news: Query<Moving, (News, Without<Figure>)>,
+    all: Query<Moving, (Without<Hidden>, Without<Figure>)>,
+    (heroes, new_heroes): (Query<Hero, Without<Hidden>>, Query<(), Changed<Figure>>),
 ) {
     let crowd = &mut *crowd;
     // Things are shown between the last two ticks, and movements with them.
@@ -310,7 +434,8 @@ pub(crate) fn tell(
     let old = is_old.then(|| all.iter()).into_iter().flatten();
     for (entity, animator, &MeshInstance(mesh), _) in news.iter().chain(old) {
         let key = (mesh, Arc::as_ptr(animator.motions()) as usize);
-        let (Some(known), Some(loaded)) = (crowd.of.get(&entity), crowd.loaded.get(&key)) else {
+        let (Some(known), Some(loaded)) = (crowd.of.get_mut(&entity), crowd.loaded.get(&key))
+        else {
             continue;
         };
         let (Some(slot), Some(&[samples, steps])) =
@@ -336,6 +461,10 @@ pub(crate) fn tell(
             start += skipped as f64 / UNIT;
         }
         let faded = (changed + f64::from(fade)).max(now - 1.0);
+        let (faded, fade) = match known.switch(false, now) {
+            Some(end) if end > faded => (end, SWITCH as f32),
+            _ => (faded, fade),
+        };
         let character = Character {
             slot: slot.slot(),
             pose: known.pose,
@@ -353,10 +482,14 @@ pub(crate) fn tell(
         let place = known.place;
         crowd.write(place, character);
     }
+    if !new_heroes.is_empty() {
+        crowd.bring(now, &instances, heroes.iter());
+    }
     crowd.now = Now {
         time: units(now),
         count: crowd.characters.len() as u32,
-        padding: [0; 2],
+        fraction: frame.fraction,
+        padding: 0,
     };
 }
 
@@ -367,6 +500,7 @@ pub(crate) struct OnGpu {
     now: wgpu::Buffer,
     rigs: wgpu::Buffer,
     characters: wgpu::Buffer,
+    heroes: wgpu::Buffer,
 }
 
 fn buffer(gpu: &Gpu, label: &str, size: u64) -> wgpu::Buffer {
@@ -400,6 +534,7 @@ pub(crate) fn start(gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>, mut commands:
         }),
         rigs: buffer(&gpu, "rigs", 0),
         characters: buffer(&gpu, "characters", 0),
+        heroes: buffer(&gpu, "heroes", 0),
     });
     graph.add(
         Pass::new("animation")
@@ -422,6 +557,7 @@ pub(crate) fn start(gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>, mut commands:
                     &on_gpu.rigs,
                     &on_gpu.characters,
                     &on_gpu.now,
+                    &on_gpu.heroes,
                 ];
                 let mut binding = 0..;
                 let entries = all.map(|buffer| wgpu::BindGroupEntry {
@@ -475,6 +611,14 @@ pub(crate) fn send(
         let start = range.start as u64 * each;
         let bytes = bytemuck::cast_slice(&crowd.characters[range]);
         gpu.queue.write_buffer(&on_gpu.characters, start, bytes);
+    }
+    if std::mem::take(&mut crowd.has_new_heroes) {
+        let bytes: &[u8] = bytemuck::cast_slice(&crowd.heroes);
+        if on_gpu.heroes.size() < bytes.len() as u64 {
+            let size = (bytes.len() as u64).next_power_of_two();
+            on_gpu.heroes = buffer(&gpu, "heroes", size);
+        }
+        gpu.queue.write_buffer(&on_gpu.heroes, 0, bytes);
     }
     gpu.queue
         .write_buffer(&on_gpu.now, 0, bytemuck::bytes_of(&crowd.now));

@@ -156,7 +156,10 @@ pub fn is_pattern_file(path: &Path) -> bool {
     path.to_str().is_some_and(is_pattern)
 }
 fn is_code(path: &str) -> bool {
-    has_ending(path, &["rs", "wgsl", "toml", "json", "ron", "md", "txt"])
+    has_ending(
+        path,
+        &["rs", "wgsl", "toml", "json", "ron", "md", "txt", "agraph"],
+    )
 }
 fn is_scene(path: &str) -> bool {
     has_ending(path, &[SceneFile::EXTENSION])
@@ -178,6 +181,8 @@ fn icon(path: &str, is_file: bool) -> (Icon, Color, &'static str) {
         (look::IMAGE, look::hex(0x8FD06A), "Picture")
     } else if has_ending(path, &["rs"]) {
         (look::RUST, look::RUST_COLOR, "Script")
+    } else if has_ending(path, &["agraph"]) {
+        (look::GRAPH, look::hex(0x5FD0C5), "Animation graph")
     } else if is_code(path) {
         (look::CODE, look::hex(0x4DB2FF), "Code")
     } else if has_ending(path, &["wav", "ogg", "mp3", "flac"]) {

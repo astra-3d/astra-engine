@@ -43,6 +43,13 @@ and both of these are among them.
 How fast the ground goes by under the feet, in metres per second. 0 for one that stays
 where it is.
 
+### root
+
+`Option<usize>`
+
+The joint that carries the whole body away, if one does: that of a roll goes ahead with
+it, and that of a walk on the spot does not.
+
 ## Functions
 
 ### steps

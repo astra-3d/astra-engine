@@ -50,6 +50,11 @@ impl Script for Stroller {
                 self.goal = self.home + Vec3::new(sin * far, 0.0, cos * far);
                 let runs = self.chance() < 0.25;
                 self.speed = if runs { 4.0 } else { 1.2 } + self.chance() * 0.6;
+                if !runs && self.chance() < 0.3 {
+                    // Tells something on the way, with the arms only.
+                    let talk = Act::once("Idle_Talking").fade(0.4);
+                    me.animate(talk.only("DEF-spine.002"));
+                }
             }
             return;
         }

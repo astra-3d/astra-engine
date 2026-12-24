@@ -62,10 +62,99 @@ impl Script for Fighter {
 
 [`Animated`](../api/ae-gem-animation-client/part.md) has all of it. A movement can be interrupted at any time and goes over softly to the next one.
 
+## Two things at once
+
+An arm can strike while the legs walk on. `only` takes the name of a joint of the skeleton, and the movement is seen in it and in all that hangs on it. The mannequin has `DEF-spine.001` for the upper body and `DEF-upper_arm.R` for the right arm.
+
+```rust
+use ae_gem_animation_client::{Act, Animated};
+use astra_engine_client::prelude::*;
+
+fn strike(me: &mut Me) {
+    me.animate(Act::once("Sword_Attack").only("DEF-spine.001"));
+}
+```
+
+This needs no graph. Several parts of the body can do something of their own, and a new movement for the same part goes over softly from the old one.
+
+## Movements that go somewhere
+
+Some rolls and blows go away from their object in the file. With `travels` the shape stays with its object, and the script lets the object go as far as the movement does. So walls still stop it.
+
+```rust
+use ae_gem_animation_client::{Act, Animated};
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Rolls with E.
+    pub struct Roller {}
+}
+
+impl Script for Roller {
+    fn update(&mut self, me: &mut Me) {
+        if me.key_pressed(KeyCode::KeyE) {
+            me.animate(Act::once("Roll_RM").travels());
+        }
+    }
+
+    fn fixed_update(&mut self, me: &mut Me) {
+        let way = me.animation_travel();
+        me.walk(way);
+    }
+}
+```
+
+A character of the physics gem takes a speed: `me.go(me.animation_travel() / me.delta())`.
+
+## Graphs
+
+A graph says what a character does when, so that a script need not. Choose "What a graph says" in the part and a file that ends in `.agraph`. It is JSON, and a double click opens it in your code editor; an editor with boxes and arrows [comes later](../animation.md). `graphs/hero.agraph` of the example project is one.
+
+```json
+{
+  "values": [{ "name": "armed" }],
+  "layers": [
+    {
+      "states": [
+        { "name": "Go", "fits": true, "does": { "line": {
+          "by": "speed",
+          "motions": [[0, "Idle"], [1.05, "Walk"], [5.8, "Jog_Fwd"]]
+        } } },
+        { "name": "Hurt", "once": true, "does": { "motion": "Hit_Chest" } }
+      ],
+      "ways": [
+        { "to": "Hurt", "when": [{ "fired": "hit" }], "fade": 0.05 },
+        { "from": ["Hurt"], "to": "Go", "after": 0.8 }
+      ]
+    },
+    {
+      "joint": "DEF-spine.001",
+      "states": [
+        { "name": "Free", "does": "nothing" },
+        { "name": "Guard", "does": { "motion": "Sword_Idle" } }
+      ],
+      "ways": [
+        { "from": ["Free"], "to": "Guard", "when": [{ "on": "armed" }] },
+        { "from": ["Guard"], "to": "Free", "when": [{ "off": "armed" }] }
+      ]
+    }
+  ],
+  "events": [{ "motion": "Walk", "at": 0.5, "name": "step" }]
+}
+```
+
+- **Values** are numbers that scripts set: `me.switch_animation("armed", true)`, `me.set_animation_value("fear", 0.5)`, and `me.fire_animation("hit")` for something that happens once. `speed`, `ahead`, `aside`, `climb` and `turn` are always there: how fast it goes over the ground, to the front, to its right and up in metres per second, and how fast it turns in degrees per second.
+- **States** do nothing, one `motion`, a `line` that mixes two movements by a value, or a `plane` that mixes by two, such as walking to all sides. `fits` lets the feet go as fast as the ground. `once` stops at the end.
+- **Ways** lead from one state to another when everything in `when` is so: `above`, `below`, `on`, `off` or `fired`. `after` waits until so much of the movement is done. Without `from` a way begins in every state. The first way that can be gone is taken.
+- **Layers** go over those before, for a `joint` and what hangs on it. `much` says how much one counts, as a number or the name of a value. With `added_to` a layer adds how its movement differs from another one, which is good for aiming or for breathing over everything else.
+- **Events** tell scripts when a movement comes to a place, such as a foot that comes down. A script hears them with `me.listen`, as [`Happened`](../api/ae-gem-animation-client/happened.md), also if the model is inside of its object.
+
+`me.animate` goes over what the graph says, and `me.walk_again` ends that. A mistake in a graph is told in the console with the name that is not there. [`Graph`](../api/ae-gem-animation/graph.md) has all of it.
+
 ## Many characters
 
-The graphics card works out the bones, and only of those who can be seen. Copies of one model share everything. `scenes/crowd.ascene` of the example project has 2,000 people who stroll around, and a hero to walk among them.
+The graphics card works out the bones, and only of those who can be seen. Copies of one model share everything. Those with a graph, or who do two things at once, are mixed on the processor. That is fast too, but keep graphs for heroes and important enemies: the thousands need none. Somebody in a crowd who does something with one arm goes back to the crowd by itself afterwards. `scenes/crowd.ascene` of the example project has 2,000 people who stroll around, and a hero to walk among them.
 
 ## Limits
 
-One movement at a time: nobody can walk with the legs and wave with an arm yet. Feet do not know about slopes, and nothing can be held in a hand. [The plan](../animation.md) says what comes next. In the editor a character stands as in its file until the game runs.
+Feet do not know about slopes, and nothing can be held in a hand. [The plan](../animation.md) says what comes next. In the editor a character stands as in its file until the game runs.

@@ -145,10 +145,16 @@ impl Me<'_> {
     }
 
     fn say<M: Send + Sync + 'static>(&mut self, to: Option<Entity>, message: M) {
+        tell(self.world(), to, message);
+    }
+}
+
+/// Says something to the scripts of an object, or to those of all objects, for gems. Scripts
+/// [listen](Me::listen) to it as to what other scripts say, and hear it once the scripts have
+/// run the next time. Nothing happens without scripts.
+pub fn tell<M: Send + Sync + 'static>(world: &mut World, to: Option<Entity>, message: M) {
+    if let Some(mut post) = world.get_resource_mut::<Post>() {
         let what = Box::new(message);
-        self.world()
-            .resource_mut::<Post>()
-            .0
-            .push(Letter { to, what });
+        post.0.push(Letter { to, what });
     }
 }

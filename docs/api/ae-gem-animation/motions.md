@@ -36,6 +36,7 @@ In the order of the file.
 | [`read`](#read) | Reads the skeleton and the movements of a `.gltf` or `.glb` file. |
 | [`find`](#find) | The number of a movement. |
 | [`joint`](#joint) | The number of a joint. |
+| [`below`](#below) | A joint and all that hang on it. |
 | [`sample`](#sample) | The spots of all joints at a part of a movement, from 0 to 1, each seen from the joint above. |
 | [`stand`](#stand) | Changes spots that are seen from the joint above into ones seen from the model. |
 
@@ -87,6 +88,20 @@ The number of a joint.
 - `name`: `&str`
 
 **Returns** `Option<usize>`
+
+### below
+
+```rust
+fn below(&self, name: &str) -> Option<Range<usize>>
+```
+
+A joint and all that hang on it. They follow each other in the list.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `Option<Range<usize>>`
 
 ### sample
 

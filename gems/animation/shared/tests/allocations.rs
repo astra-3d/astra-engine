@@ -1,11 +1,11 @@
-//! A crowd that walks must not touch the heap. The counter covers the whole process, so this
+//! A crowd that walks, and characters with a graph, must not touch the heap. The counter covers the whole process, so this
 //! file has a single test.
 
 use std::alloc::System as SystemAllocator;
 use std::path::Path;
 use std::sync::Arc;
 
-use ae_gem_animation::{AnimationGem, Animator, Gait, Motions};
+use ae_gem_animation::{AnimationGem, Animator, Figure, Gait, Graph, Motions};
 use astra_engine::prelude::*;
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 
@@ -34,12 +34,29 @@ fn a_walking_crowd_allocates_nothing() {
         let animator = Animator::new(motions.clone(), 0.0);
         app.world_mut().spawn((animator, gait, place));
     }
+    let graph = r#"{ "layers": [
+        { "states": [{ "name": "Go", "fits": true, "does": { "line": { "by": "speed",
+            "motions": [[0, "Idle"], [1.05, "Walk"], [5.8, "Jog_Fwd"]] } } }] },
+        { "joint": "DEF-spine.001", "states": [
+            { "name": "Guard", "does": { "motion": "Sword_Idle" } },
+            { "name": "Rest", "does": "nothing" }],
+          "ways": [{ "from": ["Guard"], "to": "Rest", "after": 0.2 },
+            { "from": ["Rest"], "to": "Guard", "when": [{ "above": ["speed", 1] }] }] }
+    ] }"#;
+    let plan = Graph::from_text(graph).unwrap();
+    let plan = plan.plan(motions.clone()).unwrap();
+    for i in 0..50_u8 {
+        let place = Transform::at(Vec3::new(9.0, 0.0, f32::from(i)));
+        let animator = Animator::new(motions.clone(), 0.0);
+        app.world_mut()
+            .spawn((animator, Figure::new(plan.clone()), place));
+    }
     app.run_ticks(100).unwrap();
     let region = Region::new(ALLOCATOR);
     app.run_ticks(100).unwrap();
     let used = region.change();
     assert_eq!((used.allocations, used.reallocations), (0, 0));
-    let mut all = app.world_mut().query::<&Animator>();
+    let mut all = app.world_mut().query_filtered::<&Animator, With<Gait>>();
     assert!(
         all.iter(app.world())
             .all(|a| Some(a.motion()) == motions.find("Walk"))

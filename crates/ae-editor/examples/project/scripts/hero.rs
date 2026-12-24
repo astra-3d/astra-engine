@@ -3,8 +3,8 @@ use ae_gem_physics::Physical;
 use astra_engine_client::prelude::*;
 
 script! {
-    /// Walks and runs through the world, seen from behind. It needs a character, with a model
-    /// inside of it that can move.
+    /// Walks, runs, strikes and rolls through the world, seen from behind. It needs a character,
+    /// with a model inside of it that does what `graphs/hero.agraph` says.
     pub struct Hero {
         /// The name of the model inside of it.
         body: String = "Body".into(),
@@ -20,7 +20,7 @@ script! {
         #[range(0.0..=20.0)]
         #[unit("m")]
         jump: f32 = 0.9,
-        in_air: bool,
+        is_armed: bool,
         going: Vec3,
         facing: f32,
     }
@@ -31,13 +31,12 @@ impl Script for Hero {
         let Some(body) = me.child(&self.body) else {
             return;
         };
+        let rolls = me.other(body).is_animating("Roll_RM");
         let speed = if me.held("Run") { self.run } else { self.walk };
-        let strikes = me.other(body).is_animating("Punch_Cross");
-        let wish = me.from_camera(me.steer()) * if strikes { 0.0 } else { speed };
+        let wish = me.from_camera(me.steer()) * if rolls { 0.0 } else { speed };
         // Nobody starts or stops at once.
         let part = 1.0 - (-9.0 * me.delta()).exp();
         self.going = self.going.lerp(wish, part);
-        me.go(self.going);
         if wish.length() > 0.1 {
             let to = f32::atan2(-wish.x, -wish.z);
             let way = (to - self.facing + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
@@ -45,27 +44,42 @@ impl Script for Hero {
         }
         let facing = Quat::from_rotation_y(self.facing);
         let is_down = me.is_on_ground();
-        let falls = me.velocity().y <= 0.01;
-        let jumps = is_down && me.pressed("Jump");
+        let jumps = is_down && !rolls && me.pressed("Jump");
         if jumps {
             me.jump(self.jump);
         }
+        let in_air = jumps || !is_down;
         let mut body = me.other(body);
         body.set_rotation(facing);
-        if jumps {
-            self.in_air = true;
-            body.animate(Act::from("Jump").fade(0.12));
-        } else if self.in_air && is_down && falls {
-            self.in_air = false;
-            body.walk_again();
-        } else if body.pressed("Fire") && !strikes {
-            body.animate(Act::once("Punch_Cross").speed(1.3).fade(0.1));
-        } else if body.key_pressed(KeyCode::KeyE) {
-            body.animate(Act::once("Roll").fade(0.1));
+        body.switch_animation("in_air", in_air);
+        if body.key_pressed(KeyCode::KeyF) {
+            self.is_armed = !self.is_armed;
+            body.switch_animation("armed", self.is_armed);
+        }
+        if body.pressed("Fire") && !body.is_animating("Sword_Attack") {
+            // The legs go on with what they do.
+            let blow = Act::once("Sword_Attack").speed(1.4).fade(0.12);
+            body.animate(blow.only("DEF-spine.001"));
+        } else if body.key_pressed(KeyCode::KeyE) && is_down && !rolls {
+            body.animate(Act::once("Roll_RM").speed(1.4).fade(0.12).travels());
         } else if body.key_pressed(KeyCode::KeyT) {
-            body.animate("Dance");
+            body.animate(Act::from("Dance"));
         } else if self.going.length() > 0.3 && body.is_animating("Dance") {
             body.walk_again();
         }
+    }
+
+    fn fixed_update(&mut self, me: &mut Me) {
+        let Some(body) = me.child(&self.body) else {
+            return;
+        };
+        let body = me.other(body);
+        // A roll says itself how far it goes.
+        let velocity = if body.is_animating("Roll_RM") {
+            body.animation_travel() / body.delta()
+        } else {
+            self.going
+        };
+        me.go(velocity);
     }
 }

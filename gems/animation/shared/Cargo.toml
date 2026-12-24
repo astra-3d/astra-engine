@@ -15,6 +15,9 @@ workspace = true
 astra-engine.workspace = true
 # Reads the files. Without its pictures, which a server does not need.
 gltf = { version = "1.4.1", default-features = false, features = ["import", "names", "utils"] }
+# Graphs are files.
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [dev-dependencies]
 stats_alloc = "0.1.10"

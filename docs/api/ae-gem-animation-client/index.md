@@ -54,6 +54,7 @@ It also has everything of [ae-gem-animation](../ae-gem-animation/index.md).
 |---|---|
 | [`Act`](act.md) | A movement for [`Animated::animate`](animated.md#animate). |
 | [`AnimationClientGem`](animationclientgem.md) | Lets characters move, and shows it. |
+| [`Happened`](happened.md) | What scripts hear when a [moment](../ae-gem-animation/moment.md) of a graph comes, such as a foot that comes down. |
 
 ## Traits
 

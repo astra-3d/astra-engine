@@ -74,6 +74,7 @@ pub use controls::{Control, Controls, Press, Stick};
 pub use crowd::One;
 pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
 pub use me::Me;
+pub use message::tell;
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, end};
 pub use store::Saves;
 pub use timer::{Timer, ease};

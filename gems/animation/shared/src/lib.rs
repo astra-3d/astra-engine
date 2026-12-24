@@ -4,7 +4,11 @@
 //! when and how fast. A [`Gait`] chooses between standing, walking and running by how fast the
 //! entity goes, so that feet do not slide.
 //!
-//! Nothing here draws. A server can ask where a hand is with [`Animator::pose`].
+//! A [`Figure`] does more, and is worked out on the CPU: what a [`Graph`] with states says,
+//! different things with different parts of the body, and movements over all of that.
+//!
+//! Nothing here draws. A server can ask where a hand is with [`Animator::pose`] and
+//! [`Figure::pose`].
 //!
 //! # Time
 //!
@@ -16,14 +20,21 @@
 //! began, so that is all there will be to send.
 
 mod animator;
+mod figure;
 mod gait;
+mod graph;
 mod motions;
 
 use astra_engine::prelude::*;
 use astra_engine::world::Settle;
 
 pub use animator::{Animator, seconds};
+pub use figure::{Figure, Play};
 pub use gait::{Gait, Goes};
+pub use graph::{
+    Auto, Does, Graph, GraphError, GraphValue, Layer, MOST_MIXED, Moment, Much, Plan, State, Test,
+    Way,
+};
 pub use motions::{Joint, Motion, Motions, MotionsError, SAMPLES, Spot};
 
 /// Lets entities do the movements of their models.
@@ -42,7 +53,7 @@ impl Gem for AnimationGem {
     fn build(&self, app: &mut App) {
         app.add_systems(
             FixedLast,
-            (animator::finish, gait::go)
+            (animator::finish, gait::go, figure::step)
                 .chain()
                 .in_set(Animate)
                 .after(Settle),

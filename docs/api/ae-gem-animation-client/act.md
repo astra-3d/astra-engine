@@ -29,6 +29,8 @@ let blow = Act::once("Attack").speed(1.3).fade(0.08);
 | [`once`](#once) | Once. |
 | [`speed`](#speed) | How fast it is. |
 | [`fade`](#fade) | How many seconds it takes to go over to it. |
+| [`only`](#only) | Only a joint of the skeleton and all below it, such as an arm that strikes while the legs walk on. |
+| [`travels`](#travels) | The shape stays where it is, and [`Animated::animation_travel`](animated.md#animation_travel) says how far the movement goes. |
 
 ### new
 
@@ -83,6 +85,32 @@ How many seconds it takes to go over to it.
 **Parameters**
 
 - `seconds`: `f32`
+
+**Returns** `Self`
+
+### only
+
+```rust
+fn only(self, joint: impl Into<String>) -> Self
+```
+
+Only a joint of the skeleton and all below it, such as an arm that strikes while the legs
+walk on. Several parts can do something at the same time.
+
+**Parameters**
+
+- `joint`: `impl Into<String>`
+
+**Returns** `Self`
+
+### travels
+
+```rust
+fn travels(self) -> Self
+```
+
+The shape stays where it is, and [`Animated::animation_travel`](animated.md#animation_travel) says how far the movement
+goes. That is for movements that go away from their object, such as some rolls and blows.
 
 **Returns** `Self`
 
