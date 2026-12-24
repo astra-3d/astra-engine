@@ -205,7 +205,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `water` | Open sea with its bed, shores, foam, lakes, rivers, wakes, and floating (`FloatGem`, optional) | M4 |
 | `bounce` | Light that comes from other surfaces, near the camera: streets, rooms, caves, lamps | After shadows |
 | `vegetation` | Dense trees and grass, wind, impostors | M5 |
-| `animation` | Skeletal animation, blending, cheap crowds | M5 |
+| `animation` | Skeletons, clips, graphs, feet on the ground, crowds. The [plan](docs/animation.md) has eight stages | from M5 on |
 | `navigation` | Path finding on tiles and in open water, group movement, avoidance | M5 |
 | `roads` | Roads, rivers and borders as splines projected on terrain | M5 |
 | `persistence` | Durable world state, journal, migrations | M6 |
@@ -654,6 +654,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-24 | Proposed | `image` 0.25 with PNG and JPEG reads pictures for the interface | It was in the build already, for models |
 | 2026-12-24 | Proposed | `arboard` 3.7 for copying and pasting in text fields of a game, inside of the `ui` gem | Astra has the same one, so the editor does not get larger |
 | 2026-12-24 | Proposed | Scripts keep values in one JSON file with a version, replaced as a whole | A crash leaves the old file or the new one. A file that cannot be read is put aside and never overwritten |
+| 2026-12-24 | Required | Animation is to rival that of Unreal, and effects are to rival Niagara. Both are built in stages | The user asked for it. See the [plan for animation](docs/animation.md); effects are in Astra VFX |
+| 2026-12-24 | Proposed | Heroes are animated on the CPU with graphs, crowds on the GPU, and both fill the same buffer of bones | Rules on a server need poses and events without a GPU, and thousands of monsters need neither graphs nor work for the CPU |
 
 ## Open items
 
