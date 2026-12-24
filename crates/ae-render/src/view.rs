@@ -97,7 +97,8 @@ pub(crate) struct ViewUniform {
     camera: Vec3,
     pub(crate) instance_count: u32,
     sun_direction: Vec3,
-    padding: f32,
+    /// How large a pixel is at a distance of one metre, in metres.
+    detail: f32,
     sun_color: [f32; 4],
     ambient: [f32; 4],
     pub(crate) shade: ShadeUniform,
@@ -122,7 +123,7 @@ impl View {
             camera: transform.translation,
             instance_count: 0,
             sun_direction: sun.direction.normalize_or(Vec3::Y),
-            padding: 0.0,
+            detail: 2.0 * (camera.fov_y / 2.0).tan() / size[1].max(1) as f32,
             sun_color: with_padding(sun.color),
             ambient: with_padding(sun.ambient),
             shade: ShadeUniform::default(),

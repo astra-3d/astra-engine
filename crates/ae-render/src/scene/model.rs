@@ -445,7 +445,9 @@ impl Scene {
         for primitive in &mut mesh.primitives {
             primitive.material = materials[primitive.material.0 as usize];
         }
-        let id = self.add_mesh(&mesh).map_err(ModelError::Mesh)?;
+        let id = self
+            .add_skinned(&mesh, &model.skins)
+            .map_err(ModelError::Mesh)?;
         if !model.rig.bones.is_empty() {
             self.add_rig(id, &model.skins, Arc::new(model.rig));
         }

@@ -50,10 +50,10 @@ Only targets until a benchmark has measured them.
 
 | Characters | CPU | Bones on the GPU | Drawing on the GPU |
 |---|---|---|---|
-| 1,000 standing | 0.03 | 0.11 | 5.6 |
-| 1,000 walking | 0.06 | 0.11 | 5.6 |
-| 5,000 standing | 0.08 | 0.66 | 27.9 |
-| 5,000 walking | 0.21 | 0.66 | 27.8 |
-| 10,000 walking | 0.40 | 1.48 | 54.5 |
+| 1,000 standing | 0.02 | 0.11 | 1.0 |
+| 1,000 walking | 0.05 | 0.11 | 1.0 |
+| 5,000 standing | 0.07 | 0.66 | 3.0 |
+| 5,000 walking | 0.20 | 0.66 | 3.0 |
+| 10,000 walking | 0.39 | 1.48 | 4.8 |
 
-Drawing is what costs now: a character that is a few pixels high has as many triangles as a near one.
+With all triangles for everybody, drawing 5,000 took 27.8 ms. Those who are small in the picture have fewer, see "Detail" in `architecture.md`.

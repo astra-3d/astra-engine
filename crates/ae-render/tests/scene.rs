@@ -695,3 +695,56 @@ fn the_picker_names_what_is_drawn_in_every_pixel() {
     let picked = app.world_mut().run_system_cached(pick).unwrap();
     assert!(!picked.contains(&gone));
 }
+
+/// A sheet with waves, which needs many triangles close by.
+fn sheet(material: ae_render::MaterialId) -> Mesh {
+    let mut mesh = Mesh::default();
+    let mut indices = Vec::new();
+    for i in 0..=40_u32 {
+        for k in 0..=40_u32 {
+            let [x, y] = [k, i].map(|n| n as f32 / 40.0 - 0.5);
+            mesh.vertices.push(Vertex {
+                position: [x, y, ((x * 20.0).sin() + (y * 20.0).sin()) * 0.05],
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0; 2],
+            });
+            if i < 40 && k < 40 {
+                let a = i * 41 + k;
+                indices.extend([a, a + 1, a + 41, a + 1, a + 42, a + 41]);
+            }
+        }
+    }
+    mesh.primitives.push(Primitive { indices, material });
+    mesh
+}
+
+#[test]
+fn what_is_small_in_the_picture_has_fewer_triangles() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut app = app(&gpu);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let red = scene.add_material(color(1.0, 0.0, 0.0));
+    let mesh = scene.add_mesh(&sheet(red)).unwrap();
+    app.world_mut()
+        .spawn((Camera::default(), Transform::IDENTITY));
+    let sheet = app.world_mut().spawn(MeshInstance(mesh)).id();
+    let mut levels = Vec::new();
+    for (distance, scale) in [(1.0, 1.0), (40.0, 1.0), (300.0, 1.0), (300.0, 300.0)] {
+        let place = Transform {
+            translation: Vec3::NEG_Z * distance,
+            scale: Vec3::splat(scale),
+            ..Transform::IDENTITY
+        };
+        app.world_mut().entity_mut(sheet).insert(place);
+        let picture = Picture::take(&mut app, SIZE);
+        let counts = app.world().resource::<SceneBuffers>();
+        let counts = counts.read_instance_counts(&gpu);
+        assert_eq!(counts.iter().sum::<u32>(), 1);
+        levels.push(counts.iter().position(|count| *count == 1).unwrap());
+        // It is there, whichever it is.
+        assert!(picture.at(512, 512)[0] > 20, "{distance}");
+    }
+    // What is far but large needs all of them.
+    assert!(levels[0] == 0 && levels[3] == 0, "{levels:?}");
+    assert!(levels[1] > 0 && levels[2] > levels[1], "{levels:?}");
+}

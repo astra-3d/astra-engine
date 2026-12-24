@@ -10,6 +10,8 @@ struct View {
     instance_count: u32,
     // Towards the sun.
     sun_direction: vec3f,
+    // How large a pixel is at a distance of one metre, in metres.
+    detail: f32,
     sun_color: vec3f,
     ambient: vec3f,
     shade: Shade,

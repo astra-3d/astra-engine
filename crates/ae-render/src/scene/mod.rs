@@ -4,6 +4,7 @@
 //! remembers what has changed. `SceneBuffers` keeps the GPU's copy up to date.
 
 mod buffers;
+mod detail;
 mod draw;
 mod model;
 mod pick;
@@ -203,7 +204,11 @@ struct MeshRecord {
     radius: f32,
     first_bucket: u32,
     bucket_count: u32,
-    padding: [u32; 2],
+    /// How many meshes with fewer triangles there are. Their buckets come after its own.
+    levels: u32,
+    padding: u32,
+    /// How far each of them is from the mesh, in metres.
+    errors: [f32; detail::LEVELS],
 }
 
 /// A material as the shaders read it.
@@ -380,6 +385,10 @@ impl Scene {
     ///
     /// Refuses a mesh that the GPU could not draw.
     pub fn add_mesh(&mut self, mesh: &Mesh) -> Result<MeshId, MeshError> {
+        self.add_skinned(mesh, &[])
+    }
+
+    fn add_skinned(&mut self, mesh: &Mesh, skins: &[Skin]) -> Result<MeshId, MeshError> {
         if mesh.primitives.is_empty() || mesh.primitives.iter().any(|p| p.indices.is_empty()) {
             return Err(MeshError::Empty);
         }
@@ -404,6 +413,23 @@ impl Scene {
         let center = low.midpoint(high);
         let radius = places().map(|p| p.distance(center)).fold(0.0, f32::max);
 
+        let parts = mesh.primitives.iter().map(|primitive| {
+            let material = &self.materials[primitive.material.0 as usize];
+            let textures = (
+                material.base_color_texture,
+                material.roughness_metallic_texture,
+            );
+            detail::Part {
+                indices: &primitive.indices,
+                has_texture: textures != (None, None),
+            }
+        });
+        let levels = detail::levels(&mesh.vertices, skins, &parts.collect::<Vec<_>>());
+        let mut errors = [0.0; detail::LEVELS];
+        for (error, level) in errors.iter_mut().zip(&levels) {
+            *error = level.error;
+        }
+
         let id = self.meshes.len() as u32;
         let base = self.vertices.len() as u32;
         self.vertices.extend_from_slice(&mesh.vertices);
@@ -412,12 +438,16 @@ impl Scene {
             radius,
             first_bucket: self.buckets.len() as u32,
             bucket_count: mesh.primitives.len() as u32,
-            padding: [0; 2],
+            levels: levels.len() as u32,
+            padding: 0,
+            errors,
         });
-        for primitive in &mesh.primitives {
+        let own = mesh.primitives.iter().map(|p| &p.indices);
+        let fewer = levels.iter().flat_map(|level| &level.indices);
+        let primitives = mesh.primitives.iter().cycle();
+        for (indices, primitive) in own.chain(fewer).zip(primitives) {
             let start = self.indices.len() as u32;
-            self.indices
-                .extend(primitive.indices.iter().map(|i| base + i));
+            self.indices.extend(indices.iter().map(|i| base + i));
             self.buckets.push(Bucket {
                 mesh: id,
                 indices: start..self.indices.len() as u32,

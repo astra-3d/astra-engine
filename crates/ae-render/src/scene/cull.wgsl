@@ -1,10 +1,14 @@
-// Writes a list of the visible instances of each primitive, and how many there are.
+// Writes a list of the visible instances of each primitive, and how many there are. Things that
+// are small in the picture are drawn with fewer triangles.
 
 struct Mesh {
     center: vec3f,
     radius: f32,
     first_bucket: u32,
     bucket_count: u32,
+    levels: u32,
+    // How far the meshes with fewer triangles are from it, in metres.
+    errors: vec4f,
 }
 
 struct Draw {
@@ -14,6 +18,8 @@ struct Draw {
     base_vertex: i32,
     first_instance: u32,
 }
+
+const TOLERANCE: f32 = 0.4;
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
@@ -44,15 +50,24 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
     let mesh = meshes[instance.mesh];
     let center = place(instance, sectors[instance.sector], mesh.center, view.camera);
-    let radius = mesh.radius * stretch(instance);
+    let scale = stretch(instance);
+    let radius = mesh.radius * scale;
     for (var i = 0u; i < 5u; i++) {
         let plane = view.planes[i];
         if dot(plane.xyz, center) + plane.w < -radius {
             return;
         }
     }
+    // The one with the fewest triangles that is wrong by less than a part of a pixel. The
+    // error is a mean, and thin parts such as arms and heads are wrong by more.
+    let pixel = max(length(center) - radius, 0.0) * view.detail * TOLERANCE;
+    var level = 0u;
+    while level < mesh.levels && mesh.errors[level] * scale < pixel {
+        level++;
+    }
+    let first_bucket = mesh.first_bucket + level * mesh.bucket_count;
     for (var i = 0u; i < mesh.bucket_count; i++) {
-        let bucket = mesh.first_bucket + i;
+        let bucket = first_bucket + i;
         // Cannot overflow: each range has room for all instances of its mesh.
         let n = atomicAdd(&draws[bucket].instance_count, 1u);
         visible[draws[bucket].first_instance + n] = vec2u(slot, bucket_materials[bucket]);
