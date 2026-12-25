@@ -48,7 +48,7 @@ The vertices, and for each instance its slot and material.
 ### new
 
 ```rust
-fn new(gpu: &Gpu, shade: &SunShade, around: &Surroundings) -> Self
+fn new(gpu: &Gpu, shade: &SunShade, shadow: &SunShadow, around: &Surroundings) -> Self
 ```
 
 Empty buffers and the pipelines that fill them.
@@ -57,6 +57,7 @@ Empty buffers and the pipelines that fill them.
 
 - `gpu`: [`&Gpu`](gpu.md)
 - `shade`: [`&SunShade`](sunshade.md)
+- `shadow`: [`&SunShadow`](sunshadow.md)
 - `around`: [`&Surroundings`](surroundings.md)
 
 **Returns** `Self`
@@ -64,16 +65,18 @@ Empty buffers and the pipelines that fill them.
 ### update
 
 ```rust
-fn update(&mut self, gpu: &Gpu, scene: &mut Scene)
+fn update(&mut self, gpu: &Gpu, scene: &mut Scene, (waits, size): (bool, [u32; 2]))
 ```
 
 Sends what has changed in the scene since the last call. Sends nothing if nothing
-has.
+has. It waits for the finest detail that is needed if it `waits`. `size` is that of the
+next picture.
 
 **Parameters**
 
 - `gpu`: [`&Gpu`](gpu.md)
 - `scene`: [`&mut Scene`](scene.md)
+- `(waits, size)`: `(bool, [u32; 2])`
 
 ### set_view
 

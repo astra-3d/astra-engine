@@ -67,6 +67,7 @@ that add passes to the graph.
 | [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
 | [`Skin`](skin.md) | How a corner hangs on bones: up to four of them, and how much each counts, in parts of 255. |
 | [`SunShade`](sunshade.md) | How much sunlight gets to places under something that floats. |
+| [`SunShadow`](sunshadow.md) | The shadows of the sun. |
 | [`Surroundings`](surroundings.md) | The sky and the haze, as pictures for the GPU. |
 | [`TargetId`](targetid.md) | A texture as the graph sees it, before one is created. |
 | [`TextureDescription`](texturedescription.md) | A texture that lives for one frame, at the size of the screen. |
@@ -75,7 +76,7 @@ that add passes to the graph.
 | [`Veils`](veils.md) | What see-through surfaces are drawn with. |
 | [`Vertex`](vertex.md) | A corner of a triangle. |
 | [`View`](view.md) | What a camera sees. |
-| [`WaitsForKinds`](waitsforkinds.md) | While this is there, each frame waits until the shaders of all kinds of materials are ready. |
+| [`WaitsForKinds`](waitsforkinds.md) | While this is there, each frame waits until the shaders of all kinds of materials are ready, and until all detail of [`Detail::Regolith`](detail.md#regolith) meshes is there that earlier frames have asked for. |
 | [`Wgsl`](wgsl.md) | A piece of WGSL. |
 | [`WindowSurface`](windowsurface.md) | The chain of pictures that a window shows. |
 
@@ -232,6 +233,17 @@ const REGOLITH_PASS: &str = "regolith";
 The name of the pass that chooses the cells of Regolith meshes and puts their corners in
 place.
 
+### REST_PASS
+
+```rust
+const REST_PASS: &str = "opaque rest";
+```
+
+The name of the pass that draws what is left of the solid surfaces: that of
+[`Detail::Regolith`](detail.md#regolith) meshes which was hidden in the last picture and is
+not any more. A gem that draws the ground or other large things runs between
+[`OPAQUE_PASS`](index.md#opaque_pass) and this one, so that nothing is done for what they hide.
+
 ### SCENE_WGSL
 
 ```rust
@@ -257,6 +269,22 @@ const SHADE_WGSL: Wgsl = _;
 ```
 
 The struct `Shade`, and `sun_reaches`, which reads the map.
+
+### SHADOW_PASS
+
+```rust
+const SHADOW_PASS: &str = "shadow";
+```
+
+The name of the pass that draws the [`SunShadow`](sunshadow.md). What gives entities a pose runs before it.
+
+### SHADOW_WGSL
+
+```rust
+const SHADOW_WGSL: Wgsl = _;
+```
+
+The struct `Shadows`, and `sun_shadow`, which reads the map.
 
 ### SURFACE_WGSL
 

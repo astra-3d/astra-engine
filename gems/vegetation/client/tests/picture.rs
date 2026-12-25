@@ -5,7 +5,7 @@ use std::path::Path;
 use ae_gem_terrain_client::{Area, Land, LandBrush, Scale, Sculptor, TerrainGem, Tool};
 use ae_gem_vegetation_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Picture, SceneGem, Unfinished};
+use astra_engine_client::render::{Picture, SceneGem, Unfinished, WaitsForKinds};
 
 const SIZE: [u32; 2] = [640, 400];
 
@@ -51,6 +51,8 @@ fn start(kinds: Vec<PlantKind>) -> Option<Meadow> {
     app.add_gem(SceneGem)
         .add_gem(TerrainGem::new(land.clone()))
         .add_gem(VegetationGem::new(garden.clone()));
+    // Shaders that are still made in the background would change a picture later.
+    app.insert_resource(WaitsForKinds);
     Picture::set_up(&mut app, &gpu);
     let look = Transform::at(Vec3::new(0.0, 3.0, 8.0)).looking_at(Vec3::ZERO);
     let camera = app

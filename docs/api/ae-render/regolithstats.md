@@ -66,6 +66,12 @@ How many of them are grains: leaves, twigs and whole plants far away.
 
 Corners that were put in place.
 
+### hidden
+
+`u32`
+
+Cells, and whole things, that were left out because something is in front of them.
+
 ### pixels
 
 `f32`
@@ -76,7 +82,22 @@ How many pixels a surface may be off. It is more than usual if too much is in th
 
 `u64`
 
-Bytes on the GPU that hold the meshes.
+Bytes on the GPU that hold the meshes, with [`Scene::set_regolith_budget`] as the limit.
+
+[`Scene::set_regolith_budget`]: super::Scene::set_regolith_budget
+
+### missing
+
+`u64`
+
+Bytes that still have to be loaded for what is seen.
+
+### coarser
+
+`f32`
+
+How much coarser meshes are than they should be, as there is no room for more. 1 is
+as they should be.
 
 ### frame_bytes
 

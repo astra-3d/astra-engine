@@ -35,6 +35,8 @@ Everything there is to draw.
 | [`dress`](#dress) | The same mesh with other materials for its primitives, or the last of them for the rest. |
 | [`materials`](#materials) | The materials of the primitives of a mesh, as [`dress`](scene.md#dress) takes them. |
 | [`add_mesh`](#add_mesh) | Adds a mesh. |
+| [`draw_hidden`](#draw_hidden) | Draws [`Detail::Regolith`](detail.md#regolith) meshes also where something is in front of them, or leaves them out there, as at first. |
+| [`set_regolith_budget`](#set_regolith_budget) | How many bytes of the GPU's memory [`Detail::Regolith`](detail.md#regolith) meshes may use together, 256 MB at first. |
 | [`rig`](#rig) | The bones of a mesh, if its model has some. |
 | [`skin_way`](#skin_way) | What has to be added to the number of a corner to find its [`Skin`](skin.md), going round at the end of the numbers. |
 | [`shape_head`](#shape_head) | The two words that stand in front of the weights of a face, for a mesh with shapes that blend. |
@@ -334,6 +336,33 @@ Refuses a mesh that the GPU could not draw.
 - `mesh`: [`&Mesh`](mesh.md)
 
 **Returns** [`Result<MeshId, MeshError>`](meshid.md)
+
+### draw_hidden
+
+```rust
+fn draw_hidden(&mut self, all: bool)
+```
+
+Draws [`Detail::Regolith`](detail.md#regolith) meshes also where something is in front of them, or leaves them
+out there, as at first. The picture is the same. For tests and measurements.
+
+**Parameters**
+
+- `all`: `bool`
+
+### set_regolith_budget
+
+```rust
+fn set_regolith_budget(&mut self, bytes: u64)
+```
+
+How many bytes of the GPU's memory [`Detail::Regolith`](detail.md#regolith) meshes may use together, 256 MB at
+first. If more would be needed for what is seen, all of them are drawn a little coarser. A
+buffer that is larger already stays, and only what is in it gets less.
+
+**Parameters**
+
+- `bytes`: `u64`
 
 ### rig
 
