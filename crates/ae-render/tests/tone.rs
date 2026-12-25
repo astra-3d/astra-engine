@@ -104,6 +104,6 @@ fn the_gpu_says_how_long_passes_take() {
                 .iter()
                 .all(|(_, [from, to])| to >= from && *to < 10_000.0)
         );
-        assert!(times.len() <= 3, "{times:?}");
+        assert!(times.len() <= 4, "{times:?}");
     }
 }

@@ -44,5 +44,5 @@ fn haze(in: VertexOut) -> @location(0) vec4f {
     let depth = textureLoad(depths, vec2i(in.position.xy), 0);
     let way = ray_through(in.place);
     // Depth goes by the distance along the middle of the picture.
-    return haze_before(in.place, way, air.near / depth * length(way));
+    return haze_before(in.place, air.near / depth * length(way));
 }

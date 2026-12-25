@@ -6,7 +6,7 @@ use ae_world::glam::{Mat4, Vec3, Vec4};
 use ae_world::{Position, SECTOR_SIZE, Sector, Transform};
 use bytemuck::{Pod, Zeroable};
 
-use crate::{ShadeUniform, SunShade};
+use crate::{ShadeUniform, SunShade, Surroundings};
 
 /// What a camera sees.
 #[derive(Clone, Copy, Debug)]
@@ -54,7 +54,13 @@ pub(crate) struct ViewUniform {
     /// How far materials can move corners at most, in metres.
     pub(crate) reach: f32,
     /// The place of the camera in the world, which begins again after [`AROUND`] metres.
-    origin: [f32; 4],
+    origin: [f32; 3],
+    /// 1 if there is a picture of the sky, or 0.
+    mirrors: f32,
+    /// The light that the ground sends up.
+    ground: [f32; 3],
+    /// 1 if there is haze, or 0.
+    hazes: f32,
     pub(crate) shade: ShadeUniform,
 }
 
@@ -82,7 +88,10 @@ impl View {
             time: 0.0,
             ambient: sun.ambient,
             reach: 0.0,
-            origin: with_padding(around(sector, transform.translation)),
+            origin: around(sector, transform.translation),
+            mirrors: 0.0,
+            ground: [0.0; 3],
+            hazes: 0.0,
             shade: ShadeUniform::default(),
         };
         let turn = |x, y, z| transform.rotation * Vec3::new(x, y, z);
@@ -104,6 +113,16 @@ impl View {
     #[must_use]
     pub fn with_shade(mut self, shade: &SunShade) -> Self {
         self.uniform.shade = shade.uniform(self.position());
+        self
+    }
+
+    /// The same view under a sky, and in haze.
+    #[must_use]
+    pub fn with_surroundings(mut self, around: &Surroundings) -> Self {
+        let (ground, [has_sky, has_haze]) = around.of_view();
+        self.uniform.ground = ground;
+        self.uniform.mirrors = f32::from(has_sky);
+        self.uniform.hazes = f32::from(has_haze);
         self
     }
 
@@ -164,10 +183,6 @@ fn around(sector: Sector, local: Vec3) -> [f32; 3] {
         (start + f64::from(local)) as f32
     };
     [along(sector.x, local.x), local.y, along(sector.z, local.z)]
-}
-
-fn with_padding([r, g, b]: [f32; 3]) -> [f32; 4] {
-    [r, g, b, 0.0]
 }
 
 #[cfg(test)]

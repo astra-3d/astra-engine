@@ -29,7 +29,7 @@ mod draw;
 mod skybox;
 
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Look, RenderSet, SHADE_WGSL, SceneStartup, Wgsl};
+use astra_engine_client::render::{Look, RenderSet, SHADE_WGSL, SceneStartup, Surroundings, Wgsl};
 
 use air::{Air, Tables};
 pub use draw::{AIR_PASS, AirOnGpu, SKY_PASS, SkyCover};
@@ -166,10 +166,9 @@ struct Computed(Tables);
 fn light(
     atmosphere: Res<Atmosphere>,
     mut computed: ResMut<Computed>,
-    mut sun: ResMut<Sun>,
-    mut look: ResMut<Look>,
-    mut clear: ResMut<ClearLight>,
+    (mut sun, mut look, mut clear): (ResMut<Sun>, ResMut<Look>, ResMut<ClearLight>),
     skybox: Option<Res<Skybox>>,
+    around: Option<Res<Surroundings>>,
     mut last: Local<Option<(Vec3, Atmosphere, Option<Vec3>)>>,
 ) {
     let direction = sun.direction.normalize_or(Vec3::Y);
@@ -199,6 +198,10 @@ fn light(
     let ambient = ambient.lerp(closed, overcast);
     sun.color = color.to_array();
     sun.ambient = ambient.to_array();
+    if let Some(around) = around {
+        let on_ground = color * (direction.y.max(0.0) * (1.0 - overcast)) + ambient;
+        around.set_ground((Vec3::from(atmosphere.ground) * on_ground).to_array());
+    }
     if atmosphere.adapt > 0.0 {
         // Flat ground gets little of a low sun, but clouds and walls get all of it.
         let facing = direction.y.max(LEAST_FACING);

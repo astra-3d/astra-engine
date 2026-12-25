@@ -571,7 +571,7 @@ fn a_scene_without_lamps_is_the_same_to_the_bit() {
         .time_passes(&gpu);
     let before = Picture::take(&mut app, WIDE);
     let worked = app.world().resource::<RenderGraph>().worked();
-    assert_eq!(worked, ["cull", "opaque", "tone"]);
+    assert_eq!(worked, ["cull", "shadow", "opaque", "tone"]);
     let lights = |app: &App| {
         let lights = app.world().resource::<LocalLights>();
         (lights.count(), lights.bytes_sent())

@@ -18,6 +18,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
 [dev-dependencies]
+ae-gem-atmosphere-client.workspace = true
 png = "0.18.1"
 tempfile = "3.27.0"
 

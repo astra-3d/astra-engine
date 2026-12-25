@@ -26,6 +26,7 @@ that add passes to the graph.
 | Name | What it is |
 |---|---|
 | [`Bone`](bone.md) | A bone of a model, seen from its shape. |
+| [`Extras`](extras.md) | What a surface can have besides colour, roughness and metal. |
 | [`Frame`](frame.md) | A picture to draw into, to be handed back with [`Frame::present`](frame.md#present). |
 | [`Gpu`](gpu.md) | The GPU instance, adapter, device and queue. |
 | [`Grounds`](grounds.md) | Ground that is not made of meshes, such as terrain. |
@@ -66,6 +67,7 @@ that add passes to the graph.
 | [`ShadeUniform`](shadeuniform.md) | `Shade` in `shade.wgsl`. |
 | [`Skin`](skin.md) | How a corner hangs on bones: up to four of them, and how much each counts, in parts of 255. |
 | [`SunShade`](sunshade.md) | How much sunlight gets to places under something that floats. |
+| [`Surroundings`](surroundings.md) | The sky and the haze, as pictures for the GPU. |
 | [`TargetId`](targetid.md) | A texture as the graph sees it, before one is created. |
 | [`TextureDescription`](texturedescription.md) | A texture that lives for one frame, at the size of the screen. |
 | [`TextureId`](textureid.md) | A texture of a [`Scene`](scene.md). |
@@ -149,6 +151,15 @@ const CULL_PASS: &str = "cull";
 
 The name of the pass before all others that draw, in which the GPU finds what is visible.
 It also chooses the [`LocalLights`](locallights.md).
+
+### DECAL_PASS
+
+```rust
+const DECAL_PASS: &str = "decals";
+```
+
+The name of the pass that draws what lies on solid things, such as stains. All that is solid is
+drawn before it, and the sky and the haze after it.
 
 ### DEPTH_TEXTURE
 
@@ -255,6 +266,15 @@ const SURFACE_WGSL: Wgsl = _;
 
 What a [`Kind`](kind.md) gets for each pixel, and what it gives: the structs `Pixel` and `Surface`.
 
+### SURROUNDINGS_WGSL
+
+```rust
+const SURROUNDINGS_WGSL: Wgsl = _;
+```
+
+The functions that read the [`Surroundings`](surroundings.md), and `mirror_way`, for whoever draws the picture of
+the sky.
+
 ### TONE_PASS
 
 ```rust
@@ -271,7 +291,7 @@ picture after it, so that text stays sharp.
 const VEILS_WGSL: [Wgsl; 2] = _;
 ```
 
-`veil_left_at(pixel, depth) -> f32` tells how much light from some depth gets through see-through
+`veil_left_at(pixel, depth) -> vec3f` tells how much light from some depth gets through see-through
 surfaces. For passes after [`SEE_THROUGH_PASS`](index.md#see_through_pass) that draw something that stands between them,
 such as sparks. It needs the bind group [`Veils::group`](veils.md#group).
 

@@ -1,5 +1,5 @@
 // Finds the cells of Regolith meshes to draw, puts their corners in place and lists the
-// triangles that are seen. Needs `scene.wgsl`, `behind.wgsl` and `plant.wgsl`. `cells.rs` has the same layouts.
+// triangles that are seen. Needs `scene.wgsl`, `hidden.wgsl` and `plant.wgsl`. `cells.rs` has the same layouts.
 
 // The words of a corner in the pool, in this order.
 struct Corner {

@@ -36,6 +36,18 @@ What a material can set.
 
 The word that says where the paint of a thing is, if the graph looks at paint.
 
+### paint_layers
+
+[`Vec<Layer>`](layer.md)
+
+The four kinds of paint as the graph calls them, or nothing if it does not look at paint.
+
+### land_layers
+
+[`Vec<Layer>`](layer.md)
+
+The eight layers of land as the graph calls them, or nothing if it does not look at land.
+
 ### words
 
 `u32`
@@ -73,6 +85,18 @@ Things behind it are seen.
 `f32`
 
 How many metres it moves corners at most.
+
+### decal
+
+`bool`
+
+It lies on other things.
+
+### extras
+
+[`Extras`](../ae-render/extras.md)
+
+What its surface has besides the usual.
 
 ## Traits
 

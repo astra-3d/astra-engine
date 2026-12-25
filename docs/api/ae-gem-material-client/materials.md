@@ -23,8 +23,12 @@ The materials of the project that are in use, by their paths in it, such as
 | [`mistake`](#mistake) | What is wrong with a file, if it is in use and its newest version cannot be drawn. |
 | [`parameters`](#parameters) | What the materials of a file can set, if it is in use. |
 | [`shows_paint`](#shows_paint) | Whether materials of a file show what brushes put on things. |
+| [`paint_layers`](#paint_layers) | The four kinds of paint, as the material of a file calls them. |
+| [`land_layers`](#land_layers) | The same for the eight layers of land. |
+| [`file_of`](#file_of) | The file that a material is from. |
 | [`change`](#change) | Shows a file as if it had this in it, until it changes on the disk. |
 | [`give`](#give) | Brings a node along, or a graph, for every project with this gem: the text of a `.wgsl` or an `.amaterial` file, under a name like a path that no project has. |
+| [`set_quality`](#set_quality) | Makes all graphs again for another quality, with the next frame that is ready. |
 | [`library`](#library) | What graphs here can use. |
 | [`open`](#open) | Sets the folder in which the files are. |
 | [`shared`](#shared) | The material of a file, for everything that has it. |
@@ -71,6 +75,50 @@ Whether materials of a file show what brushes put on things. None if it is not i
 
 **Returns** `Option<bool>`
 
+### paint_layers
+
+```rust
+fn paint_layers(&self, file: &str) -> &[Layer]
+```
+
+The four kinds of paint, as the material of a file calls them. The number of each is
+[`Brush::kind`](brush.md#kind). There are none if the material does not look at paint,
+or if the file is not in use; [`shared`](materials.md#shared) makes it so.
+
+**Parameters**
+
+- `file`: `&str`
+
+**Returns** [`&[Layer]`](layer.md)
+
+### land_layers
+
+```rust
+fn land_layers(&self, file: &str) -> &[Layer]
+```
+
+The same for the eight layers of land.
+
+**Parameters**
+
+- `file`: `&str`
+
+**Returns** [`&[Layer]`](layer.md)
+
+### file_of
+
+```rust
+fn file_of(&self, material: MaterialId) -> Option<&str>
+```
+
+The file that a material is from.
+
+**Parameters**
+
+- `material`: [`MaterialId`](../ae-render/materialid.md)
+
+**Returns** `Option<&str>`
+
 ### change
 
 ```rust
@@ -112,6 +160,20 @@ materials.give("snow/sparkle.wgsl", "
 
 - `name`: `&str`
 - `text`: `&str`
+
+### set_quality
+
+```rust
+fn set_quality(&mut self, scene: &mut Scene, quality: Quality)
+```
+
+Makes all graphs again for another quality, with the next frame that is ready. Only those
+with a node "By quality" get another shader.
+
+**Parameters**
+
+- `scene`: [`&mut Scene`](../ae-render/scene.md)
+- `quality`: [`Quality`](quality.md)
 
 ### library
 

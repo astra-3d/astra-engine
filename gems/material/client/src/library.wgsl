@@ -7,6 +7,54 @@ fn over4(a: vec4f) -> vec4f { return select(1.0 / a, vec4f(), a == vec4f()); }
 //# direction
 // The direction with a length of 1, or 0 without one.
 fn direction(a: vec3f) -> vec3f { return a * inverseSqrt(max(dot(a, a), 1e-30)); }
+//# turned
+fn turned_round(a: vec3f, axis: vec3f, rounds: f32) -> vec3f {
+    let along = direction(axis);
+    let angle = rounds * 6.2831853;
+    return a * cos(angle) + cross(along, a) * sin(angle) + along * (dot(along, a) * (1.0 - cos(angle)));
+}
+//# blends
+fn overlaid(below: vec3f, above: vec3f) -> vec3f {
+    let a = saturate(below);
+    let b = saturate(above);
+    return select(1.0 - 2.0 * (1.0 - a) * (1.0 - b), 2.0 * a * b, a < vec3f(0.5));
+}
+fn softly(below: vec3f, above: vec3f) -> vec3f {
+    let a = saturate(below);
+    let b = saturate(above);
+    return (1.0 - 2.0 * b) * a * a + 2.0 * b * a;
+}
+//# ramp
+fn ramp(part: f32, first: vec3f, second: vec3f, third: vec3f, fourth: vec3f, second_at: f32, third_at: f32) -> vec3f {
+    let a = clamp(second_at, 0.001, 0.998);
+    let b = clamp(third_at, a + 0.001, 0.999);
+    var out = mix(first, second, saturate(part / a));
+    out = mix(out, third, saturate((part - a) / (b - a)));
+    return mix(out, fourth, saturate((part - b) / (1.0 - b)));
+}
+//# polar
+// How far, and the part of a round.
+fn polar(way: vec2f) -> vec2f {
+    let far = length(way);
+    if far < 1e-9 { return vec2f(); }
+    return vec2f(far, fract(atan2(way.y, way.x) / 6.2831853));
+}
+//# grain
+// Between 0 and 1, and different for neighbours ("interleaved gradient noise" by Jorge Jimenez, 2014).
+fn pixel_noise(at: Pixel) -> f32 {
+    return fract(52.9829189 * fract(dot(floor(pixel_of(at)), vec2f(0.06711056, 0.00583715))));
+}
+//# checkers
+// How much of a pixel is in every second stripe, exactly.
+fn stripes(a: f32, wide: f32) -> f32 {
+    let w = max(wide, 1e-5);
+    let sum = abs(fract((a + 0.5 * w) * 0.5) - 0.5) - abs(fract((a - 0.5 * w) * 0.5) - 0.5);
+    return sum * 2.0 / w;
+}
+fn checkers(uv: vec2f, smooth_uv: vec2f) -> f32 {
+    let wide = max(abs(dpdx(smooth_uv)), abs(dpdy(smooth_uv)));
+    return 0.5 - 0.5 * stripes(uv.x, wide.x) * stripes(uv.y, wide.y);
+}
 //# noise
 // Mixes the bits of three whole numbers into three others (PCG by Mark Jarzynski and Marc Olano,
 // "Hash Functions for GPU Rendering", 2020).
@@ -176,6 +224,23 @@ fn varied(texture: u32, uv: vec2f, smooth_uv: vec2f, size: f32) -> vec4f {
     let more = dot(a.rgb - b.rgb, vec3f(0.3333));
     return mix(a, b, smoothstep(0.2, 0.8, spot - whole - 0.3 * more));
 }
+//# bricks
+// How much of a pixel is on a brick, a number of the brick, and the place on it.
+fn brick_wall(uv: vec2f, smooth_uv: vec2f, times: vec2f, gap: f32, shift: f32) -> vec4f {
+    let row = floor(uv.y);
+    let place = vec2f(uv.x + shift * (row - 2.0 * floor(row * 0.5)), uv.y);
+    let brick = floor(place);
+    let on = place - brick;
+    let wide = max(max(abs(dpdx(smooth_uv)), abs(dpdy(smooth_uv))), vec2f(1e-5));
+    // As wide on all sides, however long the bricks are.
+    let half = 0.5 * clamp(gap, 0.0, 1.0) * vec2f(min(times.x / max(times.y, 1e-5), 1.0), min(times.y / max(times.x, 1e-5), 1.0));
+    let edge = min(on, 1.0 - on);
+    let sharp = saturate((edge - half) / wide + 0.5);
+    // Far away it is as bright as bricks and gaps together.
+    let all = 1.0 - 2.0 * half;
+    let seen = mix(sharp, all, smoothstep(vec2f(0.3), vec2f(1.0), wide));
+    return vec4f(seen.x * seen.y, mixed(vec3i(vec2i(brick), 11)).x, on);
+}
 //# scatter
 // A picture many times, each somewhere else, turned and of another size. Those with a higher number
 // lie on top. Returns the colour and how much of it covers what is below.
@@ -284,6 +349,15 @@ fn laid(below: Surface, above: Surface, how_much: f32) -> Surface {
     out.normal = normal * inverseSqrt(max(dot(normal, normal), 1e-30));
     out.light = mix(below.light, above.light, part);
     out.opacity = mix(below.opacity, above.opacity, part);
+    out.coat = mix(below.coat, above.coat, part);
+    out.coat_roughness = mix(below.coat_roughness, above.coat_roughness, part);
+    out.coat_normal = mix(below.coat_normal, above.coat_normal, part);
+    out.fuzz = mix(below.fuzz, above.fuzz, part);
+    out.fuzz_roughness = mix(below.fuzz_roughness, above.fuzz_roughness, part);
+    out.stretch = mix(below.stretch, above.stretch, part);
+    out.scratches = mix(below.scratches, above.scratches, part);
+    out.inside = mix(below.inside, above.inside, part);
+    out.thin = mix(below.thin, above.thin, part);
     out.through = mix(below.through, above.through, part);
     out.bend = mix(below.bend, above.bend, part);
     out.thick = mix(below.thick, above.thick, part);

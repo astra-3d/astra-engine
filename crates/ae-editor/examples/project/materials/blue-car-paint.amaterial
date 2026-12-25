@@ -1,0 +1,10 @@
+{
+  "from": "materials/car-paint.amaterial",
+  "values": {
+    "Colour": [
+      0.01,
+      0.06,
+      0.35
+    ]
+  }
+}

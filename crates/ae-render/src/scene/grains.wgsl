@@ -1,5 +1,5 @@
 // Finds the cells of leaves, twigs and other loose things to draw, and sorts them by the kind of
-// their material and by how many triangles they have. Needs `scene.wgsl`, `behind.wgsl`
+// their material and by how many triangles they have. Needs `scene.wgsl`, `hidden.wgsl`
 // and `plant.wgsl`.
 // `grains.rs` tells how the words are laid out.
 

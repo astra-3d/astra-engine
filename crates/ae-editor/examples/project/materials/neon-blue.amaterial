@@ -1,0 +1,10 @@
+{
+  "from": "materials/neon.amaterial",
+  "values": {
+    "Light": [
+      0.05,
+      0.35,
+      1.0
+    ]
+  }
+}

@@ -36,6 +36,14 @@ How light is treated that is too bright for a screen.
 
 How the stairs of edges are smoothed. With [`Tone::Plain`](tone.md#plain) they stay.
 
+### glow
+
+`f32`
+
+How much of the light a lens scatters, so that bright things have a soft glow. 0.05 is a
+good camera, 0.2 is a dream, and 0 is nothing and costs nothing. There is none with
+[`Tone::Plain`](tone.md#plain).
+
 ## Traits
 
 `Clone`, `Component`, `Copy`, `Debug`, `Default`, `PartialEq`, `Resource`

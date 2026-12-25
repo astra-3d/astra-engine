@@ -35,6 +35,7 @@ use ae_editor::{Desk, Panel};
 
 pub use crate::brush::paint;
 
+use crate::edit::Order;
 use crate::work::{MODELS, Work};
 
 /// The endings of files of materials.
@@ -42,6 +43,17 @@ const ENDING: &[&str] = &["amaterial"];
 
 /// The endings of files that a graph can use.
 const USED: &[&str] = &["amaterial", "wgsl"];
+
+/// The ways to put nodes in order.
+const ORDERS: [(&str, Order); 7] = [
+    ("In columns, along the wires", Order::Columns),
+    ("Left sides on a line", Order::Left),
+    ("Right sides on a line", Order::Right),
+    ("Upper sides on a line", Order::Top),
+    ("Lower sides on a line", Order::Bottom),
+    ("The same room from left to right", Order::Across),
+    ("The same room from top to bottom", Order::Down),
+];
 
 /// The panel, for [`Project::panel`](ae_editor::Project::panel).
 pub fn panel() -> Panel {
@@ -109,6 +121,31 @@ fn bar(work: Work) -> Element {
     let note = kit::button(icons::RENAME, "Add a note", move |_| {
         cards::act(work, Edit::Comment(work.middle(), String::new()));
     });
+    let out = kit::button(icons::FILE, "Make a file of the chosen nodes", move |_| {
+        work.take_out();
+    });
+    let order = kit::button(icons::LIST, "Put the nodes in order", move |cx| {
+        let entries = ORDERS.map(|(name, order)| {
+            MenuEntry::item(name, None, move |_: &mut EventCx<'_>| {
+                work.put_in_order(order)
+            })
+        });
+        Dropdown::new(entries.into()).open(cx);
+    });
+    let find = kit::button(icons::SEARCH, "Find a node of this graph", move |cx| {
+        let nodes = untrack(|| cards::list(work));
+        let entries = nodes.into_iter().map(|(id, name, about)| {
+            let go = move |_: &mut EventCx<'_>| work.go_to(id);
+            MenuEntry::item(name, None, go).detail(about)
+        });
+        let menu = Dropdown::new(entries.collect()).width(300.0);
+        menu.searchable("Search this graph", "There is no such node.")
+            .open(cx);
+    });
+    let alone = move || (icons::EYE, work.alone.get().is_some());
+    let alone = kit::changing(alone, "Preview only the chosen node", move |_| {
+        work.show_alone();
+    });
     let fit = kit::button(icons::FIT, "See all nodes", move |_| {
         work.camera.set(None);
     });
@@ -130,7 +167,12 @@ fn bar(work: Work) -> Element {
         entries.extend(models);
         Dropdown::new(entries).open(cx);
     });
-    let groups = vec![vec![undo, redo], vec![add, group, note, fit], vec![shape]];
+    let groups = vec![
+        vec![undo, redo],
+        vec![add, group, note, out],
+        vec![find, order, fit],
+        vec![alone, shape],
+    ];
     kit::bar(
         files,
         move || work.open.path(),

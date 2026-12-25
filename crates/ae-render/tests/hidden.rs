@@ -3,8 +3,8 @@
 use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Detail, Gpu, Material, Mesh, MeshInstance, Model, Picture, RegolithStats, Scene,
-    SceneGem, WaitsForKinds,
+    Camera, Detail, Extras, Gpu, Kind, Material, Mesh, MeshInstance, Model, Picture, RegolithStats,
+    Scene, SceneGem, WaitsForKinds,
 };
 use ae_world::glam::{Affine3A, Quat, Vec3};
 use ae_world::{Sector, Transform};
@@ -14,8 +14,17 @@ const SIZE: [u32; 2] = [500, 281];
 #[derive(Component)]
 struct Wall;
 
+const MIRROR: &str = "fn surface(at: Pixel) -> Surface {
+    var out: Surface;
+    out.color = vec3f(0.9);
+    out.metallic = 1.0;
+    out.roughness = 0.2;
+    out.normal = at.normal;
+    return out;
+}";
+
 /// Rocks and ferns behind a wall, with and without leaving out what is hidden.
-fn app(gpu: &Gpu, all: bool) -> App {
+fn app(gpu: &Gpu, all: bool, mirrors: bool) -> App {
     let mut app = App::new();
     app.add_gem(SceneGem).insert_resource(WaitsForKinds);
     Picture::set_up(&mut app, gpu);
@@ -28,7 +37,24 @@ fn app(gpu: &Gpu, all: bool) -> App {
     let [rock, fern] = ["boulder.glb", "fern.glb"].map(|name| {
         let model = Model::read(format!("{models}/{name}")).unwrap();
         let mesh = scene.add_model(model.with_detail(Detail::Regolith));
-        let mesh = mesh.unwrap();
+        let mut mesh = mesh.unwrap();
+        if mirrors {
+            let kind = scene.add_kind(Kind {
+                name: "mirror".into(),
+                wgsl: MIRROR.into(),
+                both_sides: true,
+                extras: Extras {
+                    mirrors: true,
+                    ..Extras::default()
+                },
+                ..Kind::default()
+            });
+            let material = scene.add_material(Material {
+                kind: kind.unwrap(),
+                ..Material::default()
+            });
+            mesh = scene.dress(mesh, &[material]);
+        }
         (mesh, scene.bounds(mesh))
     });
     let mut many = Vec::new();
@@ -66,7 +92,7 @@ fn change<F: Component>(app: &mut App, place: Transform) {
 #[test]
 fn nothing_is_missing_even_for_one_frame() {
     let Some(gpu) = Gpu::for_test() else { return };
-    let mut apps = [false, true].map(|all| app(&gpu, all));
+    let mut apps = [false, true].map(|all| app(&gpu, all, false));
     let look = |x: f32, y: f32, z: f32, to: [f32; 3]| {
         Transform::at(Vec3::new(x, y, z)).looking_at(Vec3::from(to))
     };
@@ -144,4 +170,29 @@ fn nothing_is_missing_even_for_one_frame() {
     same(&mut apps, "without the wall");
     println!("{most:?} left out, {worst} pixels are a little different");
     assert!(most[0] > 50 && most[1] == 0, "{most:?}");
+}
+
+/// Those are drawn a second time over themselves, only where the depth is the same.
+#[test]
+fn mirrors_that_were_hidden_mirror_at_once() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let mut apps =
+        [(false, true), (true, true), (true, false)].map(|(all, mirrors)| app(&gpu, all, mirrors));
+    let eye = Vec3::new(-6.0, 1.5, 8.0);
+    let place = Transform::at(eye).looking_at(Vec3::new(-6.0, 1.0, 0.0));
+    for app in &mut apps {
+        change::<Camera>(app, place);
+        for _ in 0..4 {
+            Picture::take(app, SIZE);
+        }
+        change::<Wall>(app, Transform::at(Vec3::Y * -50.0));
+    }
+    let [left_out, all, dull] = apps.each_mut().map(|app| Picture::take(app, SIZE));
+    let differ = |a: &Picture, b: &Picture| {
+        let both = a.pixels.iter().zip(&b.pixels);
+        let differ = |a: &[u8; 4], b: &[u8; 4]| (0..3).any(|i| a[i].abs_diff(b[i]) > 8);
+        both.filter(|(a, b)| differ(a, b)).count()
+    };
+    assert!(differ(&all, &dull) > 2000, "{}", differ(&all, &dull));
+    assert!(differ(&left_out, &all) <= 40, "{}", differ(&left_out, &all));
 }

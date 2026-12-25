@@ -9,3 +9,8 @@ fn to_own(thing: u32, way: vec3f) -> vec3f { return way * f32(thing); }
 fn from_own(thing: u32, way: vec3f) -> vec3f { return way * f32(thing); }
 fn gap(at: Pixel) -> f32 { return at.far; }
 fn picture_behind(at: Pixel, way: vec2f, blur: f32) -> vec3f { return vec3f(way, blur) + at.near; }
+fn in_picture(at: Pixel) -> vec2f { return at.near.xy; }
+fn pixel_of(at: Pixel) -> vec2f { return at.near.xy; }
+fn sun_way() -> vec3f { return vec3f(0.0, 1.0, 0.0); }
+fn sun_light() -> vec3f { return vec3f(1.0); }
+fn sky_light() -> vec3f { return vec3f(1.0); }

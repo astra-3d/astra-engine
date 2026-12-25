@@ -41,10 +41,11 @@ fn veil_sum(sums: vec4f, at: f32) -> f32 {
     return mix(all[i], all[i + 1u], part - f32(i));
 }
 
-// The part of the light from this depth that gets to the eye, for something that is not among them.
-fn veil_left(ends: vec2f, sums: vec4f, depth: f32) -> f32 {
-    if ends.x <= 0.0 {
-        return 1.0;
+// The colours that some of them let through together, if they take away `before` of the sum `whole`.
+// All of them let `through` through. It is exact for the first and the last of these sums.
+fn veil_tint(through: vec3f, before: f32, whole: f32) -> vec3f {
+    if before <= 0.0 || whole <= 1e-4 {
+        return vec3f(1.0);
     }
-    return exp(-veil_sum(sums, veil_place(ends, depth)));
+    return pow(clamp(through, vec3f(1e-3), vec3f(1.0)), vec3f(min(before / whole, 1.0)));
 }

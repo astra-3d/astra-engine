@@ -6,7 +6,7 @@ use ae_gem_atmosphere_client::{AIR_WGSL, AirOnGpu, SKY_PASS};
 use ae_gem_water::{ACTIVE, Bed, Moment, SHALLOW_WGSL, Sea, Wave, Waves};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, LIGHT_WGSL, LIGHTS_WGSL, LocalLights,
+    COLOR_FORMAT, COLOR_TEXTURE, DECAL_PASS, DEPTH_TEXTURE, LIGHT_WGSL, LIGHTS_WGSL, LocalLights,
     NO_LIGHTS_WGSL, OPAQUE_PASS, PassContext, SCENE_WGSL, SEE_THROUGH_PASS, SunShade, TONE_PASS,
     TextureDescription, View, Wgsl, wgpu, wgsl,
 };
@@ -197,6 +197,7 @@ pub fn start(
             .reads(depth)
             .after(OPAQUE_PASS)
             .after("terrain")
+            .after(DECAL_PASS)
             .before(WATER_PASS)
             .always()
             .run(move |world, cx| {
@@ -220,6 +221,7 @@ pub fn start(
             .writes(behind_depth)
             .after(OPAQUE_PASS)
             .after("terrain")
+            .after(DECAL_PASS)
             .before(WATER_PASS)
             .run(move |world, cx| {
                 if !world.resource::<WaterLook>().see_through {
@@ -246,6 +248,7 @@ pub fn start(
             .writes(depth)
             .after(OPAQUE_PASS)
             .after("terrain")
+            .after(DECAL_PASS)
             .after(ae_gem_atmosphere_client::AIR_PASS)
             .before(SKY_PASS)
             .before(SEE_THROUGH_PASS)

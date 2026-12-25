@@ -8,12 +8,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ae_ecs::prelude::*;
 
-use super::draw::{COLOR_FORMAT, OPAQUE_PASS};
+use super::draw::{COLOR_FORMAT, REST_PASS};
 use super::far::TURNS;
 use super::kinds::{Kinds, Lit};
 use super::regolith::Shows;
 use super::{COLOR_TEXTURE, DEPTH_TEXTURE, SceneBuffers};
-use crate::{Gpu, LocalLights, Pass, PassContext, RenderGraph, TONE_PASS, TargetId, Wgsl, wgsl};
+use crate::{
+    Gpu, LocalLights, Pass, PassContext, RenderGraph, Surroundings, TONE_PASS, TargetId, Wgsl, wgsl,
+};
 
 /// The name of the pass that draws see-through surfaces. What belongs behind them, such as the sky,
 /// runs before it.
@@ -21,7 +23,11 @@ pub const SEE_THROUGH_PASS: &str = "see-through";
 
 pub(super) const VEIL_WGSL: Wgsl = wgsl!("veil.wgsl");
 
-/// `veil_left_at(pixel, depth) -> f32` tells how much light from some depth gets through see-through
+/// The name of the pass that draws what lies on solid things, such as stains. All that is solid is
+/// drawn before it, and the sky and the haze after it.
+pub const DECAL_PASS: &str = "decals";
+
+/// `veil_left_at(pixel, depth) -> vec3f` tells how much light from some depth gets through see-through
 /// surfaces. For passes after [`SEE_THROUGH_PASS`] that draw something that stands between them,
 /// such as sparks. It needs the bind group [`Veils::group`].
 pub const VEILS_WGSL: [Wgsl; 2] = [VEIL_WGSL, wgsl!("veil_seen.wgsl")];
@@ -98,13 +104,15 @@ pub struct Veils {
     sampler: wgpu::Sampler,
     half: wgpu::RenderPipeline,
     show: wgpu::RenderPipeline,
+    /// For the haze in front of them.
+    around: Surroundings,
     /// Where nothing is see-through.
     none: Textures,
     now: Arc<Mutex<Option<Textures>>>,
 }
 
 impl Veils {
-    pub(super) fn new(gpu: &Gpu) -> Self {
+    pub(super) fn new(gpu: &Gpu, around: &Surroundings) -> Self {
         let device = &gpu.device;
         let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
             binding,
@@ -130,11 +138,20 @@ impl Veils {
                 },
                 texture(3, plain),
                 texture(4, plain),
+                texture(5, plain),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    ..texture(6, plain)
+                },
             ],
         });
         let seen = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("veils"),
-            entries: &[texture(0, plain), texture(1, plain)],
+            entries: &[texture(0, plain), texture(1, plain), texture(2, plain)],
         });
         let shader = gpu.shader(
             SEE_THROUGH_PASS,
@@ -175,6 +192,7 @@ impl Veils {
             }),
             half: pipeline("half_size"),
             show: pipeline("show"),
+            around: around.clone(),
             // New textures are 0, which means that there are none.
             none: Textures::new(gpu, [1, 1]),
             now: Arc::default(),
@@ -202,7 +220,11 @@ impl Veils {
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("veils"),
             layout: &self.layout,
-            entries: &entries([TextureView(&textures.ends), TextureView(&textures.sums)]),
+            entries: &entries([
+                TextureView(&textures.ends),
+                TextureView(&textures.sums),
+                TextureView(&textures.through),
+            ]),
         })
     }
 
@@ -222,9 +244,10 @@ impl Veils {
         &self,
         gpu: &Gpu,
         depth: &wgpu::TextureView,
-        [picture, ends, sums]: [&wgpu::TextureView; 3],
+        [picture, ends, sums, through]: [&wgpu::TextureView; 4],
     ) -> wgpu::BindGroup {
         use wgpu::BindingResource::{Sampler, TextureView};
+        let [_, haze] = self.around.views();
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(SEE_THROUGH_PASS),
             layout: &self.own,
@@ -234,6 +257,8 @@ impl Veils {
                 Sampler(&self.sampler),
                 TextureView(ends),
                 TextureView(sums),
+                TextureView(through),
+                TextureView(&haze),
             ]),
         })
     }
@@ -267,6 +292,40 @@ impl Veils {
         }
     }
 
+    fn draw_decals(
+        &self,
+        world: &World,
+        cx: &mut PassContext<'_>,
+        [color, depth]: &[wgpu::TextureView; 2],
+    ) {
+        let buffers = world.resource::<SceneBuffers>();
+        let kinds = world.resource::<Kinds>();
+        let is_there = buffers.uses(|kind| kinds.lit(kind).is_decal);
+        if !is_there || *world.resource::<Shows>() != Shows::Light {
+            return;
+        }
+        let lights = world.resource::<LocalLights>();
+        let has_lamps = lights.count() > 0;
+        let none = &self.none;
+        let textures = [&none.picture, &none.ends, &none.sums, &none.through];
+        let group = self.own_group(cx.gpu, depth, textures);
+        let targets = [target(color, None)];
+        let timing = cx.timing();
+        let mut pass = begin(cx, &targets, Some(depth), timing);
+        pass.set_bind_group(2, &group, &[]);
+        if has_lamps {
+            pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
+        }
+        buffers.draw_kinds(&mut pass, 0..TURNS, |kind| {
+            let lit = kinds.lit(kind);
+            lit.is_decal.then_some(if has_lamps {
+                &lit.with_lamps
+            } else {
+                &lit.plain
+            })
+        });
+    }
+
     fn draw(
         &self,
         world: &World,
@@ -276,7 +335,8 @@ impl Veils {
         let buffers = world.resource::<SceneBuffers>();
         let kinds = world.resource::<Kinds>();
         let is_there = buffers.uses(|kind| kinds.lit(kind).veil.is_some());
-        if !is_there || *world.resource::<Shows>() != Shows::Light {
+        let has_mirrors = buffers.uses(|kind| kinds.lit(kind).mirrored.is_some());
+        if !(is_there || has_mirrors) || *world.resource::<Shows>() != Shows::Light {
             self.forget();
             return;
         }
@@ -291,9 +351,42 @@ impl Veils {
             ..t
         });
         let none = &self.none;
-        let before = self.own_group(cx.gpu, depth, [&to.picture, &none.ends, &none.sums]);
-        let with_ends = self.own_group(cx.gpu, depth, [&to.picture, &to.ends, &none.sums]);
-        let with_all = self.own_group(cx.gpu, depth, [&to.picture, &to.ends, &to.sums]);
+        let before = self.own_group(
+            cx.gpu,
+            depth,
+            [&to.picture, &none.ends, &none.sums, &none.through],
+        );
+        let with_ends = self.own_group(
+            cx.gpu,
+            depth,
+            [&to.picture, &to.ends, &none.sums, &none.through],
+        );
+        let with_all = self.own_group(
+            cx.gpu,
+            depth,
+            [&to.picture, &to.ends, &to.sums, &to.through],
+        );
+        if has_mirrors {
+            self.copy(cx, color, &to);
+            let targets = [target(color, None)];
+            let end = if is_there { None } else { last.clone() };
+            let timing = match (first.clone(), end) {
+                (Some(first), Some(end)) => Some(wgpu::RenderPassTimestampWrites {
+                    end_of_pass_write_index: end.end_of_pass_write_index,
+                    ..first
+                }),
+                (first, _) => first,
+            };
+            let mut pass = begin(cx, &targets, Some(depth), timing);
+            pass.set_bind_group(2, &before, &[]);
+            buffers.draw_kinds(&mut pass, 0..TURNS, |kind| {
+                kinds.lit(kind).mirrored.as_ref()
+            });
+        }
+        if !is_there {
+            return;
+        }
+        let first = first.filter(|_| !has_mirrors);
         let lights = world.resource::<LocalLights>();
         let has_lamps = lights.count() > 0;
         {
@@ -457,10 +550,21 @@ pub(super) fn add_pass(graph: &mut RenderGraph) {
     let find = |name| graph.find(name).expect("the scene has this texture");
     let [color, depth]: [TargetId; 2] = [COLOR_TEXTURE, DEPTH_TEXTURE].map(find);
     graph.add(
+        Pass::new(DECAL_PASS)
+            .reads(depth)
+            .writes(color)
+            .after(REST_PASS)
+            .before(SEE_THROUGH_PASS)
+            .run(move |world, cx| {
+                let targets = [color, depth].map(|id| cx.view(id).clone());
+                world.resource::<Veils>().draw_decals(world, cx, &targets);
+            }),
+    );
+    graph.add(
         Pass::new(SEE_THROUGH_PASS)
             .reads(depth)
             .writes(color)
-            .after(OPAQUE_PASS)
+            .after(REST_PASS)
             .before(TONE_PASS)
             .run(move |world, cx| {
                 let targets = [color, depth].map(|id| cx.view(id).clone());

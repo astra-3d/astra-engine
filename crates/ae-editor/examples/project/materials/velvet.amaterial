@@ -1,0 +1,70 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "surface",
+      "at": [
+        600.0,
+        0.0
+      ],
+      "values": {
+        "roughness": 0.95,
+        "fuzz_roughness": 0.45
+      }
+    },
+    {
+      "id": 2,
+      "kind": "own-color",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "name": "Colour",
+        "value": [
+          0.16,
+          0.008,
+          0.03
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "kind": "own-color",
+      "at": [
+        0.0,
+        140.0
+      ],
+      "values": {
+        "name": "Fuzz",
+        "value": [
+          0.75,
+          0.18,
+          0.28
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        2,
+        "out"
+      ],
+      "to": [
+        1,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        1,
+        "fuzz"
+      ]
+    }
+  ]
+}

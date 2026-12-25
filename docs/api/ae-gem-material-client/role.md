@@ -58,6 +58,14 @@ WGSL, from the file in its value `file`.
 
 What brushes have put on the thing.
 
+### Switch
+
+One of its two inputs, as its value `on` says.
+
+### Quality
+
+The input for the quality that the game has now.
+
 ## Traits
 
 `Clone`, `Copy`, `Debug`, `Eq`, `PartialEq`

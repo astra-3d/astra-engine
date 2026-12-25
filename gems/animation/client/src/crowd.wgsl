@@ -126,22 +126,20 @@ fn after(a: mat3x4f, b: mat3x4f) -> mat3x4f {
     return mat3x4f(row_after(a[0], b), row_after(a[1], b), row_after(a[2], b));
 }
 
-// So close to the camera everybody has a pose, in metres: their shadows may be seen when they are
-// not.
-const SHADOWS: f32 = 40.0;
+// How long shadows are, in metres. Somebody has a pose too if only the shadow is seen.
+const SHADOWS: f32 = 60.0;
 
 fn is_seen(instance: Instance, ball: vec4f) -> bool {
     let center = place(instance, sectors[instance.sector], ball.xyz, view.camera);
-    if length(center) < SHADOWS {
-        return true;
-    }
     let m = transpose(mat3x3f(instance.row_x.xyz, instance.row_y.xyz, instance.row_z.xyz));
     let s = transpose(m) * m;
     let sums = abs(s[0]) + abs(s[1]) + abs(s[2]);
     // A little more than when it is drawn, so that nobody is drawn without a pose.
     let radius = ball.w * sqrt(max(sums.x, max(sums.y, sums.z))) * 1.01 + 0.01;
     for (var i = 0u; i < 5u; i++) {
-        if dot(view.planes[i].xyz, center) + view.planes[i].w < -radius {
+        let plane = view.planes[i];
+        let shadow = max(-dot(plane.xyz, view.sun_direction), 0.0) * SHADOWS;
+        if dot(plane.xyz, center) + plane.w + shadow < -radius {
             return false;
         }
     }

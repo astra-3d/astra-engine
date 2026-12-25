@@ -22,6 +22,7 @@ What a camera sees.
 | [`of_frame`](#of_frame) | The view that the scene is drawn with in this frame, or none without a camera. |
 | [`new`](#new) | The view of a camera on a screen of this size. |
 | [`with_shade`](#with_shade) | The same view under something that takes sunlight away. |
+| [`with_surroundings`](#with_surroundings) | The same view under a sky, and in haze. |
 | [`rays`](#rays) | The directions in which its pixels look. |
 | [`position`](#position) | Where the picture is taken from. |
 | [`uniform`](#uniform) | The bytes of `View` in [`SCENE_WGSL`](index.md#scene_wgsl), which needs [`SHADE_WGSL`](index.md#shade_wgsl), for the uniform buffer of a pass of your own. |
@@ -77,6 +78,20 @@ The same view under something that takes sunlight away.
 **Parameters**
 
 - `shade`: [`&SunShade`](sunshade.md)
+
+**Returns** `Self`
+
+### with_surroundings
+
+```rust
+fn with_surroundings(self, around: &Surroundings) -> Self
+```
+
+The same view under a sky, and in haze.
+
+**Parameters**
+
+- `around`: [`&Surroundings`](surroundings.md)
 
 **Returns** `Self`
 

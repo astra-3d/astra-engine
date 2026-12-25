@@ -81,19 +81,12 @@ fn disc_level(direction: vec3f, spread: f32, size: f32) -> f32 {
 }
 
 // The haze before something in the picture: its light, and in alpha what gets through.
-// `place` counts from 0 to 1 from the top left of the picture, `way` is the direction there
-// of any length, and `away` the distance in metres.
-fn haze_before(place: vec2f, way: vec3f, away: f32) -> vec4f {
+// `place` counts from 0 to 1 from the top left of the picture, and `away` is the distance in
+// metres. `haze_in` of the renderer reads the same volume.
+fn haze_before(place: vec2f, away: f32) -> vec4f {
     let slice = sqrt(min(away * 0.001 / FAR, 1.0)) * SLICES;
     let found = textureSampleLevel(haze_volume, smooth_sampler, vec3f(place, (slice - 0.5) / SLICES), 0.0);
     // Within the first slice there is less of it the closer things are.
     let part = min(slice * slice, 1.0);
-    let through = 1.0 - (1.0 - found.a) * part;
-    if air.skybox == 2u {
-        // Air takes the colour of the picture close to the horizon, without its details.
-        let level = air.turn * vec3f(way.x, max(way.y, 0.1 * length(way)), way.z);
-        let light = textureSampleLevel(skybox, smooth_sampler, level, 5.0).rgb * air.skybox_brightness;
-        return vec4f(light * (1.0 - through), through);
-    }
-    return vec4f(found.rgb * part, through);
+    return vec4f(found.rgb * part, 1.0 - (1.0 - found.a) * part);
 }

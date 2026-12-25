@@ -20,6 +20,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Film](#film)
 - [Material](#material)
 - [Paint](#paint)
+- [Glow](#glow)
 - [Body](#body)
 - [Character](#character)
 - [Collider](#collider)
@@ -183,6 +184,14 @@ What brushes have put on it. Its material sees that with the node Paint. (`paint
 |---|---|---|---|---|
 | File | `file` | Where the paint is kept. The panel Paint makes one with the first stroke. | A file: apaint |  |
 | Finest | `cell` | How small the smallest spot can be, in metres, for a new file. Smaller ones take much more memory. | 0.002 to 10 m | 0.05 |
+
+## Glow
+
+Bright things have a soft glow, in the whole picture. (`glow`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Strength | `strength` | How much of the light is scattered. 0.05 is a good camera, and 0.2 is a dream. | 0 to 1 | 0.05 |
 
 ## Body
 

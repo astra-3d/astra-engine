@@ -68,6 +68,20 @@ function `moved(at: Pixel) -> vec3f`, which gives the way in the world. It canno
 `look_up`. Everything in the scene is drawn from so much further away, so it should not be
 more than needed.
 
+### decal
+
+`bool`
+
+It lies on other things, as a sticker or a stain does. Its mesh is a box, and what is solid
+in that gets its look, as much as its opacity says. `uv` and `own` are places in the box,
+which is seen from above. It is for solid kinds, and nothing moves its corners.
+
+### extras
+
+[`Extras`](extras.md)
+
+What else its surface has.
+
 ## Functions
 
 ### solid_wgsl

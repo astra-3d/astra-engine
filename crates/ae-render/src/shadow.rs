@@ -12,8 +12,8 @@
 use std::sync::{Mutex, PoisonError};
 
 use ae_ecs::prelude::*;
-use ae_world::glam::{DVec3, Mat4, Vec2, Vec3, Vec4};
-use ae_world::{Position, SECTOR_SIZE};
+use ae_world::Position;
+use ae_world::glam::{Mat4, Vec2, Vec3, Vec4};
 use bytemuck::{Pod, Zeroable};
 
 use crate::Gpu;
@@ -85,9 +85,9 @@ impl Level {
         };
         let right = side.cross(sun).normalize();
         let up = sun.cross(right);
-        // The middle is on a grid that is fixed in the world.
-        let sector = DVec3::new(f64::from(camera.sector.x), 0.0, f64::from(camera.sector.z));
-        let place = sector * f64::from(SECTOR_SIZE) + camera.local.as_dvec3();
+        // The middle is on a grid that is fixed in the sector of the camera. In that of the world,
+        // numbers would get too large.
+        let place = camera.local.as_dvec3();
         let texel = f64::from(2.0 * reach / SIZE as f32);
         let to_grid = |way: Vec3| {
             let along = way.as_dvec3().dot(place);

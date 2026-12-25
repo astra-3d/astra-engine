@@ -445,7 +445,7 @@ impl Regolith {
             &[
                 SCENE_WGSL,
                 SHADE_WGSL,
-                wgsl!("behind.wgsl"),
+                wgsl!("hidden.wgsl"),
                 wgsl!("plant.wgsl"),
                 wgsl!("colors.wgsl"),
                 wgsl!("regolith.wgsl"),

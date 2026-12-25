@@ -186,7 +186,7 @@ impl Loose {
             &[
                 SCENE_WGSL,
                 SHADE_WGSL,
-                wgsl!("behind.wgsl"),
+                wgsl!("hidden.wgsl"),
                 wgsl!("plant.wgsl"),
                 wgsl!("grains.wgsl"),
             ],

@@ -18,6 +18,14 @@ Files that graphs use: other graphs, and WGSL.
 A gem that brings nodes along [gives](materials.md#give) them to the one in
 [`Materials`](materials.md).
 
+## Fields
+
+### quality
+
+[`Quality`](quality.md)
+
+What the node "By quality" gives.
+
 ## Functions
 
 | Name | What it does |

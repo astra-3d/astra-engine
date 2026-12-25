@@ -16,7 +16,7 @@ use super::buffers::entry;
 use crate::shadow::LEVELS;
 use crate::{Gpu, View, wgsl};
 
-/// What `behind.wgsl` needs to know.
+/// What `hidden.wgsl` needs to know.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub(super) struct Behind {
