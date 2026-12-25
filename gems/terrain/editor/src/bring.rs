@@ -301,10 +301,7 @@ impl Bring {
             Dropdown::new(entries.collect()).open(cx);
         });
         let spacing = number("Between heights", self.spacing, 0.1, 10_000.0, " m");
-        let mut rows = vec![
-            says.into(),
-            kit::row("Between heights", vec![(1.0, spacing)]),
-        ];
+        let mut rows = vec![says.into(), kit::row("Spacing", vec![(1.0, spacing)])];
         if !knows {
             rows.push(kit::row(
                 "Black, white",

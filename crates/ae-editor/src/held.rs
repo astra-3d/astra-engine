@@ -85,12 +85,12 @@ impl Desk {
         self.document.selected().last().copied()
     }
 
-    /// Moves the eye of the scene so far away from the place that it looks at, in metres.
-    pub fn step_back(self, distance: f32) {
-        self.document
-            .sight
-            .eye
-            .update(|eye| eye.distance = distance);
+    /// Lets the eye of the scene look at a place, from so many metres away.
+    pub fn look_at(self, place: Vec3, distance: f32) {
+        self.document.sight.eye.update(|eye| {
+            eye.target = place;
+            eye.distance = distance;
+        });
     }
 
     /// Whether the pointer has what this panel gave it. It is followed.

@@ -25,9 +25,10 @@ use ae_editor::astra::widgets::{
 use ae_editor::kit::{self, icons};
 use ae_editor::{Desk, Held, Panel, Touch};
 use ae_gem_terrain::{
-    Area, Falloff, Flattens, LAND, LAYERS, Land, LandBrush, Picture, Scale, Sculptor, ShownLand,
+    Area, Falloff, Flattens, LAND, LAYERS, Land, LandBrush, PageId, Picture, Scale, Sculptor,
+    ShownLand,
 };
-use astra_engine_client::prelude::{Position, Sector};
+use astra_engine_client::prelude::{Position, Sector, Vec3};
 use astra_engine_client::scene::{Part, Value};
 
 use bring::Bring;
@@ -338,8 +339,23 @@ fn place(desk: Desk, folder: &str) {
         part.settings.insert("material".into(), Value::Text(own));
     }
     desk.add("Land", vec![part]);
-    // Hills are larger than most things.
-    desk.step_back(350.0);
+    // Over the hills around the middle, so that the eye is not below them.
+    let high = Land::open(desk.folder().join(folder))
+        .ok()
+        .and_then(|land| {
+            let sides = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)];
+            let pages = sides.map(|(x, z)| {
+                let at = Position::new(Sector::ORIGIN, Vec3::new(x, 0.0, z));
+                land.read(PageId::at(at, 1))
+            });
+            let highest = pages
+                .into_iter()
+                .flatten()
+                .map(|page| page.range[1])
+                .max()?;
+            Some(land.scale().metres(highest))
+        });
+    desk.look_at(Vec3::Y * high.unwrap_or(0.0), 350.0);
 }
 
 fn number(

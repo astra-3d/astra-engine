@@ -22,6 +22,11 @@
 //!
 //! Nothing here replicates or persists.
 
+/// The code in the manual has to work.
+#[cfg(doctest)]
+#[doc = include_str!("../../../../docs/manual/terrain.md")]
+mod manual {}
+
 mod draw;
 mod load;
 mod select;
