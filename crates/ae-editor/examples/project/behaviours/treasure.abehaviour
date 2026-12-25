@@ -1,0 +1,53 @@
+{
+  "states": [
+    {
+      "name": "Lies there",
+      "does": [
+        {
+          "do": "show"
+        }
+      ],
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Is gone",
+      "does": [
+        {
+          "do": "show",
+          "is": false
+        }
+      ],
+      "at": [
+        340,
+        0
+      ]
+    }
+  ],
+  "ways": [
+    {
+      "from": [
+        "Lies there"
+      ],
+      "to": "Is gone",
+      "when": [
+        {
+          "fired": "take"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Is gone"
+      ],
+      "to": "Lies there",
+      "when": [
+        {
+          "fired": "again"
+        }
+      ]
+    }
+  ]
+}

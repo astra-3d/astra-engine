@@ -1,0 +1,208 @@
+{
+  "values": [
+    {
+      "name": "route",
+      "holds": "target"
+    }
+  ],
+  "states": [
+    {
+      "name": "Rounds",
+      "does": [
+        {
+          "do": "patrol",
+          "route": "route"
+        }
+      ],
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Listens",
+      "does": [
+        {
+          "do": "stop"
+        },
+        {
+          "do": "face",
+          "to": "noise"
+        },
+        {
+          "do": "go to",
+          "to": "noise",
+          "speed": 2.2,
+          "near": 1.0
+        },
+        {
+          "do": "wait",
+          "seconds": 1.0,
+          "more": 1.0
+        },
+        {
+          "do": "give up",
+          "who": "suspect"
+        }
+      ],
+      "at": [
+        0,
+        170
+      ]
+    },
+    {
+      "name": "Alarm",
+      "at": [
+        340,
+        30
+      ]
+    },
+    {
+      "name": "Hunts",
+      "inside": "Alarm",
+      "does": [
+        {
+          "do": "go to",
+          "to": "enemy",
+          "speed": 4.2,
+          "near": 1.0
+        }
+      ],
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Searches",
+      "inside": "Alarm",
+      "does": [
+        {
+          "do": "search",
+          "for": "enemy"
+        }
+      ],
+      "at": [
+        0,
+        130
+      ]
+    },
+    {
+      "name": "Catches",
+      "inside": "Alarm",
+      "does": [
+        {
+          "do": "tell",
+          "event": "caught",
+          "to": "An object",
+          "who": "enemy"
+        },
+        {
+          "do": "give up"
+        },
+        {
+          "do": "wait",
+          "seconds": 1.5
+        }
+      ],
+      "at": [
+        330,
+        0
+      ]
+    }
+  ],
+  "ways": [
+    {
+      "from": [
+        "Rounds"
+      ],
+      "to": "Alarm",
+      "when": [
+        {
+          "on": "enemy"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Rounds"
+      ],
+      "to": "Listens",
+      "when": [
+        {
+          "on": "noise"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Listens"
+      ],
+      "to": "Alarm",
+      "when": [
+        {
+          "on": "enemy"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Listens"
+      ],
+      "to": "Rounds"
+    },
+    {
+      "from": [
+        "Alarm"
+      ],
+      "to": "Rounds",
+      "when": [
+        {
+          "off": "enemy"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Hunts"
+      ],
+      "to": "Catches",
+      "when": [
+        {
+          "on": "enemy seen"
+        },
+        {
+          "below": [
+            "enemy distance",
+            1.7
+          ]
+        }
+      ]
+    },
+    {
+      "from": [
+        "Hunts"
+      ],
+      "to": "Searches",
+      "when": [
+        {
+          "above": [
+            "enemy unseen",
+            1.5
+          ]
+        }
+      ]
+    },
+    {
+      "from": [
+        "Searches"
+      ],
+      "to": "Hunts",
+      "when": [
+        {
+          "on": "enemy seen"
+        }
+      ]
+    }
+  ]
+}

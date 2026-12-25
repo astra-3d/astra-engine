@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ae_gem_ai::mind::{Abilities, AddMind, Behaviour, Brain, Ready, Setting, Takes, TaskKind};
-use ae_gem_ai::{AiGem, Does};
+use ae_gem_ai::{AiGem, Does, Usable};
 use ae_gem_navigation::NavigationGem;
-use ae_gem_physics::PhysicsGem;
+use ae_gem_physics::{Character, Collider, PhysicsGem, Shape};
 use astra_engine::prelude::*;
 
 const CREATURE: &str = r#"{
@@ -37,6 +37,12 @@ const DOOR: &str = r#"{
         { "from": ["Shut"], "to": "Open", "when": [{ "fired": "touched" }] },
         { "from": ["Open"], "to": "Shut", "when": [{ "above": ["seconds", 3] }] }
     ]
+}"#;
+
+/// Always goes on to the next free bench. There is one for every two.
+const GUEST: &str = r#"{
+    "states": [{ "name": "Sits", "does": [{ "do": "use", "what": "sit", "seconds": 3, "reach": 60 }] }],
+    "ways": [{ "from": ["Sits"], "to": "Sits" }]
 }"#;
 
 const FEELS: &[Setting] = &[
@@ -71,8 +77,25 @@ fn run(name: &str, text: &str, count: u32) {
     let behaviour = Behaviour::from_text(text).unwrap();
     let can = app.world().resource::<Abilities>();
     let plan = Arc::new(Ready::new(&behaviour, can).unwrap());
-    for _ in 0..count {
-        app.world_mut().spawn(Brain::new("", Arc::clone(&plan)));
+    if name == "guests" {
+        let floor = Collider::new(Shape::Box(Vec3::new(2000.0, 1.0, 2000.0)));
+        app.world_mut()
+            .spawn((floor, Transform::at(Vec3::Y * -0.5)));
+    }
+    // About as many in a square metre, however many there are.
+    let side = f64::from(count).sqrt().ceil() as u32;
+    for i in 0..count {
+        let place = Vec3::new((i % side) as f32 * 3.0, 0.95, (i / side) as f32 * 3.0);
+        let brain = (Brain::new("", Arc::clone(&plan)), Transform::at(place));
+        let mut one = app.world_mut().spawn(brain);
+        if name == "guests" {
+            one.insert(Character::default());
+        }
+        if name == "guests" && i % 2 == 0 {
+            let bench = Usable::new(["sit"]);
+            app.world_mut()
+                .spawn((bench, Transform::at(place + Vec3::X)));
+        }
     }
     app.run_ticks(60).unwrap();
     let mut times: Vec<f64> = (0..300)
@@ -93,5 +116,8 @@ fn main() {
     for count in [1_000, 10_000, 50_000] {
         run("creatures", CREATURE, count);
         run("doors", DOOR, count);
+        if count < 50_000 {
+            run("guests", GUEST, count);
+        }
     }
 }

@@ -3,6 +3,7 @@
 use astra_engine::prelude::*;
 
 use crate::danger::{Danger, Dangers, Threat};
+use crate::relations::{Relation, Sides};
 use crate::sense::{How, Known, Memory, Noise, Noises, Senses};
 
 /// Noticing others, for [`Me`]. Most of it needs the part **Senses** on the object.
@@ -57,6 +58,14 @@ pub trait Aware {
     /// Makes a noise at its place that others hear this far away, in metres. Behind walls it is
     /// half as far.
     fn make_noise(&mut self, reach: f32);
+    /// How angry it is with somebody, from 0 on.
+    fn anger_at(&self, who: Entity) -> f32;
+    /// Makes it more angry with somebody, such as by the damage that they did, or less with a
+    /// number below 0. It goes for those with whom it is angry even if others are nearer, and
+    /// even if there is [`Peace`](Relation::Peace) between their sides. Anger halves every 10 s.
+    fn provoke(&mut self, by: Entity, much: f32);
+    /// Changes what two sides are to each other, by their names.
+    fn set_relation(&mut self, one: &str, other: &str, relation: Relation);
 }
 
 /// The same for [`One`] of a crowd.
@@ -79,6 +88,12 @@ pub trait AwareOne {
     fn give_up(&mut self, who: Entity);
     /// Makes a noise, after all of the crowd have run.
     fn make_noise(&mut self, reach: f32);
+    /// How angry it is with somebody, from 0 on.
+    fn anger_at(&self, who: Entity) -> f32;
+    /// Makes it more angry with somebody, as [`Aware::provoke`], after all of the crowd have run.
+    fn provoke(&mut self, by: Entity, much: f32);
+    /// Changes what two sides are to each other, after all of the crowd have run.
+    fn set_relation(&mut self, one: &str, other: &str, relation: Relation);
 }
 
 macro_rules! asks {
@@ -97,6 +112,10 @@ macro_rules! asks {
 
         fn known(&self, who: Entity) -> Option<Known> {
             self.get::<Memory>()?.of(who).copied()
+        }
+
+        fn anger_at(&self, who: Entity) -> f32 {
+            self.get::<Memory>().map_or(0.0, |memory| memory.anger(who))
         }
 
         fn danger(&self) -> Option<Threat> {
@@ -151,6 +170,18 @@ impl Aware for Me<'_> {
             noises.0.push(noise);
         }
     }
+
+    fn provoke(&mut self, by: Entity, much: f32) {
+        if let Some(mut memory) = self.get_mut::<Memory>() {
+            memory.provoke(by, much);
+        }
+    }
+
+    fn set_relation(&mut self, one: &str, other: &str, relation: Relation) {
+        if let Some(mut sides) = self.world().get_resource_mut::<Sides>() {
+            sides.set(one, other, relation);
+        }
+    }
 }
 
 impl AwareOne for One<'_> {
@@ -170,5 +201,14 @@ impl AwareOne for One<'_> {
 
     fn make_noise(&mut self, reach: f32) {
         self.later(move |me| me.make_noise(reach));
+    }
+
+    fn provoke(&mut self, by: Entity, much: f32) {
+        self.later(move |me| me.provoke(by, much));
+    }
+
+    fn set_relation(&mut self, one: &str, other: &str, relation: Relation) {
+        let [one, other] = [one, other].map(str::to_owned);
+        self.later(move |me| me.set_relation(&one, &other, relation));
     }
 }

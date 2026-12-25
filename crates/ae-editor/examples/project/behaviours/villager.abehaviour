@@ -1,0 +1,91 @@
+{
+  "values": [
+    {
+      "name": "hunger",
+      "first": 0.3,
+      "drifts": 0.02,
+      "low": 0.0,
+      "high": 1.0
+    },
+    {
+      "name": "tired",
+      "first": 0.1,
+      "drifts": 0.012,
+      "low": 0.0,
+      "high": 1.0
+    }
+  ],
+  "begins": "best",
+  "states": [
+    {
+      "name": "Eats",
+      "does": [
+        {
+          "do": "use",
+          "what": "eat",
+          "seconds": 4.0,
+          "speed": 1.8
+        },
+        {
+          "do": "set",
+          "value": "hunger",
+          "to": 0.0
+        }
+      ],
+      "score": [
+        {
+          "of": "hunger",
+          "from": 0.4
+        }
+      ],
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Sleeps",
+      "does": [
+        {
+          "do": "use",
+          "what": "rest",
+          "seconds": 7.0,
+          "speed": 1.6
+        },
+        {
+          "do": "set",
+          "value": "tired",
+          "to": 0.0
+        }
+      ],
+      "score": [
+        {
+          "of": "tired",
+          "from": 0.5
+        }
+      ],
+      "at": [
+        240,
+        0
+      ]
+    },
+    {
+      "name": "Strolls",
+      "does": [
+        {
+          "do": "wander",
+          "radius": 7.0
+        }
+      ],
+      "score": [
+        {
+          "of": 0.25
+        }
+      ],
+      "at": [
+        480,
+        0
+      ]
+    }
+  ]
+}

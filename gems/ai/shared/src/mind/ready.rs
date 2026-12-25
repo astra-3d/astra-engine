@@ -39,6 +39,8 @@ pub(crate) enum Read {
     Failed,
     Home,
     Who,
+    /// A setting that is left empty.
+    Nothing,
 }
 
 #[derive(Clone, Debug)]
@@ -115,6 +117,13 @@ struct Names<'a> {
 }
 
 impl Names<'_> {
+    fn target(&mut self, name: &str, place: &str) -> Result<Read, MindError> {
+        if name.is_empty() {
+            return Ok(Read::Nothing);
+        }
+        self.read(name, place)
+    }
+
     fn read(&mut self, name: &str, place: &str) -> Result<Read, MindError> {
         if let Some(own) = self.values.iter().position(|v| v.name == name) {
             return Ok(Read::Own(own as u16));
@@ -221,8 +230,10 @@ impl Names<'_> {
                 (Takes::Choice(names), Some(Set::Text(own))) if names.contains(&&**own) => {
                     text(own)
                 }
-                (Takes::Target(usual), None) => Set2::Target(self.read(usual, place)?),
-                (Takes::Target(_), Some(Set::Text(name))) => Set2::Target(self.read(name, place)?),
+                (Takes::Target(usual), None) => Set2::Target(self.target(usual, place)?),
+                (Takes::Target(_), Some(Set::Text(name))) => {
+                    Set2::Target(self.target(name, place)?)
+                }
                 (Takes::Value, Some(Set::Text(name))) => {
                     let found = self.values.iter().position(|v| v.name == *name);
                     let found = found

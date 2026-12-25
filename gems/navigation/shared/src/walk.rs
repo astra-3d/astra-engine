@@ -7,7 +7,7 @@ use astra_engine::ecs::tasks::{ComputeTaskPool, TaskPool};
 use astra_engine::prelude::*;
 
 use crate::cross::Cross;
-use crate::goal::{Ask, Found, Goal, Spot};
+use crate::goal::{Ask, BESIDE, Found, Goal, Spot};
 use crate::tile::{LINK, NONE, Size, Tile, TileId};
 use crate::{Destination, GoalKey, Going, Paths, Traveller, Trip, Walkable, Way};
 
@@ -427,7 +427,7 @@ fn look(
         // It is where the search ends, which is as near as one gets.
         way.walk.ahead = Some(goal);
         way.walk.key = None;
-        if rest.with_y(0.0).length() < size.cell() * 3.0 {
+        if rest.with_y(0.0).length() < BESIDE.max(size.cell() * 3.0) {
             way.walk.rests = Some(feet + Vec3::Y * way.walk.leg);
             stop(way, walk, Going::There);
         }

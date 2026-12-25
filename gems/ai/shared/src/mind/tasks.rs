@@ -1,5 +1,7 @@
 //! The tasks and facts that every project has.
 
+use std::sync::Arc;
+
 use ae_gem_navigation::{Going, HabitsOne, TravelsOne, Trip};
 use ae_gem_physics::Footing;
 use astra_engine::math::EulerRot;
@@ -10,12 +12,18 @@ use astra_engine::script::tell;
 use super::brain::Brain;
 use super::kinds::{AddMind, Fact, Job, Setting, Takes, TaskKind, Thing};
 use crate::squad::{Attack, Squads};
-use crate::{AwareOne, Does, Formation, Squad, TacticsOne};
+use crate::uses::tell_used;
+use crate::{
+    Asks, AwareOne, Does, Formation, Places, Relation, Spot, Squad, TacticsOne, UsesThings,
+};
 
 const GO: &str = "Go";
 const FIGHT: &str = "Fight";
 const KNOW: &str = "Values and events";
 const THINGS: &str = "Things";
+
+/// How long there may be no way until somebody gives up, in seconds.
+const PATIENCE: f32 = 2.5;
 
 const fn speed(usual: f32) -> Setting {
     Setting::number(
@@ -100,7 +108,15 @@ fn go_to(me: &mut One<'_>, job: &mut Job<'_>) -> Does {
         me.put(trip);
         return Does::Busy;
     }
-    going(me)
+    let does = going(me);
+    let lost = job.memo::<f32>();
+    if does != Does::Failed {
+        *lost = 0.0;
+        return does;
+    }
+    // It looks again from time to time, and a door may open or the ground be known by then.
+    *lost += me.delta();
+    if *lost > PATIENCE { does } else { Does::Busy }
 }
 
 fn stop(me: &mut One<'_>, _: &mut Job<'_>) {
@@ -146,6 +162,143 @@ fn face(me: &mut One<'_>, job: &mut Job<'_>) -> Does {
         me.set_rotation(turned);
     }
     busy(far <= step.max(0.02) && !job.is_on("always"))
+}
+
+/// Goes to a free place at something, and uses it for a while.
+fn use_thing(me: &mut One<'_>, job: &mut Job<'_>) -> Does {
+    let spot = me.seek(job.text("what"), job.number("reach"));
+    let (end, speed) = (job.number("seconds"), job.number("speed"));
+    let (is_first, delta) = (job.is_first(), me.delta());
+    let use_ = job.memo::<Use>();
+    use_.waits += delta;
+    let Some(spot) = spot else {
+        // Somebody took the thing away, or there is none that is free.
+        let is_lost = use_.spot.is_some() || use_.waits > PATIENCE;
+        return if is_lost { Does::Failed } else { Does::Busy };
+    };
+    use_.waits = 0.0;
+    if is_first || use_.spot.is_none_or(|old| old.thing != spot.thing) {
+        *use_ = Use {
+            spot: Some(spot),
+            ..Use::default()
+        };
+    }
+    if !use_.is_there {
+        let trip = Trip {
+            near: 0.25,
+            ..Trip::to(spot.place, speed)
+        };
+        if me
+            .get::<Trip>()
+            .is_none_or(|old| (old.to, old.near) != (trip.to, trip.near))
+        {
+            me.put(trip);
+            return Does::Busy;
+        }
+        match going(me) {
+            Does::Busy => use_.lost = 0.0,
+            Does::Failed => {
+                use_.lost += delta;
+                if use_.lost > PATIENCE {
+                    return Does::Failed;
+                }
+            }
+            Does::Done => {
+                use_.is_there = true;
+                me.stop_going();
+                let what: Arc<str> = job.text("what").into();
+                job.memo::<Use>().what = Some(Arc::clone(&what));
+                me.later(move |me| {
+                    tell_used(me, spot, &what, false);
+                    moves_with(me, spot, true);
+                });
+            }
+        }
+        return Does::Busy;
+    }
+    let far = me.rotation().angle_between(spot.turn);
+    let step = std::f32::consts::TAU * delta;
+    let turned = me
+        .rotation()
+        .slerp(spot.turn, (step / far.max(1e-3)).min(1.0));
+    me.set_rotation(turned);
+    use_.seconds += delta;
+    busy(end > 0.0 && use_.seconds >= end)
+}
+
+/// Lets somebody do the movement for a thing, such as to sit, or end it.
+#[cfg(feature = "animation")]
+fn moves_with(me: &mut Me<'_>, spot: Spot, begins: bool) {
+    let usable = me.world().get::<crate::Usable>(spot.thing);
+    let movement = usable.map(|usable| Arc::clone(&usable.movement));
+    match movement.filter(|movement| !movement.is_empty()) {
+        Some(movement) if begins => super::moves::begin(me, &movement),
+        Some(movement) => super::moves::end(me, &movement),
+        None => {}
+    }
+}
+
+#[cfg(not(feature = "animation"))]
+fn moves_with(_: &mut Me<'_>, _: Spot, _: bool) {}
+
+/// How somebody uses something.
+#[derive(Default)]
+struct Use {
+    what: Option<Arc<str>>,
+    spot: Option<Spot>,
+    is_there: bool,
+    seconds: f32,
+    /// How long it has had no place.
+    waits: f32,
+    /// How long there was no way.
+    lost: f32,
+}
+
+fn stop_using(me: &mut One<'_>, job: &mut Job<'_>) {
+    let own = std::mem::take(job.memo::<Use>());
+    me.stop_going();
+    me.leave_spot();
+    if let Some(spot) = own.spot.filter(|_| own.is_there) {
+        me.later(move |me| {
+            tell_used(me, spot, &own.what.unwrap_or_default(), true);
+            moves_with(me, spot, false);
+        });
+    }
+}
+
+fn find_place(me: &mut One<'_>, job: &mut Job<'_>) -> Does {
+    // The middle of somebody, and not their feet.
+    let eyes = Vec3::Y * 0.7;
+    let mut wanted = Places::up_to(job.number("reach")).by_chance(job.number("luck"));
+    if let Some(place) = job.place("near") {
+        wanted = wanted.near(place, 2.0);
+    }
+    if let Some(place) = job.place("away") {
+        wanted = wanted.far_from(place, 2.0);
+    }
+    if let Some(place) = job.place("sees") {
+        wanted = wanted.sees(place);
+    }
+    if let Some(place) = job.place("hides") {
+        wanted = wanted.hidden_from(place + eyes);
+    }
+    if let Some(place) = job.place("around") {
+        wanted = wanted.between(place, job.number("least"), job.number("most"));
+    }
+    // It is much work, and the ground may not be known at first.
+    let (seconds, delta) = (job.seconds(), me.delta());
+    let tries = (seconds / 0.25) as u32;
+    if !job.is_first() && ((seconds - delta) / 0.25) as u32 == tries {
+        return Does::Busy;
+    }
+    match me.best_place(&wanted) {
+        Some(place) => {
+            job.change("value", Some(place));
+            Does::Done
+        }
+        None if seconds < PATIENCE => Does::Busy,
+        None => Does::Failed,
+    }
 }
 
 fn formation(name: &str) -> Formation {
@@ -514,6 +667,36 @@ fn tasks(app: &mut App) {
         .on_leave(stop)
         .endless(),
     )
+    .add_task(go(
+        "appear",
+        "Is at another place at once, such as where it began.",
+        const { &[Setting::target("at", "At", "Where.", "home")] },
+        |me, job| {
+            let Some(place) = job.place("at") else {
+                return Does::Failed;
+            };
+            me.stop_going();
+            me.later(move |me| me.set_position(local(place)));
+            Does::Done
+        },
+    ))
+    .add_task(
+        go(
+            "use",
+            "Goes to the nearest thing that is for something and free, and uses it. Things have the \
+             part \"Something to use\", and their behaviours hear \"used\" and \"left\".",
+            const {
+                &[
+                    Setting::new("what", "What for", "Such as sit.", Takes::Text("sit")),
+                    meters("reach", "Up to", "How far it looks for one.", 40.0),
+                    seconds("seconds", "Seconds", "How long, or 0 for ever.", 5.0),
+                    speed(1.6),
+                ]
+            },
+            use_thing,
+        )
+        .on_leave(stop_using),
+    )
     .add_task(go("stop", "Stands still.", &[], |me, _| {
         me.stop_going();
         Does::Done
@@ -565,6 +748,49 @@ fn tasks(app: &mut App) {
         .on_leave(stop)
         .endless(),
     )
+    .add_task(fight(
+        "get angry",
+        "Holds something against somebody, or less with a number below 0, and goes for them \
+         rather than for others. Anger fades with time.",
+        const {
+            &[
+                Setting::target("at", "At", "Usually who was behind the last event.", "who"),
+                Setting::number("much", "Much", "", 1.0, (-1000.0, 1000.0), ""),
+            ]
+        },
+        |me, job| match job.object("at") {
+            Some(who) => {
+                me.provoke(who, job.number("much"));
+                Does::Done
+            }
+            None => Does::Failed,
+        },
+    ))
+    .add_task(fight(
+        "change sides",
+        "Changes what two sides are to each other, for everybody in the world.",
+        const {
+            &[
+                Setting::new("one", "One", "A side.", Takes::Text("Guards")),
+                Setting::new("other", "Other", "Another side.", Takes::Text("Villagers")),
+                Setting::new(
+                    "are",
+                    "Are",
+                    "What they are from now on.",
+                    Takes::Choice(&["enemies", "at peace", "friends"]),
+                ),
+            ]
+        },
+        |me, job| {
+            let relation = match job.text("are") {
+                "friends" => Relation::Friends,
+                "at peace" => Relation::Peace,
+                _ => Relation::Enemies,
+            };
+            me.set_relation(job.text("one"), job.text("other"), relation);
+            Does::Done
+        },
+    ))
     .add_task(
         fight(
             "take turns",
@@ -693,6 +919,25 @@ fn tasks(app: &mut App) {
             job.add("value", more);
             Does::Done
         },
+    ))
+    .add_task(know(
+        "find a place",
+        "Looks for the best place around, and keeps it in a value. Then it can go there.",
+        const {
+            &[
+                Setting::new("value", "Value", "Where it is kept.", Takes::Value),
+                meters("reach", "Up to", "How far it looks. At most 40.", 15.0),
+                Setting::target("near", "Near", "The nearer to it, the better.", ""),
+                Setting::target("away", "Away from", "The further from it, the better.", ""),
+                Setting::target("sees", "Sees", "It has to see this from there.", ""),
+                Setting::target("hides", "Hidden from", "This must not see it there.", ""),
+                Setting::target("around", "Around", "The distances are from here.", "me"),
+                meters("least", "At least", "How far it has to be from there.", 0.0),
+                meters("most", "At most", "How far it can be from there.", 10000.0),
+                meters("luck", "By chance", "How much worse it may be than the best.", 0.0),
+            ]
+        },
+        find_place,
     ))
     .add_task(know(
         "remember",
@@ -888,6 +1133,11 @@ fn facts(app: &mut App) {
                 me.foe()
                     .map_or(1e6, |foe| (foe.place - me.place()).length())
             },
+        ))
+        .add_fact(Fact::number(
+            "anger",
+            "How angry it is with the enemy, from 0 on.",
+            |me| me.foe().map_or(0.0, |foe| me.anger_at(foe.who)),
         ))
         .add_fact(Fact::number(
             "enemy unseen",

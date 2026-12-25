@@ -18,6 +18,8 @@
 mod brain;
 mod file;
 mod kinds;
+#[cfg(feature = "animation")]
+mod moves;
 mod part;
 mod ready;
 mod tasks;
@@ -52,6 +54,8 @@ pub struct Think;
 pub(crate) fn add(app: &mut App) {
     part::add(app);
     tasks::add(app);
+    #[cfg(feature = "animation")]
+    moves::add(app);
     app.add_scripting()
         .init_resource::<Shared>()
         .configure_sets(FixedUpdate, Think.after(Sense).before(Scripts))

@@ -28,9 +28,12 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Stress](#stress)
 - [Director](#director)
 - [Danger](#danger)
+- [Relations](#relations)
+- [Something to use](#something to use)
 - [Side](#side)
 - [Squad](#squad)
 - [Senses](#senses)
+- [Behaviour](#behaviour)
 - [Place on the screen](#place on the screen)
 - [Panel](#panel)
 - [Text](#text)
@@ -293,6 +296,25 @@ Characters that see it run away from it, and nobody takes cover near it. (`dange
 | Reaches | `reach` | How far around it nobody wants to be. | 0 to 1000 m | 5 |
 | Lasts | `seconds` | How long it is dangerous, or 0 for always. | 0 to 3600 s | 0 |
 
+## Relations
+
+Says which sides are friends or leave each other alone. One object of the scene has it. (`relations`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Pairs | `pairs` | Sides that are not here are enemies. | A list |  |
+
+## Something to use
+
+Behaviours and scripts find it by what it is for, and each user has a place of their own. (`usable`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| For | `for` | What one can do with it, such as sit. Several words have commas between them. | Text | sit |
+| Places | `spots` | Each is for one at a time. Without any, one can use it from where it is. | A list |  |
+| Movement | `movement` | What the model of somebody does here, such as Sitting_Idle_Loop, or nothing. | Text |  |
+| Rests | `rests` | How long nobody can have a place again after somebody has left it. | 0 to 3600 s | 0 |
+
 ## Side
 
 Says who are its friends. Those with senses notice whoever is on another side. (`side`)
@@ -324,6 +346,15 @@ Lets it see, hear and remember others. Scripts ask what it knows. (`senses`)
 | Doubts | `doubt` | How long it looks until it is sure. Far away it takes up to three times as long. | 0 to 60 s | 0.4 |
 | Hears | `hearing` | 1 as usual, 0 for nothing. | 0 to 10 | 1 |
 | Remembers | `memory` | For how long it knows where somebody was whom it no longer sees. | 0 to 3600 s | 10 |
+
+## Behaviour
+
+It does what a drawing with states says. That is for characters, and as good for doors, quests and rounds. (`behaviour`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| File | `file` | A file of the project with states, and the ways between them. | A file: abehaviour |  |
+| Values | `values` | What is different for this object, such as where it walks. | A list |  |
 
 ## Place on the screen
 

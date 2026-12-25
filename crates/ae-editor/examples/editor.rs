@@ -80,6 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let project = Project::new(folder, move || game(audio))
         .scripts(ae_editor::source!())
         .panel(ae_gem_animation_editor::panel())
+        .panel(ae_gem_ai_editor::panel())
         .panel(ae_gem_animation_editor::movement())
         .panel(ae_gem_film_editor::panel())
         .panel(ae_gem_material_editor::panel())

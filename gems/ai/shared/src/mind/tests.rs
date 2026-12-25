@@ -502,3 +502,74 @@ fn the_examples_of_the_manual_can_be_followed() {
     }
     assert!(count >= 2);
 }
+
+#[test]
+fn somebody_uses_a_thing_and_the_thing_knows() {
+    let mut app = world();
+    let floor = Collider::new(Shape::Box(Vec3::new(60.0, 1.0, 60.0)));
+    app.world_mut()
+        .spawn((floor, Transform::at(Vec3::Y * -0.5)));
+    app.run_ticks(0).unwrap();
+    let well = r#"{
+        "values": [{ "name": "uses" }, { "name": "last", "holds": "target" }],
+        "states": [
+            { "name": "Free" },
+            { "name": "Used", "does": [
+                { "do": "add", "value": "uses" },
+                { "do": "remember", "value": "last", "what": "who" }
+            ] }
+        ],
+        "ways": [
+            { "from": ["Free"], "to": "Used", "when": [{ "fired": "used" }] },
+            { "from": ["Used"], "to": "Free", "when": [{ "fired": "left" }] }
+        ]
+    }"#;
+    let thirsty = r#"{
+        "states": [
+            { "name": "Drinks", "does": [{ "do": "use", "what": "drink", "seconds": 1 }] },
+            { "name": "Happy", "does": [{ "do": "appear", "at": "home" }] },
+            { "name": "Sad" }
+        ],
+        "ways": [
+            { "from": ["Drinks"], "to": "Sad", "when": [{ "on": "failed" }] },
+            { "from": ["Drinks"], "to": "Happy" }
+        ]
+    }"#;
+    let well = Brain::new("well", ready(&app, well));
+    let usable = crate::Usable::new(["drink"]).with_spot(Vec3::Z * -1.5, 180.0);
+    let place = Transform::at(Vec3::new(6.0, 0.9, 0.0));
+    let well = app.world_mut().spawn((well, usable, place)).id();
+    let thirsty = ready(&app, thirsty);
+    let somebody = |x: f32| {
+        let place = Transform::at(Vec3::new(x, 0.95, 4.0));
+        (
+            Brain::new("one", thirsty.clone()),
+            Character::default(),
+            place,
+        )
+    };
+    let one = app.world_mut().spawn(somebody(5.0)).id();
+    let two = app.world_mut().spawn(somebody(-15.0)).id();
+    run(&mut app, 205);
+    assert_eq!(brain(&app, one).state(), Some("Drinks"));
+    assert_eq!(brain(&app, well).state(), Some("Used"));
+    assert_eq!(brain(&app, well).value("last"), Thing::Object(one));
+    // It stands before the well and looks at it.
+    let at = app.world().get::<Transform>(one).unwrap();
+    assert!(
+        (at.translation - Vec3::new(6.0, 0.9, -1.5)).length() < 0.4,
+        "{at:?}"
+    );
+    assert!(
+        (at.rotation * Vec3::NEG_Z - Vec3::Z).length() < 0.1,
+        "{at:?}"
+    );
+    run(&mut app, 100);
+    assert_eq!(brain(&app, one).state(), Some("Happy"));
+    let at = app.world().get::<Transform>(one).unwrap().translation;
+    assert!((at - Vec3::new(5.0, 0.95, 4.0)).length() < 0.2, "{at}");
+    // There was only one place, and nobody else has a well.
+    assert_eq!(brain(&app, two).state(), Some("Sad"));
+    assert_eq!(brain(&app, well).value("uses").number(), 1.0);
+    assert_eq!(brain(&app, well).state(), Some("Free"));
+}

@@ -211,6 +211,7 @@ impl Mind {
             Read::Done => over(|does| does == Does::Done),
             Read::Failed => over(|does| does == Does::Failed),
             Read::Home => self.core.home.into(),
+            Read::Nothing => Thing::Nothing,
             Read::Who => there(self.core.who),
         }
     }

@@ -11,7 +11,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Behaviours can begin movements, and change values of their graphs.
+animation = ["dep:ae-gem-animation"]
+
 [dependencies]
+ae-gem-animation = { workspace = true, optional = true }
 ae-gem-physics.workspace = true
 ae-gem-navigation.workspace = true
 astra-engine.workspace = true

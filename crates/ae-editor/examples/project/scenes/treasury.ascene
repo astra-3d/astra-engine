@@ -1,0 +1,2133 @@
+{
+  "version": 2,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          19,
+          21
+        ],
+        "rotation": [
+          -46,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -52,
+          -38,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "color": [
+              1,
+              0.95,
+              0.88
+            ],
+            "sky": [
+              0.5,
+              0.56,
+              0.66
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          80,
+          1,
+          80
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.4,
+              0.42,
+              0.39
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Wall",
+      "place": {
+        "position": [
+          0,
+          1.5,
+          -12
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          10.4,
+          3,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -5,
+          1.5,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          3,
+          8.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Wall",
+      "place": {
+        "position": [
+          5,
+          1.5,
+          -10.35
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          3,
+          3.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Wall",
+      "place": {
+        "position": [
+          5,
+          1.5,
+          -5.55
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.4,
+          3,
+          3.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Wall",
+      "place": {
+        "position": [
+          -3.1,
+          1.5,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4.2,
+          3,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Wall",
+      "place": {
+        "position": [
+          3.1,
+          1.5,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          4.2,
+          3,
+          0.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Gate",
+      "place": {
+        "position": [
+          0,
+          1.3,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.9,
+          2.6,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.33,
+              0.22
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "moves": "By scripts"
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/gate.abehaviour"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Gate way",
+      "place": {
+        "position": [
+          0,
+          0,
+          -2.8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "passage",
+          "settings": {
+            "how": "Door",
+            "to": [
+              0,
+              0,
+              -2.4
+            ],
+            "object": {
+              "object": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Side gate",
+      "place": {
+        "position": [
+          5,
+          1.3,
+          -7.9
+        ],
+        "rotation": [
+          0,
+          90,
+          0
+        ],
+        "scale": [
+          1.9,
+          2.6,
+          0.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.45,
+              0.33,
+              0.22
+            ],
+            "roughness": 0.6
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "body",
+          "settings": {
+            "moves": "By scripts"
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/gate.abehaviour"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Side gate way",
+      "place": {
+        "position": [
+          6.2,
+          0,
+          -7.9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "passage",
+          "settings": {
+            "how": "Door",
+            "to": [
+              -2.4,
+              0,
+              0
+            ],
+            "object": {
+              "object": 12
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Pedestal",
+      "place": {
+        "position": [
+          0,
+          0.4,
+          -9.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.9,
+          0.8,
+          0.9
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.62,
+              0.6,
+              0.56
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Treasure",
+      "place": {
+        "position": [
+          0,
+          1.15,
+          -9.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Sphere",
+            "color": [
+              1,
+              0.75,
+              0.2
+            ],
+            "roughness": 0.2
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/treasure.abehaviour"
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Crate",
+      "place": {
+        "position": [
+          -9,
+          1.05,
+          1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Crate",
+      "place": {
+        "position": [
+          -4,
+          1.05,
+          4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Crate",
+      "place": {
+        "position": [
+          4.5,
+          1.05,
+          2.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Crate",
+      "place": {
+        "position": [
+          9,
+          1.05,
+          -2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Crate",
+      "place": {
+        "position": [
+          10,
+          1.05,
+          6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Crate",
+      "place": {
+        "position": [
+          -11,
+          1.05,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Crate",
+      "place": {
+        "position": [
+          1,
+          1.05,
+          9
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Crate",
+      "place": {
+        "position": [
+          9,
+          1.05,
+          -11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.7,
+          2.1,
+          1.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.52,
+              0.43,
+              0.33
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Exit",
+      "place": {
+        "position": [
+          14,
+          0,
+          11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2.4,
+          0.06,
+          2.4
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.2,
+              0.5,
+              0.7
+            ],
+            "roughness": 0.8
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Outer rounds",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 26,
+      "name": "Outer rounds 1",
+      "parent": 25,
+      "place": {
+        "position": [
+          -7.5,
+          0,
+          -1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 27,
+      "name": "Outer rounds 2",
+      "parent": 25,
+      "place": {
+        "position": [
+          7.5,
+          0,
+          -1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 28,
+      "name": "Outer rounds 3",
+      "parent": 25,
+      "place": {
+        "position": [
+          7.5,
+          0,
+          -13.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 29,
+      "name": "Outer rounds 4",
+      "parent": 25,
+      "place": {
+        "position": [
+          -7.5,
+          0,
+          -13.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 30,
+      "name": "Inner rounds",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 31,
+      "name": "Inner rounds 1",
+      "parent": 30,
+      "place": {
+        "position": [
+          -3,
+          0,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 32,
+      "name": "Inner rounds 2",
+      "parent": 30,
+      "place": {
+        "position": [
+          3,
+          0,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 33,
+      "name": "Inner rounds 3",
+      "parent": 30,
+      "place": {
+        "position": [
+          3,
+          0,
+          -10.7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 34,
+      "name": "Inner rounds 4",
+      "parent": 30,
+      "place": {
+        "position": [
+          -3,
+          0,
+          -10.7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 35,
+      "name": "Inner rounds 5",
+      "parent": 30,
+      "place": {
+        "position": [
+          0,
+          0,
+          -1.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 36,
+      "name": "Yard rounds",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 37,
+      "name": "Yard rounds 1",
+      "parent": 36,
+      "place": {
+        "position": [
+          -8,
+          0,
+          5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 38,
+      "name": "Yard rounds 2",
+      "parent": 36,
+      "place": {
+        "position": [
+          6,
+          0,
+          5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 39,
+      "name": "Yard rounds 3",
+      "parent": 36,
+      "place": {
+        "position": [
+          12,
+          0,
+          2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 40,
+      "name": "Yard rounds 4",
+      "parent": 36,
+      "place": {
+        "position": [
+          3,
+          0,
+          0.3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 41,
+      "name": "Thief",
+      "place": {
+        "position": [
+          -13,
+          0.92,
+          11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Thieves"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 16,
+            "angle": 200
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/thief.abehaviour",
+            "values": {
+              "list": [
+                {
+                  "group": {
+                    "name": "treasure",
+                    "is": "An object",
+                    "object": {
+                      "object": 15
+                    }
+                  }
+                },
+                {
+                  "group": {
+                    "name": "exit",
+                    "is": "An object",
+                    "object": {
+                      "object": 24
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Body",
+      "parent": 41,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.2,
+          0.8,
+          1.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "walk": "mannequin:Walk",
+            "run": "mannequin:Jog_Fwd",
+            "idle": "mannequin:Idle",
+            "more": {
+              "list": [
+                "models/mannequin.glb"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "name": "Outer guard",
+      "place": {
+        "position": [
+          -7.5,
+          0.92,
+          -1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 11,
+            "angle": 100
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/watchman.abehaviour",
+            "values": {
+              "list": [
+                {
+                  "group": {
+                    "name": "route",
+                    "is": "An object",
+                    "object": {
+                      "object": 25
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Body",
+      "parent": 43,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "name": "Inner guard",
+      "place": {
+        "position": [
+          3,
+          0.92,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 11,
+            "angle": 100
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/watchman.abehaviour",
+            "values": {
+              "list": [
+                {
+                  "group": {
+                    "name": "route",
+                    "is": "An object",
+                    "object": {
+                      "object": 30
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "Body",
+      "parent": 45,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "name": "Yard guard",
+      "place": {
+        "position": [
+          6,
+          0.92,
+          5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 11,
+            "angle": 100
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/watchman.abehaviour",
+            "values": {
+              "list": [
+                {
+                  "group": {
+                    "name": "route",
+                    "is": "An object",
+                    "object": {
+                      "object": 36
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "name": "Body",
+      "parent": 47,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "name": "Stall",
+      "place": {
+        "position": [
+          -14,
+          0.5,
+          1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2.4,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.7,
+              0.3,
+              0.2
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "usable",
+          "settings": {
+            "movement": "Interact",
+            "spots": {
+              "list": [
+                {
+                  "group": {
+                    "at": [
+                      -0.6,
+                      0,
+                      -1.1
+                    ],
+                    "turn": 180
+                  }
+                },
+                {
+                  "group": {
+                    "at": [
+                      0.6,
+                      0,
+                      -1.1
+                    ],
+                    "turn": 180
+                  }
+                }
+              ]
+            },
+            "for": "eat"
+          }
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "name": "Bench",
+      "place": {
+        "position": [
+          -16,
+          0.22,
+          -6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2.2,
+          0.44,
+          0.5
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box",
+            "color": [
+              0.3,
+              0.35,
+              0.6
+            ],
+            "roughness": 0.85
+          }
+        },
+        {
+          "kind": "collider"
+        },
+        {
+          "kind": "usable",
+          "settings": {
+            "movement": "Sitting_Idle_Loop",
+            "spots": {
+              "list": [
+                {
+                  "group": {
+                    "at": [
+                      -0.5,
+                      0,
+                      -0.65
+                    ],
+                    "turn": 0
+                  }
+                },
+                {
+                  "group": {
+                    "at": [
+                      0.5,
+                      0,
+                      -0.65
+                    ],
+                    "turn": 0
+                  }
+                }
+              ]
+            },
+            "for": "rest"
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "name": "Baker",
+      "place": {
+        "position": [
+          -13,
+          0.92,
+          -2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/villager.abehaviour"
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "name": "Body",
+      "parent": 51,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "name": "Smith",
+      "place": {
+        "position": [
+          -15,
+          0.92,
+          -1
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/villager.abehaviour"
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "name": "Body",
+      "parent": 53,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "name": "Weaver",
+      "place": {
+        "position": [
+          -12,
+          0.92,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.9,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "character"
+        },
+        {
+          "kind": "collider",
+          "settings": {
+            "form": "Capsule"
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/villager.abehaviour"
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "name": "Body",
+      "parent": 55,
+      "place": {
+        "position": [
+          0,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.6666666666666667,
+          1.1111111111111112,
+          1.6666666666666667
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/mannequin.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Jog_Fwd"
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "name": "Round",
+      "place": {
+        "position": [
+          0,
+          4.2,
+          -3.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "light",
+          "settings": {
+            "color": [
+              1,
+              0.9,
+              0.7
+            ],
+            "strength": 60
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/round.abehaviour"
+          }
+        }
+      ]
+    }
+  ]
+}

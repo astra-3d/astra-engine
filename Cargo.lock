@@ -171,6 +171,7 @@ name = "ae-editor"
 version = "0.0.0"
 dependencies = [
  "ae-gem-ai",
+ "ae-gem-ai-editor",
  "ae-gem-animation-client",
  "ae-gem-animation-editor",
  "ae-gem-audio-client",
@@ -196,10 +197,25 @@ dependencies = [
 name = "ae-gem-ai"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-animation",
  "ae-gem-navigation",
  "ae-gem-physics",
  "astra-engine",
  "astra-engine-client",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ae-gem-ai-editor"
+version = "0.0.0"
+dependencies = [
+ "ae-editor",
+ "ae-gem-ai",
+ "ae-gem-navigation",
+ "ae-gem-physics",
+ "astra-engine-client",
+ "tempfile",
 ]
 
 [[package]]

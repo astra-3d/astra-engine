@@ -11,7 +11,7 @@ use crate::Does;
 use crate::sense::Memory;
 
 /// The most settings that a kind of task has.
-pub const MOST_SETTINGS: usize = 8;
+pub const MOST_SETTINGS: usize = 10;
 
 /// What a value of a behaviour is at a moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

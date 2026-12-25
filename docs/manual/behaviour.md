@@ -145,6 +145,16 @@ With `"begins": "best"`, the state that matters most is chosen, and chosen again
 }
 ```
 
+### Drawing them in the editor
+
+A click on a file that ends in `.abehaviour` opens it in a screen of its own. States are boxes, and those inside of others lie in them. Arrows are ways, with their conditions in words. A double click on the empty ground makes a new state, and pulling from the edge of a box makes a way. What is chosen is changed at the right: its tasks, conditions and scores.
+
+While the game runs, the box of the state in which somebody is shines, with the seconds that it has been there. At the top you choose whom you look at, and a list says which ways it went, and why. **Go there in the game** puts it into a state at once. Changes of the file reach the running game without a new start.
+
+### Movements
+
+With the feature `animation` of `ae-gem-ai`, behaviours move models too: `animate` does a movement of the file, `set animation` changes a value of its graph, and `fire animation` tells the graph that something happens. The model can be the object itself or one inside of it.
+
 ### Together with scripts
 
 Scripts change values, tell what happens, and do what the task "ask a script" wants:
@@ -205,7 +215,7 @@ app.add_fact(Fact::number("height", "How high it is, in metres.", |me| me.positi
 
 `TaskKind::new` is for tasks that thousands do at the same time, on all cores. `TaskKind::alone` gets `Me` and can change everything, one after the other.
 
-Measured on an Apple M4: 10,000 creatures that feel, choose by scores and walk take 0.6 ms in a tick, as much as with a plan in code. 10,000 doors that wait take 0.24 ms.
+Measured on an Apple M4: 10,000 creatures that feel, choose by scores and walk take 0.6 ms in a tick, as much as with a plan in code. 10,000 doors that wait take 0.24 ms. A whole tick with physics and ways takes 12 ms for 10,000 who walk to one of 5,000 free benches, sit and go on (`cargo bench -p ae-gem-ai --bench behaviours`).
 
 ## Noticing others
 
@@ -271,6 +281,41 @@ impl Script for Watchman {
 Scripts are told `Noticed` when they become sure of somebody, and `Forgotten` later. In a crowd all of this is there too, with `AwareOne`.
 
 Measured on an Apple M4: 10,000 who look for one player take 0.3 ms in a tick, and 10,000 in two armies, each of whom knows about ten others, 1.3 ms.
+
+### Anger, and sides at peace
+
+An enemy who has done something matters more than one who only stands nearer. Tell it, for example by the damage:
+
+```rust
+use ae_gem_ai::{Aware, Relation};
+use astra_engine_client::prelude::*;
+
+/// Somebody was hit.
+pub struct Hit {
+    pub by: Entity,
+    pub damage: f32,
+}
+
+script! {
+    /// Never forgets who hurts it. Or not for a while.
+    pub struct Proud {}
+}
+
+impl Script for Proud {
+    fn start(&mut self, me: &mut Me) {
+        me.listen(|_: &mut Self, me, hit: &Hit| {
+            me.provoke(hit.by, hit.damage);
+            me.notice(hit.by);
+        });
+        // Thieves and guards have made up.
+        me.set_relation("Thieves", "Guards", Relation::Friends);
+    }
+}
+```
+
+With an anger of 1, somebody counts as if they were half as far away. Anger halves every 10 seconds. `me.anger_at(who)` tells how much is left.
+
+Sides are enemies as long as nobody says anything else. The part **Relations**, on one object of the scene, lists pairs of sides that are friends or at peace. Those at peace do not notice each other, until one of them makes another angry. Then only those two fight. In a behaviour, the tasks are `get angry` and `change sides`, and the value `anger` tells how angry it is with the enemy.
 
 ## Deciding with a plan
 
@@ -405,6 +450,80 @@ impl Script for Soldier {
 | `me.mates()` | The others of its squad |
 
 Most of them answer with `Does`, so they fit into a plan: `run("hide", |guard, me| me.take_cover(foe, 4.5))`. They go by what the character knows, and not by where the enemy really is. Behind low cover they crouch by themselves. `me.crouch()` does the same without cover: say it in every tick, and it stands up once there is room above it. The part **Character** sets how low that is. Make low walls some 15 cm higher than a crouched head, such as 1.25 m for somebody of 1.8 m. Otherwise hardly any place behind them hides anybody.
+
+### Asking for a good place
+
+Cover and a clear shot are not all that one can wish for. Put your own wishes together:
+
+```rust
+use ae_gem_ai::{Asks, Aware, Places};
+use ae_gem_navigation::Travels;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Creeps up to its enemy from where it is not seen.
+    pub struct Panther {}
+}
+
+impl Script for Panther {
+    fn start(&mut self, me: &mut Me) {
+        me.every(1.0, |_: &mut Self, me| {
+            let Some(foe) = me.foe() else { return };
+            let wanted = Places::up_to(20.0)
+                .between(foe.place, 3.0, 12.0)
+                .hidden_from(foe.place + Vec3::Y * 0.7)
+                .near(foe.place, 2.0);
+            if let Some(place) = me.best_place(&wanted) {
+                me.go_to(place.local, 2.0);
+            }
+        });
+    }
+}
+```
+
+`between`, `sees`, `hidden_from` and `with_room` say what must be so. `near`, `far_from` and the way to go say what is better. `by_chance` takes one of the good ones, and `best_place_by` asks for points of your own. Dangerous places are never taken. It is much work, so ask about once in a second. In a behaviour the task is `find a place`, which keeps it in a value.
+
+### Things to use
+
+Benches, wells, stalls and guns can be used by one at a time, or by as many as they have places. They have the part **Something to use**, which says what they are for (`sit, sleep`) and where one stands. Small arrows show the places when the object is selected. **Movement** is what a model does there, such as `Sitting_Idle_Loop`, for behaviours with the feature `animation`.
+
+In a behaviour, `{ "do": "use", "what": "sit", "seconds": 8 }` goes to the nearest free place, turns the right way and stays there. The behaviour of the thing hears `used` and `left`, with `who` it was, and can do its own part of it, such as a machine gun that turns. Scripts say it in every tick:
+
+```rust
+use ae_gem_ai::{Used, UsesThings};
+use ae_gem_navigation::Travels;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Drinks when there is a well.
+    pub struct Thirsty {}
+}
+
+impl Script for Thirsty {
+    fn fixed_update(&mut self, me: &mut Me) {
+        if let Some(spot) = me.seek("drink", 40.0) {
+            // It is ours, and nobody else can take it.
+            me.go_to(spot.place.local, 2.0);
+        }
+    }
+}
+
+script! {
+    /// Counts who drinks here.
+    pub struct Well {
+        guests: u32,
+    }
+}
+
+impl Script for Well {
+    fn start(&mut self, me: &mut Me) {
+        me.listen(|this: &mut Self, me, used: &Used| {
+            this.guests += u32::from(!used.is_over);
+            log::info!("{}: {} have drunk here", me.name(), this.guests);
+        });
+    }
+}
+```
 
 ### Danger
 
