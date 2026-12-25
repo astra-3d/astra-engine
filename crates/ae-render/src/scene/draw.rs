@@ -13,9 +13,10 @@ use super::sync::{self, Instances};
 use super::veil::{self, Veils};
 use super::{Scene, SceneBuffers, Smooth, smooth};
 use crate::lights::{self, Lamps};
+use crate::shadow::{self, Turns};
 use crate::{
     Camera, Gpu, LocalLights, Look, Pass, RenderGraph, RenderSet, RenderStartup, Screen, Sun,
-    SunShade, TextureDescription, View, tone,
+    SunShade, SunShadow, TextureDescription, View, tone,
 };
 
 /// The name of the pass that draws solid surfaces.
@@ -43,6 +44,9 @@ pub struct SceneStartup;
 /// not any more. A gem that draws the ground or other large things runs between
 /// [`OPAQUE_PASS`] and this one, so that nothing is done for what they hide.
 pub const REST_PASS: &str = "opaque rest";
+
+/// The name of the pass that draws the [`SunShadow`]. What gives entities a pose runs before it.
+pub const SHADOW_PASS: &str = "shadow";
 
 /// The name of the pass before all others that draw, in which the GPU finds what is visible.
 /// It also chooses the [`LocalLights`].
@@ -193,9 +197,77 @@ fn draw(
     });
 }
 
+/// Draws the levels of the shadows that are due.
+fn cast(world: &World, cx: &mut crate::PassContext<'_>, turns: &Turns) {
+    let shadow = world.resource::<SunShadow>();
+    let Some(view) = View::of_frame(world, cx.size) else {
+        return;
+    };
+    let camera = view.position();
+    if !shadow.is_on || view.uniform.sun_color == [0.0; 3] {
+        turns.forget();
+        shadow.send(cx.gpu, turns, camera);
+        return;
+    }
+    let buffers = world.resource::<SceneBuffers>();
+    let kinds = world.resource::<Kinds>();
+    let all = world.contains_resource::<WaitsForKinds>();
+    let sun = view.uniform.sun_direction;
+    let rays = view.rays();
+    let below = rays.corner + rays.down;
+    let corners = [
+        rays.corner,
+        rays.corner + rays.across,
+        below + rays.across,
+        below,
+    ];
+    let due = turns.next((camera, &corners), sun, buffers.changes(&view), all);
+    let timing = if due.is_empty() {
+        None
+    } else {
+        cx.compute_timing()
+    };
+    for (n, (i, level)) in due.iter().enumerate() {
+        let mut from_sun = view;
+        from_sun.uniform.view_projection = level.view_projection;
+        from_sun.uniform.planes = level.planes;
+        let begin = timing.as_ref().filter(|_| n == 0);
+        let begin = begin.map(|timing| wgpu::ComputePassTimestampWrites {
+            end_of_pass_write_index: None,
+            ..timing.clone()
+        });
+        let end = timing.as_ref().filter(|_| n + 1 == due.len());
+        let end = end.map(|timing| wgpu::RenderPassTimestampWrites {
+            query_set: timing.query_set,
+            beginning_of_pass_write_index: None,
+            end_of_pass_write_index: timing.end_of_pass_write_index,
+        });
+        // What is off by a texel is lost in the soft edge, which is three wide.
+        let how = (&from_sun, *i, shadow::texel(*i));
+        buffers.find_casts(cx.gpu, cx.encoder, begin, how);
+        let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(SHADOW_PASS),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &shadow.levels[*i],
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: end,
+            ..Default::default()
+        });
+        buffers.draw_casts(&mut pass, *i, |kind| kinds.casts(kind));
+    }
+    shadow.send(cx.gpu, turns, camera);
+}
+
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
     let shade = SunShade::new(&gpu);
-    let buffers = SceneBuffers::new(&gpu, &shade);
+    let shadow = SunShadow::new(&gpu);
+    let buffers = SceneBuffers::new(&gpu, &shade, &shadow);
     let lights = LocalLights::new(&gpu);
     // Copied by what one can look through, such as water.
     let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -234,6 +306,14 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                     buffers.cull(cx.encoder, timing);
                 }
             }),
+    );
+    let turns = Turns::default();
+    graph.add(
+        Pass::new(SHADOW_PASS)
+            .after(CULL_PASS)
+            .before(REGOLITH_PASS)
+            .always()
+            .run(move |world, cx| cast(world, cx, &turns)),
     );
     graph.add(
         Pass::new(REGOLITH_PASS)
@@ -345,5 +425,6 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
     commands.insert_resource(buffers);
     commands.insert_resource(kinds);
     commands.insert_resource(shade);
+    commands.insert_resource(shadow);
     commands.insert_resource(lights);
 }

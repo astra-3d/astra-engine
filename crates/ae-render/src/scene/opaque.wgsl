@@ -24,6 +24,9 @@ override SHOWS_HOW: bool = false;
 @group(0) @binding(10) var<storage, read> material_words: array<u32>;
 // For `grain_vertex` there are the rungs of `grains.rs` in place of `skins`.
 @group(0) @binding(6) var<storage, read> rungs: array<u32>;
+@group(0) @binding(13) var shadow_map: texture_depth_2d_array;
+@group(0) @binding(14) var shadow_sampler: sampler_comparison;
+@group(0) @binding(15) var<uniform> shadows: Shadows;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -317,9 +320,18 @@ fn lit(at: Pixel, looks: Surface, place: vec3f) -> vec3f {
     let metallic = clamp(looks.metallic, 0.0, 1.0);
     let normal = looks.normal * inverseSqrt(max(dot(looks.normal, looks.normal), 1e-20));
     let sun = reflect_sun(normal, at.eye, view.sun_direction, color, roughness, metallic);
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, place);
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, place)
+        * sun_shadow(shadow_map, shadow_sampler, shadows, view.sun_direction, place, at.normal);
     let lamps = reflect_lights(place, normal, at.eye, color, roughness, metallic);
     return color * view.ambient + sun * view.sun_color * reached + lamps + max(looks.light, vec3f());
+}
+
+// For the map of the shadows, which only has a depth. Kinds without holes do without it.
+@fragment
+fn casts(in: VertexOut) {
+    if HOLES && surface(pixel(in)).opacity < 0.5 {
+        discard;
+    }
 }
 
 @fragment

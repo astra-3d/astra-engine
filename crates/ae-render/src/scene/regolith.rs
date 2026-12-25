@@ -16,7 +16,7 @@ use bytemuck::{Pod, Zeroable};
 
 use super::buffers::{Growing, entry};
 use super::cells::CellRecord;
-use super::far::{Behind, Far, TURNS};
+use super::far::{Behind, Far, SLOTS, TURNS, turn_of};
 use super::loose::{self, Loose};
 use super::pack::Packed;
 use super::stream::{self, Streams};
@@ -242,7 +242,7 @@ const ATTEMPTS: [usize; TURNS] = [4, 2];
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct Settings {
     allowance: f32,
-    padding: f32,
+    least: f32,
     size: [f32; 2],
     shows: u32,
     open_room: u32,
@@ -359,8 +359,8 @@ struct Work {
     chosen: wgpu::Buffer,
     placed: wgpu::Buffer,
     indices: wgpu::Buffer,
-    /// With the view, the instances and the cells, for each turn.
-    scene: [wgpu::BindGroup; TURNS],
+    /// With the view, the instances and the cells.
+    scene: [wgpu::BindGroup; SLOTS],
     /// With the corners, and for the next compute shader.
     groups: [wgpu::BindGroup; 2],
     /// For the draw of each turn.
@@ -396,7 +396,7 @@ pub(super) struct Regolith {
     depth: u32,
     cells: Growing,
     materials: Growing,
-    settings: [wgpu::Buffer; TURNS],
+    settings: [wgpu::Buffer; SLOTS],
     /// After them come what was asked for of each track of `stream.rs`.
     counts: wgpu::Buffer,
     /// What the counts are at the beginning of a frame.
@@ -417,6 +417,8 @@ pub(super) struct Regolith {
     reader: Option<usize>,
     /// How much more than usual surfaces may be off.
     strain: f32,
+    /// Whether shapes change although nothing in the scene does.
+    is_changing: bool,
     /// Frames since something was adapted last.
     calm: u32,
     stats: RegolithStats,
@@ -522,7 +524,7 @@ impl Regolith {
             depth: 0,
             cells: Growing::new(gpu, "regolith cells", storage | Usage::COPY_SRC),
             materials: Growing::new(gpu, "regolith materials", storage),
-            settings: [(); TURNS].map(|()| {
+            settings: [(); SLOTS].map(|()| {
                 let usage = Usage::UNIFORM | Usage::COPY_DST;
                 buffer("regolith settings", size_of::<Settings>() as u64, usage)
             }),
@@ -540,6 +542,7 @@ impl Regolith {
             readers: Vec::new(),
             reader: None,
             strain: 1.0,
+            is_changing: false,
             calm: 0,
             stats: RegolithStats::default(),
         }
@@ -592,14 +595,15 @@ impl Regolith {
         }
     }
 
-    /// Gets ready for the next frame. `scene` has the buffers of the view, the instances, the
-    /// meshes and the sectors, and `is_new` says that these are others now. `kinds`
+    /// Gets ready for the next frame. `views` has the buffer of the view for each
+    /// slot, `scene` those of the instances, the meshes and the sectors, and `is_new` says that these are others now. `kinds`
     /// tells how many kinds of materials there are, and whether Regolith meshes have more than
     /// one of them.
     pub fn update(
         &mut self,
         gpu: &Gpu,
-        scene: [&wgpu::Buffer; 4],
+        views: &[wgpu::Buffer; SLOTS],
+        scene: [&wgpu::Buffer; 3],
         is_new: bool,
         kinds: (u32, bool),
         How {
@@ -612,12 +616,14 @@ impl Regolith {
         if self.rounds == 0 {
             return;
         }
+        let strain = self.strain;
         let asks = self.read(gpu);
         self.streams.set_budget(budget);
         let streamed = self.streams.update(gpu, asks.as_deref(), waits);
         self.stats.missing = streamed.missing;
         self.stats.coarser = streamed.coarser;
         self.stats.mesh_bytes = self.streams.used() + size_of_val(&*self.tree) as u64;
+        self.is_changing = streamed.is_busy || (self.strain / strain - 1.0).abs() > 0.001;
         if streamed.is_busy {
             self.stats.is_settled = false;
             self.calm = 0;
@@ -631,12 +637,13 @@ impl Regolith {
         let pool = self.streams.pool().clone();
         self.hides = hides;
         let is_new = self.far.fit(gpu, size) || is_new || self.pool.as_ref() != Some(&pool);
-        let [view, instances, meshes, sectors] = scene;
+        let [instances, meshes, sectors] = scene;
         let materials = &self.materials.buffer;
-        let with_materials = [view, instances, meshes, sectors, materials, &pool];
+        let with_materials = [instances, meshes, sectors, materials, &pool];
         let is_new = is_new
             | self.loose.update(
                 gpu,
+                views,
                 with_materials,
                 self.far.texture(),
                 is_new || self.work.is_none(),
@@ -645,7 +652,7 @@ impl Regolith {
         self.pool = Some(pool);
         let is_other = std::mem::replace(&mut self.kinds, kinds) != kinds;
         if self.work.is_none() || is_new || is_other {
-            self.make(gpu, scene);
+            self.make(gpu, views, scene);
         }
         self.calm = self.calm.saturating_add(1);
         let free = |r: &Reader| r.state.load(Ordering::Acquire) == FREE;
@@ -771,7 +778,12 @@ impl Regolith {
         asked
     }
 
-    fn make(&mut self, gpu: &Gpu, [view, instances, meshes, sectors]: [&wgpu::Buffer; 4]) {
+    fn make(
+        &mut self,
+        gpu: &Gpu,
+        views: &[wgpu::Buffer; SLOTS],
+        [instances, meshes, sectors]: [&wgpu::Buffer; 3],
+    ) {
         use wgpu::BufferUsages as Usage;
         let Room {
             open,
@@ -808,9 +820,10 @@ impl Regolith {
                 .collect();
             group(gpu, REGOLITH_PASS, &self.layouts[layout], &entries)
         };
-        let scene = self.settings.each_ref().map(|settings| {
+        let scene = std::array::from_fn(|slot| {
+            let settings = &self.settings[slot];
             let buffers = [
-                view,
+                &views[slot],
                 instances,
                 meshes,
                 sectors,
@@ -878,25 +891,27 @@ impl Regolith {
         });
     }
 
-    /// Records the way from the instances to one draw, for the first or the second turn of
-    /// `far.rs`.
+    /// Records the way from the instances to one draw, for a slot of `far.rs`. Surfaces may be off
+    /// by `least` metres everywhere.
     pub fn place(
         &self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
         (view, size, shows): (&View, [u32; 2], Shows),
-        (instances, turn): (u32, usize),
+        least: f32,
+        (instances, slot): (u32, usize),
     ) {
         let Some(work) = &self.work else { return };
-        let behind = if self.hides {
+        let turn = turn_of(slot);
+        let behind = if self.hides && slot < TURNS {
             self.far.behind(view, size, turn)
         } else {
             Behind::none(turn)
         };
         let settings = Settings {
             allowance: view.uniform.detail * PIXELS * self.strain,
-            padding: 0.0,
+            least,
             size: size.map(|side| side as f32),
             shows: shows as u32,
             open_room: self.room.open,
@@ -909,14 +924,14 @@ impl Regolith {
             behind,
         };
         gpu.queue
-            .write_buffer(&self.settings[turn], 0, bytemuck::bytes_of(&settings));
+            .write_buffer(&self.settings[slot], 0, bytemuck::bytes_of(&settings));
         let has_loose = self.loose.is_used();
         if turn == 0 {
             encoder.copy_buffer_to_buffer(&self.no_counts, 0, &self.counts, 0, None);
         }
         if has_loose {
-            let how = (settings.allowance, settings.shows, behind);
-            self.loose.begin(gpu, encoder, how);
+            let how = ([settings.allowance, least], settings.shows, behind);
+            self.loose.begin(gpu, encoder, how, slot);
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some(REGOLITH_PASS),
@@ -924,11 +939,11 @@ impl Regolith {
         });
         if has_loose {
             // First, as it decides what is drawn as a whole.
-            self.loose.find(&mut pass, instances, turn);
+            self.loose.find(&mut pass, instances, slot);
         }
         let [corners, dispatch] = &work.groups;
         let all = &self.pipelines;
-        pass.set_bind_group(0, &work.scene[turn], &[]);
+        pass.set_bind_group(0, &work.scene[slot], &[]);
         let prepare = |pass: &mut wgpu::ComputePass<'_>, pipeline| {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(2, dispatch, &[]);
@@ -978,7 +993,7 @@ impl Regolith {
             pass.dispatch_workgroups_indirect(&self.dispatch, 0);
         }
         drop(pass);
-        if turn + 1 < TURNS {
+        if slot + 1 != TURNS {
             return;
         }
         if let Some(reader) = self.reader.map(|i| &self.readers[i]) {
@@ -1003,6 +1018,11 @@ impl Regolith {
     /// The depth of what is drawn, which tells what is hidden.
     pub fn far(&self) -> &Far {
         &self.far
+    }
+
+    /// Whether shapes change although nothing in the scene does, as detail comes and goes.
+    pub fn is_changing(&self) -> bool {
+        self.is_changing
     }
 
     /// Whether there is something to draw.

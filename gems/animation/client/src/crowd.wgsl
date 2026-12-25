@@ -126,8 +126,15 @@ fn after(a: mat3x4f, b: mat3x4f) -> mat3x4f {
     return mat3x4f(row_after(a[0], b), row_after(a[1], b), row_after(a[2], b));
 }
 
+// So close to the camera everybody has a pose, in metres: their shadows may be seen when they are
+// not.
+const SHADOWS: f32 = 40.0;
+
 fn is_seen(instance: Instance, ball: vec4f) -> bool {
     let center = place(instance, sectors[instance.sector], ball.xyz, view.camera);
+    if length(center) < SHADOWS {
+        return true;
+    }
     let m = transpose(mat3x3f(instance.row_x.xyz, instance.row_y.xyz, instance.row_z.xyz));
     let s = transpose(m) * m;
     let sums = abs(s[0]) + abs(s[1]) + abs(s[2]);

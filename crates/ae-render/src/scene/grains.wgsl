@@ -13,6 +13,8 @@ struct Settings {
     // How it is shown: 0 for light.
     shows: u32,
     kinds: u32,
+    // What is allowed everywhere, in metres.
+    least: f32,
     behind: Behind,
 }
 
@@ -173,7 +175,7 @@ fn look(slot: u32) {
     let floors = head + words[head + 7u];
     let first_ask = words[head + 9u];
     let of_whole = vec2f(number(floors), number(floors + 1u));
-    let eye = eye_on(instance, mesh, sector, view.camera, settings.allowance * counts.strain, of_whole);
+    let eye = eye_on(instance, mesh, sector, view.camera, vec2f(settings.allowance, settings.least) * counts.strain, of_whole);
     let bands = words[head + 1u];
     let piece_bands = words[head + 2u];
     let first_band = f32(words[head + 3u]);

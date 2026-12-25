@@ -72,6 +72,8 @@ struct Counts {
 struct Settings {
     // What is allowed at a distance of one metre, in metres.
     allowance: f32,
+    // What is allowed everywhere, in metres.
+    least: f32,
     size: vec2f,
     // What the colours of the corners tell.
     shows: u32,
@@ -127,7 +129,7 @@ fn eye_of(instance: Instance) -> Eye {
     let head = max(mesh.cells, mesh.grains) - 1u;
     let at = head + words[head + 7u];
     let floors = vec2f(bitcast<f32>(words[at]), bitcast<f32>(words[at + 1u]));
-    return eye_on(instance, mesh, sectors[instance.sector], view.camera, settings.allowance * strain, floors);
+    return eye_on(instance, mesh, sectors[instance.sector], view.camera, vec2f(settings.allowance, settings.least) * strain, floors);
 }
 
 // Where the chunks are of the mesh whose corners are put in place.

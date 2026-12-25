@@ -8,7 +8,7 @@ use bytemuck::{Pod, Zeroable};
 
 use super::SCENE_WGSL;
 use super::buffers::{Growing, entry};
-use super::far::{Behind, TURNS};
+use super::far::{Behind, SLOTS, TURNS, turn_of};
 use super::regolith::{bindings, bound, group};
 use crate::{Gpu, SHADE_WGSL, wgsl};
 
@@ -81,7 +81,8 @@ struct Settings {
     triangle_room: u32,
     shows: u32,
     kinds: u32,
-    padding: [u32; 2],
+    least: f32,
+    padding: u32,
     behind: Behind,
 }
 
@@ -144,9 +145,9 @@ struct Pipelines {
 /// Buffers that are there once a scene has loose things.
 struct Work {
     sorted: wgpu::Buffer,
-    /// For each turn, as are the groups with the scene and with the materials.
+    /// For each turn, as are the groups with the materials. Those with the scene are for each slot.
     draws: [wgpu::Buffer; TURNS],
-    scene: [wgpu::BindGroup; TURNS],
+    scene: [wgpu::BindGroup; SLOTS],
     more: [wgpu::BindGroup; TURNS],
     dispatch: wgpu::BindGroup,
     bytes: u64,
@@ -154,7 +155,7 @@ struct Work {
 
 /// What the GPU works with for the rungs in the pool of `stream.rs`.
 pub(super) struct Loose {
-    settings: [wgpu::Buffer; TURNS],
+    settings: [wgpu::Buffer; SLOTS],
     counts: Growing,
     no_counts: Growing,
     dispatch: wgpu::Buffer,
@@ -230,7 +231,7 @@ impl Loose {
             sort_cells: pipeline("sort_cells", [true, true, false]),
         };
         let loose = Self {
-            settings: [(); TURNS].map(|()| {
+            settings: [(); SLOTS].map(|()| {
                 let usage = Usage::UNIFORM | Usage::COPY_DST;
                 buffer("grains settings", size_of::<Settings>() as u64, usage)
             }),
@@ -295,7 +296,8 @@ impl Loose {
     pub fn update(
         &mut self,
         gpu: &Gpu,
-        [view, instances, meshes, sectors, materials, pool]: [&wgpu::Buffer; 6],
+        views: &[wgpu::Buffer; SLOTS],
+        [instances, meshes, sectors, materials, pool]: [&wgpu::Buffer; 5],
         far: &wgpu::TextureView,
         is_new: bool,
         (kinds, tracks, is_used): (u32, u32, bool),
@@ -345,7 +347,8 @@ impl Loose {
                 .collect();
             group(gpu, "grains", &self.layouts[layout], &entries)
         };
-        let scene = self.settings.each_ref().map(|settings| {
+        let scene = std::array::from_fn(|slot| {
+            let (view, settings) = (&views[slot], &self.settings[slot]);
             let counts = &self.counts.buffer;
             let buffers = [
                 view, instances, meshes, sectors, pool, settings, counts, &spans, &found,
@@ -377,22 +380,28 @@ impl Loose {
         &self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
-        (allowance, shows, behind): (f32, u32, Behind),
+        ([allowance, least], shows, behind): ([f32; 2], u32, Behind),
+        slot: usize,
     ) {
         let settings = Settings {
             allowance,
             span_room: self.room.spans,
             cell_room: self.room.cells,
-            triangle_room: TRIANGLES,
+            // A shadow gets coarser earlier than the picture.
+            triangle_room: if slot < TURNS {
+                TRIANGLES
+            } else {
+                TRIANGLES / 2
+            },
             shows,
             kinds: self.kinds,
-            padding: [0; 2],
+            least,
+            padding: 0,
             behind,
         };
-        let turn = behind.turn as usize;
         gpu.queue
-            .write_buffer(&self.settings[turn], 0, bytemuck::bytes_of(&settings));
-        if turn > 0 {
+            .write_buffer(&self.settings[slot], 0, bytemuck::bytes_of(&settings));
+        if turn_of(slot) > 0 {
             return;
         }
         let size = self.asks() + u64::from(self.tracks) * 4;
@@ -406,10 +415,11 @@ impl Loose {
     }
 
     /// Records how the cells to draw are found and sorted.
-    pub fn find(&self, pass: &mut wgpu::ComputePass<'_>, instances: u32, turn: usize) {
+    pub fn find(&self, pass: &mut wgpu::ComputePass<'_>, instances: u32, slot: usize) {
         let Some(work) = &self.work else { return };
+        let turn = turn_of(slot);
         let all = &self.pipelines;
-        pass.set_bind_group(0, &work.scene[turn], &[]);
+        pass.set_bind_group(0, &work.scene[slot], &[]);
         pass.set_bind_group(1, &work.more[turn], &[]);
         // The pipelines that are started with these numbers do not have the group with them.
         let one = |pass: &mut wgpu::ComputePass<'_>, pipeline| {

@@ -8,8 +8,10 @@
 //! the picture it covers and how bright it is, in a picture with 16 times as many pixels. Then
 //! forests at 2560 x 1440: milliseconds on the GPU, the middle of 60 frames,
 //! with everything drawn and with what is hidden left out.
-//! `AE_BENCH_ONLY` is `walk`, `fly`, `one` or `forests` for a single part, and
+//! After that a walk through forests with and without shadows.
+//! `AE_BENCH_ONLY` is `walk`, `fly`, `one`, `forests` or `shadows` for a single part, and
 //! `AE_BENCH_BUDGET` is the memory for Regolith meshes in MB.
+//! `AE_BENCH_SIDES=10,32` takes only forests with so many trees along a side.
 //! `AE_BENCH_PICTURES=folder` saves pictures. Without a model it takes the fern of the example.
 
 use std::time::Instant;
@@ -18,7 +20,8 @@ use ae_app::{App, Render};
 use ae_ecs::prelude::*;
 use ae_render::{
     Camera, Detail, Gpu, Material, Mesh, MeshInstance, Model, OPAQUE_PASS, Picture, REGOLITH_PASS,
-    REST_PASS, RegolithStats, RenderGraph, Scene, SceneGem, Screen, WaitsForKinds, wgpu,
+    REST_PASS, RegolithStats, RenderGraph, SHADOW_PASS, Scene, SceneGem, Screen, Sun, SunShadow,
+    WaitsForKinds, wgpu,
 };
 use ae_world::glam::{Quat, Vec3};
 use ae_world::{Sector, Transform};
@@ -241,24 +244,9 @@ fn smaller(picture: &Picture) -> Picture {
 }
 
 fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: SIZE[0],
-            height: SIZE[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: Picture::FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[Picture::FORMAT.remove_srgb_suffix()],
-        texture_binding_view_dimension: None,
-    });
-    let view = texture.create_view(&Default::default());
+    let view = screen(gpu);
     println!("  plants  from       drawn   find    draw    rest     cpu");
-    for side in [10_u16, 32, 100, 316] {
+    for side in sides() {
         let (mut app, mesh, _, radius) = app(gpu, read(), Detail::Regolith);
         let mut scene = app.world_mut().resource_mut::<Scene>();
         let ground = scene.add_material(Material {
@@ -402,6 +390,152 @@ fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
     }
 }
 
+/// Trees along a side of each forest.
+fn sides() -> Vec<u16> {
+    let some = std::env::var("AE_BENCH_SIDES");
+    some.map_or(vec![10, 32, 100, 316], |some| {
+        let all = some.split(',').map(|side| side.parse().expect("a number"));
+        all.collect()
+    })
+}
+
+/// A picture without colours that nobody looks at.
+fn screen(gpu: &Gpu) -> wgpu::TextureView {
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: Picture::FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[Picture::FORMAT.remove_srgb_suffix()],
+        texture_binding_view_dimension: None,
+    });
+    texture.create_view(&Default::default())
+}
+
+/// The camera walks through forests at 3 m/s, with 60 pictures a second. Milliseconds on the GPU for
+/// the shadows and for the picture, with and without them.
+fn shadows(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
+    let view = screen(gpu);
+    println!("  plants  sun         shadows: mean  middle  most   draw with  without");
+    for side in sides() {
+        let (mut app, mesh, _, radius) = app(gpu, read(), Detail::Regolith);
+        let mut scene = app.world_mut().resource_mut::<Scene>();
+        let ground = scene.add_material(Material {
+            base_color: [0.35, 0.32, 0.25, 1.0],
+            ..Material::default()
+        });
+        let wide = f32::from(side) * radius * 2.0 + 1000.0;
+        let ground = scene.add_mesh(&Mesh::cuboid(Vec3::new(wide, 1.0, wide), ground));
+        let ground = MeshInstance(ground.expect("a box"));
+        let mut all = Vec::new();
+        for i in 0..u32::from(side) * u32::from(side) {
+            let [x, z] = [i % u32::from(side), i / u32::from(side)].map(|v| v as f32);
+            let chance =
+                |n: f32| (n * 12.9898 + x * 78.233 + z * 37.719).sin().abs() * 43758.547 % 1.0;
+            let half = f32::from(side) * 0.5;
+            let place = Vec3::new(
+                x - half + chance(1.0) * 0.4,
+                0.0,
+                z - half + chance(2.0) * 0.4,
+            );
+            let transform = Transform {
+                translation: place * radius * 2.6,
+                rotation: Quat::from_rotation_y(chance(3.0) * 6.3),
+                scale: Vec3::splat(0.9 + 0.2 * chance(4.0)),
+            };
+            all.push((mesh.0, transform.matrix()));
+        }
+        let _forest = scene.add_many(Sector::ORIGIN, &all);
+        let world = app.world_mut();
+        let ground = world.spawn((ground, Transform::at(Vec3::NEG_Y * 0.5))).id();
+        world.spawn((Camera::default(), Transform::IDENTITY));
+        world.insert_resource(Screen::of(SIZE));
+        let step = radius.min(8.0) / 8.0 * 0.05;
+        let eye = |frame: u32| {
+            let eye = Vec3::new(0.3 * radius, 0.3 * radius, radius - frame as f32 * step);
+            Transform::at(eye).looking_at(eye + Vec3::new(0.1, -0.12, -1.0))
+        };
+        let (high, low) = (Vec3::new(0.4, 1.0, 0.3), Vec3::new(0.8, 0.25, -0.5));
+        // In a game something moves nearly always, and all levels are drawn again and again.
+        for (name, sun, moves) in [
+            ("high", high, true),
+            ("low", low, true),
+            ("low, still", low, false),
+        ] {
+            app.world_mut().resource_mut::<Sun>().direction = sun.normalize();
+            if let Some(folder) = pictures.filter(|_| moves) {
+                app.world_mut().insert_resource(WaitsForKinds);
+                look_from(&mut app, eye(0));
+                for _ in 0..40 {
+                    Picture::take(&mut app, SIZE);
+                }
+                app.world_mut().remove_resource::<WaitsForKinds>();
+                for frame in 0..24 {
+                    look_from(&mut app, eye(frame));
+                    let picture = Picture::take(&mut app, SIZE);
+                    let name = format!("{folder}/shadows-{side}-{name}-{frame:02}.png");
+                    picture.save(name).expect("a file");
+                }
+            }
+            app.world_mut().remove_resource::<WaitsForKinds>();
+            app.world_mut()
+                .resource_mut::<RenderGraph>()
+                .time_passes(gpu);
+            let mut cast = Vec::new();
+            let mut draw = [(); 2].map(|()| Vec::new());
+            for round in 0..8 {
+                let is_on = round % 2 == 0;
+                app.world_mut().resource_mut::<SunShadow>().is_on = is_on;
+                for frame in 0..80_u8 {
+                    look_from(&mut app, eye(round * 80 + u32::from(frame)));
+                    if moves {
+                        let mut ground = app.world_mut().get_mut::<Transform>(ground);
+                        let place = &mut ground.as_mut().expect("it is there").translation;
+                        place.x = f32::from(frame % 2 == 0);
+                    }
+                    app.world_mut().run_schedule(Render);
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    let world = app.world_mut();
+                    let passes = world.resource_scope(|world, mut graph: Mut<RenderGraph>| {
+                        let recorded = graph.record(world, gpu, &mut encoder, &view, SIZE);
+                        recorded.expect("the passes fit together");
+                        gpu.queue.submit([encoder.finish()]);
+                        graph.times(gpu)
+                    });
+                    if frame < 20 {
+                        continue;
+                    }
+                    for (name, [from, to]) in passes {
+                        match name {
+                            SHADOW_PASS if is_on => cast.push(to - from),
+                            OPAQUE_PASS => draw[usize::from(!is_on)].push(to - from),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            let [with, without] = draw.each_mut().map(|t| middle(t));
+            // In some frames nothing had to be drawn again.
+            let mean = cast.iter().sum::<f64>() / 240.0;
+            let of_cast = middle(&mut cast);
+            // Without the few in which another program was in the way.
+            let most = cast.get(cast.len() * 95 / 100).copied().unwrap_or(0.0);
+            println!(
+                "  {:>6}  {name:<10} {mean:>14.2} {of_cast:>7.2} {most:>6.2} {with:>9.2} {without:>8.2}",
+                all.len()
+            );
+            app.world_mut().resource_mut::<SunShadow>().is_on = true;
+        }
+    }
+}
+
 fn main() {
     let gpu = Gpu::headless().expect("a GPU");
     println!("{}", gpu.summary());
@@ -427,6 +561,9 @@ fn main() {
     }
     if wants("one") {
         one(&gpu, &read, pictures.as_deref());
+    }
+    if wants("shadows") {
+        shadows(&gpu, &read, pictures.as_deref());
     }
     if wants("forests") {
         forests(&gpu, &read, pictures.as_deref());

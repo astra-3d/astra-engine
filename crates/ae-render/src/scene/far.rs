@@ -13,6 +13,7 @@ use ae_world::glam::{Mat4, Vec3};
 use bytemuck::{Pod, Zeroable};
 
 use super::buffers::entry;
+use crate::shadow::LEVELS;
 use crate::{Gpu, View, wgsl};
 
 /// What `behind.wgsl` needs to know.
@@ -37,6 +38,15 @@ impl Behind {
 
 /// The turns of a frame.
 pub(super) const TURNS: usize = 2;
+
+/// All ways in which things are looked for: the turns, and then each level of the shadows. Those
+/// come before the turns and use the same memory, so they have to be drawn at once.
+pub(super) const SLOTS: usize = TURNS + LEVELS;
+
+/// The turn whose lists a slot writes.
+pub(super) fn turn_of(slot: usize) -> usize {
+    if slot < TURNS { slot } else { 0 }
+}
 
 /// Smaller versions of the depth of one size of picture.
 struct Made {

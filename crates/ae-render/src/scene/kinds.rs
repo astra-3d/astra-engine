@@ -11,7 +11,7 @@ use super::loose::Loose;
 use super::regolith::Regolith;
 use super::veil::{self, VEIL_WGSL, Veils};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers};
-use crate::{Gpu, LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, SHADE_WGSL, Wgsl, wgsl};
+use crate::{Gpu, LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, SHADE_WGSL, SHADOW_WGSL, Wgsl, wgsl};
 
 /// What a [`Kind`] gets for each pixel, and what it gives: the structs `Pixel` and `Surface`.
 pub const SURFACE_WGSL: Wgsl = wgsl!("surface.wgsl");
@@ -155,6 +155,8 @@ pub(super) struct Lit {
     pub with_lamps: Ways,
     /// What a see-through kind has besides: its ends, and what light it takes away.
     pub veil: Option<[Ways; 2]>,
+    /// For the map of the shadows, if those of the plain kind are not right for it.
+    casts: Option<Ways>,
 }
 
 #[derive(Default)]
@@ -238,6 +240,16 @@ impl Kinds {
         let plain = &self.slots[0].lit;
         own.or(plain.as_ref())
             .expect("the plain one is always there")
+    }
+
+    /// How a kind casts shadows. One that is see-through does not.
+    pub(super) fn casts(&self, kind: usize) -> Option<&Ways> {
+        let lit = self.lit(kind);
+        let plain = || self.slots[0].lit.as_ref()?.casts.as_ref();
+        if lit.veil.is_some() {
+            return None;
+        }
+        lit.casts.as_ref().or_else(plain)
     }
 
     /// What is wrong with the newest shader of a kind, if it did not work.
@@ -366,6 +378,10 @@ impl Maker {
             let more = kind.see_through.then(|| {
                 ["veil_ends_here", "veil_taken"].map(|f| VERTICES.map(|v| make(false, v, f)))
             });
+            let is_special = kind.holes || kind.both_sides || kind.reach > 0.0;
+            let is_plain = *kind == Kind::plain();
+            let casts = (is_plain || is_special && !kind.see_through)
+                .then(|| VERTICES.map(|v| make(false, v, "casts")));
             let join = |ways: [std::thread::ScopedJoinHandle<'_, _>; 3]| {
                 let [a, b, c] = ways.map(|made| made.join().unwrap_or_else(|p| resume_unwind(p)));
                 Ok::<Ways, String>([a?, b?, c?])
@@ -375,7 +391,9 @@ impl Maker {
                 Some([ends, taken]) => Some([ends?, taken?]),
                 None => None,
             };
+            let casts = casts.map(join).transpose()?;
             Ok(Lit {
+                casts,
                 plain: plain?,
                 with_lamps: with_lamps?,
                 veil,
@@ -392,6 +410,7 @@ impl Maker {
         let mut parts = vec![
             SCENE_WGSL,
             SHADE_WGSL,
+            SHADOW_WGSL,
             LIGHT_WGSL,
             lamps,
             SURFACE_WGSL,
@@ -436,7 +455,10 @@ impl Maker {
             "placed_vertex" => &regolith,
             _ => &loose,
         };
-        let targets = if kind.see_through {
+        let is_cast = fragment == "casts";
+        let targets = if is_cast {
+            Vec::new()
+        } else if kind.see_through {
             veil::targets(fragment)
         } else {
             vec![Some(COLOR_FORMAT.into())]
@@ -465,7 +487,7 @@ impl Maker {
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: (!is_cast || kind.holes).then_some(wgpu::FragmentState {
                 module,
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),

@@ -7,10 +7,11 @@ use ae_world::Sector;
 use bytemuck::Pod;
 use wgpu::util::DrawIndexedIndirectArgs;
 
-use super::far::Far;
+use super::far::{Far, SLOTS, TURNS};
 use super::regolith::{How, Regolith, RegolithStats, Shows};
 use super::texture::{self, MAX_TEXTURES};
 use super::{InstanceRecord, Part, SCENE_WGSL, Scene, Vertex};
+use crate::shadow::{LEVELS, SIZE, SunShadow};
 use crate::view::{View, ViewUniform};
 use crate::{Gpu, SHADE_WGSL, SunShade, Wgsl, wgsl};
 
@@ -168,7 +169,8 @@ pub(super) fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::
 /// The GPU's copy of a [`Scene`], and the lists that culling writes.
 #[derive(Resource)]
 pub struct SceneBuffers {
-    view: wgpu::Buffer,
+    /// The view for each slot of `far.rs`. Both turns have the same one.
+    views: [wgpu::Buffer; SLOTS],
     vertices: Growing,
     skins: Growing,
     poses: Growing,
@@ -188,6 +190,9 @@ pub struct SceneBuffers {
     empty_draws: Growing,
     draws: Growing,
     visible: Growing,
+    /// What casts shadows. The levels use the same memory one after the other.
+    cast_draws: Growing,
+    cast_visible: Growing,
     changes: Growing,
     draw_count: u32,
     /// The buckets in the order of their draws: those of one kind of material together.
@@ -210,12 +215,20 @@ pub struct SceneBuffers {
     cull: wgpu::ComputePipeline,
     scatter: wgpu::ComputePipeline,
     cull_group: Option<wgpu::BindGroup>,
+    /// For the levels of the shadows: to cull, to draw, and to draw what is loose.
+    casts: Vec<[wgpu::BindGroup; 3]>,
+    /// How often anything has changed that casts a shadow.
+    change_count: u32,
+    has_poses: bool,
     draw_layout: wgpu::BindGroupLayout,
     draw_group: Option<wgpu::BindGroup>,
     /// The same with the rungs of what is loose in place of the skins.
     loose_group: Option<wgpu::BindGroup>,
     /// Has the map of the shade, which stays the same texture.
     shade: SunShade,
+    shadow: SunShadow,
+    /// Bound while the shadows themselves are drawn.
+    no_shadow: SunShadow,
     /// Apart from the rest, because a group cannot have both a table and a uniform buffer.
     texture_layout: wgpu::BindGroupLayout,
     material_layout: wgpu::BindGroupLayout,
@@ -243,7 +256,7 @@ fn material_layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
 
 impl SceneBuffers {
     /// Empty buffers and the pipelines that fill them.
-    pub fn new(gpu: &Gpu, shade: &SunShade) -> Self {
+    pub fn new(gpu: &Gpu, shade: &SunShade, shadow: &SunShadow) -> Self {
         use wgpu::BufferUsages as Usage;
         let storage = Usage::STORAGE | Usage::COPY_DST;
         let copies = Usage::COPY_DST | Usage::COPY_SRC;
@@ -276,13 +289,19 @@ impl SceneBuffers {
             ..entry(binding, read)
         };
         let [shade_map, shade_sampler] = SunShade::layout(4, wgpu::ShaderStages::FRAGMENT);
-        Self {
-            view: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        let [shadow_map, shadow_sampler, shadows] =
+            SunShadow::layout(13, wgpu::ShaderStages::FRAGMENT);
+        let view = || {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("view"),
                 size: size_of::<ViewUniform>() as u64,
                 usage: Usage::UNIFORM | Usage::COPY_DST,
                 mapped_at_creation: false,
-            }),
+            })
+        };
+        let first = view();
+        Self {
+            views: std::array::from_fn(|i| if i < TURNS { first.clone() } else { view() }),
             vertices: Growing::new(gpu, "vertices", Usage::VERTEX | copies),
             skins: Growing::new(gpu, "skins", storage),
             poses: Growing::new(gpu, "poses", storage | Usage::COPY_SRC),
@@ -299,6 +318,8 @@ impl SceneBuffers {
             empty_draws: Growing::new(gpu, "empty draws", Usage::COPY_SRC | Usage::COPY_DST),
             draws: Growing::new(gpu, "draws", storage | Usage::INDIRECT | Usage::COPY_SRC),
             visible: Growing::new(gpu, "visible", storage | Usage::VERTEX | Usage::COPY_SRC),
+            cast_draws: Growing::new(gpu, "cast draws", storage | Usage::INDIRECT),
+            cast_visible: Growing::new(gpu, "cast visible", storage | Usage::VERTEX),
             changes: Growing::new(gpu, "changes", storage),
             draw_count: 0,
             order: Vec::new(),
@@ -314,6 +335,9 @@ impl SceneBuffers {
             cull: compute("cull", &[SCENE_WGSL, SHADE_WGSL, wgsl!("cull.wgsl")]),
             scatter: compute("scatter", &[wgsl!("scatter.wgsl")]),
             cull_group: None,
+            casts: Vec::new(),
+            change_count: 0,
+            has_poses: false,
             draw_layout: gpu
                 .device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -330,11 +354,16 @@ impl SceneBuffers {
                         of_corners(8),
                         of_corners(9),
                         entry(10, read),
+                        shadow_map,
+                        shadow_sampler,
+                        shadows,
                     ],
                 }),
             draw_group: None,
             loose_group: None,
             shade: shade.clone(),
+            shadow: shadow.clone(),
+            no_shadow: SunShadow::nothing(gpu),
             texture_layout: gpu
                 .device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -370,6 +399,15 @@ impl SceneBuffers {
     pub fn update(&mut self, gpu: &Gpu, scene: &mut Scene, (waits, size): (bool, [u32; 2])) {
         let mut new = false;
         let mut new_textures = false;
+        let has_changed = scene.changes.geometry
+            || scene.changes.meshes
+            || scene.changes.order
+            || scene.changes.counts
+            || !scene.changes.instances.is_empty()
+            || !scene.new_images.is_empty()
+            || self.has_poses
+            || self.regolith.is_changing();
+        self.change_count = self.change_count.wrapping_add(has_changed.into());
         let sent = &mut self.sent;
         if scene.changes.geometry {
             self.vertices.extend(gpu, "vertices", &scene.vertices, sent);
@@ -436,6 +474,10 @@ impl SceneBuffers {
             self.empty_draws.fill(gpu, "empty draws", &draws, sent);
             new |= self.draws.reserve(gpu, "draws", draws.len() as u64);
             new |= self.visible.reserve(gpu, "visible", u64::from(room) * 8);
+            let size = draws.len() as u64;
+            new |= self.cast_draws.reserve(gpu, "cast draws", size);
+            let size = u64::from(room) * 8;
+            new |= self.cast_visible.reserve(gpu, "cast visible", size);
             self.draw_count = scene.buckets.len() as u32;
             // Only of what is really there, as one kind alone needs no sorting.
             self.regolith_kinds.clear();
@@ -464,7 +506,6 @@ impl SceneBuffers {
             self.bind(gpu);
         }
         let of_scene = [
-            &self.view,
             &self.instances.buffer,
             &self.meshes.buffer,
             &self.sector_ways.buffer,
@@ -478,7 +519,8 @@ impl SceneBuffers {
             size,
         };
         let pool = self.regolith.pool().clone();
-        self.regolith.update(gpu, of_scene, new, kinds, how);
+        self.regolith
+            .update(gpu, &self.views, of_scene, new, kinds, how);
         if pool != *self.regolith.pool() {
             self.bind(gpu);
         }
@@ -588,26 +630,29 @@ impl SceneBuffers {
     }
 
     fn bind(&mut self, gpu: &Gpu) {
-        self.cull_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cull"),
-            layout: &self.cull.get_bind_group_layout(0),
-            entries: &[
-                entry(0, self.view.as_entire_binding()),
-                entry(1, self.instances.buffer.as_entire_binding()),
-                entry(2, self.meshes.buffer.as_entire_binding()),
-                entry(3, self.buckets.buffer.as_entire_binding()),
-                entry(4, self.draws.buffer.as_entire_binding()),
-                entry(5, self.visible.buffer.as_entire_binding()),
-                entry(6, self.sector_ways.buffer.as_entire_binding()),
-            ],
-        }));
-        let group = |corners: &wgpu::Buffer| {
+        let cull = |view: &wgpu::Buffer, draws: &Growing, visible: &Growing| {
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cull"),
+                layout: &self.cull.get_bind_group_layout(0),
+                entries: &[
+                    entry(0, view.as_entire_binding()),
+                    entry(1, self.instances.buffer.as_entire_binding()),
+                    entry(2, self.meshes.buffer.as_entire_binding()),
+                    entry(3, self.buckets.buffer.as_entire_binding()),
+                    entry(4, draws.buffer.as_entire_binding()),
+                    entry(5, visible.buffer.as_entire_binding()),
+                    entry(6, self.sector_ways.buffer.as_entire_binding()),
+                ],
+            })
+        };
+        let group = |view: &wgpu::Buffer, shadow: &SunShadow, corners: &wgpu::Buffer| {
+            let [shadow_map, shadow_sampler, shadows] = shadow.entries(13);
             let [shade_map, shade_sampler] = self.shade.entries(4);
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("scene"),
                 layout: &self.draw_layout,
                 entries: &[
-                    entry(0, self.view.as_entire_binding()),
+                    entry(0, view.as_entire_binding()),
                     entry(1, self.instances.buffer.as_entire_binding()),
                     entry(2, self.materials.buffer.as_entire_binding()),
                     entry(3, self.sector_ways.buffer.as_entire_binding()),
@@ -618,11 +663,28 @@ impl SceneBuffers {
                     entry(8, self.shapes.buffer.as_entire_binding()),
                     entry(9, self.faces.buffer.as_entire_binding()),
                     entry(10, self.words.buffer.as_entire_binding()),
+                    shadow_map,
+                    shadow_sampler,
+                    shadows,
                 ],
             })
         };
-        self.draw_group = Some(group(&self.skins.buffer));
-        self.loose_group = Some(group(self.regolith.pool()));
+        let (skins, pool) = (&self.skins.buffer, self.regolith.pool());
+        let casts = self.views[TURNS..].iter().map(|view| {
+            [
+                cull(view, &self.cast_draws, &self.cast_visible),
+                group(view, &self.no_shadow, skins),
+                group(view, &self.no_shadow, pool),
+            ]
+        });
+        let casts = casts.collect();
+        let view = &self.views[0];
+        let cull = cull(view, &self.draws, &self.visible);
+        let [draw, loose] = [skins, pool].map(|corners| group(view, &self.shadow, corners));
+        self.casts = casts;
+        self.cull_group = Some(cull);
+        self.draw_group = Some(draw);
+        self.loose_group = Some(loose);
     }
 
     fn bind_textures(&mut self, gpu: &Gpu) {
@@ -643,11 +705,7 @@ impl SceneBuffers {
 
     /// Sets the view that the next [`cull`](Self::cull) and [`draw`](Self::draw) use.
     pub fn set_view(&self, gpu: &Gpu, view: &View) {
-        let mut uniform = view.uniform;
-        uniform.instance_count = self.instance_count;
-        uniform.reach = self.reach;
-        gpu.queue
-            .write_buffer(&self.view, 0, bytemuck::bytes_of(&uniform));
+        self.write_view(gpu, view, 0);
         let size = size_of_val(self.sectors.as_slice()) as u64;
         let Some(size) = wgpu::BufferSize::new(size) else {
             return;
@@ -662,8 +720,74 @@ impl SceneBuffers {
         }
     }
 
+    fn write_view(&self, gpu: &Gpu, view: &View, slot: usize) {
+        let mut uniform = view.uniform;
+        uniform.instance_count = self.instance_count;
+        uniform.reach = self.reach;
+        gpu.queue
+            .write_buffer(&self.views[slot], 0, bytemuck::bytes_of(&uniform));
+    }
+
+    /// Another number whenever a shadow may look different than before.
+    pub(super) fn changes(&self, view: &View) -> u64 {
+        let time = if self.reach > 0.0 {
+            view.uniform.time.to_bits()
+        } else {
+            0
+        };
+        u64::from(self.change_count) << 32 | u64::from(time)
+    }
+
+    /// Records how the GPU finds what casts shadows in a level. `view` is seen from the sun, with
+    /// the camera where it is, so that everything has the same shape as in the picture. A surface
+    /// may be off by `least` metres. What it finds has to be drawn at once with
+    /// [`draw_casts`](Self::draw_casts), as the next level uses the same memory.
+    pub(super) fn find_casts(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
+        (view, level, least): (&View, usize, f32),
+    ) {
+        debug_assert!(level < LEVELS);
+        self.write_view(gpu, view, TURNS + level);
+        let group = self.casts.get(level).map(|[cull, ..]| cull);
+        self.cull_into(encoder, timing, group, &self.cast_draws);
+        if self.has_regolith() {
+            let how = (view, [SIZE; 2], Shows::Light);
+            let what = (self.instance_count, TURNS + level);
+            self.regolith.place(gpu, encoder, None, how, least, what);
+        }
+    }
+
+    /// Records the draws of what [`find_casts`](Self::find_casts) has found.
+    pub(super) fn draw_casts<'a>(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        level: usize,
+        of: impl Fn(usize) -> Option<&'a [wgpu::RenderPipeline; 3]>,
+    ) {
+        let Some([_, group, loose]) = self.casts.get(level) else {
+            return;
+        };
+        if !self.begin(pass, group, &self.cast_visible) {
+            return;
+        }
+        self.draw_meshes(pass, &self.cast_draws, &of);
+        self.regolith
+            .draw_kinds(pass, (&self.regolith_kinds, 0), |kind| {
+                of(kind).map(|all| &all[1])
+            });
+        pass.set_bind_group(0, loose, &[]);
+        let all = self.regolith.loose();
+        all.draw(pass, (&self.regolith_kinds, 0), |kind| {
+            of(kind).map(|all| &all[2])
+        });
+    }
+
     /// Makes room for the rows of bones, of 16 bytes each. What was there may be gone after it.
     pub fn reserve_poses(&mut self, gpu: &Gpu, rows: u32) {
+        self.has_poses = rows > 0;
         if self.poses.reserve(gpu, "poses", u64::from(rows) * 16) {
             // The passes of this frame need it already.
             self.bind(gpu);
@@ -693,7 +817,11 @@ impl SceneBuffers {
     /// [`SCENE_WGSL`] describes them, for passes that look at instances. Others may be there in
     /// the next frame.
     pub fn seen(&self) -> [&wgpu::Buffer; 3] {
-        [&self.view, &self.instances.buffer, &self.sector_ways.buffer]
+        [
+            &self.views[0],
+            &self.instances.buffer,
+            &self.sector_ways.buffer,
+        ]
     }
 
     /// Records the culling: the GPU finds the visible instances and prepares the draws.
@@ -702,20 +830,24 @@ impl SceneBuffers {
         encoder: &mut wgpu::CommandEncoder,
         timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
-        let Some(group) = &self.cull_group else {
+        self.cull_into(encoder, timing, self.cull_group.as_ref(), &self.draws);
+    }
+
+    fn cull_into(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
+        group: Option<&wgpu::BindGroup>,
+        draws: &Growing,
+    ) {
+        let Some(group) = group else {
             return;
         };
         if self.draw_count == 0 {
             return;
         }
         let size = u64::from(self.draw_count) * size_of::<DrawIndexedIndirectArgs>() as u64;
-        encoder.copy_buffer_to_buffer(
-            &self.empty_draws.buffer,
-            0,
-            &self.draws.buffer,
-            0,
-            Some(size),
-        );
+        encoder.copy_buffer_to_buffer(&self.empty_draws.buffer, 0, &draws.buffer, 0, Some(size));
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cull"),
             timestamp_writes: timing,
@@ -736,7 +868,7 @@ impl SceneBuffers {
         turn: usize,
     ) {
         let what = (self.instance_count, turn);
-        self.regolith.place(gpu, encoder, timing, how, what);
+        self.regolith.place(gpu, encoder, timing, how, 0.0, what);
     }
 
     /// The depth that tells what is hidden.
@@ -765,15 +897,11 @@ impl SceneBuffers {
         turns: Range<usize>,
         of: impl Fn(usize) -> Option<&'a [wgpu::RenderPipeline; 3]>,
     ) {
-        if self.begin(pass) && turns.start == 0 {
-            for (kind, draws) in &self.kinds {
-                let Some([meshes, ..]) = of(*kind) else {
-                    continue;
-                };
-                pass.set_pipeline(meshes);
-                let first = u64::from(draws.start) * size_of::<DrawIndexedIndirectArgs>() as u64;
-                pass.multi_draw_indexed_indirect(&self.draws.buffer, first, draws.len() as u32);
-            }
+        let Some(group) = &self.draw_group else {
+            return;
+        };
+        if self.begin(pass, group, &self.visible) && turns.start == 0 {
+            self.draw_meshes(pass, &self.draws, &of);
         }
         let regolith = &self.regolith;
         for turn in turns.clone() {
@@ -792,6 +920,23 @@ impl SceneBuffers {
         }
     }
 
+    /// The draws of all meshes that are not Regolith ones, kind by kind.
+    fn draw_meshes<'a>(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        all: &Growing,
+        of: impl Fn(usize) -> Option<&'a [wgpu::RenderPipeline; 3]>,
+    ) {
+        for (kind, draws) in &self.kinds {
+            let Some([meshes, ..]) = of(*kind) else {
+                continue;
+            };
+            pass.set_pipeline(meshes);
+            let first = u64::from(draws.start) * size_of::<DrawIndexedIndirectArgs>() as u64;
+            pass.multi_draw_indexed_indirect(&all.buffer, first, draws.len() as u32);
+        }
+    }
+
     /// The same with the same pipelines for everything.
     pub(super) fn draw_shown(
         &self,
@@ -802,8 +947,8 @@ impl SceneBuffers {
         if turn == 0 {
             pass.set_pipeline(meshes);
             self.draw(pass);
-        } else {
-            self.begin(pass);
+        } else if let Some(group) = &self.draw_group {
+            self.begin(pass, group, &self.visible);
         }
         pass.set_pipeline(regolith);
         self.regolith.draw(pass, turn);
@@ -822,22 +967,30 @@ impl SceneBuffers {
     /// Records the draws that culling prepared. The pass has a pipeline made with
     /// [`draw_layouts`](Self::draw_layouts) and [`VERTEX_BUFFERS`](Self::VERTEX_BUFFERS).
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.begin(pass) {
+        let Some(group) = &self.draw_group else {
+            return;
+        };
+        if self.begin(pass, group, &self.visible) && self.draw_count > 0 {
             pass.multi_draw_indexed_indirect(&self.draws.buffer, 0, self.draw_count);
         }
     }
 
-    /// Binds everything. Returns whether there are draws of meshes.
-    fn begin(&self, pass: &mut wgpu::RenderPass<'_>) -> bool {
-        let (Some(group), Some(textures)) = (&self.draw_group, &self.texture_group) else {
+    /// Binds everything. Returns whether something can be drawn.
+    fn begin(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        group: &wgpu::BindGroup,
+        visible: &Growing,
+    ) -> bool {
+        let Some(textures) = &self.texture_group else {
             return false;
         };
         pass.set_bind_group(0, group, &[]);
         pass.set_bind_group(1, textures, &[]);
         pass.set_vertex_buffer(0, self.vertices.buffer.slice(..));
-        pass.set_vertex_buffer(1, self.visible.buffer.slice(..));
+        pass.set_vertex_buffer(1, visible.buffer.slice(..));
         pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
-        self.draw_count > 0
+        true
     }
 
     /// The vertices, and for each instance its slot and material.

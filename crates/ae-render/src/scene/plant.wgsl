@@ -29,6 +29,8 @@ struct Eye {
     at: vec3f,
     // What is allowed at a distance of one metre.
     allowance: f32,
+    // What is allowed in any case, in metres.
+    least: f32,
     // Only for one with loose parts. The band of the whole, and how much that counts instead of
     // the distance of each place.
     whole: f32,
@@ -52,9 +54,14 @@ fn allowed_in(band: f32) -> f32 {
     return exp2((band - 40.0) * 0.5);
 }
 
-// `allowance` is what is allowed at a distance of one metre in the world. `floors` are the bands
+fn metres(eye: Eye, far: f32) -> f32 {
+    return max(eye.allowance * far, eye.least);
+}
+
+// `allowance` is what is allowed at a distance of one metre in the world, and what is allowed
+// everywhere, in metres. `floors` are the bands
 // below which the whole and the cells are not there, see `stream.rs`.
-fn eye_on(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f, allowance: f32, floors: vec2f) -> Eye {
+fn eye_on(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f, allowance: vec2f, floors: vec2f) -> Eye {
     let x = instance.row_x.xyz;
     let y = instance.row_y.xyz;
     let z = instance.row_z.xyz;
@@ -74,14 +81,15 @@ fn eye_on(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f, allowanc
     let most = max(long.x, max(long.y, long.z));
     var eye: Eye;
     eye.at = (a * way.x + b * way.y + c * way.z) / whole;
-    eye.allowance = allowance * least / max(most, 1e-30);
+    eye.allowance = allowance.x * least / max(most, 1e-30);
+    eye.least = allowance.y / max(most, 1e-30);
     eye.floor = allowed_in(floors.y);
     if mesh.grains != 0u {
         let far = distance(eye.at, mesh.center);
         let radii = far / max(mesh.radius, 1e-30);
         eye.is_banded = true;
         eye.last = mesh.last_band;
-        eye.whole = band_of(eye.allowance * max(far - 0.5 * mesh.radius, 0.0));
+        eye.whole = band_of(metres(eye, max(far - 0.5 * mesh.radius, 0.0)));
         eye.one = saturate(radii - FAR + 1.0);
         if radii >= FAR {
             // Pieces cannot get coarser than their last rungs. What was held up there catches up.
@@ -101,7 +109,7 @@ fn eye_on(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f, allowanc
 
 // The band at a place of a mesh with loose parts that is not drawn as a whole.
 fn band_at(eye: Eye, far: f32) -> f32 {
-    return min(mix(band_of(eye.allowance * far), eye.wanted, eye.one), eye.last);
+    return min(mix(band_of(metres(eye, far)), eye.wanted, eye.one), eye.last);
 }
 
 // What is allowed so far from the eye, in metres.
@@ -119,7 +127,7 @@ fn wanted_at(eye: Eye, far: f32) -> f32 {
     if eye.is_banded {
         return allowed_in(band_at(eye, far));
     }
-    return eye.allowance * far;
+    return metres(eye, far);
 }
 
 // How large it still is, from 1 to 0 at the end of its reach.
