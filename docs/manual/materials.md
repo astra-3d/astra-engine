@@ -105,6 +105,8 @@ The node **Paint** gives four numbers from 0 to 1: how much of four kinds of pai
 
 `[` and `]` make the brush smaller and larger, and ⇧ takes paint away. ⌘Z takes back the last stroke while the mode is on. Escape, or one of the tools of the scene, leaves it.
 
+Give each kind of paint a name: select the node *Paint*, and write into *Name of "First"* and so on at the side. The node then shows the names at its outputs, and the brush offers *Snow* in place of *First*.
+
 The first stroke gives the object the part **Paint** and a file in the folder `paint`, which is written after each stroke. *Finest* in that part says how small a spot can be, for a new file; half of that takes about four times the memory. Copies of an object share the file until you paint one of them. Paint needs no texture coordinates and goes along when the object moves. It does not follow bones, so characters that move cannot be painted well.
 
 Scripts paint too, such as footprints or burns:
@@ -144,6 +146,16 @@ Land of the terrain gem can have a material in place of its plain colours. The n
 materials.open(folder_of_the_project);
 land.0 = Some(materials.shared(&mut scene, "materials/land.amaterial"));
 ```
+
+Layers get names in the same way as paint. Programs ask for them:
+
+```rust,ignore
+for layer in materials.land_layers("materials/land.amaterial") {
+    println!("{} {}", layer.name, layer.is_used);
+}
+```
+
+There are always eight, and four from `paint_layers`, or none if the material does not look at them. `is_used` is false for those that change nothing. `materials.file_of(id)` finds the file of a material.
 
 `land` is the resource `LandMaterial`. Try `cargo run --release -p ae-gem-terrain-client --example land`. The layers themselves come from the files of the land; there is no brush for them yet.
 

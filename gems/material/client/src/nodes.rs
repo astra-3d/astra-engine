@@ -120,6 +120,10 @@ pub enum Role {
     Code,
     /// What brushes have put on the thing.
     Paint,
+    /// One of its two inputs, as its value `on` says.
+    Switch,
+    /// The input for the quality that the game has now.
+    Quality,
 }
 
 const NODE: NodeKind<'static> = NodeKind {
@@ -206,6 +210,23 @@ const THROUGH: Input<'static> = input("through", "Lets through", Wide(3), 0.0);
 const BEND: Input<'static> = input("bend", "Bends light", Wide(1), 0.0);
 const THICK: Input<'static> = input("thick", "Metres thick", Wide(1), 0.1);
 const BLUR: Input<'static> = input("blur", "Blurs", Wide(1), 0.0);
+/// These only cost something in materials that use them.
+const COAT: Input<'static> = input("coat", "Varnish", Wide(1), 0.0);
+const COAT_ROUGHNESS: Input<'static> =
+    input("coat_roughness", "Roughness of varnish", Wide(1), 0.05);
+const COAT_NORMAL: Input<'static> = from("coat_normal", "Normal of varnish", Wide(3), "at.normal");
+const FUZZ: Input<'static> = input("fuzz", "Fuzz", Wide(3), 0.0);
+const FUZZ_ROUGHNESS: Input<'static> = input("fuzz_roughness", "Roughness of fuzz", Wide(1), 0.5);
+const STRETCH: Input<'static> = input("stretch", "Stretched shine", Wide(1), 0.0);
+/// Rings round the axis that goes up, as something turned on a lathe has.
+const SCRATCHES: Input<'static> = from(
+    "scratches",
+    "Along scratches",
+    Wide(3),
+    "cross(from_own(at.thing, vec3f(0.0, 1.0, 0.0)), at.normal)",
+);
+const INSIDE: Input<'static> = input("inside", "Light inside", Wide(3), 0.0);
+const THIN: Input<'static> = input("thin", "Thin as a leaf", Wide(1), 0.0);
 /// The parts of a colour of a texture.
 const SAMPLED: &[Output<'static>] = &[
     output("color", "Colour", Wide(3), "{it}.rgb"),
@@ -262,6 +283,10 @@ macro_rules! fits {
 /// The input of the surface for the way that its corners are moved.
 pub(crate) const MOVED: &str = "moved";
 
+/// Nodes whose outputs a graph can give names, as values with the keys of the outputs.
+pub(crate) const PAINT_NODE: &str = "paint";
+pub(crate) const LAND_NODE: &str = "land";
+
 /// All kinds, in the order of the menu.
 pub const NODES: &[NodeKind<'static>] = &[
     NodeKind {
@@ -277,6 +302,15 @@ pub const NODES: &[NodeKind<'static>] = &[
             NORMAL,
             LIGHT,
             OPACITY,
+            COAT,
+            COAT_ROUGHNESS,
+            COAT_NORMAL,
+            FUZZ,
+            FUZZ_ROUGHNESS,
+            STRETCH,
+            SCRATCHES,
+            INSIDE,
+            THIN,
             THROUGH,
             BEND,
             THICK,
@@ -723,6 +757,540 @@ pub const NODES: &[NodeKind<'static>] = &[
         )
     },
     NodeKind {
+        key: "least",
+        name: "Smaller one",
+        group: "Numbers",
+        about: "A or B, whichever is smaller",
+        inputs: &[A, B],
+        outputs: &[output("out", "Result", Fit, "min({a}, {b})")],
+        ..NODE
+    },
+    NodeKind {
+        key: "most",
+        name: "Larger one",
+        group: "Numbers",
+        about: "A or B, whichever is larger",
+        inputs: &[A, B],
+        outputs: &[output("out", "Result", Fit, "max({a}, {b})")],
+        ..NODE
+    },
+    NodeKind {
+        key: "floor",
+        name: "Whole number",
+        group: "Numbers",
+        about: "The whole number below A, such as for steps",
+        inputs: &[A],
+        outputs: &[output("out", "Result", Fit, "floor({a})")],
+        ..NODE
+    },
+    NodeKind {
+        key: "round",
+        name: "Round",
+        group: "Numbers",
+        about: "The nearest whole number",
+        inputs: &[A],
+        outputs: &[output("out", "Result", Fit, "floor({a} + 0.5)")],
+        ..NODE
+    },
+    NodeKind {
+        key: "rest",
+        name: "Rest",
+        group: "Numbers",
+        about: "What is left if A is divided by B, never below 0. It begins again after every B",
+        inputs: &[A, input("b", "B", Fit, 1.0)],
+        outputs: &[output(
+            "out",
+            "Result",
+            Fit,
+            "({a} - {b} * floor({a} * over({b})))",
+        )],
+        needs: &["divide"],
+        ..NODE
+    },
+    NodeKind {
+        key: "root",
+        name: "Square root",
+        group: "Numbers",
+        about: "The number that gives A if multiplied with itself. A below 0 counts as 0",
+        inputs: &[A],
+        outputs: &[output("out", "Result", Fit, "sqrt(max({a}, {a} * 0.0))")],
+        ..NODE
+    },
+    NodeKind {
+        key: "cosine",
+        name: "Cosine",
+        group: "Numbers",
+        about: "A wave from -1 to 1 that begins at 1",
+        inputs: &[A],
+        outputs: &[output("out", "Result", Fit, "cos({a})")],
+        ..NODE
+    },
+    NodeKind {
+        key: "angle",
+        name: "Angle",
+        group: "Numbers",
+        about: "The direction of X and Y as a part of a round, from 0 to 1",
+        inputs: &[input("x", "X", Wide(1), 1.0), input("y", "Y", Wide(1), 0.0)],
+        outputs: &[output(
+            "out",
+            "Result",
+            Wide(1),
+            "fract(atan2({y}, select({x}, 1e-20, {x} == 0.0 && {y} == 0.0)) / 6.2831853)",
+        )],
+        ..NODE
+    },
+    NodeKind {
+        key: "sign",
+        name: "Sign",
+        group: "Numbers",
+        about: "1 above 0, -1 below, and 0 for 0",
+        inputs: &[A],
+        outputs: &[output("out", "Result", Fit, "sign({a})")],
+        ..NODE
+    },
+    NodeKind {
+        key: "range",
+        name: "Fit into a range",
+        group: "Numbers",
+        about: "What goes from From to To, made to go from Least to Most",
+        inputs: &[
+            A,
+            input("from", "From", Fit, 0.0),
+            input("to", "To", Fit, 1.0),
+            input("least", "Least", Fit, 0.0),
+            input("most", "Most", Fit, 1.0),
+        ],
+        outputs: &[output(
+            "out",
+            "Result",
+            Fit,
+            "mix({least}, {most}, clamp(({a} - {from}) * over({to} - {from}), {a} * 0.0, {a} * 0.0 + 1.0))",
+        )],
+        needs: &["divide"],
+        ..NODE
+    },
+    NodeKind {
+        key: "if",
+        name: "If larger",
+        group: "Numbers",
+        about: "One of two values: Then if A is larger than B, and Else if not. Both are worked out",
+        inputs: &[
+            input("a", "A", Wide(1), 0.0),
+            input("b", "B", Wide(1), 0.5),
+            input("then", "Then", Fit, 1.0),
+            input("else", "Else", Fit, 0.0),
+        ],
+        outputs: &[output(
+            "out",
+            "Result",
+            Fit,
+            "select({else}, {then}, {a} > {b})",
+        )],
+        ..NODE
+    },
+    NodeKind {
+        key: "cross",
+        name: "At right angles",
+        group: "Directions",
+        about: "The direction that is at right angles to both",
+        inputs: &[input("a", "A", Wide(3), 0.0), input("b", "B", Wide(3), 0.0)],
+        outputs: &[output("out", "Direction", Wide(3), "cross({a}, {b})")],
+        ..NODE
+    },
+    NodeKind {
+        key: "mirror",
+        name: "Mirror",
+        group: "Directions",
+        about: "A direction as a surface sends it back",
+        inputs: &[
+            from("a", "A", Wide(3), "-at.eye"),
+            from("normal", "Normal", Wide(3), "at.normal"),
+        ],
+        outputs: &[output(
+            "out",
+            "Direction",
+            Wide(3),
+            "reflect({a}, {normal})",
+        )],
+        ..NODE
+    },
+    NodeKind {
+        key: "length",
+        name: "Length",
+        group: "Directions",
+        about: "How long a direction is, or how far a place is from the middle",
+        inputs: &[input("a", "A", Wide(3), 0.0)],
+        outputs: &[output("out", "Length", Wide(1), "length({a})")],
+        ..NODE
+    },
+    NodeKind {
+        key: "distance",
+        name: "Distance",
+        group: "Directions",
+        about: "How far two places are from each other",
+        inputs: &[
+            from("a", "A", Wide(3), "at.world"),
+            input("b", "B", Wide(3), 0.0),
+        ],
+        outputs: &[output("out", "Distance", Wide(1), "distance({a}, {b})")],
+        ..NODE
+    },
+    NodeKind {
+        key: "turn-round",
+        name: "Turn round an axis",
+        group: "Directions",
+        about: "A direction or a place that is turned round an axis, by so many rounds",
+        inputs: &[
+            from("a", "A", Wide(3), "at.own"),
+            Input {
+                key: "axis",
+                name: "Axis",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.0, 1.0, 0.0]),
+            },
+            input("rounds", "Rounds", Wide(1), 0.0),
+        ],
+        outputs: &[output(
+            "out",
+            "Result",
+            Wide(3),
+            "turned_round({a}, {axis}, {rounds})",
+        )],
+        needs: &["direction", "turned"],
+        ..NODE
+    },
+    NodeKind {
+        key: "gray",
+        name: "Less colour",
+        group: "Colours",
+        about: "A colour that gets gray, as far as Part says",
+        inputs: &[
+            Input {
+                key: "color",
+                name: "Colour",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.8, 0.8, 0.8]),
+            },
+            input("part", "Part", Wide(1), 1.0),
+        ],
+        outputs: &[output(
+            "out",
+            "Colour",
+            Wide(3),
+            "mix({color}, vec3f(dot({color}, vec3f(0.2126, 0.7152, 0.0722))), {part})",
+        )],
+        ..NODE
+    },
+    NodeKind {
+        key: "hue",
+        name: "Turn colours",
+        group: "Colours",
+        about: "Red becomes green and then blue: all colours go on by so many rounds",
+        inputs: &[
+            Input {
+                key: "color",
+                name: "Colour",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.8, 0.2, 0.2]),
+            },
+            input("rounds", "Rounds", Wide(1), 0.0),
+        ],
+        outputs: &[output(
+            "out",
+            "Colour",
+            Wide(3),
+            "max(turned_round({color}, vec3f(1.0), {rounds}), vec3f())",
+        )],
+        needs: &["direction", "turned"],
+        ..NODE
+    },
+    NodeKind {
+        key: "contrast",
+        name: "Contrast",
+        group: "Colours",
+        about: "What is brighter than Middle gets brighter, and the rest darker",
+        inputs: &[
+            input("a", "A", Fit, 0.5),
+            input("much", "Contrast", Wide(1), 1.0),
+            input("middle", "Middle", Wide(1), 0.5),
+        ],
+        outputs: &[output(
+            "out",
+            "Result",
+            Fit,
+            "max(({a} - {middle}) * {much} + {middle}, {a} * 0.0)",
+        )],
+        ..NODE
+    },
+    NodeKind {
+        key: "blend",
+        name: "Blend colours",
+        group: "Colours",
+        about: "Two colours in one of the ways that painting programs have",
+        inputs: &[
+            Input {
+                key: "below",
+                name: "Below",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.5, 0.5, 0.5]),
+            },
+            Input {
+                key: "above",
+                name: "Above",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.5, 0.5, 0.5]),
+            },
+        ],
+        outputs: &[
+            output(
+                "screen",
+                "Screen",
+                Wide(3),
+                "(1.0 - (1.0 - saturate({below})) * (1.0 - saturate({above})))",
+            ),
+            output("overlay", "Overlay", Wide(3), "overlaid({below}, {above})"),
+            output("soft", "Soft light", Wide(3), "softly({below}, {above})"),
+            output("darker", "Darker one", Wide(3), "min({below}, {above})"),
+            output("lighter", "Lighter one", Wide(3), "max({below}, {above})"),
+            output("apart", "Difference", Wide(3), "abs({below} - {above})"),
+            output(
+                "dodge",
+                "Dodge",
+                Wide(3),
+                "saturate(saturate({below}) / max(1.0 - saturate({above}), vec3f(0.001)))",
+            ),
+            output(
+                "burn",
+                "Burn",
+                Wide(3),
+                "(1.0 - saturate((1.0 - saturate({below})) / max(saturate({above}), vec3f(0.001))))",
+            ),
+        ],
+        needs: &["blends"],
+        ..NODE
+    },
+    NodeKind {
+        key: "ramp",
+        name: "Colour ramp",
+        group: "Colours",
+        about: "Four colours one after the other, for a number from 0 to 1",
+        inputs: &[
+            input("part", "Part", Wide(1), 0.5),
+            Input {
+                key: "first",
+                name: "First",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.0, 0.0, 0.0]),
+            },
+            Input {
+                key: "second",
+                name: "Second",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.33, 0.33, 0.33]),
+            },
+            Input {
+                key: "third",
+                name: "Third",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[0.66, 0.66, 0.66]),
+            },
+            Input {
+                key: "fourth",
+                name: "Fourth",
+                holds: Wide(3),
+                unlinked: Unlinked::Numbers(&[1.0, 1.0, 1.0]),
+            },
+            input("second_at", "Second is at", Wide(1), 0.33),
+            input("third_at", "Third is at", Wide(1), 0.66),
+        ],
+        outputs: &[output(
+            "out",
+            "Colour",
+            Wide(3),
+            "ramp({part}, {first}, {second}, {third}, {fourth}, {second_at}, {third_at})",
+        )],
+        needs: &["ramp"],
+        ..NODE
+    },
+    NodeKind {
+        key: "flow",
+        name: "Move on",
+        group: "Coordinates",
+        about: "Coordinates that go on by themselves, so much in each second",
+        inputs: &[
+            UV,
+            Input {
+                key: "speed",
+                name: "In a second",
+                holds: Wide(2),
+                unlinked: Unlinked::Numbers(&[0.1, 0.0]),
+            },
+        ],
+        outputs: &[output(
+            "out",
+            "Coordinates",
+            Wide(2),
+            "{uv} + fract({speed} * at.time)",
+        )],
+        ..NODE
+    },
+    NodeKind {
+        key: "polar",
+        name: "Round a point",
+        group: "Coordinates",
+        about: "How far from a point, and at which part of a round. For rings, rays and dials",
+        inputs: &[UV, input("middle", "Round", Wide(2), 0.5)],
+        outputs: &[
+            output("out", "Coordinates", Wide(2), "vec2f({it}.y, {it}.x)"),
+            output("far", "How far", Wide(1), "{it}.x"),
+            output("angle", "Part of a round", Wide(1), "{it}.y"),
+        ],
+        body: "polar({uv} - {middle})",
+        needs: &["polar"],
+        ..NODE
+    },
+    NodeKind {
+        key: "frames",
+        name: "Film of pictures",
+        group: "Coordinates",
+        about: "Coordinates of one picture after the other, for a texture that has many beside each other",
+        inputs: &[
+            UV,
+            input("across", "Pictures across", Wide(1), 4.0),
+            input("down", "Pictures down", Wide(1), 4.0),
+            from("number", "Number of the picture", Wide(1), "at.time * 12.0"),
+        ],
+        outputs: &[output(
+            "out",
+            "Coordinates",
+            Wide(2),
+            "(fract({uv}) + vec2f({it}, floor({number} / max({across}, 1.0)) - max({down}, 1.0) * floor(floor({number} / max({across}, 1.0)) / max({down}, 1.0)))) / max(vec2f({across}, {down}), vec2f(1.0))",
+        )],
+        body: "floor({number}) - max({across}, 1.0) * floor(floor({number}) / max({across}, 1.0))",
+        ..NODE
+    },
+    NodeKind {
+        key: "in-picture",
+        name: "Place in the picture",
+        group: "Known",
+        about: "Where the pixel is in the picture: 0 at the left and at the top, and 1 on the other side",
+        inputs: &[],
+        outputs: &[output("out", "Coordinates", Wide(2), "in_picture(at)")],
+        ..NODE
+    },
+    NodeKind {
+        key: "sun",
+        name: "Sun",
+        group: "Known",
+        about: "Where the sun is, its colour, and the light of the sky",
+        inputs: &[],
+        outputs: &[
+            output("out", "To the sun", Wide(3), "sun_way()"),
+            output("color", "Colour", Wide(3), "sun_light()"),
+            output("sky", "Light of the sky", Wide(3), "sky_light()"),
+        ],
+        ..NODE
+    },
+    NodeKind {
+        key: "far",
+        name: "Fade far away",
+        group: "Known",
+        about: "0 up to From metres from the camera, and 1 from To on",
+        inputs: &[
+            input("from", "From", Wide(1), 10.0),
+            input("to", "To", Wide(1), 30.0),
+        ],
+        outputs: &[output(
+            "out",
+            "Number",
+            Wide(1),
+            "smoothstep({from}, max({to}, {from} + 0.001), at.far)",
+        )],
+        ..NODE
+    },
+    NodeKind {
+        key: "grain",
+        name: "Fine grain",
+        group: "Known",
+        about: "1 for as many pixels as Part says and 0 for the others, evenly mixed. Lead it to the opacity of a surface with holes, and that fades",
+        inputs: &[input("part", "Part", Wide(1), 0.5)],
+        outputs: &[output(
+            "out",
+            "Number",
+            Wide(1),
+            "step(pixel_noise(at), {part} * 1.001 - 0.0005)",
+        )],
+        needs: &["grain"],
+        corner: Corner::Never,
+        ..NODE
+    },
+    NodeKind {
+        key: "checker",
+        name: "Checkers",
+        group: "Patterns",
+        about: "0 and 1 in turn, as on a chess board. Far away it is gray and does not flicker",
+        inputs: &[UV, input("times", "Times", Wide(2), 8.0)],
+        outputs: &[output(
+            "out",
+            "Number",
+            Wide(1),
+            "checkers({uv} * {times}, {smooth} * {times})",
+        )],
+        needs: &["checkers"],
+        corner: Corner::Never,
+        ..NODE
+    },
+    NodeKind {
+        key: "bricks",
+        name: "Bricks",
+        group: "Patterns",
+        about: "A wall of bricks without a texture: where the bricks are, a number of each, and coordinates on it",
+        inputs: &[
+            UV,
+            Input {
+                key: "times",
+                name: "Bricks",
+                holds: Wide(2),
+                unlinked: Unlinked::Numbers(&[4.0, 8.0]),
+            },
+            input("gap", "Gap", Wide(1), 0.05),
+            input("shift", "Every second row moved by", Wide(1), 0.5),
+        ],
+        outputs: &[
+            output("out", "Brick", Wide(1), "{it}.x"),
+            output("own", "Number of the brick", Wide(1), "{it}.y"),
+            output("uv", "Coordinates", Wide(2), "{it}.zw"),
+        ],
+        body: "brick_wall({uv} * {times}, {smooth} * {times}, {times}, {gap}, {shift})",
+        needs: &["noise", "bricks"],
+        corner: Corner::Never,
+        ..NODE
+    },
+    NodeKind {
+        key: "switch",
+        name: "Switch",
+        group: "Choices",
+        about: "One of two values. The other is not in the shader and costs nothing",
+        inputs: &[input("yes", "On", Fit, 1.0), input("no", "Off", Fit, 0.0)],
+        outputs: &[output("out", "Result", Fit, "")],
+        role: Role::Switch,
+        ..NODE
+    },
+    NodeKind {
+        key: "quality",
+        name: "By quality",
+        group: "Choices",
+        about: "What a game with low, medium or high quality gets. The others are not in the shader and cost nothing",
+        inputs: &[
+            input("low", "Low", Fit, 0.0),
+            input("medium", "Medium", Fit, 0.5),
+            input("high", "High", Fit, 1.0),
+        ],
+        outputs: &[output("out", "Result", Fit, "")],
+        role: Role::Quality,
+        ..NODE
+    },
+    NodeKind {
         key: "wind",
         name: "Wind",
         group: "Movement",
@@ -871,7 +1439,26 @@ pub const NODES: &[NodeKind<'static>] = &[
         group: "Layers",
         about: "How a surface looks, to be mixed with others. With a link to its first input, it changes only what else has one",
         inputs: &[
-            LOOK, COLOR, ROUGHNESS, METALLIC, NORMAL, LIGHT, OPACITY, THROUGH, BEND, THICK, BLUR,
+            LOOK,
+            COLOR,
+            ROUGHNESS,
+            METALLIC,
+            NORMAL,
+            LIGHT,
+            OPACITY,
+            COAT,
+            COAT_ROUGHNESS,
+            COAT_NORMAL,
+            FUZZ,
+            FUZZ_ROUGHNESS,
+            STRETCH,
+            SCRATCHES,
+            INSIDE,
+            THIN,
+            THROUGH,
+            BEND,
+            THICK,
+            BLUR,
         ],
         outputs: &[output("out", "Look", Look, "")],
         role: Role::Look,
@@ -942,7 +1529,7 @@ pub const NODES: &[NodeKind<'static>] = &[
         ..NODE
     },
     NodeKind {
-        key: "land",
+        key: LAND_NODE,
         name: "Land",
         group: "Layers",
         about: "How much there is of each layer of the land, such as grass and rock, from 0 to 1. Things that are no land have only the first",
@@ -959,7 +1546,7 @@ pub const NODES: &[NodeKind<'static>] = &[
         ..NODE
     },
     NodeKind {
-        key: "paint",
+        key: PAINT_NODE,
         name: "Paint",
         group: "Layers",
         about: "What brushes have put on the thing: four kinds, each from 0 to 1. The panel Paint puts it there, and so can scripts",

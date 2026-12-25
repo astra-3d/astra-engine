@@ -7,7 +7,9 @@ use ae_editor::astra::reactive::{Signal, untrack};
 use ae_editor::astra::ui::Element;
 use ae_editor::astra::widgets::{Dynamic, Flex, ScrollArea};
 use ae_editor::kit::{self, icons, named, row, title};
-use ae_gem_material_client::{Contents, Form, Holds, Look, Node, Preset, REACH, Role, Value};
+use ae_gem_material_client::{
+    Contents, Form, Holds, Look, Node, Preset, REACH, Role, Value, node_kind,
+};
 use astra_engine_client::scene::linear;
 
 use crate::edit;
@@ -90,6 +92,13 @@ pub fn side(work: Work) -> Element {
                     .chain(chosen.iter().filter_map(|id| {
                         let is_clear = g.node(*id)?.values.contains_key("see-through");
                         is_clear.then(|| "see-through".to_owned())
+                    }))
+                    .chain(chosen.iter().flat_map(|id| {
+                        let node = g.node(*id);
+                        let used = EXTRAS.iter().filter(move |(main, _)| {
+                            node.is_some_and(|node| node.values.get(*main).is_some_and(is_more))
+                        });
+                        used.map(|(main, _)| format!("with {main}"))
                     }))
                     .collect()
             }),
@@ -446,6 +455,27 @@ fn own(work: Work, node: &Node, kind: &Form, rows: &mut Rows) {
         );
         rows.extend(named("Name", name));
     }
+    if matches!(node.kind.as_str(), "paint" | "land") {
+        // What the graph calls each of them, for brushes.
+        let plain = node_kind(&node.kind).map_or(&[][..], |kind| kind.outputs);
+        for output in plain {
+            let spot = Spot::node(id, output.key);
+            let from = spot.clone();
+            let name = work.open.line(
+                format!("Name of \"{}\"", output.name),
+                move |d| match from.read(d) {
+                    Some(Value::Text(name)) => Some(name),
+                    _ => Some(String::new()),
+                },
+                move |d, name| {
+                    let name = (!name.trim().is_empty()).then_some(Value::Text(name));
+                    spot.write(d, name);
+                },
+            );
+            rows.extend(named(output.name, name));
+        }
+        return;
+    }
     if !matches!(kind.role, Role::Parameter | Role::Fixed | Role::Taken) {
         return;
     }
@@ -552,6 +582,22 @@ fn file(work: Work, node: &Node, rows: &mut Rows) {
 /// The inputs of the surface that only matter if it is see-through.
 const CLEAR: [&str; 4] = ["through", "bend", "thick", "blur"];
 
+/// Inputs that only matter if another one is more than 0.
+const EXTRAS: [(&str, &[&str]); 4] = [
+    ("coat", &["coat_roughness"]),
+    ("fuzz", &["fuzz_roughness"]),
+    ("stretch", &[]),
+    ("inside", &["thin"]),
+];
+
+fn is_more(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => *number > 0.0,
+        Value::Numbers(all) => all.iter().any(|number| *number > 0.0),
+        Value::Text(_) => false,
+    }
+}
+
 fn node_says_yes(work: Work, id: u64, key: &str) -> bool {
     let spot = Spot::node(id, key);
     work.open.with(|d| spot.read(d)) == Some(Value::Text("yes".into()))
@@ -572,6 +618,13 @@ fn inputs(work: Work, id: u64, kind: &Form, rows: &mut Rows) {
         let is_clear = node_says_yes(work, id, "see-through");
         if CLEAR.contains(&&*input.key) && kind.role == Role::Surface && !is_clear {
             continue;
+        }
+        let main = EXTRAS.iter().find(|(_, with)| with.contains(&&*input.key));
+        if let Some((main, _)) = main.filter(|_| matches!(kind.role, Role::Surface | Role::Look)) {
+            let value = work.open.with(|d| Spot::node(id, main).read(d));
+            if !linked.iter().any(|key| key == main) && !value.as_ref().is_some_and(is_more) {
+                continue;
+            }
         }
         let spot = Spot::node(id, &input.key);
         let Some(preset) = &input.preset else {
@@ -612,6 +665,16 @@ fn inputs(work: Work, id: u64, kind: &Form, rows: &mut Rows) {
             ),
             ("both-sides", "Both sides", "It is seen from behind as well"),
             ("see-through", "See-through", "Things behind it are seen"),
+            (
+                "mirrors",
+                "Mirrors what is near",
+                "It mirrors what else is in the picture, and not only the sky",
+            ),
+            (
+                "decal",
+                "Lies on others",
+                "In a box, it covers what is in that, as a sticker or a stain does",
+            ),
         ] {
             let (from, to) = (Spot::node(id, key), Spot::node(id, key));
             let switch = work.open.switch(

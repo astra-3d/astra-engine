@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use ae_editor::{Project, Shown, read_window};
-use ae_gem_material_client::{Contents, Graph, MaterialGem};
+use ae_gem_material_client::{Contents, Graph, MaterialGem, Value};
 use astra_engine_client::prelude::*;
 
 const EXAMPLE: &str = concat!(
@@ -14,6 +14,7 @@ const GRAPH: &str = "materials/old-metal.amaterial";
 const HOLES: &str = "Nothing is drawn where the opacity is below 0.5";
 const LOOK: &str = "materials/copper.amaterial";
 const LAYERS: &str = "materials/puddles.amaterial";
+const PAINTED: &str = "materials/painted-cobbles.amaterial";
 const PART: &str = "nodes/where-snow-lies.amaterial";
 const CODE: &str = "nodes/raindrops.wgsl";
 
@@ -26,6 +27,9 @@ fn clicked(file: &str, clicks: &[&str]) -> (Vec<String>, Contents, String) {
         LAYERS,
         PART,
         CODE,
+        PAINTED,
+        "materials/moss.amaterial",
+        "materials/snow.amaterial",
         "materials/cobbles.amaterial",
     ] {
         let to = folder.path().join(file);
@@ -143,4 +147,22 @@ fn other_files_are_nodes_with_values_of_their_own() {
     let new = graph.nodes.last().unwrap();
     assert_eq!(new.kind, "part");
     assert_eq!(new.values.get("file"), Some(&PART.into()));
+}
+
+#[test]
+fn paint_gets_names_beside_its_card() {
+    let name = [
+        "Paint",
+        "wait:2",
+        "Name of \"Second\"",
+        "type:Moss",
+        "wait:3",
+    ];
+    let (_, contents, _) = clicked(PAINTED, &name);
+    let graph = graph(contents);
+    let paint = graph.nodes.iter().find(|n| n.kind == "paint").unwrap();
+    let Some(Value::Text(name)) = paint.values.get("second") else {
+        panic!("it has no name")
+    };
+    assert!(name.contains("Moss"));
 }

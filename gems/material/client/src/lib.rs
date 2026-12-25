@@ -50,10 +50,10 @@ mod nodes;
 mod paint;
 mod part;
 
-pub use compile::{Compiled, Parameter, Preset, REACH, compile};
+pub use compile::{Compiled, Layer, Parameter, Preset, REACH, compile};
 pub use files::{Contents, Look, Materials};
 pub use graph::{End, Graph, Group, Link, Mistake, Node, Note, Value};
-pub use library::{Form, Library, Port};
+pub use library::{Form, Library, Port, Quality};
 pub use nodes::{Corner, Holds, Input, NODES, NodeKind, Output, Role, Unlinked, node_kind};
 pub use paint::{Brush, PAINT, Paint, PaintFile, Paints, paint};
 pub use part::{MATERIAL, OwnValues, Painted, Wears};

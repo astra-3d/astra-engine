@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::code::Code;
-use crate::nodes::{Holds, NodeKind, Role, Unlinked, node_kind};
+use crate::nodes::{Holds, LAND_NODE, NodeKind, PAINT_NODE, Role, Unlinked, node_kind};
 use crate::{Compiled, Contents, Graph, Mistake, Node, Value, compile};
 
 /// So many files can be based on each other, or be inside of each other.
@@ -23,6 +23,20 @@ pub struct Library {
     given: BTreeMap<String, Entry>,
     /// What is in the project.
     files: BTreeMap<String, Entry>,
+    /// What the node "By quality" gives.
+    pub quality: Quality,
+}
+
+/// How much the materials of a game may cost. The node "By quality" goes by it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Quality {
+    /// For small GPUs.
+    Low,
+    /// In between.
+    Medium,
+    /// Everything that a material has.
+    #[default]
+    High,
 }
 
 type Entry = Result<Arc<Item>, Mistake>;
@@ -81,7 +95,7 @@ impl From<&NodeKind<'_>> for Form {
                 Unlinked::Code(_) | Unlinked::Nothing => None,
             },
             is_color: matches!(kind.role, Role::Surface | Role::Look)
-                && ["color", "through"].contains(&input.key),
+                && ["color", "through", "fuzz", "inside"].contains(&input.key),
             ..port(input.key, input.name, input.holds)
         });
         let outputs = kind.outputs.iter().map(|o| port(o.key, o.name, o.holds));
@@ -122,6 +136,14 @@ pub(crate) fn name_of(node: &Node) -> &str {
     match node.values.get("name") {
         Some(Value::Text(name)) => name.trim(),
         _ => "",
+    }
+}
+
+/// What a graph calls an output of its node "Paint" or "Land".
+pub(crate) fn own_name<'a>(node: &'a Node, output: &str) -> Option<&'a str> {
+    match node.values.get(output) {
+        Some(Value::Text(name)) if !name.trim().is_empty() => Some(name.trim()),
+        _ => None,
     }
 }
 
@@ -269,6 +291,13 @@ impl Library {
         let mut form = Form::from(kind);
         match kind.role {
             Role::Taken => form.outputs[0].holds = Holds::Wide(width_of(node)),
+            _ if [PAINT_NODE, LAND_NODE].contains(&kind.key) => {
+                for output in &mut form.outputs {
+                    if let Some(name) = own_name(node, &output.key) {
+                        output.name = name.to_owned();
+                    }
+                }
+            }
             Role::Part | Role::Code => {
                 let Some(file) = file_of(node) else {
                     return Some(form);
