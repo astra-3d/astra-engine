@@ -13,6 +13,7 @@ use bytemuck::{Pod, Zeroable};
 
 use super::Vertex;
 use super::detail::{self, Part, Steps};
+use super::grains::{self, Grains};
 
 /// How many triangles a cell has at most.
 pub(super) const CELL_TRIANGLES: usize = 128;
@@ -69,10 +70,13 @@ pub(super) struct Cells {
     pub cells: Vec<CellRecord>,
     /// How many cells there are from the whole mesh to the smallest ones.
     pub depth: u32,
+    /// What is thin, if there is enough of it. The cells have only the rest then, which may be
+    /// nothing.
+    pub grains: Grains,
 }
 
 /// Goes up when meshes are made ready in another way, so that older files are made again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 3;
 
 /// What stands at the beginning of a file with a mesh that is ready.
 #[repr(C)]
@@ -88,6 +92,9 @@ struct Header {
     words: u32,
     cells: u32,
     depth: u32,
+    /// Of what is thin: words, addresses and the finest cells.
+    grains: [u32; 3],
+    padding: u32,
 }
 
 /// A number for some bytes that is the same on every computer. It finds damage and changes, and
@@ -124,7 +131,11 @@ impl Cells {
     /// Gets a mesh ready. This takes about 5 seconds for a million triangles.
     pub fn new(vertices: &[Vertex], parts: &[Part<'_>]) -> Self {
         debug_assert!(parts.len() <= PARTS);
-        let steps = detail::steps(vertices, parts);
+        let mut steps = detail::steps(vertices, parts);
+        let places = vertices.iter().map(|v| (Vec3::from(v.position), 0.0));
+        let whole = ball(places);
+        let divided = grains::divide(vertices, parts, &mut steps, whole);
+        let (is_loose, grains) = divided.map_or_else(Default::default, |d| (d.is_loose, d.grains));
         let corners = vertices.iter().enumerate().map(|(i, v)| CornerRecord {
             position: v.position,
             parent: steps.parents[i],
@@ -135,16 +146,22 @@ impl Cells {
         });
         let mut all = Self {
             corners: corners.collect(),
+            grains,
             ..Self::default()
         };
         let mut triangles = Vec::with_capacity(steps.ends.len());
-        let mut ends = steps.ends.iter();
+        let mut ends = (0..).zip(&steps.ends);
         for (part, of) in (0..).zip(parts) {
-            for (&corners, &end) in of.indices.as_chunks::<3>().0.iter().zip(&mut ends) {
-                if end > 0.0 {
+            for (&corners, (i, &end)) in of.indices.as_chunks::<3>().0.iter().zip(&mut ends) {
+                if end > 0.0 && !is_loose.get(i).is_some_and(|l: &bool| *l) {
                     triangles.push((corners, part, end));
                 }
             }
+        }
+        if triangles.is_empty() && !all.grains.words.is_empty() {
+            // Nothing asks for the corners then.
+            all.corners = Vec::new();
+            return all;
         }
         // Neighbours in space are neighbours in the list.
         let at = |i: u32| Vec3::from(vertices[i as usize].position);
@@ -199,7 +216,15 @@ impl Cells {
         let mut source = sum(0, bytemuck::cast_slice(vertices));
         for part in parts {
             source = sum(source, bytemuck::cast_slice(part.indices));
-            source = sum(source, &[u8::from(part.has_texture)]);
+            source = sum(
+                source,
+                &[u8::from(part.has_texture), u8::from(part.both_sides)],
+            );
+            if let Some((image, cut)) = part.opacity {
+                source = sum(source, &cut.to_le_bytes());
+                source = sum(source, bytemuck::cast_slice(&image.size));
+                source = sum(source, image.pixels.as_flattened());
+            }
         }
         if let Some(ready) = std::fs::read(file)
             .ok()
@@ -231,6 +256,10 @@ impl Cells {
         bytes.extend_from_slice(bytemuck::cast_slice(&self.corners));
         bytes.extend_from_slice(bytemuck::cast_slice(&self.words));
         bytes.extend_from_slice(bytemuck::cast_slice(&self.cells));
+        let grains = &self.grains;
+        for list in [&grains.words, &grains.addresses, &grains.finest] {
+            bytes.extend_from_slice(bytemuck::cast_slice(list));
+        }
         let (first, rest) = bytes.split_at_mut(size_of::<Header>());
         first.copy_from_slice(bytemuck::bytes_of(&Header {
             name: *b"AEGM",
@@ -241,6 +270,8 @@ impl Cells {
             words: self.words.len() as u32,
             cells: self.cells.len() as u32,
             depth: self.depth,
+            grains: [&grains.words, &grains.addresses, &grains.finest].map(|l| l.len() as u32),
+            padding: 0,
         }));
         bytes
     }
@@ -255,12 +286,19 @@ impl Cells {
         let (corners, rest) = take(rest, header.corners)?;
         let (words, rest) = take(rest, header.words)?;
         let (cells, rest) = take(rest, header.cells)?;
-        let depth = header.depth;
+        let (own, rest) = take(rest, header.grains[0])?;
+        let (addresses, rest) = take(rest, header.grains[1])?;
+        let (finest, rest) = take(rest, header.grains[2])?;
         let all = Self {
             corners,
             words,
             cells,
-            depth,
+            depth: header.depth,
+            grains: Grains {
+                words: own,
+                addresses,
+                finest,
+            },
         };
         (rest.is_empty() && all.is_sound()).then_some(all)
     }
@@ -291,6 +329,7 @@ impl Cells {
         self.depth <= 32
             && self.corners.iter().all(|c| c.parent < corners)
             && self.cells.iter().enumerate().all(cell_is_sound)
+            && self.grains.is_sound(PARTS as u32)
     }
 
     fn add(
@@ -459,6 +498,8 @@ mod tests {
         let parts = parts.each_ref().map(|indices| Part {
             indices,
             has_texture: true,
+            both_sides: false,
+            opacity: None,
         });
         Cells::new(&vertices, &parts)
     }
@@ -578,6 +619,8 @@ mod tests {
         let parts = parts.each_ref().map(|indices| Part {
             indices,
             has_texture: true,
+            both_sides: false,
+            opacity: None,
         });
         let new = Cells::new(&vertices, &parts);
         let kept = || Cells::kept(&file, &vertices, &parts);

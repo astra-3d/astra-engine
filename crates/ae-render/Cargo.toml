@@ -33,6 +33,10 @@ name = "regolith"
 harness = false
 
 [[bench]]
+name = "plants"
+harness = false
+
+[[bench]]
 name = "lights"
 harness = false
 

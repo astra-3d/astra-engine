@@ -22,6 +22,8 @@ override SHOWS_HOW: bool = false;
 @group(0) @binding(9) var<storage, read> faces: array<u32>;
 // What materials have for their kind.
 @group(0) @binding(10) var<storage, read> material_words: array<u32>;
+// For `grain_vertex` there are the rungs of `grains.rs` in place of `skins`.
+@group(0) @binding(6) var<storage, read> rungs: array<u32>;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -30,7 +32,8 @@ struct VertexIn {
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
     // From the list that culling wrote. `instance_index` is not used, because on
-    // Direct3D 12 it does not reliably include the first instance of an indirect draw.
+    // Direct3D 12 it does not reliably include the first instance of an indirect draw. The highest
+    // 10 bits of the material are how much of its size it has lost.
     @location(3) slot_and_material: vec2u,
 }
 
@@ -110,6 +113,7 @@ fn vertex(in: VertexIn, @builtin(vertex_index) corner: u32) -> VertexOut {
         position = vec4f(position, 1.0) * rows;
         facing = normalize(vec4f(facing, 0.0) * rows);
     }
+    position *= 1.0 - f32(in.slot_and_material.y >> 22u) / 1023.0;
     // Normals need the inverse transpose, which these cross products are up to a factor.
     let x = instance.row_x.xyz;
     let y = instance.row_y.xyz;
@@ -123,7 +127,7 @@ fn vertex(in: VertexIn, @builtin(vertex_index) corner: u32) -> VertexOut {
         dot(cross(x, y), facing),
     ));
     out.uv = in.uv;
-    out.material_and_thing = in.slot_and_material.yx;
+    out.material_and_thing = vec2u(in.slot_and_material.y & 0x3fffffu, in.slot_and_material.x);
     if SHOWS_HOW {
         out.material_and_thing.y = 0xff2e2e2eu;
     }
@@ -201,16 +205,79 @@ fn finished(corner: VertexOut) -> VertexOut {
     return out;
 }
 
+// A direction from its place on a folded square.
+fn unfold(flat_: vec2f) -> vec3f {
+    var normal = vec3f(flat_, 1.0 - abs(flat_.x) - abs(flat_.y));
+    let under = max(-normal.z, 0.0);
+    normal.x += select(under, -under, normal.x >= 0.0);
+    normal.y += select(under, -under, normal.y >= 0.0);
+    return normalize(normal);
+}
+
+// A corner of a cell that `grains.wgsl` has found: the slot of the instance, where the cell is, how
+// far it has come with how much of its size is left, and the material with what is shown.
+@vertex
+fn grain_vertex(@location(0) what: vec4u, @builtin(vertex_index) number: u32) -> VertexOut {
+    var out: VertexOut;
+    let head = what.y;
+    let triangle = number / 3u;
+    if triangle >= (rungs[head + 10u] & 0xffffu) {
+        // The rest of the cell is empty. Three corners at one place are nothing.
+        out.position = vec4f(0.0, 0.0, 0.0, 1.0);
+        return out;
+    }
+    let list = rungs[rungs[head + 9u] + triangle];
+    let at = rungs[head + 8u] + extractBits(list, (number % 3u) * 10u, 10u) * 6u;
+    let how = unpack2x16unorm(what.z);
+    let first = vec3(rungs[at], rungs[at + 1u], rungs[at + 2u]);
+    let now = vec3f(vec3u(first.x & 0xffffu, first.x >> 16u, first.y & 0xffffu));
+    let then = vec3f(vec3u(first.y >> 16u, first.z & 0xffffu, first.z >> 16u));
+    let origin = bitcast<vec3f>(vec3u(rungs[head + 4u], rungs[head + 5u], rungs[head + 6u]));
+    let on_mesh = (origin + mix(now, then, how.x) * bitcast<f32>(rungs[head + 7u])) * how.y;
+    let ways = unpack4x8snorm(rungs[at + 3u]);
+    let facing = mix(unfold(ways.xy), unfold(ways.zw), how.x);
+    let texture = array(unpack2x16float(rungs[at + 4u]), unpack2x16float(rungs[at + 5u]));
+    if (list & 0x40000000u) != 0u {
+        // Not the same place in a texture for all at once.
+        let turn = fract(f32(list & 0x3ffu) * 0.618 + f32(triangle) * 0.271);
+        out.uv = select(texture[0], texture[1], how.x > 0.25 + 0.5 * turn);
+    } else {
+        out.uv = mix(texture[0], texture[1], how.x);
+    }
+    let instance = instances[what.x];
+    let x = instance.row_x.xyz;
+    let y = instance.row_y.xyz;
+    let z = instance.row_z.xyz;
+    out.place = place(instance, sectors[instance.sector], on_mesh, view.camera);
+    out.position = view.view_projection * vec4f(out.place, 1.0);
+    out.normal = normalize(vec3f(
+        dot(cross(y, z), facing),
+        dot(cross(z, x), facing),
+        dot(cross(x, y), facing),
+    ));
+    out.material_and_thing = vec2u(what.w & 0x3fffffu, what.x);
+    if SHOWS_HOW {
+        var color = vec3f(1.0, 0.45, 0.05) * how.x + 0.12;
+        switch what.w >> 22u {
+            case 1u: { color = color_of(head * 131u + triangle); }
+            case 2u: { color = color_of(head); }
+            case 3u: { color = detail_color(bitcast<f32>(rungs[head + 11u])); }
+            default: {}
+        }
+        out.material_and_thing.y = pack4x8unorm(vec4f(color, 1.0));
+    }
+    if WANTS_OWN || MOVES {
+        out.own = on_mesh * scale_of(instance);
+    }
+    return finished(out);
+}
+
 @vertex
 fn placed_vertex(in: PlacedIn) -> VertexOut {
     var out: VertexOut;
     out.place = in.place;
     out.position = view.view_projection * vec4f(in.place, 1.0);
-    var normal = vec3f(in.normal, 1.0 - abs(in.normal.x) - abs(in.normal.y));
-    let under = max(-normal.z, 0.0);
-    normal.x += select(under, -under, normal.x >= 0.0);
-    normal.y += select(under, -under, normal.y >= 0.0);
-    out.normal = normalize(normal);
+    out.normal = unfold(in.normal);
     out.uv = in.uv;
     out.material_and_thing = vec2u(in.material, in.thing);
     if (WANTS_OWN || MOVES) && !SHOWS_HOW {

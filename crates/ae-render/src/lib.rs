@@ -30,8 +30,8 @@ pub use picture::Picture;
 pub use scene::{
     Bone, COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, CastGround, DEPTH_TEXTURE, Detail, Grounds, Hit,
     Image, ImageError, ImageKind, InstanceId, Instances, KIND_WGSL, Kind, KindId, Kinds,
-    LIGHT_WGSL, MAX_KINDS, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, Model,
-    ModelError, OPAQUE_PASS, Picker, Posed, Primitive, REGOLITH_PASS, RegolithStats, Rig,
+    LIGHT_WGSL, MAX_KINDS, ManyId, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance,
+    Model, ModelError, OPAQUE_PASS, Picker, Posed, Primitive, REGOLITH_PASS, RegolithStats, Rig,
     SCENE_WGSL, SEE_THROUGH_PASS, SURFACE_WGSL, Scene, SceneBuffers, SceneGem, SceneStartup,
     SceneTime, Shows, Skin, TextureId, Unfinished, VEILS_WGSL, Veils, Vertex, WaitsForKinds,
 };

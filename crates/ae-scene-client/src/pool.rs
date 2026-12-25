@@ -157,7 +157,8 @@ fn read(folder: &Path, name: &str, detail: Detail) -> Result<Read, ModelError> {
     // Regolith ones take a while to get ready, so this is done once.
     let kept = name.replace(['/', '\\', ':'], "__") + ".mesh";
     let model = model.kept_in(folder.join(".astra/meshes").join(kept));
-    Ok((model.with_detail(detail), shape))
+    // All that takes long is done here, and not while the picture waits.
+    Ok((model.with_detail(detail).ready(), shape))
 }
 
 /// Reads the file of a model in another thread, for scenes that are read ahead.

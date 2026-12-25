@@ -1,0 +1,231 @@
+// Finds the cells of leaves, twigs and other loose things to draw, and sorts them by the kind of
+// their material and by how many triangles they have. Needs `scene.wgsl` and `plant.wgsl`.
+// `grains.rs` tells how the words are laid out.
+
+struct Settings {
+    // What is allowed at a distance of one metre, in metres.
+    allowance: f32,
+    span_room: u32,
+    cell_room: u32,
+    // How many triangles are drawn at most.
+    triangle_room: u32,
+    // How it is shown: 0 for light.
+    shows: u32,
+    kinds: u32,
+}
+
+struct Counts {
+    spans: atomic<u32>,
+    cells: atomic<u32>,
+    triangles: atomic<u32>,
+    instances: atomic<u32>,
+    // How much more than asked for is allowed, because there was no room.
+    strain: f32,
+    // What the finest attempt needed.
+    wanted_spans: u32,
+    wanted_cells: u32,
+    wanted_triangles: u32,
+    whole: atomic<u32>,
+    // By the kind and the size.
+    sizes: array<atomic<u32>>,
+}
+
+struct Draw {
+    vertex_count: u32,
+    instance_count: u32,
+    first_vertex: u32,
+    first_instance: u32,
+}
+
+// Cells have 8, 16, 32, 64 or 128 triangles, and what is missing is drawn as nothing.
+const SIZES: u32 = 5u;
+// Cells of a span.
+const LONG: u32 = 16u;
+
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var<storage, read> instances: array<Instance>;
+@group(0) @binding(2) var<storage, read> meshes: array<Mesh>;
+@group(0) @binding(3) var<storage, read> sectors: array<vec2f>;
+@group(0) @binding(4) var<storage, read> words: array<u32>;
+@group(0) @binding(5) var<uniform> settings: Settings;
+@group(0) @binding(6) var<storage, read_write> counts: Counts;
+// Of cells that stand together: the slot of the instance, the first one, how many there are, and
+// how far the band and the end of its reach have come.
+@group(0) @binding(7) var<storage, read_write> spans: array<vec4u>;
+// The slot, the head of the cell, how far it has come, and the place of its material with its size.
+@group(0) @binding(8) var<storage, read_write> found: array<vec4u>;
+@group(1) @binding(0) var<storage, read> materials: array<u32>;
+@group(1) @binding(1) var<storage, read_write> sorted: array<vec4u>;
+@group(1) @binding(2) var<storage, read_write> draws: array<Draw>;
+@group(2) @binding(0) var<storage, read_write> arguments: array<u32>;
+
+fn number(at: u32) -> f32 {
+    return bitcast<f32>(words[at]);
+}
+
+// The rung of a list of them. `band` counts from the first one.
+fn add(slot: u32, table: u32, rungs: u32, band: f32, still_: f32) {
+    let inside = clamp(band, 0.0, f32(rungs));
+    let rung = min(u32(inside), rungs - 1u);
+    let first = words[table + rung * 2u];
+    let packed = words[table + rung * 2u + 1u];
+    let count = packed & 0x3fffffffu;
+    var part = inside - f32(rung);
+    if (packed & 0x40000000u) != 0u {
+        // It is for two bands, and this may be the second one.
+        part = (part + f32(packed >> 31u)) * 0.5;
+    }
+    let how = pack2x16unorm(vec2f(part, still_));
+    if count == 0u {
+        return;
+    }
+    let need = (count + LONG - 1u) / LONG;
+    let to = atomicAdd(&counts.spans, need);
+    for (var i = 0u; i < need && to + i < settings.span_room; i++) {
+        spans[to + i] = vec4u(slot, first + i * LONG * 12u, min(count - i * LONG, LONG), how);
+    }
+}
+
+@compute @workgroup_size(64)
+fn find(@builtin(global_invocation_id) id: vec3u) {
+    let slot = id.x;
+    if slot >= view.instance_count {
+        return;
+    }
+    let instance = instances[slot];
+    if (instance.flags & LIVE) == 0u {
+        return;
+    }
+    let mesh = meshes[instance.mesh];
+    if mesh.grains == 0u {
+        return;
+    }
+    let sector = sectors[instance.sector];
+    let size = still(instance, mesh, sector, view.camera);
+    if size == 0.0 || !is_in(view, instance, sector, mesh.center, mesh.radius) {
+        return;
+    }
+    let eye = eye_on(instance, mesh, sector, view.camera, settings.allowance * counts.strain);
+    let head = mesh.grains - 1u;
+    let pieces = words[head];
+    let bands = words[head + 1u];
+    let piece_bands = words[head + 2u];
+    let first_band = f32(words[head + 3u]);
+    let tables = words[head + 5u];
+    if mesh.cells == 0u || eye.is_far {
+        // The others are counted by `regolith.wgsl`.
+        atomicAdd(&counts.instances, 1u);
+        atomicAdd(&counts.whole, mesh.levels);
+    }
+    if eye.is_far {
+        add(slot, tables, bands, eye.whole - first_band, size);
+        return;
+    }
+    for (var i = 0u; i < pieces; i++) {
+        let ball = head + 8u + i * 4u;
+        let middle = vec3f(number(ball), number(ball + 1u), number(ball + 2u));
+        let radius = number(ball + 3u);
+        if !is_in(view, instance, sector, middle, radius) {
+            continue;
+        }
+        let far = max(distance(eye.at, middle) - radius * 0.7, 0.0);
+        let table = tables + (bands + i * piece_bands) * 2u;
+        add(slot, table, piece_bands, band_at(eye, far) - first_band, size);
+    }
+}
+
+// `find` has run. The next is `open`, for all spans.
+@compute @workgroup_size(1)
+fn next_spans() {
+    let count = min(atomicLoad(&counts.spans), settings.span_room);
+    arguments[0] = (count + 63u) / 64u;
+    arguments[1] = 1u;
+    arguments[2] = 1u;
+}
+
+@compute @workgroup_size(64)
+fn open(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= min(atomicLoad(&counts.spans), settings.span_room) {
+        return;
+    }
+    let span = spans[id.x];
+    let instance = instances[span.x];
+    let sector = sectors[instance.sector];
+    let first = meshes[instance.mesh].first_bucket;
+    for (var i = 0u; i < span.z; i++) {
+        let head = span.y + i * 12u;
+        let middle = vec3f(number(head), number(head + 1u), number(head + 2u));
+        if !is_in(view, instance, sector, middle, number(head + 3u)) {
+            continue;
+        }
+        let triangles = words[head + 10u] & 0xffffu;
+        let material = first + (words[head + 10u] >> 16u);
+        let size = max(firstLeadingBit(max(triangles, 1u) * 2u - 1u), 3u) - 3u;
+        let to = atomicAdd(&counts.cells, 1u);
+        atomicAdd(&counts.triangles, triangles);
+        if to < settings.cell_room {
+            found[to] = vec4u(span.x, head, span.w, material | size << 28u);
+            atomicAdd(&counts.sizes[(materials[material] >> 24u) * SIZES + size], 1u);
+        }
+    }
+}
+
+// Before each attempt but the first: if there is no room for what was found, all of it is looked
+// for again and coarser. Leaving something out would make holes.
+@compute @workgroup_size(1)
+fn again() {
+    let need = vec3u(atomicLoad(&counts.spans), atomicLoad(&counts.cells), atomicLoad(&counts.triangles));
+    counts.wanted_spans = max(counts.wanted_spans, need.x);
+    counts.wanted_cells = max(counts.wanted_cells, need.y);
+    counts.wanted_triangles = max(counts.wanted_triangles, need.z);
+    let fits = all(need <= vec3u(settings.span_room, settings.cell_room, settings.triangle_room));
+    arguments[0] = select((view.instance_count + 63u) / 64u, 0u, fits);
+    arguments[1] = 1u;
+    arguments[2] = 1u;
+    if fits {
+        return;
+    }
+    counts.strain *= 2.0;
+    atomicStore(&counts.spans, 0u);
+    atomicStore(&counts.cells, 0u);
+    atomicStore(&counts.triangles, 0u);
+    atomicStore(&counts.instances, 0u);
+    atomicStore(&counts.whole, 0u);
+    for (var i = 0u; i < settings.kinds * SIZES; i++) {
+        atomicStore(&counts.sizes[i], 0u);
+    }
+}
+
+// If the last attempt had room, nothing is open any more, and `open` does nothing.
+@compute @workgroup_size(1)
+fn next_again() {
+    if arguments[0] != 0u {
+        arguments[0] = (min(atomicLoad(&counts.spans), settings.span_room) + 63u) / 64u;
+    }
+}
+
+@compute @workgroup_size(1)
+fn add_sizes() {
+    var sum = 0u;
+    for (var i = 0u; i < settings.kinds * SIZES; i++) {
+        let count = atomicLoad(&counts.sizes[i]);
+        draws[i] = Draw(24u << (i % SIZES), count, 0u, sum);
+        // From now on, where the next one goes.
+        atomicStore(&counts.sizes[i], sum);
+        sum += count;
+    }
+    arguments[0] = (min(atomicLoad(&counts.cells), settings.cell_room) + 63u) / 64u;
+    arguments[1] = 1u;
+    arguments[2] = 1u;
+}
+
+@compute @workgroup_size(64)
+fn sort_cells(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= min(atomicLoad(&counts.cells), settings.cell_room) {
+        return;
+    }
+    let cell = found[id.x];
+    let material = materials[cell.w & 0x0fffffffu];
+    let to = atomicAdd(&counts.sizes[(material >> 24u) * SIZES + (cell.w >> 28u)], 1u);
+    sorted[to] = vec4u(cell.xyz, (material & 0x3fffffu) | settings.shows << 22u);
+}

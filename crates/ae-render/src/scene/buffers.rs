@@ -173,6 +173,8 @@ pub struct SceneBuffers {
     cull_group: Option<wgpu::BindGroup>,
     draw_layout: wgpu::BindGroupLayout,
     draw_group: Option<wgpu::BindGroup>,
+    /// The same with the rungs of what is loose in place of the skins.
+    loose_group: Option<wgpu::BindGroup>,
     /// Has the map of the shade, which stays the same texture.
     shade: SunShade,
     /// Apart from the rest, because a group cannot have both a table and a uniform buffer.
@@ -291,6 +293,7 @@ impl SceneBuffers {
                     ],
                 }),
             draw_group: None,
+            loose_group: None,
             shade: shade.clone(),
             texture_layout: gpu
                 .device
@@ -329,7 +332,7 @@ impl SceneBuffers {
         let sent = &mut self.sent;
         if scene.changes.geometry {
             self.vertices.fill(gpu, "vertices", &scene.vertices, sent);
-            self.regolith.fill(gpu, &mut scene.regolith, sent);
+            new |= self.regolith.fill(gpu, &mut scene.regolith, sent);
             if !scene.skins.is_empty() {
                 new |= self.skins.fill(gpu, "skins", &scene.skins, sent);
             }
@@ -338,7 +341,7 @@ impl SceneBuffers {
             }
             self.indices.fill(gpu, "indices", &scene.indices, sent);
             new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
-        } else if scene.changes.order {
+        } else if scene.changes.order || scene.changes.meshes {
             // Meshes in another dress have no new corners.
             new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
         }
@@ -361,8 +364,8 @@ impl SceneBuffers {
                 .fill_parts(gpu, "material words", all, &changed, sent);
         }
         if !scene.new_images.is_empty() {
-            for image in scene.new_images.drain(..) {
-                let (view, bytes) = texture::upload(gpu, image);
+            for sizes in scene.new_images.drain(..) {
+                let (view, bytes) = texture::upload(gpu, sizes);
                 self.textures.push(view);
                 *sent += bytes;
             }
@@ -411,6 +414,7 @@ impl SceneBuffers {
         self.reach = reaches.fold(0.0, f32::max);
         new |= self.update_instances(gpu, scene);
         scene.changes.geometry = false;
+        scene.changes.meshes = false;
         scene.changes.order = false;
         scene.changes.counts = false;
         if new || self.cull_group.is_none() {
@@ -544,24 +548,28 @@ impl SceneBuffers {
                 entry(6, self.sector_ways.buffer.as_entire_binding()),
             ],
         }));
-        let [shade_map, shade_sampler] = self.shade.entries(4);
-        self.draw_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scene"),
-            layout: &self.draw_layout,
-            entries: &[
-                entry(0, self.view.as_entire_binding()),
-                entry(1, self.instances.buffer.as_entire_binding()),
-                entry(2, self.materials.buffer.as_entire_binding()),
-                entry(3, self.sector_ways.buffer.as_entire_binding()),
-                shade_map,
-                shade_sampler,
-                entry(6, self.skins.buffer.as_entire_binding()),
-                entry(7, self.poses.buffer.as_entire_binding()),
-                entry(8, self.shapes.buffer.as_entire_binding()),
-                entry(9, self.faces.buffer.as_entire_binding()),
-                entry(10, self.words.buffer.as_entire_binding()),
-            ],
-        }));
+        let group = |corners: &wgpu::Buffer| {
+            let [shade_map, shade_sampler] = self.shade.entries(4);
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("scene"),
+                layout: &self.draw_layout,
+                entries: &[
+                    entry(0, self.view.as_entire_binding()),
+                    entry(1, self.instances.buffer.as_entire_binding()),
+                    entry(2, self.materials.buffer.as_entire_binding()),
+                    entry(3, self.sector_ways.buffer.as_entire_binding()),
+                    shade_map,
+                    shade_sampler,
+                    entry(6, corners.as_entire_binding()),
+                    entry(7, self.poses.buffer.as_entire_binding()),
+                    entry(8, self.shapes.buffer.as_entire_binding()),
+                    entry(9, self.faces.buffer.as_entire_binding()),
+                    entry(10, self.words.buffer.as_entire_binding()),
+                ],
+            })
+        };
+        self.draw_group = Some(group(&self.skins.buffer));
+        self.loose_group = Some(group(self.regolith.loose().words()));
     }
 
     fn bind_textures(&mut self, gpu: &Gpu) {
@@ -691,15 +699,15 @@ impl SceneBuffers {
     }
 
     /// Records the draws that culling prepared, each kind of material with the pipelines for
-    /// meshes and for Regolith ones that it gets. Kinds that get none are left out.
+    /// meshes, for Regolith ones and for what is loose of them that it gets. Kinds that get none are left out.
     pub(super) fn draw_kinds<'a>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        of: impl Fn(usize) -> Option<&'a [wgpu::RenderPipeline; 2]>,
+        of: impl Fn(usize) -> Option<&'a [wgpu::RenderPipeline; 3]>,
     ) {
         if self.begin(pass) {
             for (kind, draws) in &self.kinds {
-                let Some([meshes, _]) = of(*kind) else {
+                let Some([meshes, ..]) = of(*kind) else {
                     continue;
                 };
                 pass.set_pipeline(meshes);
@@ -709,20 +717,32 @@ impl SceneBuffers {
         }
         let regolith = &self.regolith;
         regolith.draw_kinds(pass, &self.regolith_kinds, |kind| {
-            of(kind).map(|pair| &pair[1])
+            of(kind).map(|all| &all[1])
         });
+        if let Some(group) = &self.loose_group {
+            pass.set_bind_group(0, group, &[]);
+            let loose = regolith.loose();
+            loose.draw(pass, &self.regolith_kinds, |kind| {
+                of(kind).map(|all| &all[2])
+            });
+        }
     }
 
-    /// The same with one pair of pipelines for everything.
+    /// The same with the same pipelines for everything.
     pub(super) fn draw_shown(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        [meshes, regolith]: &[wgpu::RenderPipeline; 2],
+        [meshes, regolith, loose]: &[wgpu::RenderPipeline; 3],
     ) {
         pass.set_pipeline(meshes);
         self.draw(pass);
         pass.set_pipeline(regolith);
         self.regolith.draw(pass);
+        if let Some(group) = &self.loose_group {
+            pass.set_bind_group(0, group, &[]);
+            let all = self.regolith.loose();
+            all.draw(pass, &self.regolith_kinds, |_| Some(loose));
+        }
     }
 
     /// What was drawn of Regolith meshes some frames ago.

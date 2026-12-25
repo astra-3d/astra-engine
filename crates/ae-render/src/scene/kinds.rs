@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ae_ecs::prelude::*;
 
 use super::draw::{COLOR_FORMAT, OPAQUE_PASS};
+use super::loose::Loose;
 use super::regolith::Regolith;
 use super::veil::{self, VEIL_WGSL, Veils};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers};
@@ -112,6 +113,15 @@ impl Kind {
         }
     }
 
+    /// The plain one, seen from both sides.
+    pub(super) fn thin() -> Self {
+        Self {
+            name: "plain, from both sides".into(),
+            both_sides: true,
+            ..Self::plain()
+        }
+    }
+
     /// The plain one, as see-through as its opacity says.
     pub(super) fn clear(both_sides: bool) -> Self {
         Self {
@@ -131,20 +141,20 @@ impl Kind {
     }
 }
 
-/// For meshes, and for Regolith ones.
-type Pair = [wgpu::RenderPipeline; 2];
-/// The entry points for ordinary meshes and for Regolith ones.
-const VERTICES: [&str; 2] = ["vertex", "placed_vertex"];
+/// For meshes, for Regolith ones, and for what is loose of these.
+type Ways = [wgpu::RenderPipeline; 3];
+/// The entry points for them.
+const VERTICES: [&str; 3] = ["vertex", "placed_vertex", "grain_vertex"];
 /// For pictures that tell how something is drawn.
 const SHOWS_HOW: &[(&str, f64)] = &[("SHOWS_HOW", 1.0)];
 
 /// The pipelines of one kind.
 #[derive(Clone)]
 pub(super) struct Lit {
-    pub plain: Pair,
-    pub with_lamps: Pair,
+    pub plain: Ways,
+    pub with_lamps: Ways,
     /// What a see-through kind has besides: its ends, and what light it takes away.
-    pub veil: Option<[Pair; 2]>,
+    pub veil: Option<[Ways; 2]>,
 }
 
 #[derive(Default)]
@@ -216,7 +226,7 @@ impl Kinds {
     }
 
     /// For everything, whatever its kind, where the picture tells how something is drawn.
-    pub(super) fn shown(&self) -> Pair {
+    pub(super) fn shown(&self) -> Ways {
         let maker = &self.maker;
         let module = maker.module(&Kind::plain(), false);
         let module = module.unwrap_or_else(|error| panic!("{error}"));
@@ -330,7 +340,7 @@ impl Kinds {
 
 impl Maker {
     fn lit(&self, kind: &Kind) -> Result<Lit, String> {
-        // Somebody may be waiting for it, so all four are made at the same time.
+        // Somebody may be waiting for it, so all are made at the same time.
         std::thread::scope(|threads| {
             let make = |has_lamps, vertex, fragment| {
                 threads.spawn(move || {
@@ -356,9 +366,9 @@ impl Maker {
             let more = kind.see_through.then(|| {
                 ["veil_ends_here", "veil_taken"].map(|f| VERTICES.map(|v| make(false, v, f)))
             });
-            let join = |pair: [std::thread::ScopedJoinHandle<'_, _>; 2]| {
-                let [a, b] = pair.map(|made| made.join().unwrap_or_else(|p| resume_unwind(p)));
-                Ok::<Pair, String>([a?, b?])
+            let join = |ways: [std::thread::ScopedJoinHandle<'_, _>; 3]| {
+                let [a, b, c] = ways.map(|made| made.join().unwrap_or_else(|p| resume_unwind(p)));
+                Ok::<Ways, String>([a?, b?, c?])
             };
             let [plain, with_lamps] = all.map(join);
             let veil = match more.map(|more| more.map(join)) {
@@ -386,6 +396,7 @@ impl Maker {
             lamps,
             SURFACE_WGSL,
             KIND_WGSL,
+            wgsl!("colors.wgsl"),
             wgsl!("opaque.wgsl"),
         ];
         if kind.see_through {
@@ -419,10 +430,11 @@ impl Maker {
         });
         let meshes = SceneBuffers::VERTEX_BUFFERS.map(Some);
         let regolith = [Some(Regolith::VERTEX_BUFFER)];
-        let buffers: &[_] = if vertex == VERTICES[0] {
-            &meshes
-        } else {
-            &regolith
+        let loose = [Some(Loose::VERTEX_BUFFER)];
+        let buffers: &[_] = match vertex {
+            "vertex" => &meshes,
+            "placed_vertex" => &regolith,
+            _ => &loose,
         };
         let targets = if kind.see_through {
             veil::targets(fragment)

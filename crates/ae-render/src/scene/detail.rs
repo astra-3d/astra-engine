@@ -10,7 +10,7 @@ use std::collections::{BinaryHeap, HashMap};
 
 use ae_world::glam::{DVec3, Vec2, Vec3};
 
-use super::{Skin, Vertex};
+use super::{Image, Skin, Vertex};
 
 /// Smaller meshes stay as they are.
 const FEWEST: usize = 400;
@@ -54,6 +54,10 @@ pub(super) struct Part<'a> {
     pub indices: &'a [u32],
     /// Whether the places in textures matter.
     pub has_texture: bool,
+    /// Whether it is seen from behind as well.
+    pub both_sides: bool,
+    /// Its picture, and the opacity below which there are holes in it.
+    pub opacity: Option<(&'a Image, f32)>,
 }
 
 /// The sum of squares of distances to planes, times their weights.
@@ -597,8 +601,139 @@ pub(super) fn levels(vertices: &[Vertex], skins: &[Skin], parts: &[Part<'_>]) ->
     all
 }
 
-/// Finds out what becomes of each corner, down to as little as goes.
+/// How many triangles are looked at together, if there are pieces that do not touch.
+const TOGETHER: usize = 100_000;
+
+/// Finds out what becomes of each corner, down to as little as goes. Pieces of the mesh that do not
+/// touch each other, such as leaves, are looked at on all cores.
 pub(super) fn steps(vertices: &[Vertex], parts: &[Part<'_>]) -> Steps {
+    let count: usize = parts.iter().map(|p| p.indices.len() / 3).sum();
+    if count <= TOGETHER {
+        return steps_together(vertices, parts);
+    }
+    let groups = groups(vertices, parts);
+    if groups.len() < 2 {
+        return steps_together(vertices, parts);
+    }
+    let mut steps = Steps {
+        parents: (0..vertices.len() as u32).collect(),
+        errors: vec![f32::INFINITY; vertices.len()],
+        ends: vec![f32::INFINITY; count],
+    };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let (send, done) = std::sync::mpsc::channel();
+    let cores = std::thread::available_parallelism().map_or(4, usize::from);
+    std::thread::scope(|threads| {
+        for _ in 0..cores.min(groups.len()) {
+            let (send, next, groups) = (send.clone(), &next, &groups);
+            threads.spawn(move || {
+                while let Some(group) =
+                    groups.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    // Nobody listens any more if another one has failed.
+                    if send.send(steps_of(vertices, parts, group)).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        drop(send);
+        for (corners, triangles, own) in done {
+            for (i, corner) in corners.iter().enumerate() {
+                steps.parents[*corner as usize] = corners[own.parents[i] as usize];
+                steps.errors[*corner as usize] = own.errors[i];
+            }
+            for (triangle, end) in triangles.iter().zip(own.ends) {
+                steps.ends[*triangle as usize] = end;
+            }
+        }
+    });
+    steps
+}
+
+/// The triangles of pieces that do not touch, counted through all parts. Small pieces are together
+/// in groups.
+fn groups(vertices: &[Vertex], parts: &[Part<'_>]) -> Vec<Vec<u32>> {
+    let mut known = HashMap::with_capacity(vertices.len());
+    let place_of: Vec<u32> = (vertices.iter())
+        .map(|v| {
+            let next = known.len() as u32;
+            *known
+                .entry(v.position.map(|p| (p + 0.0).to_bits()))
+                .or_insert(next)
+        })
+        .collect();
+    let mut of: Vec<u32> = (0..known.len() as u32).collect();
+    drop(known);
+    fn root(of: &mut [u32], mut i: u32) -> u32 {
+        while of[i as usize] != i {
+            of[i as usize] = of[of[i as usize] as usize];
+            i = of[i as usize];
+        }
+        i
+    }
+    let all = || parts.iter().flat_map(|p| p.indices.as_chunks::<3>().0);
+    for corners in all() {
+        let [a, b, c] = corners.map(|i| place_of[i as usize]);
+        for other in [b, c] {
+            let (a, other) = (root(&mut of, a), root(&mut of, other));
+            of[a.max(other) as usize] = a.min(other);
+        }
+    }
+    let mut pieces: HashMap<u32, usize> = HashMap::new();
+    let mut members: Vec<Vec<u32>> = Vec::new();
+    for (i, corners) in (0..).zip(all()) {
+        let root = root(&mut of, place_of[corners[0] as usize]);
+        let piece = *pieces.entry(root).or_insert_with(|| {
+            members.push(Vec::new());
+            members.len() - 1
+        });
+        members[piece].push(i);
+    }
+    let mut groups: Vec<Vec<u32>> = Vec::new();
+    // The large ones first, so that nobody waits for one that has begun at the end.
+    members.sort_by_key(|m| std::cmp::Reverse(m.len()));
+    for piece in members {
+        match groups.last_mut() {
+            Some(last) if last.len() + piece.len() <= TOGETHER => last.extend(piece),
+            _ => groups.push(piece),
+        }
+    }
+    groups
+}
+
+/// What becomes of some triangles. Returns their corners, the triangles and the steps.
+fn steps_of(vertices: &[Vertex], parts: &[Part<'_>], group: &[u32]) -> (Vec<u32>, Vec<u32>, Steps) {
+    let mut group = group.to_vec();
+    group.sort_unstable();
+    let mut local: HashMap<u32, u32> = HashMap::new();
+    let mut corners = Vec::new();
+    let mut lists = vec![Vec::new(); parts.len()];
+    let mut first = 0;
+    let mut part = 0;
+    for &i in &group {
+        while i as usize >= first + parts[part].indices.len() / 3 {
+            first += parts[part].indices.len() / 3;
+            part += 1;
+        }
+        let at = (i as usize - first) * 3;
+        let own = parts[part].indices[at..at + 3].iter().map(|corner| {
+            *local.entry(*corner).or_insert_with(|| {
+                corners.push(*corner);
+                corners.len() as u32 - 1
+            })
+        });
+        lists[part].extend(own);
+    }
+    let own: Vec<Vertex> = corners.iter().map(|c| vertices[*c as usize]).collect();
+    let parts: Vec<Part<'_>> = (lists.iter().zip(parts))
+        .map(|(indices, part)| Part { indices, ..*part })
+        .collect();
+    let steps = steps_together(&own, &parts);
+    (corners, group, steps)
+}
+
+fn steps_together(vertices: &[Vertex], parts: &[Part<'_>]) -> Steps {
     let mut shape = Shape::new(vertices, &[], parts);
     shape.off = vec![0.0; shape.places.len()];
     let mut corners_at = vec![Vec::new(); shape.places.len()];
@@ -730,6 +865,46 @@ fn closest(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn many_pieces_become_what_each_of_them_becomes_alone() {
+        let (ball, list) = ball(24);
+        let (mut vertices, mut indices) = (Vec::new(), [Vec::new(), Vec::new()]);
+        for i in 0..120_u16 {
+            let first = vertices.len() as u32;
+            vertices.extend(ball.iter().map(|v| {
+                let mut v = *v;
+                v.position[0] += f32::from(i) * 4.0;
+                v
+            }));
+            indices[usize::from(i % 2)].extend(list.iter().map(|c| c + first));
+        }
+        let lists = indices;
+        let parts = lists.each_ref().map(|indices| Part {
+            indices,
+            has_texture: true,
+            both_sides: false,
+            opacity: None,
+        });
+        assert!(lists.iter().map(Vec::len).sum::<usize>() / 3 > TOGETHER);
+        let all = steps(&vertices, &parts);
+        // Errors only grow, so within a group those of others count too.
+        for (i, parent) in all.parents.iter().enumerate() {
+            assert_eq!(i / ball.len(), *parent as usize / ball.len());
+        }
+        let left = |errors: &[f32]| errors.iter().filter(|e| e.is_infinite()).count();
+        let mut sum = 0;
+        for alone in vertices.chunks(ball.len()) {
+            let part = Part {
+                indices: &list,
+                has_texture: true,
+                both_sides: false,
+                opacity: None,
+            };
+            sum += left(&steps_together(alone, &[part]).errors);
+        }
+        assert_eq!(left(&all.errors), sum);
+    }
+
     /// A ball of squares with corners of its own along one line, as models have them where a
     /// texture ends.
     fn ball(rings: u32) -> (Vec<Vertex>, Vec<u32>) {
@@ -764,6 +939,8 @@ mod tests {
             let part = Part {
                 indices: &indices,
                 has_texture,
+                both_sides: false,
+                opacity: None,
             };
             let all = levels(&vertices, &[], &[part]);
             assert!(all.len() >= 3, "{}", all.len());
@@ -799,6 +976,8 @@ mod tests {
         let part = Part {
             indices: &indices,
             has_texture: false,
+            both_sides: false,
+            opacity: None,
         };
         let same = error(&vertices, &[&indices], std::slice::from_ref(&indices));
         let mut before = same;
@@ -820,6 +999,8 @@ mod tests {
         let part = |indices| Part {
             indices,
             has_texture: false,
+            both_sides: false,
+            opacity: None,
         };
         assert!(levels(&vertices, &[], &[part(&indices)]).is_empty());
         // A field of squares is a square.

@@ -18,15 +18,18 @@ use gltf::mesh::Mode;
 use super::cells::{Cells, PARTS};
 use super::detail::{self, Detail, Level};
 use super::shapes::{self, Shapes};
+use super::texture::Sizes;
 use super::{
-    Bone, Image, ImageError, ImageKind, Material, MaterialId, Mesh, MeshError, MeshId, Primitive,
-    Rig, Scene, Skin, TextureId, Vertex,
+    Bone, Image, ImageError, ImageKind, Kind, Material, MaterialId, Mesh, MeshError, MeshId,
+    Primitive, Rig, Scene, Skin, TextureId, Vertex,
 };
 
 /// What the opacity of a material means.
 #[derive(Clone, Copy, Debug)]
 enum Clear {
-    Solid,
+    Solid {
+        both_sides: bool,
+    },
     /// There are holes where it is less than this.
     Holes(f32),
     Through {
@@ -46,7 +49,7 @@ pub struct Model {
     materials: Vec<Material>,
     /// What its opacity means, for each material.
     clear: Vec<Clear>,
-    images: Vec<Image>,
+    images: Vec<Sizes>,
     /// One for each corner, or none if nothing in the file can move.
     skins: Vec<Skin>,
     rig: Rig,
@@ -54,6 +57,14 @@ pub struct Model {
     own: Own,
     detail: Detail,
     kept: Option<PathBuf>,
+    ready: Option<Result<Ready, MeshError>>,
+}
+
+/// What a model is drawn with, which takes a while to make.
+#[derive(Clone, Debug)]
+enum Ready {
+    Cells(Box<Cells>),
+    Levels(Vec<Level>),
 }
 
 /// The versions with fewer triangles that come with a file.
@@ -206,7 +217,11 @@ impl Model {
     /// Chooses the versions with fewer triangles that it is drawn with.
     #[must_use]
     pub fn with_detail(self, detail: Detail) -> Self {
-        Self { detail, ..self }
+        Self {
+            detail,
+            ready: None,
+            ..self
+        }
     }
 
     /// Keeps what [`Detail::Regolith`] has made ready in this file, and takes it from there the
@@ -215,8 +230,78 @@ impl Model {
     pub fn kept_in(self, file: impl Into<PathBuf>) -> Self {
         Self {
             kept: Some(file.into()),
+            ready: None,
             ..self
         }
+    }
+
+    /// Does all that takes long in [`Scene::add_model`], such as the versions with fewer triangles
+    /// and smaller textures. This may be in any thread, so that a game does not stop for it. Comes
+    /// after [`with_detail`](Self::with_detail) and [`kept_in`](Self::kept_in).
+    #[must_use]
+    pub fn ready(mut self) -> Self {
+        if self.ready.is_none() {
+            self.ready = Some(self.make_ready());
+        }
+        for sizes in &mut self.images {
+            sizes.make();
+        }
+        self
+    }
+
+    fn make_ready(&self) -> Result<Ready, MeshError> {
+        let mesh = &self.mesh;
+        mesh.check(self.materials.len())?;
+        let own = &self.own;
+        let has_own = !own.levels.is_empty();
+        let is_regolith = self.detail == Detail::Regolith
+            && self.rig.bones.is_empty()
+            && mesh.primitives.len() <= PARTS;
+        let levels = match self.detail {
+            Detail::Regolith if is_regolith => {
+                let parts = self.parts();
+                let cells = match &self.kept {
+                    Some(file) => Cells::kept(file, &mesh.vertices, &parts),
+                    None => Cells::new(&mesh.vertices, &parts),
+                };
+                return Ok(Ready::Cells(Box::new(cells)));
+            }
+            Detail::Auto | Detail::Own if has_own => {
+                let vertices = [&*mesh.vertices, &*own.vertices].concat();
+                levels(&vertices, mesh, &own.levels)
+            }
+            Detail::Auto | Detail::Made | Detail::Regolith => {
+                detail::levels(&mesh.vertices, &self.skins, &self.parts())
+            }
+            Detail::Own | Detail::Full => Vec::new(),
+        };
+        Ok(Ready::Levels(levels))
+    }
+
+    fn parts(&self) -> Vec<detail::Part<'_>> {
+        let parts = self.mesh.primitives.iter().map(|primitive| {
+            let place = primitive.material.0 as usize;
+            let (material, clear) = (&self.materials[place], self.clear[place]);
+            let texture = material.base_color_texture;
+            let image = texture.map(|t| self.images[t.0 as usize].full());
+            let is_plain = matches!(clear, Clear::Solid { both_sides: false });
+            detail::Part {
+                indices: &primitive.indices,
+                // Any kind may look at the coordinates.
+                has_texture: material.has_texture() || !is_plain,
+                both_sides: match clear {
+                    Clear::Solid { both_sides } | Clear::Through { both_sides } => both_sides,
+                    Clear::Holes(_) => true,
+                },
+                opacity: match clear {
+                    Clear::Holes(cut) => image
+                        .filter(|image| image.check().is_ok())
+                        .map(|image| (image, cut / material.base_color[3].max(0.01))),
+                    _ => None,
+                },
+            }
+        });
+        parts.collect()
     }
 
     /// How many versions with fewer triangles came with the file.
@@ -625,13 +710,23 @@ impl Reader {
             normal_strength: normal.map_or(1.0, |n| n.scale()),
             ..Material::default()
         };
+        let both_sides = material.double_sided();
+        // Many files say that leaves are see-through although nothing of them is, or only the
+        // holes around them.
+        let texture = material_here.base_color_texture;
+        let pixels = texture.and_then(|t| self.model.images.get(t.0 as usize));
+        let pixels = pixels.map_or(&[][..], |sizes| &sizes.full().pixels);
+        let is_full = material_here.base_color[3] >= 1.0;
+        let is_solid = is_full && pixels.iter().all(|p| p[3] == 255);
+        let halves = pixels.iter().filter(|p| (30..225).contains(&p[3])).count();
+        let is_cut = is_full && halves * 10 < pixels.len();
         self.model.materials.push(material_here);
         self.model.clear.push(match material.alpha_mode() {
-            AlphaMode::Opaque => Clear::Solid,
+            AlphaMode::Opaque => Clear::Solid { both_sides },
+            AlphaMode::Blend if is_solid => Clear::Solid { both_sides },
             AlphaMode::Mask => Clear::Holes(material.alpha_cutoff().unwrap_or(0.5)),
-            AlphaMode::Blend => Clear::Through {
-                both_sides: material.double_sided(),
-            },
+            AlphaMode::Blend if is_cut => Clear::Holes(0.5),
+            AlphaMode::Blend => Clear::Through { both_sides },
         });
         let place = self.model.mesh.primitives.len();
         self.model.mesh.primitives.push(Primitive {
@@ -651,11 +746,12 @@ impl Reader {
             .get(index)
             .ok_or(ModelError::Damaged("an image is missing"))?;
         let id = TextureId(self.model.images.len() as u32);
-        self.model.images.push(Image {
+        let image = Image {
             size: [data.width, data.height],
             pixels: pixels(data)?,
             kind,
-        });
+        };
+        self.model.images.push(image.into());
         self.textures.insert((index, kind), id);
         Ok(id)
     }
@@ -718,14 +814,17 @@ fn pixels(data: &gltf::image::Data) -> Result<Vec<[u8; 4]>, ModelError> {
 }
 
 /// Finds out from where on each level of a file is used.
-fn levels(mesh: &Mesh, own: Vec<Vec<Vec<u32>>>) -> Vec<Level> {
-    let full: Vec<&[u32]> = mesh.primitives.iter().map(|p| &*p.indices).collect();
+fn levels(vertices: &[Vertex], mesh: &Mesh, own: &[Vec<Vec<u32>>]) -> Vec<Level> {
+    let mut full: Vec<&[u32]> = mesh.primitives.iter().map(|p| &*p.indices).collect();
+    let parts = own.iter().map(Vec::len).max().unwrap_or(0);
+    // Some materials may be of those with fewer triangles only.
+    full.resize(parts.max(full.len()), &[]);
     let mut least = 0.0;
-    let levels = own.into_iter().map(|indices| {
+    let levels = own.iter().map(|indices| {
         // Each has to come after the one before.
-        least = detail::error(&mesh.vertices, &full, &indices).max(least);
+        least = detail::error(vertices, &full, indices).max(least);
         Level {
-            indices,
+            indices: indices.clone(),
             error: least,
         }
     });
@@ -740,10 +839,18 @@ impl Scene {
     /// If the shape cannot be drawn, or there is no room for the textures. Textures and
     /// materials that were added before the error stay, unused.
     pub fn add_model(&mut self, model: Model) -> Result<MeshId, ModelError> {
+        let ready = match model.ready {
+            Some(ready) => ready,
+            None => model.make_ready(),
+        };
+        let ready = ready.map_err(ModelError::Mesh)?;
         let textures = model
             .images
             .into_iter()
-            .map(|image| self.add_texture(image))
+            .map(|sizes| {
+                sizes.full().check()?;
+                self.add_sizes(sizes)
+            })
             .collect::<Result<Vec<_>, _>>()
             .map_err(ModelError::Image)?;
         let here = |id: Option<TextureId>| id.map(|id| textures[id.0 as usize]);
@@ -753,7 +860,8 @@ impl Scene {
             .zip(model.clear)
             .map(|(material, clear)| {
                 let kind = match clear {
-                    Clear::Solid => None,
+                    Clear::Solid { both_sides: false } => None,
+                    Clear::Solid { both_sides: true } => self.known_kind(Kind::thin()),
                     Clear::Holes(cut) => self.holes_kind(cut),
                     Clear::Through { both_sides } => self.see_through_kind(both_sides),
                 };
@@ -771,35 +879,21 @@ impl Scene {
             primitive.material = materials[primitive.material.0 as usize];
         }
         let (mut skins, own) = (model.skins, model.own);
-        let has_own = !own.levels.is_empty();
-        if model.detail == Detail::Regolith
-            && model.rig.bones.is_empty()
-            && mesh.primitives.len() <= PARTS
-        {
-            self.check(&mesh).map_err(ModelError::Mesh)?;
-            let parts = self.parts(&mesh);
-            let cells = match &model.kept {
-                Some(file) => Cells::kept(file, &mesh.vertices, &parts),
-                None => Cells::new(&mesh.vertices, &parts),
-            };
-            return self.add_cells(&mesh, cells).map_err(ModelError::Mesh);
-        }
-        let levels = match model.detail {
-            Detail::Auto | Detail::Own if has_own => {
-                self.check(&mesh).map_err(ModelError::Mesh)?;
-                mesh.vertices.extend(own.vertices);
-                skins.extend(own.skins);
-                let levels = levels(&mesh, own.levels);
-                let more = own.materials.into_iter().map(|material| Primitive {
-                    indices: Vec::new(),
-                    material: materials[material.0 as usize],
-                });
-                mesh.primitives.extend(more);
-                levels
+        let levels = match ready {
+            Ready::Cells(cells) => {
+                return self.add_cells(&mesh, *cells).map_err(ModelError::Mesh);
             }
-            Detail::Auto | Detail::Made | Detail::Regolith => self.fewer(&mesh, &skins),
-            Detail::Own | Detail::Full => Vec::new(),
+            Ready::Levels(levels) => levels,
         };
+        if matches!(model.detail, Detail::Auto | Detail::Own) && !own.levels.is_empty() {
+            mesh.vertices.extend(own.vertices);
+            skins.extend(own.skins);
+            let more = own.materials.into_iter().map(|material| Primitive {
+                indices: Vec::new(),
+                material: materials[material.0 as usize],
+            });
+            mesh.primitives.extend(more);
+        }
         let id = self
             .add_skinned(&mesh, &skins, &levels)
             .map_err(ModelError::Mesh)?;
