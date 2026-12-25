@@ -320,6 +320,10 @@ pub const RAIN: Icon = duotone("\u{e1b4}", "\u{e1b5}");
 pub const SHOVEL: Icon = duotone("\u{e9e6}", "\u{e9e7}");
 /// A circle of dashes, for a hole.
 pub const HOLE: Icon = duotone("\u{e602}", "\u{e603}");
+/// A road that goes to the horizon.
+pub const ROAD: Icon = duotone("\u{e838}", "\u{e839}");
+/// A stamp.
+pub const STAMP: Icon = duotone("\u{ea48}", "\u{ea49}");
 /// A small plant.
 pub const PLANT: Icon = duotone("\u{ebae}", "\u{ebaf}");
 /// A tree with a round crown.

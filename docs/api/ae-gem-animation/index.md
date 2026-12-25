@@ -35,11 +35,14 @@ began, so that is all there will be to send.
 | Name | What it is |
 |---|---|
 | [`Act`](act.md) | A movement for [`Animated::animate`](animated.md#animate). |
+| [`Aim`](aim.md) | Where a movement has to bring the body, such as the edge of a wall that it climbs. |
 | [`Animate`](animate.md) | When movements begin and end, near the end of each tick. |
 | [`AnimationGem`](animationgem.md) | Lets entities do the movements of their models. |
 | [`Animator`](animator.md) | The movement of an entity. |
+| [`Breeze`](breeze.md) | The wind, for everything that [swings](sway.md). |
 | [`Build`](build.md) | The parts of a body that is built like that of a person. |
 | [`Clip`](clip.md) | A movement that was made in the editor, as its file has it. |
+| [`Course`](course.md) | What a value is in the course of a movement. |
 | [`Curve`](curve.md) | How much of a shape is seen in the course of a movement. |
 | [`Face`](face.md) | The shapes of an entity with an [`Animator`](animator.md) whose model has some. |
 | [`Falls`](falls.md) | On a character that physics moves, limb by limb. |
@@ -52,9 +55,10 @@ began, so that is all there will be to send.
 | [`Held`](held.md) | On an entity that is held by a joint of a character, such as a sword in a hand. |
 | [`Joint`](joint.md) | A joint of a skeleton. |
 | [`Key`](key.md) | A value at a time. |
-| [`Layer`](layer.md) | States of which one is on at a time, for the body or a part of it. |
+| [`Layer`](layer.md) | What the body or a part of it does. |
 | [`Limb`](limb.md) | An arm or a leg. |
-| [`Moment`](moment.md) | A place in a movement with a name, such as where a foot comes down. |
+| [`Machine`](machine.md) | States of which one is on at a time, and the ways between them. |
+| [`Moment`](moment.md) | A place in a movement with a name, such as where a foot comes down, or a time from one place to another, such as while a sword can hurt. |
 | [`Motion`](motion.md) | A movement, such as a walk. |
 | [`Motions`](motions.md) | The skeleton and the movements in a file. |
 | [`Moves`](moves.md) | How something is turned and moved, from key to key. |
@@ -64,6 +68,8 @@ began, so that is all there will be to send.
 | [`Rig`](rig.md) | A [`Clip`](clip.md) on a model. |
 | [`Spot`](spot.md) | A place, a turn and a size, seen from the joint above. |
 | [`State`](state.md) | Something that a character does until a way leads to another state. |
+| [`Sway`](sway.md) | How joints swing that hang on a body. |
+| [`Sways`](sways.md) | On a model whose hair, tail or cape swings. |
 | [`Track`](track.md) | How one joint moves. |
 | [`Way`](way.md) | A way from one state to another. |
 
@@ -306,3 +312,11 @@ const SAMPLES: f32 = 30.0;
 ```
 
 How often a movement is sampled when it is read, in a second.
+
+### SWINGS
+
+```rust
+const SWINGS: &str = "swings";
+```
+
+The key of the part that lets hair, tails and capes swing.

@@ -54,7 +54,9 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 - **The CPU sends two poses** of each hero, after the last two ticks, each joint seen from the one above. The GPU mixes them for the moment that is shown, and does the rest with the shader of the crowd. So frames between ticks cost the CPU nothing, and somebody can go from the crowd to the heroes and back without a jump.
 - **Nobody has to be a hero for good.** Who only waves with an arm is one for that time.
 
-Left out for now: turns of the root (only its way is told), and graphs inside of graphs.
+- **States inside of states cost nothing.** A nested machine is laid out flat when it is checked: its states get long names such as `Air/Land`, ways from outside are asked first, and junctions become direct ways. So a tick only ever goes through one list. At most 4,096 ways can come out of junctions.
+- **A limb swings on.** A soft change that begins at the pose shown last stops a fist in the air, as the pose has no speed. So the speed of each joint is kept, goes on for some hundredths of a second and dies away while the next movement takes over. It costs one more pose for each layer in memory.
+- **Curves and moments** belong to the movement in the graph, so a mix of movements mixes its curves by the same shares.
 
 ## How a movement gets to another body
 
@@ -118,6 +120,14 @@ Between keys goes a curve that never goes further than its keys (Fritsch and But
 - **Cameras are only in the film.** The camera of the game stays where it is and keeps what its scripts do. While a shot is seen it gets the component `Elsewhere`, and the renderer, the ear, names over things and rays from the pointer take that place.
 - **Between ticks** cameras are worked out for each frame, at the time that is seen, so they are as smooth as the display. What they look at is taken from where it is drawn, not from the last tick.
 - **The preview is a real game**, as with graphs, but scripts, bodies and characters of the physics are taken out of the scene first. When something changes, the old film puts everything back before the new one begins.
+
+## How things swing and give way
+
+- **What hangs on a body** (`sway.rs`) is a chain of joints, each with a spring of its own that is solved for the end of the tick, so it stays calm at any tick rate and with any setting. The pull of the earth counts from the pose in the file, so nothing sags that was drawn hanging.
+- **What it must not go through** is found from the corners of the mesh (`flesh.rs`): each bone knows how thick the body is around it. At most ten bones near a chain count. Where the drawn pose is already nearer than that, the drawn distance is the limit, or a cape would stand off.
+- **A blow** (`hit.rs`) gives the joint and up to five above it a spin, less for each one, and a spring takes it back. It is added to the finished pose, before the feet look for the ground, so they stay where they are. No physics takes part, so it costs nothing for those who are not hit.
+- **Arriving** (`Aim`) corrects what is left of the way, spread evenly over the time that is left. So it is there exactly, whatever else moves the body on the way.
+- **Sections** are two numbers in a movement that is played over everything. What comes after waits in a queue with it, so a combo needs no graph.
 
 ## Who is far away
 
@@ -190,6 +200,17 @@ With a body that chooses by itself among 10,700 moments of seven movements, 1,00
 | 40 large ones that change | 0.003 | 0.03 | 1.16 |
 | 1,000 far away that change | 0.05 | 0.05 | 0.38 |
 | 5,000 far away that change | 0.20 | 0.15 | 1.54 |
+
+Since limbs swing on (2026-12-25), heroes cost more. Old and new program in turn on the same machine, while it was also building other things, the best of three to six runs: 1,000 heroes took 0.36 ms and not 0.31 ms in a tick, and 5,000 took 1.52 ms and not 1.17 ms.
+
+Tails and ears that swing, from the same benchmark on the same machine, 2026-12-25, with nothing else running: foxes with 16 swinging joints each.
+
+| Foxes | A tick without swinging | With it |
+|---|---|---|
+| 1,000 | 0.13 | 0.42 |
+| 5,000 | 0.58 | 1.67 |
+
+When everybody is hit twice in a second, 1,000 of the heroes of the first table take 0.40 ms in a tick and not 0.33 ms, and 5,000 take 1.61 ms and not 1.43 ms, both measured in one run on that day.
 
 From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.
 

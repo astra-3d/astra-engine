@@ -45,6 +45,17 @@ If the project has a file `land.amaterial`, the land gets that [material](materi
 | Back to level ground | Undoes all shaping under the brush |
 | Make a hole, close holes | For caves and cellars. Bodies fall through |
 | Paint a layer | Grass, rock, sand and the others |
+| Road or river | Draw where it goes. It goes up and down evenly, through hills and over valleys |
+| Stamp | Puts a piece of land, or a picture in grey, on the ground. With Shift it is pressed in |
+| Take a square away | Removes a square kilometre, with everything on it. Undo brings it back |
+
+**A road** is as wide as the hard part of the brush, and the ground beside it bends to it within the soft part. **Steepest** says how much it climbs at most. With a **Depth** it is the bed of a river. **Paint** gives it a layer.
+
+**A stamp** is taken with the first click, or from a picture with the folder button. Every other click puts it down, as large as the brush. **Height** says how high it gets.
+
+**Only some ground** binds the brush to slopes and heights. A brush of 2 km that paints rock where it is steeper than 35° does in a few strokes what would take an hour by hand.
+
+**Larger land** adds level ground along a side. So a world can begin small and grow.
 
 `[` and `]` change the radius. **Softness** says how much weaker the brush gets towards its edge, and **Edge** in which way. Undo and redo are beside the name of the tool. Every stroke is saved by itself, in the background.
 

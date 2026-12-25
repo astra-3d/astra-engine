@@ -1,6 +1,8 @@
 //! The tools, and what can be set for each.
 
+use ae_editor::astra::reactive::Signal;
 use ae_editor::astra::ui::Element;
+use ae_editor::astra::widgets::Toggle;
 use ae_editor::kit::{self, Icon, icons};
 use ae_gem_terrain::{LAYERS, Tool};
 
@@ -20,10 +22,13 @@ pub(crate) enum Kind {
     Dig,
     Fill,
     Paint,
+    Way,
+    Stamp,
+    Cut,
 }
 
 /// All of them, as they stand in the panel.
-pub(crate) const TOOLS: [Kind; 12] = [
+pub(crate) const TOOLS: [Kind; 15] = [
     Kind::Raise,
     Kind::Smooth,
     Kind::Flatten,
@@ -36,6 +41,9 @@ pub(crate) const TOOLS: [Kind; 12] = [
     Kind::Dig,
     Kind::Fill,
     Kind::Paint,
+    Kind::Way,
+    Kind::Stamp,
+    Kind::Cut,
 ];
 
 impl Kind {
@@ -53,6 +61,9 @@ impl Kind {
             Self::Dig => "Make a hole",
             Self::Fill => "Close holes",
             Self::Paint => "Paint a layer",
+            Self::Way => "Road or river",
+            Self::Stamp => "Stamp  ·  ⇧ presses in",
+            Self::Cut => "Take a square away",
         }
     }
 
@@ -70,12 +81,18 @@ impl Kind {
             Self::Dig => icons::SHOVEL,
             Self::Fill => icons::HOLE,
             Self::Paint => icons::BRUSH,
+            Self::Way => icons::ROAD,
+            Self::Stamp => icons::STAMP,
+            Self::Cut => icons::TRASH,
         }
     }
 
     /// Whether it goes on while the pointer rests.
     pub fn sprays(self) -> bool {
-        !matches!(self, Self::Ramp | Self::Dig | Self::Fill)
+        !matches!(
+            self,
+            Self::Ramp | Self::Dig | Self::Fill | Self::Way | Self::Stamp | Self::Cut
+        )
     }
 
     /// What one touch does. `height` is that of the ground where the stroke began.
@@ -91,7 +108,7 @@ impl Kind {
                 to: height,
                 which: values.flattens(),
             },
-            Self::Ramp => return None,
+            Self::Ramp | Self::Way | Self::Stamp | Self::Cut => return None,
             Self::Steps => Tool::Steps(values.step.get_untracked() as f32),
             Self::Noise => {
                 let up = values.height.get_untracked() as f32 * 0.1;
@@ -133,6 +150,28 @@ impl Kind {
             }
             Self::Slide => one("Steepest", number("Steepest", values.steep, 1.0, 80.0, "°")),
             Self::Rain => one("Drops", number("Drops", values.drops, 1.0, 20.0, "")),
+            Self::Way => {
+                let layers: Vec<&str> = std::iter::once("None").chain(LAYERS).collect();
+                let mut rows = one(
+                    "Steepest",
+                    number("Steepest", values.climb, 0.0, 100.0, " %"),
+                );
+                rows.extend(one(
+                    "Depth",
+                    number("Depth", values.depth, 0.0, 200.0, " m"),
+                ));
+                rows.extend(one("Paint", kit::choice("Paint", &layers, values.paints)));
+                rows
+            }
+            Self::Stamp => {
+                let mut rows = one(
+                    "Height",
+                    number("Height", values.press, -5000.0, 5000.0, " m"),
+                );
+                rows.extend(one("Turn", number("Turn", values.turn, -180.0, 180.0, "°")));
+                rows.push(switch("Mirror", values.is_mirrored));
+                rows
+            }
             Self::Paint => {
                 let says = move || (LAYERS[values.layer.get()].to_owned(), kit::LABEL);
                 let mut rows = vec![kit::head(says, [])];
@@ -150,6 +189,12 @@ impl Kind {
             _ => vec![],
         }
     }
+}
+
+/// A switch with its name.
+pub(crate) fn switch(name: &'static str, value: Signal<bool>) -> Element {
+    let toggle: Element = Toggle::new(value).named(name).into();
+    kit::row(name, vec![(-44.0, toggle)])
 }
 
 fn swatch(

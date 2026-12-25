@@ -283,7 +283,12 @@ fn harden(
     needed.dedup();
     for (id, is_close) in needed.drain(..) {
         let is_known = solid.pages.contains_key(&id);
-        if !is_known && !solid.land.contains(id) {
+        if !solid.land.contains(id) {
+            // Somebody may have taken it away.
+            let gone = solid.pages.remove(&id).and_then(|entry| entry.entity);
+            if let Some(entity) = gone {
+                commands.entity(entity).try_despawn();
+            }
             continue;
         }
         let entry = solid.pages.entry(id).or_insert(Entry {

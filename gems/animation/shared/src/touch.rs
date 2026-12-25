@@ -88,6 +88,8 @@ pub(crate) struct Around<'a> {
     pub here: Position,
     pub transform: Transform,
     pub tick: f32,
+    /// Where the air goes, in m/s in the world.
+    pub wind: Vec3,
     /// Counts the ticks, and begins somewhere else for each entity.
     pub turn: u64,
 }
@@ -110,6 +112,15 @@ impl Around<'_> {
             }
         };
         Some(self.inside(place)).filter(|p| p.is_finite())
+    }
+
+    /// How a goal is turned, seen from the model.
+    fn goal_turn(&self, goal: Goal) -> Option<Quat> {
+        let turn = match goal {
+            Goal::Place(_) => Quat::IDENTITY,
+            Goal::Thing(entity, _) => (self.place)(entity)?.1.rotation,
+        };
+        Some(self.transform.rotation.inverse() * turn)
     }
 
     /// How high the ground is over a place, seen from the model, and the way out of it.
@@ -164,8 +175,11 @@ struct Eyes {
 #[derive(Clone, Copy, Debug)]
 struct Hand {
     goal: Goal,
-    /// The last place, for when the goal is gone.
+    /// How it is turned there, seen from the goal, if that matters.
+    turned: Option<Quat>,
+    /// The last place and turn, for when the goal is gone.
     place: Vec3,
+    turn: Quat,
     weight: f32,
     is_ending: bool,
 }
@@ -175,7 +189,8 @@ struct Hand {
 pub(crate) struct Touches {
     feet: Option<Feet>,
     eyes: Option<Eyes>,
-    hands: [Option<Hand>; 2],
+    /// Left and right hand, left and right foot.
+    hands: [Option<Hand>; 4],
 }
 
 /// Seconds in which a hand comes to its place, or goes back.
@@ -268,17 +283,18 @@ impl Touches {
         true
     }
 
-    /// Reaches for something with an arm, 0 for the left one, or lets go.
-    pub fn reach(&mut self, motions: &Motions, arm: usize, goal: Option<Goal>) -> bool {
-        if motions.build.arms[arm].is_none() {
-            return false;
-        }
-        match (&mut self.hands[arm], goal) {
+    /// Reaches for something with a limb, in the order of `hands`, or lets go.
+    pub fn reach(&mut self, limb: usize, goal: Option<Goal>, turned: Option<Quat>) -> bool {
+        match (&mut self.hands[limb], goal) {
             (Some(hand), None) => hand.is_ending = true,
-            (Some(hand), Some(goal)) => (hand.goal, hand.is_ending) = (goal, false),
+            (Some(hand), Some(goal)) => {
+                (hand.goal, hand.turned, hand.is_ending) = (goal, turned, false);
+            }
             (hand, Some(goal)) => {
                 *hand = Some(Hand {
                     goal,
+                    turned,
+                    turn: Quat::IDENTITY,
                     place: Vec3::NAN,
                     weight: 0.0,
                     is_ending: false,
@@ -303,11 +319,18 @@ impl Touches {
                 self.eyes = None;
             }
         }
-        for (hand, arm) in self.hands.iter_mut().zip(motions.build.arms) {
-            let (Some(own), Some(arm)) = (hand.as_mut(), arm) else {
+        let limbs = motions.build.arms.iter().chain(&motions.build.legs);
+        for (i, (hand, arm)) in self.hands.iter_mut().zip(limbs).enumerate() {
+            let (Some(own), Some(arm)) = (hand.as_mut(), *arm) else {
                 continue;
             };
-            own.apply(motions, arm, pose, around);
+            // Elbows hang down and to the back, and knees go to the front.
+            let bends = if i < 2 {
+                Vec3::new(0.0, -1.0, 0.6)
+            } else {
+                Vec3::NEG_Z
+            };
+            own.apply(motions, (arm, bends), pose, around);
             if own.is_ending && own.weight <= 0.0 {
                 *hand = None;
             }
@@ -440,7 +463,18 @@ impl Eyes {
 }
 
 impl Hand {
-    fn apply(&mut self, motions: &Motions, arm: Limb, pose: &mut [Spot], around: &Around<'_>) {
+    fn apply(
+        &mut self,
+        motions: &Motions,
+        (arm, bends): (Limb, Vec3),
+        pose: &mut [Spot],
+        around: &Around<'_>,
+    ) {
+        if let Some(turned) = self.turned
+            && let Some(turn) = around.goal_turn(self.goal)
+        {
+            self.turn = turn * turned;
+        }
         match around.goal(self.goal) {
             Some(place) => self.place = place,
             None => self.is_ending = true,
@@ -451,10 +485,13 @@ impl Hand {
         if self.weight <= 0.0 || !self.place.is_finite() {
             return;
         }
-        let now = spot(pose, motions, arm.end).translation;
-        let goal = now.lerp(self.place, smooth(self.weight));
-        // Elbows hang down and to the back.
-        bring(pose, motions, arm, goal, Vec3::new(0.0, -1.0, 0.6));
+        let now = spot(pose, motions, arm.end);
+        let goal = now.translation.lerp(self.place, smooth(self.weight));
+        bring(pose, motions, arm, goal, bends);
+        if self.turned.is_some() {
+            let turn = now.rotation.slerp(self.turn, smooth(self.weight));
+            set_turn(pose, motions, arm.end, turn);
+        }
     }
 }
 

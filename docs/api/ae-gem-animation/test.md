@@ -49,6 +49,44 @@ It was fired in this tick, see [`Figure::fire`](figure.md#fire).
 
 - `String`
 
+### For
+
+It has been in this state for so many seconds.
+
+- `f32`
+
+### In
+
+It is in a state inside of the one where the way begins, such as `Land`, or `Air/Land` for
+one that is deeper.
+
+- `String`
+
+### During
+
+The [moment](moment.md) with this name goes on, such as the time in which the next blow can
+follow.
+
+- `String`
+
+### Any
+
+One of these is so.
+
+- [`Vec<Test>`](test.md)
+
+### All
+
+All of these are so.
+
+- [`Vec<Test>`](test.md)
+
+### Not
+
+This is not so.
+
+- [`Box<Test>`](test.md)
+
 ## Traits
 
 `Clone`, `Debug`, `Deserialize`, `PartialEq`, `Serialize`

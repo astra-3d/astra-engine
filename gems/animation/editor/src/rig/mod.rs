@@ -9,7 +9,7 @@ mod work;
 use std::time::Duration;
 
 use ae_editor::astra::layout::{Axis, Extent, SizeHint};
-use ae_editor::astra::reactive::{signal, untrack};
+use ae_editor::astra::reactive::{Signal, signal, untrack};
 use ae_editor::astra::ui::{
     ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, Widget,
 };
@@ -59,7 +59,13 @@ fn body(desk: Desk) -> Element {
     let all = Splitter::new(Axis::Horizontal, sizes[0])
         .minimum(140.0, 420.0)
         .with(left, right);
-    let clock = Element::new(Clock { work, time: None }).child(all);
+    let clock = Element::new(Clock {
+        work,
+        time: None,
+        sizes,
+        known: None,
+    })
+    .child(all);
     let hint = "Open a movement above, or make a new one";
     work.open
         .element(bar(work), clock, hint, move || work.begin())
@@ -127,6 +133,30 @@ fn bar(work: Work) -> Element {
 struct Clock {
     work: Work,
     time: Option<Duration>,
+    /// The width of the list, that of the picture, and its height.
+    sizes: [Signal<f32>; 3],
+    /// The size of everything for which they are right.
+    known: Option<[f32; 2]>,
+}
+impl Clock {
+    /// What is at the right and below keeps its size when the window changes.
+    fn fit(&mut self, r: Rect) {
+        let now = [r.width(), r.height()];
+        let [_, wide, high] = self.sizes;
+        if let Some(was) = self.known.replace(now) {
+            for (size, i) in [(wide, 0), (high, 1)] {
+                let new = size.get_untracked() + now[i] - was[i];
+                size.set_if_changed(new.max(160.0));
+            }
+        } else {
+            let settings = (now[0] * 0.22).clamp(330.0, 420.0);
+            wide.set(now[0] - self.sizes[0].get_untracked() - settings);
+            high.set(now[1] * 0.62);
+        }
+    }
+    fn is_right(&self, r: Rect) -> bool {
+        r.is_empty() || self.known == Some([r.width(), r.height()])
+    }
 }
 impl Widget for Clock {
     fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
@@ -137,13 +167,16 @@ impl Widget for Clock {
         cx.place_child(0, r);
     }
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
-        if self.work.plays.get() && !cx.rect().is_empty() {
+        if (self.work.plays.get() && !cx.rect().is_empty()) || !self.is_right(cx.rect()) {
             cx.request_animation();
         }
     }
     fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) -> Propagation {
         match event {
             Event::AnimationFrame { elapsed } => {
+                if !self.is_right(cx.rect()) {
+                    self.fit(cx.rect());
+                }
                 if !self.work.plays.get_untracked() || cx.rect().is_empty() {
                     self.time = None;
                     return Propagation::Stop;

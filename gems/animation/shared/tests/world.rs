@@ -442,3 +442,23 @@ fn a_character_comes_along_with_the_model_that_falls_in_it() {
     let now = place(world, player);
     assert!(now.distance(outer) < 0.2, "{now} {outer}");
 }
+
+#[test]
+fn a_foot_reaches_and_a_hand_is_turned_with_a_thing() {
+    let mut stage = Stage::new(&[FLAT], Quat::from_rotation_y(1.0));
+    let mut place = Transform::at(Vec3::new(-0.3, 1.2, -0.3));
+    place.rotation = Quat::from_rotation_x(0.7);
+    let thing = stage.app.world_mut().spawn(place).id();
+    let turn = Quat::from_rotation_z(0.4);
+    let mut figure = stage.figure();
+    assert!(figure.reach_turned("left hand", Some(thing.into()), Some(turn)));
+    let pedal = Position::new(Sector::default(), Vec3::new(-0.2, 0.35, -0.35));
+    assert!(figure.reach("right foot", Some(pedal.into())));
+    stage.play(0.6);
+    let own = Quat::from_rotation_y(1.0);
+    let hand = stage.joint("left hand");
+    let should = place.rotation * turn;
+    assert!((own * hand.rotation).angle_between(should) < 0.02);
+    let foot = own * stage.joint("right foot").translation;
+    assert!(foot.distance(pedal.local) < 0.03, "{foot}");
+}

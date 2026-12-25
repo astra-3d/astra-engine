@@ -7,9 +7,11 @@ use std::sync::Arc;
 use astra_engine::prelude::*;
 use astra_engine::world::SECTOR_SIZE;
 
+use crate::files::MOST_SECTORS;
 use crate::finer::REACH;
+use crate::lay::Only;
 use crate::page::{HOLE, mean, mean_normal, slope_normal};
-use crate::{LAYERS, LEVELS, Land, PAGE_QUADS, Page, PageId, SPACING, WEIGHT_QUADS};
+use crate::{Area, LAYERS, LEVELS, Land, PAGE_QUADS, Page, PageId, SPACING, WEIGHT_QUADS};
 
 /// So many strokes can be taken back.
 const STEPS: usize = 100;
@@ -41,6 +43,8 @@ pub struct LandBrush {
     pub strength: f32,
     /// A square along the axes, and not a circle.
     pub is_square: bool,
+    /// Only this ground is changed. None means all of it.
+    pub only: Option<Only>,
 }
 
 impl Default for LandBrush {
@@ -51,6 +55,7 @@ impl Default for LandBrush {
             falloff: Falloff::Smooth,
             strength: 0.3,
             is_square: false,
+            only: None,
         }
     }
 }
@@ -71,8 +76,32 @@ impl LandBrush {
         self.fade(self.far(away)) * self.strength
     }
 
+    /// Its middle on the grid of level 0, and the places that it reaches. None if it has no size.
+    pub(crate) fn area(&self, at: Position) -> Option<([f64; 2], [[i64; 2]; 2])> {
+        if !(self.radius > 0.0 && self.radius.is_finite() && at.local.is_finite()) {
+            return None;
+        }
+        let middle = grid(at);
+        let reach = f64::from(self.radius / SPACING);
+        let area = [
+            middle.map(|v| (v - reach).ceil() as i64),
+            middle.map(|v| (v + reach).floor() as i64),
+        ];
+        (area[0][0] <= area[1][0] && area[0][1] <= area[1][1]).then_some((middle, area))
+    }
+
+    /// How strong it is at a place of the grid, on ground with these heights.
+    pub(crate) fn on(&self, heights: &Window<f32>, middle: [f64; 2], place: [i64; 2]) -> f32 {
+        let far = |i: usize| ((place[i] as f64 - middle[i]) * f64::from(SPACING)) as f32;
+        let part = self.at([far(0), far(1)]);
+        match &self.only {
+            Some(only) if part > 0.0 => part * only.part(heights, place),
+            _ => part,
+        }
+    }
+
     /// From 1 in the middle to 0 at the edge, which is at 1.
-    fn fade(&self, far: f32) -> f32 {
+    pub(crate) fn fade(&self, far: f32) -> f32 {
         if far >= 1.0 {
             return 0.0;
         }
@@ -143,9 +172,16 @@ pub enum Tool {
     Fill,
 }
 
+/// All sectors, and the pages above them.
+type Sectors = Arc<HashSet<PageId>>;
+
 /// One stroke, as pages before and after it.
 #[derive(Clone, Debug, Default)]
-struct Step(HashMap<PageId, [Arc<Page>; 2]>);
+struct Step {
+    pages: HashMap<PageId, [Arc<Page>; 2]>,
+    /// If some have come or gone.
+    sectors: Option<[Sectors; 2]>,
+}
 
 /// Changes [`Land`], stroke by stroke, and takes strokes back. All copies of the land show the
 /// changes at once. [`Land::save`] writes them into the files.
@@ -162,10 +198,10 @@ pub struct Sculptor {
 }
 
 /// Values in a rectangle of the grid of a level. Places without land have none.
-struct Window<T> {
+pub(crate) struct Window<T> {
     first: [i64; 2],
-    size: [usize; 2],
-    values: Vec<Option<T>>,
+    pub size: [usize; 2],
+    pub values: Vec<Option<T>>,
 }
 
 impl<T: Copy> Window<T> {
@@ -179,7 +215,7 @@ impl<T: Copy> Window<T> {
         }
     }
 
-    fn get(&self, x: i64, z: i64) -> Option<T> {
+    pub fn get(&self, x: i64, z: i64) -> Option<T> {
         let [x, z] = [x - self.first[0], z - self.first[1]].map(usize::try_from);
         let (Ok(x), Ok(z)) = (x, z) else { return None };
         let is_in = x < self.size[0] && z < self.size[1];
@@ -187,7 +223,7 @@ impl<T: Copy> Window<T> {
     }
 
     /// The place of a value.
-    fn place(&self, i: usize) -> [i64; 2] {
+    pub fn place(&self, i: usize) -> [i64; 2] {
         let wide = self.size[0];
         [
             self.first[0] + (i % wide) as i64,
@@ -422,7 +458,7 @@ fn hills(x: f64, z: f64, seed: u32) -> f32 {
 }
 
 /// Places of the grid of level 0, counted from the sector at the origin.
-fn grid(at: Position) -> [f64; 2] {
+pub(crate) fn grid(at: Position) -> [f64; 2] {
     let along = |sector: i32, local: f32| {
         let side = f64::from(SECTOR_SIZE);
         (f64::from(sector) * side + f64::from(local) + side / 2.0) / f64::from(SPACING)
@@ -431,6 +467,17 @@ fn grid(at: Position) -> [f64; 2] {
         along(at.sector.x, at.local.x),
         along(at.sector.z, at.local.z),
     ]
+}
+
+/// The place in the world of one on the grid.
+pub(crate) fn place(at: [f64; 2]) -> Position {
+    let side = f64::from(SECTOR_SIZE);
+    let [x, z] = at.map(|v| {
+        let v = v * f64::from(SPACING);
+        let sector = (v / side).floor();
+        (sector as i32, (v - (sector + 0.5) * side) as f32)
+    });
+    Position::new(Sector::new(x.0, z.0), Vec3::new(x.1, 0.0, z.1))
 }
 
 impl Sculptor {
@@ -471,11 +518,9 @@ impl Sculptor {
     ///
     /// If a page cannot be read. Nothing has changed then.
     pub fn touch(&mut self, at: Position, brush: &LandBrush, tool: Tool) -> Result<()> {
-        let has_size = brush.radius > 0.0 && brush.radius.is_finite();
-        if !has_size || !at.local.is_finite() {
+        let Some((middle, area)) = brush.area(at) else {
             return Ok(());
-        }
-        let middle = grid(at);
+        };
         if let Tool::Paint(layer) = tool {
             return self.paint(middle, brush, layer.min(LAYERS.len() - 1));
         }
@@ -483,14 +528,6 @@ impl Sculptor {
             let far = |i: usize, v: i64| ((v as f64 - middle[i]) * f64::from(SPACING)) as f32;
             [far(0, x), far(1, z)]
         };
-        let reach = f64::from(brush.radius / SPACING);
-        let area = [
-            middle.map(|v| (v - reach).ceil() as i64),
-            middle.map(|v| (v + reach).floor() as i64),
-        ];
-        if area[0][0] > area[1][0] || area[0][1] > area[1][1] {
-            return Ok(());
-        }
         if matches!(tool, Tool::Dig | Tool::Fill) {
             return self.dig(
                 area,
@@ -501,7 +538,7 @@ impl Sculptor {
         let empty = self.land.scale().empty;
         self.shape(area, |old| {
             let mut new = old.values.clone();
-            let strength = |place| brush.at(away(place));
+            let strength = |place| brush.on(old, middle, place);
             match tool {
                 Tool::Slide(steep) => slide(old, &mut new, steep, strength),
                 Tool::Rain { drops, seed } => rain(old, &mut new, drops, seed, strength),
@@ -562,8 +599,37 @@ impl Sculptor {
         })
     }
 
+    /// The heights in metres as they are in this stroke.
+    pub(crate) fn heights(&self, area: [[i64; 2]; 2]) -> Result<Window<f32>> {
+        self.gather(&mut Work::new(&self.land), area)
+    }
+
+    fn gather(&self, work: &mut Work, area: [[i64; 2]; 2]) -> Result<Window<f32>> {
+        let scale = self.land.scale();
+        let numbers = work.gather::<u16>(0, 0, area)?;
+        let mut all = Window {
+            first: numbers.first,
+            size: numbers.size,
+            values: (numbers.values.iter())
+                .map(|n| n.map(|n| scale.metres(n)))
+                .collect(),
+        };
+        for (id, rows) in all.pages(0, PAGE_QUADS) {
+            let Some(fine) = self.heights.get(&id) else {
+                continue;
+            };
+            for row in rows {
+                let to = &mut all.values[row.window..row.window + row.count];
+                for (to, from) in to.iter_mut().zip(&fine[row.page..]) {
+                    *to = Some(*from);
+                }
+            }
+        }
+        Ok(all)
+    }
+
     /// Changes heights. `area` is from the first to the last place that can change.
-    fn shape(
+    pub(crate) fn shape(
         &mut self,
         area: [[i64; 2]; 2],
         change: impl FnOnce(&Window<f32>) -> Vec<Option<f32>>,
@@ -572,25 +638,7 @@ impl Sculptor {
         let wide = [area[0].map(|v| v - 2), area[1].map(|v| v + 2)];
         let scale = self.land.scale();
         let mut work = Work::new(&self.land);
-        let numbers = work.gather::<u16>(0, 0, wide)?;
-        let mut old = Window {
-            first: numbers.first,
-            size: numbers.size,
-            values: (numbers.values.iter())
-                .map(|n| n.map(|n| scale.metres(n)))
-                .collect(),
-        };
-        for (id, rows) in old.pages(0, PAGE_QUADS) {
-            let Some(fine) = self.heights.get(&id) else {
-                continue;
-            };
-            for row in rows {
-                let to = &mut old.values[row.window..row.window + row.count];
-                for (to, from) in to.iter_mut().zip(&fine[row.page..]) {
-                    *to = Some(*from);
-                }
-            }
-        }
+        let old = self.gather(&mut work, wide)?;
         let highest = scale.metres(u16::MAX);
         let mut new = change(&old);
         for (i, new) in new.iter_mut().enumerate() {
@@ -662,6 +710,38 @@ impl Sculptor {
         if area[0][0] > area[1][0] || area[0][1] > area[1][1] {
             return Ok(());
         }
+        // The ground itself has a finer grid.
+        let times = (PAGE_QUADS / WEIGHT_QUADS) as i64;
+        let heights = match &brush.only {
+            Some(_) => {
+                let wide = [
+                    area[0].map(|v| v * times - 1),
+                    area[1].map(|v| v * times + 1),
+                ];
+                Some(self.heights(wide)?)
+            }
+            None => None,
+        };
+        self.cover(area, layer, |place| {
+            let far = |i: usize| ((place[i] as f64 - middle[i]) * spacing) as f32;
+            let part = brush.at([far(0), far(1)]).clamp(0.0, 1.0);
+            match (&brush.only, &heights) {
+                (Some(only), Some(heights)) if part > 0.0 => {
+                    part * only.part(heights, place.map(|v| v * times))
+                }
+                _ => part,
+            }
+        })
+    }
+
+    /// Paints a layer. `area` is from the first to the last place of the grid of weights, and
+    /// `part` says how much of the way to it each of them goes.
+    pub(crate) fn cover(
+        &mut self,
+        area: [[i64; 2]; 2],
+        layer: usize,
+        part: impl Fn([i64; 2]) -> f32,
+    ) -> Result<()> {
         let mut work = Work::new(&self.land);
         let first = work.gather::<[u8; 4]>(0, 0, area)?;
         let second = work.gather::<[u8; 4]>(0, 1, area)?;
@@ -683,9 +763,7 @@ impl Sculptor {
         }
         let mut halves = [first, second];
         for i in 0..all.values.len() {
-            let [x, z] = all.place(i);
-            let far = |i: usize, v: i64| ((v as f64 - middle[i]) * spacing) as f32;
-            let part = brush.at([far(0, x), far(1, z)]).clamp(0.0, 1.0);
+            let part = part(all.place(i));
             let Some(weights) = &mut all.values[i] else {
                 continue;
             };
@@ -762,6 +840,76 @@ impl Sculptor {
         Ok(())
     }
 
+    fn set_sectors(&mut self, new: HashSet<PageId>) {
+        let old = self.land.edits().sectors();
+        let new = Arc::new(new);
+        self.land.set_sectors(Arc::clone(&new));
+        match &mut self.now.sectors {
+            Some(pair) => pair[1] = new,
+            none => *none = Some([old, new]),
+        }
+    }
+
+    /// Adds level land where there is none. Returns whether there was room for it: land has at
+    /// most 10 million sectors.
+    pub fn add_sectors(&mut self, area: Area) -> bool {
+        let count = area.size.map(|v| v as usize);
+        let count = count[0].saturating_mul(count[1]);
+        if count.saturating_add(self.land.sectors()) > MOST_SECTORS {
+            return false;
+        }
+        let mut all = HashSet::clone(&self.land.edits().sectors());
+        let before = all.len();
+        crate::files::add(&mut all, area.sectors());
+        if all.len() > before {
+            self.set_sectors(all);
+        }
+        true
+    }
+
+    /// Takes a sector away, with everything on it. The last one stays.
+    ///
+    /// # Errors
+    ///
+    /// If a page cannot be read. The sector is still there then.
+    pub fn remove_sector(&mut self, sector: Sector) -> Result<()> {
+        let id = PageId::of_sector(sector);
+        if !self.land.contains(id) || self.land.sectors() < 2 {
+            return Ok(());
+        }
+        // Coarse pages reach further than a sector, so its hills have to go from them too. What
+        // is on its edges belongs to its neighbours.
+        let side = (PAGE_QUADS as i64) << id.level;
+        let first = [id.x, id.z].map(|v| v * side);
+        let empty = self.land.scale().empty;
+        for (x, z) in (0..4)
+            .flat_map(|z| (0..4).map(move |x| [x, z]))
+            .map(|[x, z]| (x, z))
+        {
+            let quarter = side / 4;
+            let low = [first[0] + x * quarter, first[1] + z * quarter];
+            let area = [
+                [0, 1].map(|i| low[i].max(first[i] + 1)),
+                [0, 1].map(|i| (low[i] + quarter - 1).min(first[i] + side - 1)),
+            ];
+            self.shape(area, |old| {
+                old.values.iter().map(|v| v.map(|_| empty)).collect()
+            })?;
+        }
+        let mut all = HashSet::clone(&self.land.edits().sectors());
+        let mut gone = Some(id);
+        while let Some(page) = gone {
+            all.remove(&page);
+            // The one above stays if it has others.
+            gone = page.parent().filter(|parent| {
+                let children = parent.children().into_iter().flatten();
+                !children.into_iter().any(|child| all.contains(&child))
+            });
+        }
+        self.set_sectors(all);
+        Ok(())
+    }
+
     fn publish(&mut self, work: Work) {
         let Work {
             mut pages,
@@ -781,7 +929,7 @@ impl Sculptor {
             let page = Arc::new(page);
             new.push((id, Arc::clone(&page)));
             self.now
-                .0
+                .pages
                 .entry(id)
                 .and_modify(|step| step[1] = Arc::clone(&page))
                 .or_insert([old, page]);
@@ -796,7 +944,7 @@ impl Sculptor {
         self.heights.clear();
         self.weights.clear();
         let step = std::mem::take(&mut self.now);
-        if step.0.is_empty() {
+        if step.pages.is_empty() && step.sectors.is_none() {
             return false;
         }
         self.future.clear();
@@ -816,7 +964,12 @@ impl Sculptor {
             self.future.pop()
         };
         let Some(step) = step else { return false };
-        let pages = step.0.iter().map(|(id, pair)| {
+        // Pages can only be shown where there are sectors.
+        if let Some(pair) = &step.sectors {
+            self.land
+                .set_sectors(Arc::clone(&pair[usize::from(!is_back)]));
+        }
+        let pages = step.pages.iter().map(|(id, pair)| {
             let page = &pair[usize::from(!is_back)];
             (*id, Arc::clone(page))
         });

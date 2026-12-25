@@ -15,11 +15,12 @@ use ae_editor::astra::ui::{
 use ae_editor::astra::widgets::{Dropdown, Dynamic, MenuEntry, TextCache};
 use ae_editor::astra::{Color, CursorIcon, Key, NamedKey, Point, PointerButton, Rect, Vec2};
 use ae_editor::kit::{self, Pictured, icons};
-use ae_gem_animation::Does;
+use ae_gem_animation::{Does, Machine, State};
 
 use crate::edit;
 use crate::open::Open;
-use crate::wires::{self, Arrow, Cards};
+use crate::place::running;
+use crate::wires::{self, Arrow, Card, Cards, Kind};
 
 /// Half of a card, to put it below the pointer with its middle.
 const HALF: Vec2 = Vec2 { x: 80.0, y: 24.0 };
@@ -31,7 +32,7 @@ const SHINES: Duration = Duration::from_millis(700);
 /// The graph of the layer that is shown.
 pub fn canvas(open: Open) -> Element {
     Dynamic::new(
-        move || (open.path.get(), open.layer.get()),
+        move || (open.path.get(), open.place.get()),
         move |_| Element::new(Board::new(open)),
     )
     .into()
@@ -144,6 +145,22 @@ impl Board {
             }));
         }
         entries.push(item("Empty state", Does::Nothing).icon(icons::PLUS));
+        let first = State {
+            name: "First".into(),
+            ..State::default()
+        };
+        let inner = Machine {
+            states: vec![first],
+            ..Machine::default()
+        };
+        let named = |name: &'static str, wish: &'static str, does: Does| {
+            MenuEntry::item(name, None, move |_| {
+                add(open, wish, does.clone(), place, from)
+            })
+        };
+        let group = named("States inside of a state", "Group", Does::Inside(inner));
+        entries.push(group.icon(icons::LIST));
+        entries.push(named("Junction", "Junction", Does::Junction).icon(icons::GRAPH));
         entries.push(MenuEntry::separator());
         let motions = untrack(|| open.motion_names()).into_iter();
         entries.extend(motions.map(|m| item(&m, Does::Motion(m.clone())).icon(icons::PERSON)));
@@ -164,12 +181,24 @@ impl Board {
                 entries
                     .push(MenuEntry::item("Begin with this state", None, begin).icon(icons::MARK));
             }
+            let kind = open
+                .cards
+                .with(|c| c.cards.get(card as usize).map(|c| c.kind));
+            if kind == Some(Kind::Inside) {
+                let go = move |_: &mut EventCx<'_>| {
+                    open.go_to(open.place.get_untracked().inside(state));
+                };
+                entries.push(MenuEntry::item("Go inside", None, go).icon(icons::OPEN));
+            }
+            let nest = move |_: &mut EventCx<'_>| nest(open);
+            entries
+                .push(MenuEntry::item("Put inside of a new state", None, nest).icon(icons::LIST));
             let again = Arrow {
                 from: Some(state),
                 to: state,
             };
             let again = move |_: &mut EventCx<'_>| {
-                open.edit_layer("", |layer| wires::connect(layer, again));
+                open.edit_here("", |machine| wires::connect(machine, again));
                 open.choose([state]);
             };
             entries.push(MenuEntry::item("Add a way to itself", None, again).icon(icons::TURN));
@@ -222,20 +251,20 @@ fn distance([a, b]: [Point; 2], at: Point) -> f32 {
 }
 
 fn move_cards(open: Open, cards: &BTreeSet<u64>, by: Vec2) {
-    open.edit_layer("", |layer| {
-        wires::settle(layer);
+    open.edit_here("", |machine| {
+        wires::settle(machine);
         let add = |at: &mut Option<[f32; 2]>| {
             if let Some([x, y]) = at {
                 (*x, *y) = ((*x + by.x).round(), (*y + by.y).round());
             }
         };
         if cards.contains(&wires::EVERY) {
-            let (every, _) = wires::places(layer);
-            layer.at = Some([every.x, every.y]);
-            add(&mut layer.at);
+            let (every, _) = wires::places(machine);
+            machine.at = Some([every.x, every.y]);
+            add(&mut machine.at);
         }
         for state in states(cards) {
-            if let Some(state) = layer.states.get_mut(state) {
+            if let Some(state) = machine.states.get_mut(state) {
                 add(&mut state.at);
             }
         }
@@ -248,11 +277,11 @@ fn states(cards: &BTreeSet<u64>) -> BTreeSet<usize> {
 
 /// Makes a state the first one.
 pub fn begin_with(open: Open, state: usize) {
-    open.edit_layer("", |layer| {
-        wires::settle(layer);
-        if state < layer.states.len() {
-            let first = layer.states.remove(state);
-            layer.states.insert(0, first);
+    open.edit_here("", |machine| {
+        wires::settle(machine);
+        if state < machine.states.len() {
+            let first = machine.states.remove(state);
+            machine.states.insert(0, first);
         }
     });
     open.choose([0]);
@@ -261,34 +290,48 @@ pub fn begin_with(open: Open, state: usize) {
 /// Adds a state, with a way to it if it was drawn from a card.
 fn add(open: Open, wish: &str, does: Does, at: Point, from: Option<u64>) {
     let mut new = 0;
-    open.edit_layer("", |layer| {
-        wires::settle(layer);
-        new = edit::add_state(layer, wish, does, [at.x.round(), at.y.round()]);
+    open.edit_here("", |machine| {
+        wires::settle(machine);
+        new = edit::add_state(machine, wish, does, [at.x.round(), at.y.round()]);
         if let Some(from) = from {
             let from = wires::state(from);
-            wires::connect(layer, Arrow { from, to: new });
+            wires::connect(machine, Arrow { from, to: new });
         }
     });
     open.choose([new]);
 }
 
+/// Puts the selected states inside of a new one.
+fn nest(open: Open) {
+    let which = states(&open.chosen.get_untracked());
+    let mut done = Err("Select the states first");
+    open.edit_here("", |machine| {
+        wires::settle(machine);
+        done = edit::nest(machine, &which);
+    });
+    match done {
+        Ok(new) => open.choose([new]),
+        Err(why) => open.desk.tell(why),
+    }
+}
+
 fn remove(open: Open) {
     if let Some(arrow) = open.arrow.get_untracked() {
-        open.edit_layer("", |layer| edit::part(layer, arrow.from, arrow.to));
+        open.edit_here("", |machine| edit::part(machine, arrow.from, arrow.to));
         return;
     }
     let cards = open.chosen.get_untracked();
     let gone = states(&cards);
     if gone.len() + 1 >= open.cards.with(|c| c.cards.len()) && !gone.is_empty() {
-        open.desk.tell("A layer needs a state");
+        open.desk.tell("There has to be a state here");
         return;
     }
-    open.edit_layer("", |layer| {
-        wires::settle(layer);
+    open.edit_here("", |machine| {
+        wires::settle(machine);
         if cards.contains(&wires::EVERY) {
-            layer.ways.retain(|w| !w.from.is_empty());
+            machine.ways.retain(|w| !w.from.is_empty());
         }
-        edit::remove_states(layer, &gone);
+        edit::remove_states(machine, &gone);
     });
     open.choose([]);
 }
@@ -298,13 +341,14 @@ fn copy(open: Open) {
     if which.is_empty() {
         return;
     }
-    let (graph, layer) = (open.graph.get_untracked(), open.layer.get_untracked());
-    let Some(layer) = graph.layers.get(layer) else {
+    let (graph, place) = (open.graph.get_untracked(), open.place.get_untracked());
+    let Some(machine) = place.of(&graph) else {
         return;
     };
-    let mut layer = layer.clone();
-    wires::settle(&mut layer);
-    open.copied.set(Some(Rc::new(edit::copied(&layer, &which))));
+    let mut machine = machine.clone();
+    wires::settle(&mut machine);
+    let copied = edit::copied(&machine, &which);
+    open.copied.set(Some(Rc::new(copied)));
 }
 
 fn duplicate(open: Open) {
@@ -325,9 +369,9 @@ fn paste(open: Open, at: Option<Point>) {
         _ => [32.0, 32.0],
     };
     let mut new = Vec::new();
-    open.edit_layer("", |layer| {
-        wires::settle(layer);
-        new = edit::paste(layer, &what, by);
+    open.edit_here("", |machine| {
+        wires::settle(machine);
+        new = edit::paste(machine, &what, by);
     });
     open.choose(new);
 }
@@ -361,7 +405,7 @@ impl Widget for Board {
                                     from: from_state,
                                     to,
                                 };
-                                open.edit_layer("", |layer| wires::connect(layer, arrow));
+                                open.edit_here("", |machine| wires::connect(machine, arrow));
                                 open.choose([]);
                                 open.arrow.set(Some(arrow));
                             }
@@ -395,9 +439,16 @@ impl Widget for Board {
                     open.chosen.set_if_changed(BTreeSet::new());
                     return Propagation::Stop;
                 }
-                if *clicks == 2 && !is_card {
-                    self.offer(cx, *position, None);
-                    return Propagation::Stop;
+                if *clicks == 2 {
+                    let Some(card) = self.card_at(*position) else {
+                        self.offer(cx, *position, None);
+                        return Propagation::Stop;
+                    };
+                    let kind = open.cards.with(|c| c.cards[card as usize].kind);
+                    if let Some(state) = wires::state(card).filter(|_| kind == Kind::Inside) {
+                        open.go_to(open.place.get_untracked().inside(state));
+                        return Propagation::Stop;
+                    }
                 }
             }
             Event::PointerDown {
@@ -436,6 +487,11 @@ impl Widget for Board {
                 return Propagation::Stop;
             }
             Event::Key(k) if k.pressed && k.key.is(NamedKey::Escape) => {
+                let is_free =
+                    open.arrow.with(Option::is_none) && open.chosen.with(BTreeSet::is_empty);
+                if is_free && open.go_out() {
+                    return Propagation::Stop;
+                }
                 open.arrow.set_if_changed(None);
             }
             _ => {}
@@ -490,20 +546,15 @@ struct Painter {
     near: Rc<Cell<Option<Arrow>>>,
     texts: Vec<[TextCache; 2]>,
     /// The state that ran last, and the way that was gone last, with its time.
-    state: Option<String>,
+    state: Option<usize>,
     gone: Option<(Arrow, Duration)>,
 }
 
 impl Painter {
     /// Finds the way that was gone since the last time.
-    fn follow(&mut self, cards: &Cards, now: Duration) {
-        let state = self.open.live.with(|l| l.state.clone());
+    fn follow(&mut self, cards: &Cards, state: Option<usize>, now: Duration) {
         if state != self.state {
-            let find = |name: &Option<String>| {
-                let name = name.as_ref()?;
-                wires::state(cards.cards.iter().position(|c| c.title == *name)? as u64)
-            };
-            if let (Some(from), Some(to)) = (find(&self.state), find(&state)) {
+            if let (Some(from), Some(to)) = (self.state, state) {
                 let is_there = |a: Arrow| cards.arrows.iter().any(|(b, _)| *b == a);
                 let own = Arrow {
                     from: Some(from),
@@ -526,7 +577,18 @@ impl Painter {
     fn paint(&mut self, cx: &mut PaintCx<'_>, cards: &Cards, frame: &Frame<'_>) {
         self.view.set(Some((frame.viewport, frame.camera)));
         let now = cx.elapsed();
-        self.follow(cards, now);
+        let place = self.open.place.get();
+        let live = self.open.live.with(|l| {
+            let part = l.parts.get(place.layer).copied().unwrap_or(0.0);
+            let state = l.states.get(place.layer)?;
+            let state = self
+                .open
+                .graph
+                .with(|g| running(place.of(g)?, &place.path(g), state))?;
+            Some((state, part))
+        });
+        let live = live.filter(|_| self.open.motion.with(Option::is_none));
+        self.follow(cards, live.map(|l| l.0), now);
         let z = frame.camera.zoom();
         let place = |id: u64| Some(frame.rect(id, cards.cards.get(id as usize)?.rect));
         let chosen = self.open.arrow.get();
@@ -564,22 +626,19 @@ impl Painter {
         if self.gone.is_some() {
             cx.request_animation();
         }
-        let live = self.open.live.with(|l| (l.state.clone(), l.part));
-        let is_live = self.open.motion.with(Option::is_none);
         self.texts.resize_with(cards.cards.len(), Default::default);
         for &i in frame.visible {
             let card = &cards.cards[i];
             let id = i as u64;
             let r = frame.rect(id, card.rect);
-            let runs = is_live && id != wires::EVERY && live.0.as_ref() == Some(&card.title);
+            let runs = live.filter(|(state, _)| wires::state(id) == Some(*state));
             let look = Look {
                 is_first: id == 1,
-                is_every: id == wires::EVERY,
                 is_chosen: frame.selected.contains(&id),
                 is_near: frame.hovered == Some(id),
-                part: runs.then_some(live.1),
+                part: runs.map(|l| l.1),
             };
-            draw_card(cx, r, z, &card.title, &card.does, &look, &mut self.texts[i]);
+            draw_card(cx, r, z, card, &look, &mut self.texts[i]);
         }
         if let Some((from, to)) = self.draws.get()
             && let Some(card) = place(from)
@@ -591,7 +650,6 @@ impl Painter {
 
 struct Look {
     is_first: bool,
-    is_every: bool,
     is_chosen: bool,
     is_near: bool,
     /// How much of its movement is done, if it runs.
@@ -602,12 +660,15 @@ fn draw_card(
     cx: &mut PaintCx<'_>,
     r: Rect,
     z: f32,
-    title: &str,
-    does: &str,
+    card: &Card,
     look: &Look,
     [name, more]: &mut [TextCache; 2],
 ) {
-    let round = 6.0 * z;
+    let (title, does) = (&*card.title, &*card.does);
+    let round = match card.kind {
+        Kind::Junction => r.height() * 0.5,
+        _ => 6.0 * z,
+    };
     let ground = if look.is_near {
         kit::BAR.mix(kit::CANVAS, 0.5)
     } else {
@@ -620,8 +681,18 @@ fn draw_card(
     } else {
         Border::new(1.0, kit::WIRE)
     };
+    if card.kind == Kind::Inside {
+        // One behind the other, as there is more in it.
+        for step in [2.0, 1.0] {
+            let by = Vec2::new(step * 4.0 * z, step * 4.0 * z);
+            let behind = Rect::from_xywh(r.x() + by.x, r.y() + by.y, r.width(), r.height());
+            let edge = Border::new(1.0, kit::WIRE);
+            cx.list()
+                .rounded_rect(behind, round, kit::CANVAS, Some(edge));
+        }
+    }
     cx.list().rounded_rect(r, round, ground, Some(edge));
-    let stripe = if look.is_every {
+    let stripe = if matches!(card.kind, Kind::Every | Kind::Junction) {
         kit::CARE
     } else if look.is_first {
         kit::GO

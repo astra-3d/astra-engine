@@ -47,6 +47,12 @@ How much one touch does, from 0 to 1.
 
 A square along the axes, and not a circle.
 
+### only
+
+[`Option<Only>`](only.md)
+
+Only this ground is changed. None means all of it.
+
 ## Traits
 
 `Clone`, `Copy`, `Debug`, `Default`, `PartialEq`

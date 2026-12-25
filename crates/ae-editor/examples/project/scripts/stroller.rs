@@ -8,6 +8,8 @@ script! {
         #[range(1.0..=200.0)]
         #[unit("m")]
         around: f32 = 14.0,
+        /// Tells something on the way, with the arms. Only for people.
+        talks: bool = true,
         home: Vec3,
         goal: Vec3,
         speed: f32,
@@ -50,7 +52,7 @@ impl Script for Stroller {
                 self.goal = self.home + Vec3::new(sin * far, 0.0, cos * far);
                 let runs = self.chance() < 0.25;
                 self.speed = if runs { 4.0 } else { 1.2 } + self.chance() * 0.6;
-                if !runs && self.chance() < 0.3 {
+                if self.talks && !runs && self.chance() < 0.3 {
                     // Tells something on the way, with the arms only.
                     let talk = Act::once("Idle_Talking").fade(0.4);
                     me.animate(talk.only("DEF-spine.002"));
@@ -61,7 +63,7 @@ impl Script for Stroller {
         let way = (self.goal - me.position()).with_y(0.0);
         if way.length() < 0.3 {
             self.waits = 1.0 + self.chance() * 6.0;
-            if self.chance() < 0.15 {
+            if self.talks && self.chance() < 0.15 {
                 me.animate(Act::once("Idle_Talking").fade(0.3));
             }
             return;

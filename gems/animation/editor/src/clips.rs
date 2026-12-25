@@ -67,9 +67,9 @@ pub fn add_state(open: Open, motion: &str) {
     });
     let at = [place.x(), place.max.y + 40.0];
     let mut new = 0;
-    open.edit_layer("", |layer| {
-        wires::settle(layer);
-        new = edit::add_state(layer, motion, Does::Motion(motion.into()), at);
+    open.edit_here("", |machine| {
+        wires::settle(machine);
+        new = edit::add_state(machine, motion, Does::Motion(motion.into()), at);
     });
     open.motion.set(None);
     open.choose([new]);

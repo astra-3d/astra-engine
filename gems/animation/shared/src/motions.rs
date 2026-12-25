@@ -9,6 +9,8 @@ use astra_engine::prelude::*;
 use gltf::animation::Interpolation;
 use gltf::animation::util::ReadOutputs;
 
+use crate::flesh::{Flesh, flesh};
+use crate::mirror::Mirror;
 use crate::motion::{Motion, size, stand};
 use crate::{Build, Curve};
 
@@ -85,6 +87,9 @@ pub struct Motions {
     /// How the model was drawn, seen from the model, if its nodes stand in another way.
     pub(crate) drawn: Vec<Spot>,
     pub(crate) size: f32,
+    pub(crate) mirror: Mirror,
+    /// What hangs on each joint. Empty if there is no file.
+    pub(crate) flesh: Vec<Flesh>,
 }
 
 /// Why movements could not be read.
@@ -315,10 +320,14 @@ impl Motions {
             shapes,
             drawn: Vec::new(),
             size: 0.0,
+            mirror: Mirror::default(),
+            flesh: Vec::new(),
         };
+        motions.flesh = flesh(&document, &buffers, &motions.joints, &places);
         motions.size = size(&motions.joints);
         motions.build = Build::of(&motions);
         motions.drawn = drawn(&document, &buffers, &motions.joints, &places);
+        motions.mirror = Mirror::new(&motions.joints, &motions.upright());
         Ok(motions)
     }
 
@@ -626,7 +635,60 @@ pub(crate) fn finish(name: String, length: f32, joints: &[Joint], spots: &[Spot]
     let mut motion = Motion::pack(name, length, joints, spots);
     motion.ground_speed = ground_speed(length, spots, joints);
     motion.root = root(spots, joints);
+    if let Some((root, turns)) = turns(spots, joints, motion.root) {
+        (motion.root, motion.turns) = (Some(root), Curve::new(&turns));
+    }
     motion
+}
+
+/// A body that has turned by less than this at the end only sways, in radians.
+const TURNED: f32 = 0.35;
+
+/// How far the body has turned to its left at each sample, if it looks somewhere else at the end:
+/// of the joint that carries it away, or of the highest one that turns.
+fn turns(spots: &[Spot], joints: &[Joint], root: Option<usize>) -> Option<(usize, Vec<f32>)> {
+    let count = joints.len();
+    let last = spots.len() / count - 1;
+    let carries = |joint: usize| {
+        let below = joints.iter().skip(joint + 1);
+        below.take_while(|j| j.parent >= Some(joint)).count() * 2 > count
+    };
+    let of = |joint: usize| {
+        let turn = |step: usize| {
+            let mut whole = spots[step * count + joint].rotation;
+            let mut next = joints[joint].parent;
+            while let Some(parent) = next {
+                whole = spots[step * count + parent].rotation * whole;
+                next = joints[parent].parent;
+            }
+            whole
+        };
+        let back = turn(0).inverse();
+        let mut before = 0.0;
+        let mut turns = Vec::with_capacity(last + 1);
+        for step in 0..=last {
+            let turn = turn(step) * back;
+            // Nobody knows where somebody looks who stands on the head.
+            if (turn * Vec3::Y).y < 0.4 {
+                return None;
+            }
+            let ahead = turn * Vec3::NEG_Z;
+            let (pi, now) = (std::f32::consts::PI, f32::atan2(-ahead.x, -ahead.z));
+            before += (now - before + pi).rem_euclid(2.0 * pi) - pi;
+            turns.push(before);
+        }
+        (before.abs() > TURNED).then_some(turns)
+    };
+    let mut all = root.into_iter().chain((0..count).filter(|j| carries(*j)));
+    let (joint, turns) = all.find_map(|joint| Some((joint, of(joint)?)))?;
+    // The hips swing with each step, and that belongs to the pose.
+    let reach = ((SAMPLES * 0.3) as usize).min(last / 4);
+    let even = (0..=last).map(|i| {
+        let near = reach.min(i).min(last - i);
+        let all = &turns[i - near..=i + near];
+        all.iter().sum::<f32>() / all.len() as f32
+    });
+    Some((joint, even.collect()))
 }
 
 /// The highest joint that is somewhere else at the end.

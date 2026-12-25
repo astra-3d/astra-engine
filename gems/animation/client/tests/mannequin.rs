@@ -368,6 +368,7 @@ fn punch(joint: &str) -> Play<'_> {
         fade: 0.1,
         is_once: true,
         travels: false,
+        ..Play::default()
     }
 }
 

@@ -19,19 +19,19 @@ use ae_editor::astra::Color;
 use ae_editor::astra::reactive::{Signal, batch, signal, untrack};
 use ae_editor::astra::ui::Element;
 use ae_editor::astra::widgets::{
-    Button, Dropdown, Dynamic, Flex, MenuEntry, NumberField, ScrollArea, Slider, Toggle,
+    Button, Dropdown, Dynamic, Flex, MenuEntry, NumberField, ScrollArea, Slider,
 };
 use ae_editor::kit::{self, icons};
 use ae_editor::{Desk, Held, Panel, Touch, Writer};
 use ae_gem_terrain::{
-    Area, Falloff, Flattens, LAND, LAYERS, Land, LandBrush, PageId, Picture, Scale, Sculptor,
-    ShownLand,
+    Area, Falloff, Flattens, LAND, LAYERS, Land, LandBrush, Only, PageId, Picture, Press, Scale,
+    Sculptor, ShownLand, Stamp, Way,
 };
 use astra_engine_client::prelude::{Position, Sector, Vec3};
 use astra_engine_client::scene::{Part, Value};
 
 use bring::Bring;
-use tools::{Kind, TOOLS};
+use tools::{Kind, TOOLS, switch};
 
 /// The smallest and largest brush, in metres.
 const SIZES: [f64; 2] = [2.0, 2000.0];
@@ -62,6 +62,9 @@ struct Strokes {
     first: Option<(Position, f32)>,
     /// Where the pointer was last.
     last: Option<Position>,
+    /// Where a road goes.
+    way: Vec<Position>,
+    stamp: Option<Stamp>,
     /// Another one for each stroke, so that noise and rain are never the same.
     seed: u32,
 }
@@ -82,6 +85,21 @@ struct Values {
     height: Signal<f64>,
     steep: Signal<f64>,
     drops: Signal<f64>,
+    /// Of roads: how steep in percent, how deep, and the layer after "None".
+    climb: Signal<f64>,
+    depth: Signal<f64>,
+    paints: Signal<usize>,
+    /// Of stamps: how high, how far turned in degrees, and whether the next click takes one.
+    press: Signal<f64>,
+    turn: Signal<f64>,
+    is_mirrored: Signal<bool>,
+    takes: Signal<bool>,
+    /// Whether the brush is bound to some ground, and to which.
+    is_bound: Signal<bool>,
+    /// So many kilometres are added to a side.
+    adds: Signal<f64>,
+    slope: [Signal<f64>; 2],
+    heights: [Signal<f64>; 2],
 }
 
 impl Values {
@@ -100,6 +118,17 @@ impl Values {
             height: signal(10.0),
             steep: signal(35.0),
             drops: signal(4.0),
+            climb: signal(10.0),
+            depth: signal(0.0),
+            paints: signal(0),
+            press: signal(20.0),
+            turn: signal(0.0),
+            is_mirrored: signal(false),
+            takes: signal(true),
+            is_bound: signal(false),
+            adds: signal(1.0),
+            slope: [signal(0.0), signal(90.0)],
+            heights: [signal(-12_000.0), signal(12_000.0)],
         }
     }
 
@@ -116,6 +145,23 @@ impl Values {
             falloff: ALL[self.falloff.get_untracked().min(3)],
             strength: self.strength.get_untracked() as f32 / 100.0,
             is_square: self.is_square.get_untracked(),
+            only: self.is_bound.get_untracked().then(|| Only {
+                slope: self.slope.map(|v| v.get_untracked() as f32),
+                height: self.heights.map(|v| v.get_untracked() as f32),
+            }),
+        }
+    }
+
+    /// The ring of the brush is as wide as a road with the ground that bends to it.
+    fn way(self) -> Way {
+        let brush = self.brush();
+        let side = brush.radius * brush.soft;
+        Way {
+            width: ((brush.radius - side) * 2.0).max(1.0),
+            side,
+            steepest: self.climb.get_untracked() as f32 / 100.0,
+            depth: self.depth.get_untracked() as f32,
+            layer: self.paints.get_untracked().checked_sub(1),
         }
     }
 
@@ -145,6 +191,33 @@ impl Shaper {
             }
             Some(work(&mut strokes))
         })?
+    }
+
+    /// Adds level land along a side: along x or z, at its low or its high end.
+    fn grow(&self, axis: usize, is_low: bool) {
+        let count = self.values.adds.get_untracked().clamp(1.0, LONGEST) as u32;
+        let done = self.with(|strokes| {
+            let sculptor = strokes.sculptor.as_mut()?;
+            let mut area = sculptor.land().bounds()?;
+            let far = if is_low {
+                -(count as i32)
+            } else {
+                area.size[axis] as i32
+            };
+            match axis {
+                0 => area.first.x += far,
+                _ => area.first.z += far,
+            }
+            area.size[axis] = count;
+            let has_room = sculptor.add_sectors(area);
+            sculptor.finish();
+            Some((has_room, sculptor.land().clone()))
+        });
+        match done.flatten() {
+            Some((true, land)) => self.save(&land),
+            Some(_) => self.desk.tell("Land cannot be that large"),
+            None => {}
+        }
     }
 
     fn save(&self, land: &Land) {
@@ -183,6 +256,8 @@ impl Held for Shaper {
         let values = self.values;
         let (kind, brush) = (values.kind.get_untracked(), values.brush());
         let at = Position::new(Sector::ORIGIN, touch.place);
+        // How high what was taken for a stamp is.
+        let mut is_taken = None;
         let done = self.with(|strokes| {
             let Some(sculptor) = &mut strokes.sculptor else {
                 return Ok(());
@@ -191,6 +266,28 @@ impl Held for Shaper {
                 let height = sculptor.height(at)?.unwrap_or(touch.place.y);
                 strokes.first = Some((at, height));
                 strokes.seed = strokes.seed.wrapping_add(1);
+                strokes.way.clear();
+                if kind == Kind::Cut {
+                    return sculptor.remove_sector(at.sector);
+                }
+                if kind == Kind::Stamp {
+                    if values.takes.get_untracked() {
+                        strokes.stamp = sculptor.copy(at, brush.radius)?;
+                        is_taken = strokes.stamp.as_ref().and_then(|stamp| stamp.height);
+                        return Ok(());
+                    }
+                    let height = values.press.get_untracked() as f32;
+                    let press = Press {
+                        height: if touch.is_opposite { -height } else { height },
+                        turn: (values.turn.get_untracked() as f32).to_radians(),
+                        is_mirrored: values.is_mirrored.get_untracked(),
+                    };
+                    let stamp = strokes.stamp.as_ref();
+                    return stamp.map_or(Ok(()), |stamp| sculptor.stamp(at, &brush, stamp, press));
+                }
+            }
+            if kind == Kind::Way {
+                strokes.way.push(at);
             }
             strokes.last = Some(at);
             let Some((_, height)) = strokes.first else {
@@ -199,6 +296,12 @@ impl Held for Shaper {
             let tool = kind.tool(values, touch.is_opposite, height, strokes.seed);
             tool.map_or(Ok(()), |tool| sculptor.touch(at, &brush, tool))
         });
+        if let Some(height) = is_taken {
+            batch(|| {
+                values.press.set(f64::from(height));
+                values.takes.set(false);
+            });
+        }
         if let Some(Err(error)) = done {
             self.desk
                 .tell(format!("The land could not be read: {error}"));
@@ -219,9 +322,14 @@ impl Held for Shaper {
         let land = self.with(|strokes| {
             let ends = strokes.first.take().zip(strokes.last.take());
             let sculptor = strokes.sculptor.as_mut()?;
-            if let (Kind::Ramp, Some(((from, _), to))) = (kind, ends)
-                && let Err(error) = sculptor.ramp(from, to, brush.radius * 2.0, brush.soft)
-            {
+            let done = match (kind, ends) {
+                (Kind::Ramp, Some(((from, _), to))) => {
+                    sculptor.ramp(from, to, brush.radius * 2.0, brush.soft)
+                }
+                (Kind::Way, Some(_)) => sculptor.way(&strokes.way, &values.way()),
+                _ => Ok(()),
+            };
+            if let Err(error) = done {
                 self.desk
                     .tell(format!("The land could not be read: {error}"));
             }
@@ -433,13 +541,16 @@ fn shape(shaper: &Rc<Shaper>, kind: Kind, bring: Bring) -> Element {
     });
     let mut rows = vec![kit::title(kind.name(), [undo, redo, out])];
     rows.extend(bring.running());
-    for some in TOOLS.chunks(6) {
+    for some in TOOLS.chunks(8) {
         let all = some.iter().map(|kind| {
             let is_on = move || (kind.icon(), values.kind.get() == *kind);
             let tool = kit::changing(is_on, kind.name(), move |_| values.kind.set(*kind));
             (-30.0, tool)
         });
         rows.push(kit::row("", all.collect()));
+    }
+    if kind == Kind::Stamp {
+        rows.push(source(shaper));
     }
     rows.extend(kind.rows(values));
     rows.push(kit::title("Brush", []));
@@ -448,16 +559,86 @@ fn shape(shaper: &Rc<Shaper>, kind: Kind, bring: Bring) -> Element {
         "Radius  ·  [ ]",
         vec![(1.0, number("Radius", values.radius, low, high, " m"))],
     ));
-    rows.push(slider("Strength", values.strength));
+    if !matches!(kind, Kind::Way | Kind::Ramp | Kind::Dig | Kind::Fill) {
+        rows.push(slider("Strength", values.strength));
+    }
     rows.push(slider("Softness", values.soft));
     let falloffs = ["Smooth", "Straight", "Round", "Sharp"];
     rows.push(kit::row(
         "Edge",
         vec![(1.0, kit::choice("Edge", &falloffs, values.falloff))],
     ));
-    let square = Toggle::new(values.is_square).named("Square");
-    rows.push(kit::row("Square", vec![(-44.0, square.into())]));
+    rows.push(switch("Square", values.is_square));
+    // A road goes where it is drawn, whatever the ground is like.
+    if !matches!(kind, Kind::Way | Kind::Ramp | Kind::Dig | Kind::Fill) {
+        rows.push(kit::title("Only some ground", []));
+        rows.push(switch("On", values.is_bound));
+        let two = |name, a, b| kit::row(name, vec![(1.0, a), (1.0, b)]);
+        let [flat, steep] = values.slope;
+        rows.push(two(
+            "Slope",
+            number("Least slope", flat, 0.0, 90.0, "°"),
+            number("Most slope", steep, 0.0, 90.0, "°"),
+        ));
+        let metres = |name, value| {
+            let field = number(name, value, -12_000.0, 12_000.0, " m");
+            kit::row(name, vec![(1.0, field)])
+        };
+        let [low, high] = values.heights;
+        rows.extend([metres("Lowest", low), metres("Highest", high)]);
+    }
+    rows.push(kit::title("Larger land", []));
+    let adds = number("Kilometres", values.adds, 1.0, LONGEST, " km");
+    rows.push(kit::row("Add", vec![(1.0, adds)]));
+    let sides = [
+        ("West", 0, true),
+        ("East", 0, false),
+        ("North", 1, true),
+        ("South", 1, false),
+    ];
+    let sides = sides.map(|(name, axis, is_low)| {
+        let own = Rc::clone(shaper);
+        let add = move || own.grow(axis, is_low);
+        (1.0, Button::new(name, add).into())
+    });
+    rows.push(kit::row("", sides.into()));
     Flex::column().with(rows)
+}
+
+/// Where a stamp comes from: from land, or from a picture.
+fn source(shaper: &Rc<Shaper>) -> Element {
+    let values = shaper.values;
+    let says = move || {
+        let text = if values.takes.get() {
+            "Click the land that it is taken from"
+        } else {
+            "Click where it goes"
+        };
+        (text.to_owned(), kit::LABEL)
+    };
+    let take = move || (icons::COPY, values.takes.get());
+    let take = kit::changing(take, "Take it from land", move |_| values.takes.set(true));
+    let own = Rc::clone(shaper);
+    let open = kit::button(icons::OPEN, "Take it from a picture", move |cx| {
+        let files = untrack(|| own.desk.files(&["png", "tif", "tiff", "r16", "raw"]));
+        if files.is_empty() {
+            return own.desk.tell("The project has no pictures yet");
+        }
+        let entries = files.into_iter().map(|path| {
+            let (own, name) = (Rc::clone(&own), path.clone());
+            MenuEntry::item(name, None, move |_| {
+                match Stamp::open(own.desk.folder().join(&path)) {
+                    Ok(stamp) => {
+                        own.strokes.borrow_mut().stamp = Some(stamp);
+                        values.takes.set(false);
+                    }
+                    Err(error) => own.desk.tell(format!("{path} could not be read: {error}")),
+                }
+            })
+        });
+        Dropdown::new(entries.collect()).open(cx);
+    });
+    kit::head(says, [take, open])
 }
 
 fn slider(name: &'static str, value: Signal<f64>) -> Element {

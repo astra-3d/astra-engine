@@ -1,0 +1,74 @@
+{
+  "values": [
+    { "name": "in_air" },
+    { "name": "strike" },
+    { "name": "roll" },
+    { "name": "hit" },
+    { "name": "weight" }
+  ],
+  "layers": [
+    {
+      "states": [
+        { "name": "Go", "fits": true, "at": [0, 0], "does": { "line": { "by": "speed",
+          "motions": [[0, "Idle"], [1.05, "Walk"], [5.8, "Jog_Fwd"], [8.6, "Sprint"]] } } },
+        { "name": "Air", "at": [260, 0], "does": { "inside": {
+          "states": [
+            { "name": "Jump", "once": true, "speed": 1.6, "at": [0, 0], "does": { "motion": "Jump_Start" } },
+            { "name": "Fly", "at": [260, 0], "does": { "motion": "Jump" } },
+            { "name": "Land", "once": true, "speed": 1.4, "at": [260, 110], "does": { "motion": "Jump_Land" } }
+          ],
+          "ways": [
+            { "from": ["Jump"], "to": "Fly", "after": 0.8 },
+            { "from": ["Jump", "Fly"], "to": "Land", "when": [{ "off": "in_air" }], "fade": 0.08 },
+            { "from": ["Land"], "to": "Jump", "when": [{ "on": "in_air" }], "fade": 0.08 }
+          ]
+        } } },
+        { "name": "Down again", "at": [20, -130], "does": "junction" },
+        { "name": "Roll", "once": true, "at": [0, 130], "speed": 1.2, "does": { "motion": "Roll" } },
+        { "name": "Hurt", "once": true, "at": [260, 130], "does": { "motion": "Hit_Chest" } }
+      ],
+      "ways": [
+        { "from": ["Go", "Roll"], "to": "Air", "when": [{ "on": "in_air" }], "fade": 0.08 },
+        { "from": ["Air"], "to": "Down again", "when": [{ "off": "in_air" }] },
+        { "from": ["Down again"], "to": "Go", "when": [{ "above": ["speed", 0.6] }] },
+        { "from": ["Down again"], "to": "Go", "when": [{ "in": "Land" }, { "for": 0.6 }], "fade": 0.3 },
+        { "from": ["Go"], "to": "Roll", "when": [{ "fired": "roll" }], "fade": 0.1 },
+        { "from": ["Roll"], "to": "Go", "after": 0.85, "fade": 0.25 },
+        { "from": ["Go"], "to": "Hurt", "when": [{ "fired": "hit" }], "fade": 0.05 },
+        { "from": ["Hurt"], "to": "Go", "after": 0.7, "fade": 0.25 }
+      ]
+    },
+    {
+      "joint": "upper body",
+      "shares": [["upper body", 0.7], ["chest", 1]],
+      "states": [
+        { "name": "Free", "at": [0, 0], "does": "nothing" },
+        { "name": "Combo", "at": [260, 0], "does": { "inside": {
+          "states": [
+            { "name": "Jab", "once": true, "speed": 1.2, "at": [0, 0], "does": { "motion": "Punch_Jab" } },
+            { "name": "Cross", "once": true, "speed": 1.2, "at": [260, 0], "does": { "motion": "Punch_Cross" } },
+            { "name": "Hook", "once": true, "speed": 1.2, "mirrored": true, "at": [130, 110], "does": { "motion": "Punch_Cross" } }
+          ],
+          "ways": [
+            { "from": ["Jab"], "to": "Cross", "when": [{ "fired": "strike" }, { "during": "next" }], "fade": 0.12 },
+            { "from": ["Cross"], "to": "Hook", "when": [{ "fired": "strike" }, { "during": "next" }], "fade": 0.12 },
+            { "from": ["Hook"], "to": "Jab", "when": [{ "fired": "strike" }, { "during": "next" }], "fade": 0.12 }
+          ]
+        } } }
+      ],
+      "ways": [
+        { "from": ["Free"], "to": "Combo", "when": [{ "fired": "strike" }], "fade": 0.1 },
+        { "from": ["Combo"], "to": "Free", "after": 0.95, "fade": 0.3 }
+      ]
+    }
+  ],
+  "events": [
+    { "motion": "Punch_Jab", "at": 0.2, "until": 0.4, "name": "hurts" },
+    { "motion": "Punch_Jab", "at": 0.35, "until": 0.9, "name": "next" },
+    { "motion": "Punch_Cross", "at": 0.22, "until": 0.42, "name": "hurts" },
+    { "motion": "Punch_Cross", "at": 0.4, "until": 0.9, "name": "next" }
+  ],
+  "curves": [
+    { "motion": "Punch_Cross", "value": "weight", "keys": [{ "at": 0, "to": 0 }, { "at": 0.3, "to": 1 }, { "at": 0.8, "to": 0 }] }
+  ]
+}

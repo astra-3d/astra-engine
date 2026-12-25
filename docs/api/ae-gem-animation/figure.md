@@ -32,25 +32,39 @@ An entity that gets it also gets `Transform`.
 | [`get`](#get) | A value of the graph, also one of [`Auto`](auto.md). |
 | [`fire`](#fire) | Says that something happens now, such as a jump. |
 | [`state`](#state) | The name of the state of a layer. |
+| [`is_in`](#is_in) | Whether a layer is in a state or in one inside of it: `Air` is also so in `Air/Land`. |
+| [`mixes`](#mixes) | The movements that a layer mixes, how much of each is done, and how much it counts. |
+| [`stays`](#stays) | How many seconds a layer has been in its state. |
+| [`fades`](#fades) | How much of the way from what it did before to what it does now is gone, from 0 to 1. |
+| [`is_during`](#is_during) | Whether a [moment](moment.md) with an end goes on. |
 | [`part`](#part) | How much of the movement of a layer is done, from 0 to 1. |
 | [`seek`](#seek) | Goes to a place in the movement of a layer, from 0 to 1. |
 | [`change`](#change) | Goes on with another graph, such as the same one after somebody has changed it. |
 | [`motion`](#motion) | The movement that is seen most, and how much of it is done, from 0 to 1. |
 | [`does`](#does) | Whether it does a movement, in any layer or over them. |
 | [`play`](#play) | Does a movement over everything else, or over a part of the body. |
+| [`play_then`](#play_then) | Does a movement after the one that was [played](figure.md#play) last, on the same part of the body: when that ends, or with [`go_on`](figure.md#go_on) if it is one that repeats. |
+| [`go_on`](#go_on) | Goes on to what comes [after](figure.md#play_then) the movement that was played last. |
 | [`stop`](#stop) | Ends everything that was [played](figure.md#play), softly. |
 | [`set_speed`](#set_speed) | Changes how fast the last movement that was [played](figure.md#play) is. |
 | [`set_feet`](#set_feet) | Puts the feet on uneven ground, or no longer. |
 | [`has_feet`](#has_feet) | Whether its feet look for the ground. |
 | [`look_at`](#look_at) | Turns the head to something, with some help of neck and chest, or ahead again with None. |
 | [`reach`](#reach) | Reaches for something with a hand, or lets go with None. |
+| [`reach_turned`](#reach_turned) | Like [`reach`](figure.md#reach). |
+| [`hit`](#hit) | Gives way to a blow and comes back by itself, over whatever it does. |
+| [`hit_at`](#hit_at) | Like [`hit`](figure.md#hit), at a place in the world, such as where a bullet comes in. |
+| [`swings`](#swings) | How many joints [swing](sway.md) by themselves. |
+| [`sway`](#sway) | Lets joints swing by themselves, such as hair, tails and capes: all that the settings name, and nothing any more without settings. |
 | [`velocity`](#velocity) | How fast it goes, in metres per second in the world. |
 | [`want`](#want) | Says how fast and where it wants to go, in metres per second in the world, for states that [choose](does.md#choose) by themselves. |
 | [`is_down`](#is_down) | Whether it falls, lies on the ground or gets up. |
 | [`hold`](#hold) | Shows a pose and nothing else, each spot seen from the joint above, until [`let_go`](figure.md#let_go). |
 | [`let_go`](#let_go) | Does again what it did before [`hold`](figure.md#hold). |
 | [`travel`](#travel) | How far the root has gone in the last tick, in metres, seen from the entity, without its scale. |
+| [`turned`](#turned) | How far the root has turned to its left in the last tick, in radians. |
 | [`heard`](#heard) | The names of the [moments](moment.md) that came in the last tick. |
+| [`ended`](#ended) | The names of the [moments](moment.md) with an end that ended in the last tick, also because something else began. |
 | [`is_watched`](#is_watched) | Whether poses are worked out. |
 | [`set_watched`](#set_watched) | Says whether anybody needs the pose. |
 | [`pace`](#pace) | Every how many ticks there is a new pose. |
@@ -161,13 +175,85 @@ next tick, and it is forgotten after that. False if the graph has no value with 
 fn state(&self, layer: usize) -> Option<&str>
 ```
 
-The name of the state of a layer. The first one is 0.
+The name of the state of a layer. The first one is 0. A state inside of another one has
+both names: `Air/Land`.
 
 **Parameters**
 
 - `layer`: `usize`
 
 **Returns** `Option<&str>`
+
+### is_in
+
+```rust
+fn is_in(&self, layer: usize, state: &str) -> bool
+```
+
+Whether a layer is in a state or in one inside of it: `Air` is also so in `Air/Land`.
+
+**Parameters**
+
+- `layer`: `usize`
+- `state`: `&str`
+
+**Returns** `bool`
+
+### mixes
+
+```rust
+fn mixes(&self, layer: usize) -> impl Iterator<Item = (usize, f32, f32)> + '_
+```
+
+The movements that a layer mixes, how much of each is done, and how much it counts.
+
+**Parameters**
+
+- `layer`: `usize`
+
+**Returns** `impl Iterator<Item = (usize, f32, f32)> + '_`
+
+### stays
+
+```rust
+fn stays(&self, layer: usize) -> Option<f32>
+```
+
+How many seconds a layer has been in its state.
+
+**Parameters**
+
+- `layer`: `usize`
+
+**Returns** `Option<f32>`
+
+### fades
+
+```rust
+fn fades(&self, layer: usize) -> Option<f32>
+```
+
+How much of the way from what it did before to what it does now is gone, from 0 to 1.
+
+**Parameters**
+
+- `layer`: `usize`
+
+**Returns** `Option<f32>`
+
+### is_during
+
+```rust
+fn is_during(&self, name: &str) -> bool
+```
+
+Whether a [moment](moment.md) with an end goes on.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `bool`
 
 ### part
 
@@ -252,6 +338,31 @@ same part ends. False if there is no such movement or joint.
 
 **Returns** `bool`
 
+### play_then
+
+```rust
+fn play_then(&mut self, play: Play<'_>) -> bool
+```
+
+Does a movement after the one that was [played](figure.md#play) last, on the same part of the
+body: when that ends, or with [`go_on`](figure.md#go_on) if it is one that repeats. False if
+there is none, or if this one is for another part.
+
+**Parameters**
+
+- `play`: [`Play<'_>`](play.md)
+
+**Returns** `bool`
+
+### go_on
+
+```rust
+fn go_on(&mut self)
+```
+
+Goes on to what comes [after](figure.md#play_then) the movement that was played last. If
+nothing does, it ends.
+
 ### stop
 
 ```rust
@@ -323,6 +434,7 @@ fn reach(&mut self, hand: &str, goal: Option<Goal>) -> bool
 
 Reaches for something with a hand, or lets go with None. `hand` is the name of its joint,
 such as `right hand`. What is too far away is only pointed at. False without such a hand.
+A foot can do the same: `left foot`.
 
 **Parameters**
 
@@ -330,6 +442,79 @@ such as `right hand`. What is too far away is only pointed at. False without suc
 - `goal`: [`Option<Goal>`](goal.md)
 
 **Returns** `bool`
+
+### reach_turned
+
+```rust
+fn reach_turned(&mut self, hand: &str, goal: Option<Goal>, turn: Option<Quat>) -> bool
+```
+
+Like [`reach`](figure.md#reach). The hand is also turned with the thing, as `turn` says how
+it is turned as seen from there. For a place that is in the world.
+
+**Parameters**
+
+- `hand`: `&str`
+- `goal`: [`Option<Goal>`](goal.md)
+- `turn`: `Option<Quat>`
+
+**Returns** `bool`
+
+### hit
+
+```rust
+fn hit(&mut self, joint: &str, kick: Vec3) -> bool
+```
+
+Gives way to a blow and comes back by itself, over whatever it does. The joint is by its
+name, and what it hangs on gives way too. `kick` is a speed in the world in m/s: 3 is a push,
+and 10 is a hard blow. False if there is no such joint.
+
+**Parameters**
+
+- `joint`: `&str`
+- `kick`: `Vec3`
+
+**Returns** `bool`
+
+### hit_at
+
+```rust
+fn hit_at(&mut self, place: Position, kick: Vec3)
+```
+
+Like [`hit`](figure.md#hit), at a place in the world, such as where a bullet comes in. The part of the
+body that is nearest gives way.
+
+**Parameters**
+
+- `place`: [`Position`](../ae-world/position.md)
+- `kick`: `Vec3`
+
+### swings
+
+```rust
+fn swings(&self) -> usize
+```
+
+How many joints [swing](sway.md) by themselves.
+
+**Returns** `usize`
+
+### sway
+
+```rust
+fn sway(&mut self, all: &[Sway]) -> usize
+```
+
+Lets joints swing by themselves, such as hair, tails and capes: all that the settings name,
+and nothing any more without settings. How many there are is told.
+
+**Parameters**
+
+- `all`: [`&[Sway]`](sway.md)
+
+**Returns** `usize`
 
 ### velocity
 
@@ -398,6 +583,17 @@ scale. Only movements that travel count.
 
 **Returns** `Vec3`
 
+### turned
+
+```rust
+fn turned(&self) -> f32
+```
+
+How far the root has turned to its left in the last tick, in radians. Only movements that
+travel count.
+
+**Returns** `f32`
+
 ### heard
 
 ```rust
@@ -405,6 +601,17 @@ fn heard(&self) -> &[Arc<str>]
 ```
 
 The names of the [moments](moment.md) that came in the last tick.
+
+**Returns** `&[Arc<str>]`
+
+### ended
+
+```rust
+fn ended(&self) -> &[Arc<str>]
+```
+
+The names of the [moments](moment.md) with an end that ended in the last tick, also
+because something else began.
 
 **Returns** `&[Arc<str>]`
 

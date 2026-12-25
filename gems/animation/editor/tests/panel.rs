@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use ae_editor::{Project, Shown, read_window};
-use ae_gem_animation::{AnimationGem, Clip, Graph};
+use ae_gem_animation::{AnimationGem, Clip, Does, Graph, Test};
 use astra_engine_client::prelude::*;
 
 const EXAMPLE: &str = concat!(
@@ -75,7 +75,7 @@ fn a_graph_is_shown_and_not_written_without_a_change() {
 fn a_state_is_removed_with_its_ways_and_comes_back() {
     let (said, graph) = clicked(&["Fly", "Remove the state", "wait:3"]);
     assert!(!said.iter().any(|s| s == "Fly"));
-    let layer = &graph.layers[0];
+    let layer = &graph.layers[0].machine;
     assert_eq!(layer.states.len(), 3);
     assert!(
         layer
@@ -94,7 +94,7 @@ fn an_arrow_shows_its_conditions() {
     let (said, graph) = clicked(&["Go to Jump", "wait:1", "Add a condition", "wait:3"]);
     let asked = said.iter().filter(|s| *s == "The value that is asked");
     assert_eq!(asked.count(), 2, "{said:?}");
-    assert_eq!(graph.layers[0].ways[0].when.len(), 2);
+    assert_eq!(graph.layers[0].machine.ways[0].when.len(), 2);
 }
 
 #[test]
@@ -117,7 +117,64 @@ fn a_new_graph_can_be_made() {
     read_window(&project, &shown).unwrap();
     let graph = Graph::read(folder.path().join("graphs/character.agraph")).unwrap();
     assert_eq!(graph.layers.len(), 2);
-    assert_eq!(graph.layers[1].states[0].name, "Free");
+    assert_eq!(graph.layers[1].machine.states[0].name, "Free");
+}
+
+#[test]
+fn states_are_put_inside_of_another_one_and_seen_there() {
+    let group = "Outline: Group";
+    let clicks = [
+        "Outline: Land",
+        "What the state does",
+        "States inside",
+        "wait:1",
+        "Go inside",
+        "wait:3",
+    ];
+    let (said, graph) = clicked(&clicks);
+    // Only what is inside is on the ground now, and the outline has all of it.
+    assert!(said.iter().any(|s| s == "Back to Land"), "{said:?}");
+    assert!(said.iter().any(|s| s == "Outline: First") && said.iter().any(|s| s == "First"));
+    assert!(!said.iter().any(|s| s == "Fly") && !said.iter().any(|s| s == group));
+    let Does::Inside(inner) = &graph.layers[0].machine.states[3].does else {
+        panic!("it has states inside")
+    };
+    assert_eq!(inner.states[0].does, Does::Motion("Jump_Land".into()));
+    // And back again.
+    let back = [&clicks[..], &["Back to Whole body", "wait:2"]].concat();
+    let (said, _) = clicked(&back);
+    assert!(said.iter().any(|s| s == "Fly"));
+}
+
+#[test]
+fn a_movement_gets_a_curve_and_a_moment_that_goes_on() {
+    let clicks = [
+        "Add to the movement here",
+        "Moment that goes on",
+        "wait:1",
+        "Add to the movement here",
+        "Curve of in_air",
+        "wait:3",
+    ];
+    let (_, graph) = clicked(&clicks);
+    let moment = graph.events.last().expect("a moment");
+    assert!(moment.until.is_some_and(|until| until > moment.at));
+    let curve = graph.curves.last().expect("a curve");
+    assert_eq!((curve.value.as_str(), curve.keys[0].to), ("in_air", 1.0));
+}
+
+#[test]
+fn a_way_asks_for_the_time() {
+    let clicks = [
+        "Fly to Land",
+        "wait:1",
+        "The value that is asked",
+        "Seconds in the state",
+        "wait:3",
+    ];
+    let (_, graph) = clicked(&clicks);
+    let ways = &graph.layers[0].machine.ways;
+    assert_eq!(ways[3].when, [Test::For(0.5)]);
 }
 
 /// What the window says, and the clip on the disk after it is closed.

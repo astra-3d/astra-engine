@@ -27,7 +27,7 @@ fn click(folder: &Path, clicks: &[&str]) -> Land {
         clicks: clicks.iter().map(|c| (*c).to_owned()).collect(),
         ..Shown::default()
     };
-    screenshot(&project, &shown, &folder.join("a.png"), [1600, 1000]).unwrap();
+    screenshot(&project, &shown, &folder.join("a.png"), [1600, 1800]).unwrap();
     Land::open(folder.join("land/land")).unwrap()
 }
 
@@ -128,4 +128,40 @@ fn heights_come_from_a_picture() {
     let land = click(folder.path(), &clicks);
     assert_eq!(land.sectors(), 1);
     assert!(relief(&land) > 50.0, "{}", relief(&land));
+}
+
+#[test]
+fn roads_and_stamps_come_from_strokes() {
+    test(&["Road or river", STROKE], |land| {
+        // Level ground stays level, and a road without paint changes nothing.
+        assert_eq!(relief(land), 0.0);
+    });
+    if Gpu::for_test().is_none() {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    // A picture with a white half.
+    let half: Vec<u8> = (0..4096_u16)
+        .flat_map(|i| if i % 64 < 32 { [0, 0] } else { [255, 255] })
+        .collect();
+    std::fs::write(folder.path().join("half.r16"), half).unwrap();
+    let clicks = [
+        "Stamp  ·  ⇧ presses in",
+        "Take it from a picture",
+        "half.r16",
+        STROKE,
+    ];
+    let land = use_mode(folder.path(), &clicks);
+    assert!((relief(&land) - 8.0).abs() < 0.5, "{}", relief(&land));
+}
+
+#[test]
+fn land_gets_larger_and_smaller() {
+    test(&["West", "South", "Take a square away", STROKE], |land| {
+        // A stroke takes only the square where it begins.
+        assert_eq!(land.sectors(), 9 * 9 - 1);
+    });
+    test(&["East", "Undo a stroke"], |land| {
+        assert_eq!(land.sectors(), 64);
+    });
 }

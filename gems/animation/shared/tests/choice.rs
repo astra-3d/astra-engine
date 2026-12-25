@@ -4,7 +4,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ae_gem_animation::{AnimationGem, Animator, Does, Figure, Graph, Layer, Motions, Spot, State};
+use ae_gem_animation::{
+    AnimationGem, Animator, Does, Figure, Graph, Layer, Machine, Motions, Spot, State,
+};
 use astra_engine::prelude::*;
 
 const TICK: f32 = 1.0 / 60.0;
@@ -35,7 +37,10 @@ fn chooses(names: &[&str]) -> Graph {
         ..State::default()
     };
     let layer = Layer {
-        states: vec![state],
+        machine: Machine {
+            states: vec![state],
+            ..Machine::default()
+        },
         ..Layer::default()
     };
     Graph {

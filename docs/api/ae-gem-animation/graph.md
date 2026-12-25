@@ -60,6 +60,12 @@ The first one moves the whole body. Each one after it goes over those before.
 
 What scripts are told at some place of a movement.
 
+### curves
+
+[`Vec<Course>`](course.md)
+
+Values that movements set while they are seen.
+
 ## Functions
 
 | Name | What it does |

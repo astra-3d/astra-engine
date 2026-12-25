@@ -1,6 +1,6 @@
 ---
 title: "Layer"
-description: "States of which one is on at a time, for the body or a part of it."
+description: "What the body or a part of it does."
 kind: "struct"
 package: "ae-gem-animation"
 source: "gems/animation/shared/src/graph.rs"
@@ -13,7 +13,7 @@ generated: true
 use ae_gem_animation::Layer;
 ```
 
-States of which one is on at a time, for the body or a part of it.
+What the body or a part of it does.
 
 ## Fields
 
@@ -36,23 +36,19 @@ How much it counts, from 0 to 1.
 If it is not empty, movements are added to what is there, as far as they differ from the
 beginning of this one. That is good for aiming, breathing and being hit.
 
-### states
+### shares
 
-[`Vec<State>`](state.md)
+`Vec<(String, f32)>`
 
-The first one is on in the beginning.
+How much it counts for some joints with all below them, from 0 to 1. Of two that hold the
+same joint, the later one counts. So a blow can take the back a little, the chest more and
+the arms all the way, or leave the left arm out.
 
-### ways
+### machine
 
-[`Vec<Way>`](way.md)
+[`Machine`](machine.md)
 
-The first one in the list that can be gone is taken.
-
-### at
-
-`Option<[f32; 2]>`
-
-Where an editor shows the ways that begin in every state.
+Its states.
 
 ## Traits
 

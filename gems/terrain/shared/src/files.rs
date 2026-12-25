@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use astra_engine::prelude::*;
 
+use crate::Area;
 use crate::finer::finer;
 use crate::pack::{Block, pack, unpack};
 use crate::page::{Page, PageId, SECTOR_LEVEL};
@@ -74,14 +75,22 @@ impl Scale {
     }
 }
 
+/// Adds sectors, and the pages above them.
+pub(crate) fn add(pages: &mut HashSet<PageId>, sectors: impl IntoIterator<Item = Sector>) {
+    for sector in sectors {
+        let mut next = Some(PageId::of_sector(sector));
+        while let Some(page) = next.filter(|&page| pages.insert(page)) {
+            next = page.parent();
+        }
+    }
+}
+
 /// Land in a folder.
 #[derive(Clone, Debug)]
 pub struct Land {
     folder: PathBuf,
     scale: Scale,
-    /// Every page there is, of the level of sectors and above.
-    pages: Arc<HashSet<PageId>>,
-    /// What was changed since, in all copies.
+    /// The pages that there are, and what was changed since, in all copies.
     pub(crate) edits: crate::edits::Shared,
     memory: Arc<Mutex<Memory>>,
 }
@@ -128,17 +137,11 @@ impl Land {
         sectors: impl IntoIterator<Item = Sector>,
     ) -> Self {
         let mut pages = HashSet::new();
-        for sector in sectors {
-            let mut next = Some(PageId::of_sector(sector));
-            while let Some(page) = next.filter(|&page| pages.insert(page)) {
-                next = page.parent();
-            }
-        }
+        add(&mut pages, sectors);
         Self {
             folder,
             scale,
-            pages: Arc::new(pages),
-            edits: Default::default(),
+            edits: Arc::new(crate::edits::Edits::new(pages).into()),
             memory: Arc::default(),
         }
     }
@@ -154,7 +157,25 @@ impl Land {
             let numbers = [row[0].x as i32, row[0].z as i32, row.len() as i32];
             bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
         }
-        std::fs::write(self.folder.join("land.index"), bytes)
+        // A crash in the middle leaves the old one.
+        let new = self.folder.join("land.new");
+        std::fs::write(&new, bytes)?;
+        std::fs::rename(new, self.folder.join("land.index"))
+    }
+
+    /// The smallest rectangle with all sectors. None if there are none.
+    pub fn bounds(&self) -> Option<Area> {
+        let mut all = self.level(SECTOR_LEVEL);
+        let first = all.next()?;
+        let start = ([first.x, first.z], [first.x, first.z]);
+        let (low, high) = all.fold(start, |(low, high), page| {
+            let low = [low[0].min(page.x), low[1].min(page.z)];
+            (low, [high[0].max(page.x), high[1].max(page.z)])
+        });
+        Some(Area {
+            first: Sector::new(low[0] as i32, low[1] as i32),
+            size: [0, 1].map(|i| (high[i] - low[i] + 1) as u32),
+        })
     }
 
     /// The folder with its files.
@@ -169,10 +190,8 @@ impl Land {
 
     /// How many sectors there are, of a bit more than a square kilometre each.
     pub fn sectors(&self) -> usize {
-        self.pages
-            .iter()
-            .filter(|p| p.level == SECTOR_LEVEL)
-            .count()
+        let pages = self.edits().sectors();
+        pages.iter().filter(|p| p.level == SECTOR_LEVEL).count()
     }
 
     /// What the numbers in its pages mean.
@@ -185,18 +204,17 @@ impl Land {
         while page.level < SECTOR_LEVEL {
             page = page.parent().expect("not the last level");
         }
-        self.pages.contains(&page)
+        self.edits().has(page)
     }
 
     /// All pages of a level.
     pub(crate) fn level(&self, level: u8) -> impl Iterator<Item = PageId> {
         let within = 1 << SECTOR_LEVEL.saturating_sub(level);
         let place = move |z| (0..within).map(move |x| (x, z));
-        let pages = self
-            .pages
-            .iter()
-            .filter(move |page| page.level == level.max(SECTOR_LEVEL));
-        pages.flat_map(move |page| {
+        let pages = self.edits().sectors();
+        let mut pages: Vec<_> = pages.iter().copied().collect();
+        pages.retain(|page| page.level == level.max(SECTOR_LEVEL));
+        pages.into_iter().flat_map(move |page| {
             (0..within).flat_map(place).map(move |(x, z)| PageId {
                 level,
                 x: page.x * within + x,

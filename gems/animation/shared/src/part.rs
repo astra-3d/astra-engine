@@ -11,8 +11,8 @@ use astra_engine::script::tell;
 
 use crate::touch::joint_spot;
 use crate::{
-    Animator, Face, Falls, Figure, Gait, Goal, Goes, Graph, GraphError, Held, Motions, Plan, Play,
-    seconds,
+    Aim, Animator, Face, Falls, Figure, Gait, Goal, Goes, Graph, GraphError, Held, Motions, Plan,
+    Play, seconds,
 };
 
 /// The key of the part that lets a model move.
@@ -478,6 +478,10 @@ pub struct Act {
     is_once: bool,
     joint: String,
     travels: bool,
+    mirrored: bool,
+    section: [f32; 2],
+    aim: Option<Aim>,
+    then: Vec<Act>,
 }
 
 impl Act {
@@ -490,6 +494,10 @@ impl Act {
             is_once: false,
             joint: String::new(),
             travels: false,
+            mirrored: false,
+            section: [0.0, 1.0],
+            aim: None,
+            then: Vec::new(),
         }
     }
 
@@ -531,6 +539,91 @@ impl Act {
         self.travels = true;
         self
     }
+
+    /// Left and right change places: a blow with the right hand is one with the left.
+    #[must_use]
+    pub fn mirrored(mut self) -> Self {
+        self.mirrored = true;
+        self
+    }
+
+    /// Leaves out the beginning of the movement, up to this part of it, from 0 to 1.
+    #[must_use]
+    pub fn starts_at(mut self, part: f32) -> Self {
+        self.section[0] = part;
+        self
+    }
+
+    /// Leaves out its end, from this part of it on. A movement that is done again and again
+    /// repeats what is between [`starts_at`](Self::starts_at) and this, such as a bow that is
+    /// held drawn.
+    #[must_use]
+    pub fn ends_at(mut self, part: f32) -> Self {
+        self.section[1] = part;
+        self
+    }
+
+    /// Does another movement afterwards, with the same part of the body: at the end, or after one
+    /// that is done again and again with [`next_animation`](Animated::next_animation). It has its own
+    /// speed and fade.
+    ///
+    /// ```
+    /// use ae_gem_animation::Act;
+    ///
+    /// // Draws a bow, holds it, and shoots with `me.next_animation()`.
+    /// let shot = Act::once("Bow").ends_at(0.4)
+    ///     .then(Act::new("Bow").starts_at(0.4).ends_at(0.5))
+    ///     .then(Act::once("Bow").starts_at(0.5));
+    /// ```
+    #[must_use]
+    pub fn then(mut self, mut next: Act) -> Self {
+        let more = std::mem::take(&mut next.then);
+        self.then.push(next);
+        self.then.extend(more);
+        self
+    }
+
+    /// Lets the body be at a place in the world when so much of the movement is done, from 0 to
+    /// 1, such as the edge that it climbs, or in front of somebody whom it strikes.
+    /// [`Animated::animation_travel`] says how far to go in each tick, as with
+    /// [`travels`](Self::travels), but longer or shorter steps so that it fits.
+    #[must_use]
+    pub fn arrives(mut self, place: Position, by: f32) -> Self {
+        let facing = self.aim.and_then(|a| a.facing);
+        self.aim = Some(Aim { place, facing, by });
+        self.travels = true;
+        self
+    }
+
+    /// Lets it look in a direction when it [arrives](Self::arrives).
+    /// [`Animated::animation_turn`] says how far to turn in each tick.
+    #[must_use]
+    pub fn facing(mut self, direction: Vec3) -> Self {
+        if let Some(aim) = &mut self.aim {
+            aim.facing = Some(direction);
+        }
+        self
+    }
+
+    fn play(&self, motion: usize) -> Play<'_> {
+        Play {
+            motion,
+            joint: &self.joint,
+            speed: self.speed,
+            fade: self.fade,
+            is_once: self.is_once,
+            travels: self.travels,
+            mirrored: self.mirrored,
+            section: self.section,
+            aim: self.aim,
+        }
+    }
+
+    /// Whether it can only be done by a [`Figure`].
+    fn is_special(&self) -> bool {
+        let is_whole = self.section == [0.0, 1.0] && self.then.is_empty();
+        self.travels || self.mirrored || !self.joint.is_empty() || !is_whole
+    }
 }
 
 impl From<&str> for Act {
@@ -567,6 +660,8 @@ pub struct Happened {
     pub what: Arc<str>,
     /// Whose movement it was.
     pub who: Entity,
+    /// It has ended. Only moments that go on for a while do.
+    pub is_over: bool,
 }
 
 /// Tells scripts what happened in the movements of this tick, and lets those go back to the
@@ -579,7 +674,17 @@ pub(crate) fn after(
 ) {
     for (who, figure) in figures.iter(world) {
         let what = figure.heard().iter().cloned();
-        heard.extend(what.map(|what| Happened { what, who }));
+        heard.extend(what.map(|what| Happened {
+            what,
+            who,
+            is_over: false,
+        }));
+        let what = figure.ended().iter().cloned();
+        heard.extend(what.map(|what| Happened {
+            what,
+            who,
+            is_over: true,
+        }));
         if figure.is_done() {
             done.push(who);
         }
@@ -609,6 +714,16 @@ pub trait Animated {
     /// Ends what was begun with [`animate`](Self::animate): it stands, walks and runs by itself
     /// again, or does what its graph says.
     fn walk_again(&mut self);
+    /// Goes on to what comes [after](Act::then) the movement that was begun last, or ends it.
+    fn next_animation(&mut self);
+    /// Gives way to a blow with a part of the body and comes back by itself, while everything
+    /// else goes on: `me.flinch("head", Vec3::X * 6.0)`. The kick is a speed in the world in m/s:
+    /// 3 is a push, and 10 is a hard blow. It needs no movement in the file, and works for
+    /// animals too. False if there is no such joint.
+    fn flinch(&mut self, joint: &str, kick: Vec3) -> bool;
+    /// Like [`flinch`](Self::flinch), at a place in the world, such as where a bullet has hit. The
+    /// nearest part of the body gives way.
+    fn flinch_at(&mut self, place: Position, kick: Vec3) -> bool;
     /// The name of the movement that it does.
     fn animation(&self) -> Option<&str>;
     /// Whether it does this movement.
@@ -634,6 +749,15 @@ pub trait Animated {
     /// the world. Ask for it once in each [`fixed_update`](Script::fixed_update), and go so far:
     /// `me.walk(me.animation_travel())`.
     fn animation_travel(&self) -> Vec3;
+    /// How far a movement that [travels](Act::travels) has turned in the last tick, in radians to
+    /// the left: `me.turn(Quat::from_rotation_y(me.animation_turn()))`.
+    fn animation_turn(&self) -> f32;
+    /// Whether the graph is in a state of its first layer, or in one inside of it: `Air` is also
+    /// so in `Air/Land`.
+    fn is_in_state(&self, state: &str) -> bool;
+    /// Whether a [moment](crate::Moment) that has an end goes on, such as the time in which a
+    /// sword can hurt.
+    fn is_during(&self, moment: &str) -> bool;
     /// Puts the feet on steps and slopes, or no longer. An object with a graph does this by
     /// itself. False if the model has no two legs.
     fn set_feet_on_ground(&mut self, is_on: bool) -> bool;
@@ -642,10 +766,13 @@ pub trait Animated {
     fn look_with_head(&mut self, goal: impl Into<Goal>) -> bool;
     /// Looks ahead again.
     fn look_ahead(&mut self);
-    /// Reaches for a place or an object with a hand: `me.reach("right hand", door_handle)`. It
-    /// goes on until [`take_back`](Self::take_back), and follows what moves. False if the model has no
+    /// Reaches for a place or an object with a hand: `me.reach("right hand", door_handle)`. A foot
+    /// can do it too, such as on a pedal: `left foot`. It goes on until [`take_back`](Self::take_back), and follows what moves. False if the model has no
     /// such hand.
     fn reach(&mut self, hand: &str, goal: impl Into<Goal>) -> bool;
+    /// Like [`reach`](Self::reach), and the hand is turned with the thing, such as the left hand
+    /// on a rifle. `turn` is how the hand is turned as seen from the thing.
+    fn reach_turned(&mut self, hand: &str, goal: impl Into<Goal>, turn: Quat) -> bool;
     /// Takes a hand back that reached for something.
     fn take_back(&mut self, hand: &str);
     /// Takes an object into a hand, or onto another joint: `me.hold(sword, "right hand")`. Its
@@ -736,19 +863,28 @@ impl Animated for Me<'_> {
             return false;
         };
         let has_graph = self.get::<Figure>().is_some_and(|f| !f.plan().is_empty());
-        if has_graph || act.travels || !act.joint.is_empty() {
+        if has_graph || act.is_special() {
             if self.get::<Figure>().is_none() {
                 self.insert(Figure::over(motions));
             }
-            let play = Play {
-                motion,
-                joint: &act.joint,
-                speed: act.speed,
-                fade: act.fade,
-                is_once: act.is_once,
-                travels: act.travels,
-            };
-            let plays = self.get_mut::<Figure>().is_some_and(|mut f| f.play(play));
+            let mut next = Vec::new();
+            for act in &act.then {
+                // One that is not there is left out, which is told.
+                let motions = self.get::<Animator>().map(|a| Arc::clone(a.motions()));
+                let motion = motions.and_then(|m| find(self.world(), entity, &m, &act.motion));
+                next.extend(motion.map(|motion| (act, motion)));
+            }
+            let plays = self.get_mut::<Figure>().is_some_and(|mut figure| {
+                let plays = figure.play(act.play(motion));
+                for (next, motion) in next {
+                    let joint = &*act.joint;
+                    figure.play_then(Play {
+                        joint,
+                        ..next.play(motion)
+                    });
+                }
+                plays
+            });
             if !plays
                 && self
                     .world()
@@ -786,6 +922,21 @@ impl Animated for Me<'_> {
             let motions = names.map(|name| motions.find(&name));
             self.insert(Gait { motions });
         }
+    }
+
+    fn next_animation(&mut self) {
+        if let Some(mut figure) = self.get_mut::<Figure>() {
+            figure.go_on();
+        }
+    }
+
+    fn flinch(&mut self, joint: &str, kick: Vec3) -> bool {
+        figure(self).is_some_and(|mut f| f.hit(joint, kick))
+    }
+
+    fn flinch_at(&mut self, place: Position, kick: Vec3) -> bool {
+        let figure = figure(self).map(|mut f| f.hit_at(place, kick));
+        figure.is_some()
     }
 
     fn animation(&self) -> Option<&str> {
@@ -851,6 +1002,18 @@ impl Animated for Me<'_> {
         self.rotation() * (way * self.scale())
     }
 
+    fn animation_turn(&self) -> f32 {
+        self.get::<Figure>().map_or(0.0, Figure::turned)
+    }
+
+    fn is_in_state(&self, state: &str) -> bool {
+        self.get::<Figure>().is_some_and(|f| f.is_in(0, state))
+    }
+
+    fn is_during(&self, moment: &str) -> bool {
+        self.get::<Figure>().is_some_and(|f| f.is_during(moment))
+    }
+
     fn set_feet_on_ground(&mut self, is_on: bool) -> bool {
         figure(self).is_some_and(|mut f| f.set_feet(is_on))
     }
@@ -875,6 +1038,11 @@ impl Animated for Me<'_> {
     fn reach(&mut self, hand: &str, goal: impl Into<Goal>) -> bool {
         let goal = Some(goal.into());
         figure(self).is_some_and(|mut f| f.reach(hand, goal))
+    }
+
+    fn reach_turned(&mut self, hand: &str, goal: impl Into<Goal>, turn: Quat) -> bool {
+        let goal = Some(goal.into());
+        figure(self).is_some_and(|mut f| f.reach_turned(hand, goal, Some(turn)))
     }
 
     fn take_back(&mut self, hand: &str) {

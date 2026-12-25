@@ -49,6 +49,13 @@ where it is.
 The joint that carries the whole body away, if one does: that of a roll goes ahead with
 it, and that of a walk on the spot does not.
 
+### turns
+
+[`Curve`](curve.md)
+
+How far the body has turned to its left when so much of the movement is done, in radians.
+Always 0 if it looks to the same side at the end.
+
 ### shapes
 
 [`Vec<(usize, Curve)>`](curve.md)

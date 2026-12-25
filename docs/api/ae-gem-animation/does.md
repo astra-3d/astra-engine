@@ -50,6 +50,20 @@ the first layer, and the body needs two legs.
 
 - `motions`: `Vec<String>`. The movements
 
+### Inside
+
+Has states of its own, such as jumping, flying and landing in "Air". It begins with the
+first one. Ways that begin here can be gone in each of them, and are asked before those
+inside.
+
+- [`Machine`](machine.md)
+
+### Junction
+
+Nobody stays here: a place where ways meet. A way that leads here can only be gone if one
+that begins here can be gone too, and then both are gone at once. So what many ways ask
+has to be written only once.
+
 ## Traits
 
 `Clone`, `Debug`, `Default`, `Deserialize`, `PartialEq`, `Serialize`

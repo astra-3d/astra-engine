@@ -11,6 +11,7 @@ const BRUSH: LandBrush = LandBrush {
     falloff: Falloff::Smooth,
     strength: 0.5,
     is_square: false,
+    only: None,
 };
 
 fn new(folder: &Path, size: [u32; 2]) -> Sculptor {
@@ -313,4 +314,245 @@ fn land_of_any_size_is_there_at_once() {
     let bytes: u64 = files.map(|f| f.unwrap().metadata().unwrap().len()).sum();
     println!("{bytes} bytes");
     assert!(bytes < 8_000_000, "{bytes}");
+}
+
+#[test]
+fn a_way_goes_over_hills_evenly_and_is_painted() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut sculptor = new(folder.path(), [2, 2]);
+    let hill = LandBrush {
+        radius: 150.0,
+        soft: 1.0,
+        strength: 1.0,
+        ..BRUSH
+    };
+    sculptor
+        .touch(at(0.0, 0.0), &hill, Tool::Raise(60.0))
+        .unwrap();
+    sculptor.finish();
+    let before = pages(sculptor.land());
+    let way = Way {
+        width: 12.0,
+        side: 10.0,
+        steepest: 0.08,
+        depth: 0.0,
+        layer: Some(1),
+    };
+    // Over the hill with a corner, and over the edges of pages.
+    let places = [at(-300.0, -20.0), at(0.0, 10.0), at(300.0, -30.0)];
+    sculptor.way(&places, &way).unwrap();
+    assert!(sculptor.finish());
+    let mut last = height(&sculptor, -300.0, -20.0);
+    let mut highest = last;
+    for i in 1..30_u8 {
+        let x = -300.0 + f32::from(i) * 10.0;
+        let z = -20.0 + f32::from(i);
+        let here = height(&sculptor, x, z);
+        // Two steps of the ground are 10.05 m apart.
+        assert!((here - last).abs() < 0.08 * 10.05 + 0.1, "{here} {last}");
+        // It is level from one side to the other.
+        if i < 25 {
+            let beside = height(&sculptor, x - 0.4, z + 4.0);
+            assert!((here - beside).abs() < 0.15, "{here} {beside}");
+        }
+        (last, highest) = (here, highest.max(here));
+    }
+    assert!((5.0..40.0).contains(&highest), "{highest}");
+    // Far beside it nothing has changed.
+    assert_eq!(height(&sculptor, 0.0, 90.0), {
+        let land = Sculptor::new(sculptor.land().clone());
+        height(&land, 0.0, 90.0)
+    });
+    let id = PageId::at(at(-200.0, -10.0), 0);
+    let painted = sculptor.land().read(id).unwrap().weights[0]
+        .iter()
+        .filter(|w| w[1] > 250)
+        .count();
+    assert!(painted > 50, "{painted}");
+    // All of it is one step.
+    assert!(sculptor.step(true));
+    assert!(pages(sculptor.land()) == before);
+
+    // A river is deep in its middle.
+    let river = Way {
+        depth: 3.0,
+        layer: None,
+        ..way
+    };
+    let places = [at(-300.0, 300.0), at(300.0, 300.0)];
+    sculptor.way(&places, &river).unwrap();
+    assert!((height(&sculptor, 0.0, 300.0) + 3.0).abs() < 0.05);
+    assert!(height(&sculptor, 0.0, 306.0).abs() < 0.05);
+    // Without a second place there is no way.
+    let version = sculptor.land().version();
+    sculptor.way(&places[..1], &river).unwrap();
+    assert_eq!(sculptor.land().version(), version);
+}
+
+#[test]
+fn a_piece_of_land_is_stamped_somewhere_else() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut sculptor = new(folder.path(), [2, 2]);
+    let full = LandBrush {
+        radius: 80.0,
+        soft: 0.0,
+        strength: 1.0,
+        is_square: true,
+        ..BRUSH
+    };
+    let hill = LandBrush {
+        radius: 20.0,
+        ..BRUSH
+    };
+    let touch = |s: &mut Sculptor, x, z, up| {
+        s.touch(at(x, z), &hill, Tool::Raise(up)).unwrap();
+    };
+    touch(&mut sculptor, 40.0, 0.0, 30.0);
+    touch(&mut sculptor, 0.0, -20.0, 10.0);
+    let stamp = sculptor.copy(at(0.0, 0.0), 80.0).unwrap().unwrap();
+    let high = stamp.height.unwrap();
+    assert!((high - 15.0).abs() < 0.1, "{high}");
+    let press = Press {
+        height: high,
+        ..Press::default()
+    };
+    // On higher ground it stands higher.
+    let rise = LandBrush {
+        radius: 200.0,
+        ..full
+    };
+    let raise = Tool::Raise(50.0);
+    sculptor.touch(at(-300.0, 0.0), &rise, raise).unwrap();
+    sculptor
+        .stamp(at(-300.0, 0.0), &full, &stamp, press)
+        .unwrap();
+    for (x, z) in [(40.0, 0.0), (0.0, -20.0), (0.0, 0.0), (50.0, 6.0)] {
+        let own = height(&sculptor, x, z);
+        let there = height(&sculptor, x - 300.0, z) - 50.0;
+        assert!((own - there).abs() < 0.05, "{own} {there} at {x}, {z}");
+    }
+    // Turned by a quarter, and mirrored.
+    let press = Press {
+        turn: std::f32::consts::FRAC_PI_2,
+        ..press
+    };
+    sculptor
+        .stamp(at(300.0, 300.0), &full, &stamp, press)
+        .unwrap();
+    assert!((height(&sculptor, 300.0, 340.0) - 15.0).abs() < 0.1);
+    let press = Press {
+        turn: 0.0,
+        is_mirrored: true,
+        ..press
+    };
+    sculptor
+        .stamp(at(300.0, -300.0), &full, &stamp, press)
+        .unwrap();
+    assert!((height(&sculptor, 260.0, -300.0) - 15.0).abs() < 0.1);
+    assert!(sculptor.copy(at(9_000.0, 0.0), 80.0).unwrap().is_none());
+}
+
+#[test]
+fn a_brush_can_be_bound_to_steep_or_high_ground() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut sculptor = new(folder.path(), [2, 2]);
+    let hill = LandBrush {
+        radius: 100.0,
+        soft: 1.0,
+        strength: 1.0,
+        ..BRUSH
+    };
+    let raise = Tool::Raise(80.0);
+    sculptor.touch(at(0.0, 0.0), &hill, raise).unwrap();
+    let steep = LandBrush {
+        radius: 200.0,
+        soft: 0.0,
+        strength: 1.0,
+        only: Some(Only {
+            slope: [30.0, 90.0],
+            height: [-1e4, 1e4],
+        }),
+        ..BRUSH
+    };
+    sculptor
+        .touch(at(0.0, 0.0), &steep, Tool::Paint(1))
+        .unwrap();
+    let rock = |s: &Sculptor, x: f32| {
+        let here = at(x, 0.0);
+        let id = PageId::at(here, 0);
+        let corner = here.local - id.corner_from(here.sector);
+        let spacing = id.size() / WEIGHT_QUADS as f32;
+        let [a, b] = [corner.x, corner.z].map(|v| (v / spacing).round() as usize);
+        s.land().read(id).unwrap().weights[0][b * (WEIGHT_QUADS + 1) + a][1]
+    };
+    // Its side is steep, but neither the top nor the ground around it.
+    assert_eq!([rock(&sculptor, 0.0), rock(&sculptor, 150.0)], [0, 0]);
+    assert_eq!(rock(&sculptor, 48.0), 255);
+    let high = LandBrush {
+        only: Some(Only {
+            slope: [0.0, 90.0],
+            height: [60.0, 1e4],
+        }),
+        ..steep
+    };
+    let before = height(&sculptor, 48.0, 0.0);
+    let top = height(&sculptor, 0.0, 0.0);
+    sculptor
+        .touch(at(0.0, 0.0), &high, Tool::Raise(5.0))
+        .unwrap();
+    assert_eq!(height(&sculptor, 48.0, 0.0), before);
+    assert!((height(&sculptor, 0.0, 0.0) - top - 5.0).abs() < 0.05);
+}
+
+#[test]
+fn sectors_come_and_go_and_come_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut sculptor = new(folder.path(), [1, 1]);
+    let raise = Tool::Raise(50.0);
+    let own = Position::new(Sector::new(-1, -1), Vec3::ZERO);
+    let beside = Position::new(Sector::ORIGIN, Vec3::ZERO);
+    let high = |s: &Sculptor, at| s.height(at).unwrap();
+    assert_eq!(high(&sculptor, beside), None);
+    assert!(sculptor.add_sectors(Area {
+        first: Sector::ORIGIN,
+        size: [3, 2],
+    }));
+    assert!(sculptor.finish());
+    sculptor.touch(beside, &BRUSH, raise).unwrap();
+    sculptor.touch(own, &BRUSH, raise).unwrap();
+    sculptor.finish();
+    assert_eq!(sculptor.land().sectors(), 7);
+    assert_eq!(high(&sculptor, beside), Some(25.0));
+    sculptor.land().save().unwrap();
+    assert!(!sculptor.land().is_unsaved());
+    let before = pages(sculptor.land());
+
+    sculptor.remove_sector(Sector::ORIGIN).unwrap();
+    sculptor.finish();
+    assert_eq!(high(&sculptor, beside), None);
+    assert_eq!(high(&sculptor, own), Some(25.0));
+    // Nothing of it is left in coarse pages.
+    let id = PageId::at(beside, 4);
+    let page = sculptor.land().read(id).unwrap();
+    let scale = sculptor.land().scale();
+    assert_eq!(scale.metres(page.range[1]), 0.0);
+    assert!(sculptor.land().is_unsaved());
+    sculptor.land().save().unwrap();
+    let again = Land::open(folder.path().join("land")).unwrap();
+    assert_eq!(again.sectors(), 6);
+    let area = again.bounds().unwrap();
+    assert_eq!((area.first, area.size), (Sector::new(-1, -1), [4, 3]));
+
+    assert!(sculptor.step(true));
+    assert_eq!(high(&sculptor, beside), Some(25.0));
+    assert!(pages(sculptor.land()) == before);
+    // Too much is refused, and the last sector stays.
+    assert!(!sculptor.add_sectors(Area {
+        first: Sector::ORIGIN,
+        size: [u32::MAX; 2],
+    }));
+    let folder = tempfile::tempdir().unwrap();
+    let mut small = new(folder.path(), [1, 1]);
+    small.remove_sector(Sector::new(-1, -1)).unwrap();
+    assert_eq!(small.land().sectors(), 1);
 }
