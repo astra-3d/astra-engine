@@ -210,6 +210,8 @@ Tails and ears that swing, from the same benchmark on the same machine, 2026-12-
 | 1,000 | 0.13 | 0.42 |
 | 5,000 | 0.58 | 1.67 |
 
+When everybody is hit twice in a second, 1,000 of the heroes of the first table take 0.40 ms in a tick and not 0.33 ms, and 5,000 take 1.61 ms and not 1.43 ms, both measured in one run on that day.
+
 From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.
 
 `cargo bench -p ae-gem-film`, same machine and day: people who walk along keys in a film and do a movement, without drawing.

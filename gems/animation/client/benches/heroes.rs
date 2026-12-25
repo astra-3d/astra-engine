@@ -47,6 +47,8 @@ enum World {
     None,
     /// No world, but they choose their movements.
     Chooses,
+    /// No world, and everybody is hit twice in a second.
+    Hit,
     /// Physics and a ground, but no feet that look for it.
     Ground,
     Feet,
@@ -117,6 +119,8 @@ fn main() {
         (1000, true, World::Chooses),
         (1000, false, World::Chooses),
         (5000, true, World::Chooses),
+        (1000, true, World::Hit),
+        (5000, true, World::Hit),
         (100, true, World::Ground),
         (100, true, World::Feet),
         (1000, true, World::Ground),
@@ -134,7 +138,7 @@ fn main() {
             .add_systems(FixedUpdate, step)
             .set_tick_rate(TickRate::new(60).unwrap());
         let is_fox = matches!(around, World::Foxes | World::Swinging);
-        let is_bare = is_fox || matches!(around, World::None | World::Chooses);
+        let is_bare = is_fox || matches!(around, World::None | World::Chooses | World::Hit);
         if !is_bare {
             app.add_gem(PhysicsGem);
         }
@@ -218,6 +222,12 @@ fn main() {
             .time_passes(&gpu);
         let mut times = [const { Vec::new() }; 3];
         for frame in 0..90 {
+            if around == World::Hit && frame % 30 == 0 {
+                let mut all = app.world_mut().query::<&mut Figure>();
+                for mut figure in all.iter_mut(app.world_mut()) {
+                    assert!(figure.hit("head", Vec3::X * 8.0));
+                }
+            }
             let before = Instant::now();
             app.advance(Duration::from_secs_f64(1.0 / 60.0));
             let tick = before.elapsed();
