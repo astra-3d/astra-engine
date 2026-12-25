@@ -99,6 +99,19 @@ fn differs(a: &Picture, b: &Picture) -> (usize, u8) {
     far.fold((0, 0), |(count, most), far| (count + 1, most.max(far)))
 }
 
+/// Where two pictures are not the same: a digit for each 40 x 40 pixels, from 0 to 9.
+fn map(a: &Picture, b: &Picture) -> String {
+    let [wide, high] = SIZE.map(|v| v as usize);
+    let is_other = |x: usize, y: usize| a.pixels[y * wide + x] != b.pixels[y * wide + x];
+    let square = |x: usize, y: usize| {
+        let all = (0..1600).filter(|i| is_other(x + i % 40, y + i / 40));
+        char::from(b'0' + (all.count() * 9).div_ceil(1600) as u8)
+    };
+    let row = |y| (0..wide).step_by(40).map(|x| square(x, y)).collect();
+    let rows: Vec<String> = (0..high).step_by(40).map(row).collect();
+    rows.join("\n")
+}
+
 fn change(a: &Picture, b: &Picture) -> f32 {
     let pairs = a.pixels.iter().zip(&b.pixels);
     let far = |(a, b): (&[u8; 4], &[u8; 4])| -> f32 {
@@ -142,6 +155,20 @@ fn plants_come_follow_the_ground_and_go() {
     assert!(change(&raised, &bare) > 1.0);
     gardener.step(true);
     let again = meadow.draw();
+    if differs(&raised, &again) != (0, 0) {
+        // This happens only on slow machines. It has to be known which of them is wrong.
+        let later = meadow.draw();
+        println!("{} plants at first, {} now", count, meadow.count());
+        for (name, a, b) in [
+            ("raised, later", &raised, &later),
+            ("again, later", &again, &later),
+            ("full, raised", &full, &raised),
+            ("full, again", &full, &again),
+            ("bare, again", &bare, &again),
+        ] {
+            println!("{name}: {:?}\n{}", differs(a, b), map(a, b));
+        }
+    }
     assert_eq!(differs(&raised, &again), (0, 0));
 
     // Values of a kind reach all plants, also when their cells get another size.
