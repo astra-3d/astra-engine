@@ -17,6 +17,7 @@ use gltf::mesh::Mode;
 
 use super::cells::{Cells, PARTS};
 use super::detail::{self, Detail, Level};
+use super::pack::Packed;
 use super::shapes::{self, Shapes};
 use super::texture::Sizes;
 use super::{
@@ -63,7 +64,7 @@ pub struct Model {
 /// What a model is drawn with, which takes a while to make.
 #[derive(Clone, Debug)]
 enum Ready {
-    Cells(Box<Cells>),
+    Cells(Arc<Packed>),
     Levels(Vec<Level>),
 }
 
@@ -261,10 +262,13 @@ impl Model {
             Detail::Regolith if is_regolith => {
                 let parts = self.parts();
                 let cells = match &self.kept {
-                    Some(file) => Cells::kept(file, &mesh.vertices, &parts),
-                    None => Cells::new(&mesh.vertices, &parts),
+                    Some(file) => {
+                        let source = Cells::source(&mesh.vertices, &parts);
+                        Packed::kept(file, source, || Cells::new(&mesh.vertices, &parts))
+                    }
+                    None => Packed::new(Cells::new(&mesh.vertices, &parts)),
                 };
-                return Ok(Ready::Cells(Box::new(cells)));
+                return Ok(Ready::Cells(Arc::new(cells)));
             }
             Detail::Auto | Detail::Own if has_own => {
                 let vertices = [&*mesh.vertices, &*own.vertices].concat();
@@ -881,7 +885,7 @@ impl Scene {
         let (mut skins, own) = (model.skins, model.own);
         let levels = match ready {
             Ready::Cells(cells) => {
-                return self.add_cells(&mesh, *cells).map_err(ModelError::Mesh);
+                return self.add_cells(&mesh, cells).map_err(ModelError::Mesh);
             }
             Ready::Levels(levels) => levels,
         };

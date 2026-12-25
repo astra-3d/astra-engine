@@ -10,7 +10,7 @@ use astra_engine_client::ecs::entity::EntityHashMap;
 use astra_engine_client::math::{Affine3A, Vec3A, Vec4};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    CULL_PASS, Hidden, Instances, OPAQUE_PASS, Posed, Rig, SCENE_WGSL, SHADE_WGSL, SceneBuffers,
+    CULL_PASS, Hidden, Instances, Posed, Rig, SCENE_WGSL, SHADE_WGSL, SHADOW_PASS, SceneBuffers,
     Screen, View, wgpu, wgsl,
 };
 use bytemuck::{Pod, Zeroable};
@@ -731,7 +731,7 @@ pub(crate) fn start(gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>, mut commands:
     graph.add(
         Pass::new("animation")
             .after(CULL_PASS)
-            .before(OPAQUE_PASS)
+            .before(SHADOW_PASS)
             .always()
             .run(|world, cx| {
                 let crowd = world.resource::<Crowd>();

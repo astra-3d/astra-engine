@@ -49,8 +49,8 @@ const FAR: f32 = 4.0;
 /// are made.
 const HALF_PIXEL: f32 = 0.000_288;
 /// In the count of a rung: it is for two bands, and this is the second of them.
-const LONG: u32 = 1 << 30;
-const SECOND: u32 = 1 << 31;
+pub(super) const LONG: u32 = 1 << 30;
+pub(super) const SECOND: u32 = 1 << 31;
 /// In the counts of a cell: nothing in it moves in this band, and its corners have half as many
 /// words.
 const STILL: u32 = 1 << 15;
@@ -78,11 +78,6 @@ pub(super) fn allows(band: i32) -> f32 {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Grains {
     pub words: Vec<u32>,
-    /// Which words are addresses, so that several meshes can be put into one list.
-    pub addresses: Vec<u32>,
-    /// Where the first rungs of all pieces are, for whoever needs all triangles: addresses of the
-    /// heads of cells.
-    pub finest: Vec<u32>,
 }
 
 /// A mesh divided into what is thick and what is loose.
@@ -793,12 +788,12 @@ fn half(value: f32) -> u32 {
 }
 
 /// How many triangles a cell with these counts has.
-fn count_of(counts: u32) -> usize {
+pub(super) fn count_of(counts: u32) -> usize {
     (counts & (STILL - 1)) as usize
 }
 
 /// How many words each of its corners has.
-fn size_of_corner(counts: u32) -> usize {
+pub(super) fn size_of_corner(counts: u32) -> usize {
     if counts & STILL == 0 {
         CORNER_WORDS
     } else {
@@ -931,110 +926,40 @@ impl Grains {
             error.to_bits(),
         ];
         self.words[head..head + CELL_WORDS].copy_from_slice(&words);
-        self.addresses.extend([head as u32 + 8, head as u32 + 9]);
     }
+}
 
-    /// The corners and the part of all triangles of a cell, as they are when its band begins.
-    fn triangles_of(&self, head: usize) -> impl Iterator<Item = ([Vec3; 3], u32)> {
-        let number = |i: usize| f32::from_bits(self.words[head + i]);
-        let origin = Vec3::new(number(4), number(5), number(6));
-        let step = number(7);
-        let [data, indices, counts] = [8, 9, 10].map(|i| self.words[head + i]);
-        let list = &self.words[indices as usize..][..count_of(counts)];
-        let size = size_of_corner(counts);
-        list.iter().map(move |word| {
-            let corners = [0, 10, 20].map(|by| {
-                let at = data as usize + (word >> by & 1023) as usize * size;
-                let [a, b] = [self.words[at], self.words[at + 1]];
-                let place = [a & 0xffff, a >> 16, b & 0xffff].map(|v| v as f32);
-                origin + Vec3::from(place) * step
-            });
-            (corners, counts >> 16)
-        })
+/// Adds the triangles of a cell in a chunk, as they are when its band begins, if its ball is near.
+pub(super) fn triangles_of(
+    words: &[u32],
+    head: usize,
+    is_near: impl Fn(Vec3, f32) -> bool,
+    all: &mut Vec<[Vec3; 3]>,
+) {
+    let Some(cell) = words.get(head..head + CELL_WORDS) else {
+        return;
+    };
+    let number = |i: usize| f32::from_bits(cell[i]);
+    if !is_near(Vec3::new(number(0), number(1), number(2)), number(3)) {
+        return;
     }
-
-    /// The triangles of some of the finest cells, if this is true for their balls.
-    pub fn near(
-        &self,
-        of: std::ops::Range<usize>,
-        is_near: impl Fn(Vec3, f32) -> bool,
-    ) -> impl Iterator<Item = [Vec3; 3]> {
-        let near = self.finest[of].iter().filter(move |head| {
-            let number = |i: usize| f32::from_bits(self.words[**head as usize + i]);
-            is_near(Vec3::new(number(0), number(1), number(2)), number(3))
+    let origin = Vec3::new(number(4), number(5), number(6));
+    let [data, list, counts] = [
+        head + cell[8] as usize,
+        head + cell[9] as usize,
+        cell[10] as usize,
+    ];
+    let size = size_of_corner(counts as u32);
+    let list = words.get(list..list + count_of(counts as u32));
+    all.extend(list.unwrap_or_default().iter().filter_map(|word| {
+        let [a, b, c] = [0, 10, 20].map(|by| {
+            let at = data + (word >> by & 1023) as usize * size;
+            let [a, b] = [*words.get(at)?, *words.get(at + 1)?];
+            let place = [a & 0xffff, a >> 16, b & 0xffff].map(|v| v as f32);
+            Some(origin + Vec3::from(place) * number(7))
         });
-        near.flat_map(|head| self.triangles_of(*head as usize).map(|t| t.0))
-    }
-
-    /// Puts another mesh behind this one. Returns the address of its head.
-    pub fn append(&mut self, other: Self) -> u32 {
-        if self.words.is_empty() {
-            // Large ones do not have to be there twice.
-            *self = other;
-            return 0;
-        }
-        let first = self.words.len() as u32;
-        self.words.reserve_exact(other.words.len());
-        self.words.extend(other.words);
-        for address in &other.addresses {
-            self.words[(address + first) as usize] += first;
-        }
-        self.finest.extend(other.finest.iter().map(|a| a + first));
-        first
-    }
-
-    /// Whether everything leads to something that is there. `parts` is how many the mesh has.
-    pub fn is_sound(&self, parts: u32) -> bool {
-        if self.words.is_empty() {
-            return self.addresses.is_empty() && self.finest.is_empty();
-        }
-        let words = &self.words;
-        let range = |first: u32, count: u32, size: usize| {
-            let end = (count as usize).checked_mul(size)?;
-            words.get(first as usize..(first as usize).checked_add(end)?)
-        };
-        let cell_is_sound = |head: usize| {
-            let [data, indices, counts] = [8, 9, 10].map(|i| words[head + i]);
-            let corners = indices.wrapping_sub(data) / size_of_corner(counts) as u32;
-            let list = range(indices, count_of(counts) as u32, 1);
-            data <= indices
-                && counts >> 16 < parts
-                && count_of(counts) <= CELL_TRIANGLES
-                && list.is_some_and(|list| {
-                    let corner =
-                        |word: &u32| [0, 10, 20].iter().all(|by| word >> by & 1023 < corners);
-                    list.iter().all(corner)
-                })
-        };
-        let Some(&[pieces, bands, piece_bands, _, _, tables, _, _]) =
-            words.first_chunk::<HEAD_WORDS>()
-        else {
-            return false;
-        };
-        let rungs = u64::from(bands) + u64::from(pieces) * u64::from(piece_bands);
-        let is_small = bands > 0 && piece_bands > 0 && rungs < words.len() as u64;
-        let Some(tables) = is_small.then(|| range(tables, rungs as u32, 2)).flatten() else {
-            return false;
-        };
-        let all = tables.as_chunks::<2>().0.iter();
-        let rung_is_sound = |[first, count]: &[u32; 2]| {
-            let count = count & (LONG - 1);
-            let heads = range(*first, count, CELL_WORDS);
-            heads.is_some()
-                && (0..count as usize).all(|i| cell_is_sound(*first as usize + i * CELL_WORDS))
-        };
-        let is_head =
-            |head: &u32| range(*head, 1, CELL_WORDS).is_some() && cell_is_sound(*head as usize);
-        all.clone().all(rung_is_sound)
-            && self.finest.iter().all(is_head)
-            && self.addresses.iter().all(|a| (*a as usize) < words.len())
-    }
-
-    /// The bands from which on a mesh is drawn as a whole, and at which its pieces end.
-    pub fn bands(&self) -> [f32; 2] {
-        let word = |i: usize| self.words.get(i).map_or(0.0, |w| *w as f32);
-        [word(4), word(3) + word(2)]
-    }
+        Some([a?, b?, c?])
+    }));
 }
 
 /// Divides a mesh and makes its rungs, or returns nothing if too little of it is thin. The steps are
@@ -1144,7 +1069,6 @@ pub(super) fn divide(
         parts.len() as u32,
     ];
     all.words[..HEAD_WORDS].copy_from_slice(&head);
-    all.addresses.push(5);
     let mut balls = vec![(Vec3::INFINITY, Vec3::NEG_INFINITY); piece_count];
 
     // Triangles that still hold together, and those that do not.
@@ -1351,7 +1275,6 @@ pub(super) fn divide(
                 } else {
                     count | LONG | (half * SECOND)
                 };
-                all.addresses.push(table as u32);
             }
         };
         let row = (k - first_band) as usize;
@@ -1360,12 +1283,6 @@ pub(super) fn divide(
             for (piece, range) in ranges[..piece_count].iter().enumerate() {
                 set(tables + (bands + piece * piece_bands + row) * 2, *range);
             }
-        }
-        if k == first_band {
-            let heads = ranges
-                .iter()
-                .flat_map(|[first, count]| (0..*count).map(move |i| first + i * CELL_WORDS as u32));
-            all.finest.extend(heads);
         }
         if in_pieces {
             for (piece, range) in ranges[..piece_count].iter().enumerate() {
@@ -1512,7 +1429,6 @@ mod tests {
     #[test]
     fn a_crown_stays_as_dense_until_it_is_a_point() {
         let all = ready(6000);
-        assert!(all.is_sound(2));
         let [bands, tables] = [1, 5].map(|i| all.words[i] as usize);
         let whole = sums(&rung(&all, tables)[0]);
         let mut before: Option<[f32; 3]> = None;
@@ -1676,26 +1592,7 @@ mod tests {
     }
 
     #[test]
-    fn damage_is_found_and_solid_things_have_no_grains() {
-        let all = ready(500);
-        for i in [0, 1, 2, 5, 8] {
-            let mut other = all.clone();
-            other.words[i] = u32::MAX / 2;
-            // The ball of a piece may be anything.
-            assert!(i == 8 || !other.is_sound(2), "{i}");
-        }
-        let mut other = all.clone();
-        let first = other.words[other.words[5] as usize] as usize;
-        other.words[first + 9] += 9;
-        assert!(!other.is_sound(2));
-        assert!(!all.is_sound(1));
-
-        // Two meshes in one list do not disturb each other.
-        let mut both = all.clone();
-        let at = both.append(all.clone()) as usize;
-        let table = both.words[at + 5] as usize;
-        assert!(rung(&both, table) == rung(&all, all.words[5] as usize));
-
+    fn solid_things_have_no_grains() {
         let cube = crate::Mesh::cuboid(Vec3::ONE, crate::MaterialId::default());
         let part = Part {
             indices: &cube.primitives[0].indices,

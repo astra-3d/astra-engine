@@ -37,6 +37,10 @@ name = "plants"
 harness = false
 
 [[bench]]
+name = "tiny"
+harness = false
+
+[[bench]]
 name = "lights"
 harness = false
 

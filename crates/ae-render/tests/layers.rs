@@ -70,7 +70,8 @@ fn plate(gpu: &Gpu, sun: Vec3, lines: &str, extras: Extras) -> [u8; 3] {
     };
     let mut app = app(gpu, light, Transform::at(Vec3::Z * 3.0));
     let material = material(&mut app, kind(lines, extras));
-    let size = Vec3::new(4.0, 4.0, 0.1);
+    // Thin, or its front would shade its back.
+    let size = Vec3::new(4.0, 4.0, 0.001);
     add(&mut app, material, size, Transform::IDENTITY);
     let [r, g, b, _] = Picture::take(&mut app, SIZE).at(80, 60);
     [r, g, b]

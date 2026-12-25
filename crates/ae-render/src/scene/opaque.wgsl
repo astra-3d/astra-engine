@@ -27,6 +27,9 @@ override SHOWS_HOW: bool = false;
 // The sky, for `sky_around`.
 @group(0) @binding(11) var sky_picture: texture_2d<f32>;
 @group(0) @binding(12) var sky_sampler: sampler;
+@group(0) @binding(13) var shadow_map: texture_depth_2d_array;
+@group(0) @binding(14) var shadow_sampler: sampler_comparison;
+@group(0) @binding(15) var<uniform> shadows: Shadows;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -230,11 +233,11 @@ fn grain_vertex(@location(0) what: vec4u, @builtin(vertex_index) number: u32) ->
         out.position = vec4f(0.0, 0.0, 0.0, 1.0);
         return out;
     }
-    let list = rungs[rungs[head + 9u] + triangle];
+    let list = rungs[head + rungs[head + 9u] + triangle];
     // Those of a cell in which nothing moves have half as many words.
     let is_still = (rungs[head + 10u] & 0x8000u) != 0u;
     let size = select(6u, 3u, is_still);
-    let at = rungs[head + 8u] + extractBits(list, (number % 3u) * 10u, 10u) * size;
+    let at = head + rungs[head + 8u] + extractBits(list, (number % 3u) * 10u, 10u) * size;
     let how = unpack2x16unorm(what.z);
     let first = vec3(rungs[at], rungs[at + 1u], rungs[at + 2u]);
     let now = vec3f(vec3u(first.x & 0xffffu, first.x >> 16u, first.y & 0xffffu));
@@ -315,7 +318,13 @@ fn shown(in: VertexOut) -> @location(0) vec4f {
 
 // The surface in the light of the sun and of lamps.
 fn lit(at: Pixel, looks: Surface, place: vec3f) -> vec3f {
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, place);
+    var side = at.normal;
+    if HAS_INSIDE && looks.thin > 0.0 && dot(side, view.sun_direction) < 0.0 {
+        // The light comes through it from behind.
+        side = -side;
+    }
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, place)
+        * sun_shadow(shadow_map, shadow_sampler, shadows, view.sun_direction, place, side);
     var top: Mirrored;
     let around = around_and_top(at, looks, &top) + max(looks.light, vec3f());
     if IS_LAYERED {
@@ -412,6 +421,14 @@ fn calmed(looks: Surface) -> Surface {
 fn calm(roughness: f32, more: f32) -> f32 {
     let a = roughness * roughness;
     return select(roughness, sqrt(sqrt(min(a * a + more, 1.0))), more > 0.0);
+}
+
+// For the map of the shadows, which only has a depth. Kinds without holes do without it.
+@fragment
+fn casts(in: VertexOut) {
+    if HOLES && surface(pixel(in)).opacity < 0.5 {
+        discard;
+    }
 }
 
 @fragment

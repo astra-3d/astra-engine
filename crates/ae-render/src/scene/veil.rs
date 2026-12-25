@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ae_ecs::prelude::*;
 
-use super::draw::{COLOR_FORMAT, OPAQUE_PASS};
+use super::draw::{COLOR_FORMAT, REST_PASS};
+use super::far::TURNS;
 use super::kinds::{Kinds, Lit};
 use super::regolith::Shows;
 use super::{COLOR_TEXTURE, DEPTH_TEXTURE, SceneBuffers};
@@ -315,7 +316,7 @@ impl Veils {
         if has_lamps {
             pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
         }
-        buffers.draw_kinds(&mut pass, |kind| {
+        buffers.draw_kinds(&mut pass, 0..TURNS, |kind| {
             let lit = kinds.lit(kind);
             lit.is_decal.then_some(if has_lamps {
                 &lit.with_lamps
@@ -378,7 +379,9 @@ impl Veils {
             };
             let mut pass = begin(cx, &targets, Some(depth), timing);
             pass.set_bind_group(2, &before, &[]);
-            buffers.draw_kinds(&mut pass, |kind| kinds.lit(kind).mirrored.as_ref());
+            buffers.draw_kinds(&mut pass, 0..TURNS, |kind| {
+                kinds.lit(kind).mirrored.as_ref()
+            });
         }
         if !is_there {
             return;
@@ -399,7 +402,9 @@ impl Veils {
             }
             let mut pass = begin(cx, &targets, Some(depth), first);
             pass.set_bind_group(2, &before, &[]);
-            buffers.draw_kinds(&mut pass, |kind| Some(&kinds.lit(kind).veil.as_ref()?[0]));
+            buffers.draw_kinds(&mut pass, 0..TURNS, |kind| {
+                Some(&kinds.lit(kind).veil.as_ref()?[0])
+            });
         }
         self.copy(cx, color, &to);
         {
@@ -410,7 +415,9 @@ impl Veils {
             ];
             let mut pass = begin(cx, &targets, Some(depth), None);
             pass.set_bind_group(2, &with_ends, &[]);
-            buffers.draw_kinds(&mut pass, |kind| Some(&kinds.lit(kind).veil.as_ref()?[1]));
+            buffers.draw_kinds(&mut pass, 0..TURNS, |kind| {
+                Some(&kinds.lit(kind).veil.as_ref()?[1])
+            });
         }
         {
             let targets = [target(&to.light, Some(0.0))];
@@ -419,7 +426,7 @@ impl Veils {
             if has_lamps {
                 pass.set_bind_group(LocalLights::GROUP, lights.group(), &[]);
             }
-            buffers.draw_kinds(&mut pass, |kind| {
+            buffers.draw_kinds(&mut pass, 0..TURNS, |kind| {
                 let lit: &Lit = kinds.lit(kind);
                 lit.veil.as_ref()?;
                 Some(if has_lamps {
@@ -546,7 +553,7 @@ pub(super) fn add_pass(graph: &mut RenderGraph) {
         Pass::new(DECAL_PASS)
             .reads(depth)
             .writes(color)
-            .after(OPAQUE_PASS)
+            .after(REST_PASS)
             .before(SEE_THROUGH_PASS)
             .run(move |world, cx| {
                 let targets = [color, depth].map(|id| cx.view(id).clone());
@@ -557,7 +564,7 @@ pub(super) fn add_pass(graph: &mut RenderGraph) {
         Pass::new(SEE_THROUGH_PASS)
             .reads(depth)
             .writes(color)
-            .after(OPAQUE_PASS)
+            .after(REST_PASS)
             .before(TONE_PASS)
             .run(move |world, cx| {
                 let targets = [color, depth].map(|id| cx.view(id).clone());

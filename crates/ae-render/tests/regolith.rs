@@ -5,7 +5,7 @@ use ae_ecs::prelude::*;
 use ae_ecs::system::RunSystemOnce;
 use ae_render::{
     Camera, Detail, Gpu, MeshInstance, Model, Picker, Picture, RegolithStats, Scene, SceneGem,
-    Shows,
+    Shows, WaitsForKinds,
 };
 use ae_world::Transform;
 use ae_world::glam::{Quat, Vec3};
@@ -81,7 +81,7 @@ fn rock(directory: &tempfile::TempDir, side: u32) -> std::path::PathBuf {
 /// Rocks of several sizes, turned and squeezed.
 fn app(gpu: &Gpu, model: &Model, detail: Detail) -> App {
     let mut app = App::new();
-    app.add_gem(SceneGem);
+    app.add_gem(SceneGem).insert_resource(WaitsForKinds);
     Picture::set_up(&mut app, gpu);
     let mut scene = app.world_mut().resource_mut::<Scene>();
     let mesh = scene.add_model(model.clone().with_detail(detail)).unwrap();
@@ -145,6 +145,9 @@ fn it_looks_like_all_triangles_from_anywhere() {
     let directory = tempfile::tempdir().unwrap();
     let model = Model::read(rock(&directory, 150)).unwrap();
     let mut regolith = app(&gpu, &model, Detail::Regolith);
+    // The large rock hides others from some places, and triangles are counted here.
+    let mut scene = regolith.world_mut().resource_mut::<Scene>();
+    scene.draw_hidden(true);
     let mut full = app(&gpu, &model, Detail::Full);
     let mut before = u32::MAX;
     let mut worst = Vec::new();

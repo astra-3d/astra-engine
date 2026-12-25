@@ -1,7 +1,7 @@
 // Finds the cells of Regolith meshes to draw, puts their corners in place and lists the
-// triangles that are seen. Needs `scene.wgsl` and
-// `plant.wgsl`. `cells.rs` has the same layouts.
+// triangles that are seen. Needs `scene.wgsl`, `hidden.wgsl` and `plant.wgsl`. `cells.rs` has the same layouts.
 
+// The words of a corner in the pool, in this order.
 struct Corner {
     position: vec3f,
     parent: u32,
@@ -16,6 +16,7 @@ struct Cell {
     seen_middle: vec3f,
     seen_radius: f32,
     error: f32,
+    // The number of a chunk in the higher half, and a place in it.
     words: u32,
     corner_count: u32,
     triangle_count: u32,
@@ -56,11 +57,23 @@ struct Counts {
     wanted_corners: u32,
     wanted_listed: u32,
     wanted_open: u32,
+    // What the first turn has left for the second, and what is hidden in that as well.
+    late: atomic<u32>,
+    hidden: atomic<u32>,
+    // Where the second turn begins.
+    first_cell: u32,
+    first_corner: u32,
+    first_listed: u32,
+    first_index: u32,
+    // What is asked for of each track, see `stream.rs`.
+    asks: array<atomic<u32>>,
 }
 
 struct Settings {
     // What is allowed at a distance of one metre, in metres.
     allowance: f32,
+    // What is allowed everywhere, in metres.
+    least: f32,
     size: vec2f,
     // What the colours of the corners tell.
     shows: u32,
@@ -72,6 +85,7 @@ struct Settings {
     // for `sort.wgsl`: `MIXED`. Whether some materials are seen from both sides or move corners:
     // `SPECIAL`.
     how: u32,
+    behind: Behind,
 }
 
 const MIXED: u32 = 1u;
@@ -98,22 +112,69 @@ const SHOWS_MOVING: u32 = 4u;
 @group(0) @binding(8) var<storage, read_write> chosen: array<vec2u>;
 // What `grains.wgsl` has counted. The fifth is how much more is allowed for things with loose parts.
 @group(0) @binding(9) var<storage, read> loose: array<u32>;
-@group(1) @binding(0) var<storage, read> corners: array<Corner>;
-@group(1) @binding(1) var<storage, read> words: array<u32>;
+// All data of meshes that is there. `pack.rs` tells how it is laid out.
+@group(0) @binding(10) var<storage, read> words: array<u32>;
+@group(0) @binding(11) var far_depth: texture_2d<f32>;
+// Instances and cells that were hidden in the last picture.
+@group(0) @binding(12) var<storage, read_write> late: array<vec2u>;
 // Materials, with their kinds in the highest 8 bits and what is special about them below.
-@group(1) @binding(2) var<storage, read> cell_materials: array<u32>;
-@group(1) @binding(3) var<storage, read_write> placed: array<Placed>;
-@group(1) @binding(4) var<storage, read_write> indices: array<u32>;
+@group(1) @binding(0) var<storage, read> cell_materials: array<u32>;
+@group(1) @binding(1) var<storage, read_write> placed: array<Placed>;
+@group(1) @binding(2) var<storage, read_write> indices: array<u32>;
 @group(2) @binding(0) var<storage, read_write> arguments: array<u32>;
 
 fn eye_of(instance: Instance) -> Eye {
     let mesh = meshes[instance.mesh];
     let strain = select(counts.strain, bitcast<f32>(loose[4]), mesh.grains != 0u);
-    return eye_on(instance, mesh, sectors[instance.sector], view.camera, settings.allowance * strain);
+    let head = max(mesh.cells, mesh.grains) - 1u;
+    let at = head + words[head + 7u];
+    let floors = vec2f(bitcast<f32>(words[at]), bitcast<f32>(words[at + 1u]));
+    return eye_on(instance, mesh, sectors[instance.sector], view.camera, vec2f(settings.allowance, settings.least) * strain, floors);
+}
+
+// Where the chunks are of the mesh whose corners are put in place.
+struct Chunks {
+    corners: u32,
+    lists: u32,
+}
+
+fn chunks_of(mesh: Mesh) -> Chunks {
+    let head = mesh.cells - 1u;
+    let table = head + words[head + 6u];
+    return Chunks(table + words[head + 10u] * 2u, table + words[head + 11u] * 2u);
+}
+
+fn corner_at(chunks: Chunks, i: u32) -> Corner {
+    // 4096 of 10 words are in a chunk.
+    let at = words[chunks.corners + (i >> 12u) * 2u] - 1u + (i & 4095u) * 10u;
+    let ways = array(bitcast<vec4f>(vec4u(words[at], words[at + 1u], words[at + 2u], 0u)),
+        bitcast<vec4f>(vec4u(words[at + 4u], words[at + 5u], words[at + 6u], words[at + 7u])));
+    let uv = bitcast<vec2f>(vec2u(words[at + 8u], words[at + 9u]));
+    return Corner(ways[0].xyz, words[at + 3u], ways[1].xyz, ways[1].w, uv);
 }
 
 fn is_seen(instance: Instance, middle: vec3f, radius: f32) -> bool {
     return is_in(view, instance, sectors[instance.sector], middle, radius);
+}
+
+fn is_hidden(instance: Instance, middle: vec3f, radius: f32) -> bool {
+    let at = place(instance, sectors[instance.sector], middle, view.camera);
+    return is_behind(settings.behind, at, radius * stretch(instance) + view.reach);
+}
+
+// Leaves a cell and all below it for the second turn, or out of that. Returns false if there is
+// no room for it, then it has to be drawn now.
+fn leave(slot: u32, cell: u32) -> bool {
+    if settings.behind.turn == 1u {
+        atomicAdd(&counts.hidden, 1u);
+        return true;
+    }
+    let at = atomicAdd(&counts.late, 1u);
+    if at < settings.open_room {
+        late[at] = vec2u(slot, cell);
+        return true;
+    }
+    return false;
 }
 
 // How much of a step is done.
@@ -151,9 +212,40 @@ fn begin(@builtin(global_invocation_id) id: vec3u) {
         // Forests have more in their files than fits into 32 bits.
         atomicAdd(&counts.whole_high, 1u);
     }
+    let root = words[mesh.cells - 1u + 8u] - 1u;
+    if is_hidden(instance, mesh.center, mesh.radius) && leave(slot, root) {
+        return;
+    }
     let at = atomicAdd(&counts.open[0], 1u);
     if at < settings.open_room {
-        open[at] = vec2u(slot, mesh.cells - 1u);
+        open[at] = vec2u(slot, root);
+    }
+}
+
+// The second turn begins.
+@compute @workgroup_size(1)
+fn turn() {
+    counts.first_cell = min(atomicLoad(&counts.cells), settings.cell_room);
+    counts.first_corner = min(atomicLoad(&counts.corners), settings.corner_room);
+    counts.first_listed = atomicLoad(&counts.listed);
+    counts.first_index = min(atomicLoad(&counts.indices), settings.index_room) / 3u * 3u;
+    atomicStore(&counts.cells, counts.first_cell);
+    atomicStore(&counts.corners, counts.first_corner);
+    atomicStore(&counts.indices, counts.first_index);
+    atomicStore(&counts.open[0], 0u);
+    atomicStore(&counts.open[1], 0u);
+    counts.round = 0u;
+    counts.is_short = 0u;
+    arguments[0] = (min(atomicLoad(&counts.late), settings.open_room) + 63u) / 64u;
+    arguments[1] = 1u;
+    arguments[2] = 1u;
+}
+
+@compute @workgroup_size(64)
+fn begin_rest(@builtin(global_invocation_id) id: vec3u) {
+    if id.x < min(atomicLoad(&counts.late), settings.open_room) {
+        atomicAdd(&counts.open[0], 1u);
+        open[id.x] = late[id.x];
     }
 }
 
@@ -191,6 +283,8 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
     depth_of[0] = 0u;
     var left = 1u;
     var tested = 0u;
+    // What is allowed at the nearest of them.
+    var finest = 1e30;
     while left > 0u {
         left -= 1u;
         let i = cell_of[left];
@@ -207,7 +301,14 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
         if !is_seen(instance, cell.seen_middle, cell.seen_radius) {
             continue;
         }
-        let allowed = allowed_at(eye, max(distance(eye.at, cell.middle) - cell.radius, 0.0));
+        if is_hidden(instance, cell.seen_middle, cell.seen_radius) && leave(first.x, i) {
+            continue;
+        }
+        let wanted = wanted_at(eye, max(distance(eye.at, cell.middle) - cell.radius, 0.0));
+        let allowed = max(wanted, eye.floor);
+        if cell.child_count > 0u {
+            finest = min(finest, wanted);
+        }
         // A little less, so that rounding never lets a step be missing.
         if cell.child_count > 0u && !(allowed > cell.error * 1.001) {
             for (var k = 0u; k < cell.child_count; k++) {
@@ -226,6 +327,10 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
         }
     }
     atomicAdd(&counts.tested, tested);
+    if finest < 1e30 {
+        let head = meshes[instance.mesh].cells - 1u;
+        atomicMax(&counts.asks[words[head + 9u] + 1u], ask_for(band_of(finest)));
+    }
 }
 
 // Before each attempt but the first: if there is no room for what was chosen, all of it is
@@ -239,7 +344,8 @@ fn again() {
     counts.wanted_corners = max(counts.wanted_corners, corners_);
     counts.wanted_listed = max(counts.wanted_listed, listed);
     let fits = counts.is_short == 0u && cells_ <= settings.cell_room
-        && corners_ <= settings.corner_room && listed * 3u <= settings.index_room;
+        && corners_ <= settings.corner_room
+        && counts.first_index + (listed - counts.first_listed) * 3u <= settings.index_room;
     atomicStore(&counts.open[0], 0u);
     atomicStore(&counts.open[1], 0u);
     counts.round = 0u;
@@ -250,11 +356,18 @@ fn again() {
     if fits {
         return;
     }
-    arguments[0] = (view.instance_count + 63u) / 64u;
     counts.strain *= 4.0;
-    atomicStore(&counts.cells, 0u);
-    atomicStore(&counts.corners, 0u);
-    atomicStore(&counts.listed, 0u);
+    atomicStore(&counts.cells, counts.first_cell);
+    atomicStore(&counts.corners, counts.first_corner);
+    atomicStore(&counts.listed, counts.first_listed);
+    if settings.behind.turn == 1u {
+        // The two turns differ in what is allowed now. That can only be seen for a frame or two.
+        arguments[0] = (min(atomicLoad(&counts.late), settings.open_room) + 63u) / 64u;
+        atomicStore(&counts.hidden, 0u);
+        return;
+    }
+    arguments[0] = (view.instance_count + 63u) / 64u;
+    atomicStore(&counts.late, 0u);
     atomicStore(&counts.tested, 0u);
     atomicStore(&counts.instances, 0u);
     atomicStore(&counts.whole, 0u);
@@ -265,9 +378,9 @@ const ROW: u32 = 256u;
 
 @compute @workgroup_size(1)
 fn begin_placing() {
-    let count = min(atomicLoad(&counts.cells), settings.cell_room);
+    let count = min(atomicLoad(&counts.cells), settings.cell_room) - counts.first_cell;
     // They were counted to know if there is room. Now each cell takes its part.
-    atomicStore(&counts.corners, 0u);
+    atomicStore(&counts.corners, counts.first_corner);
     arguments[0] = min(count, ROW);
     arguments[1] = (count + ROW - 1u) / ROW;
     arguments[2] = 1u;
@@ -293,7 +406,7 @@ fn put(
     @builtin(workgroup_id) group: vec3u,
     @builtin(local_invocation_index) me: u32,
 ) {
-    let number = group.y * ROW + group.x;
+    let number = group.y * ROW + group.x + counts.first_cell;
     if me == 0u {
         let count = min(atomicLoad(&counts.cells), settings.cell_room);
         job = select(vec2u(NOTHING), chosen[min(number, settings.cell_room - 1u)], number < count);
@@ -323,16 +436,18 @@ fn put(
     let y = instance.row_y.xyz;
     let z = instance.row_z.xyz;
     let turn = mat3x3f(cross(y, z), cross(z, x), cross(x, y));
-    let triangles = cell.words + cell.corner_count;
+    let chunks = chunks_of(meshes[instance.mesh]);
+    let cell_words = words[chunks.lists + (cell.words >> 16u) * 2u] - 1u + (cell.words & 0xffffu);
+    let triangles = cell_words + cell.corner_count;
     let materials = meshes[instance.mesh].first_bucket;
     for (var i = me; i < room; i += 64u) {
         var word_at = i;
         if is_apart {
             word_at = extractBits(words[triangles + i / 3u], (i % 3u) * 10u, 10u);
         }
-        let word = words[cell.words + word_at];
+        let word = words[cell_words + word_at];
         // The place of a corner: part of the way to where its parent is, and so on.
-        var corner = corners[word & 0x07ffffffu];
+        var corner = corner_at(chunks, word & 0x07ffffffu);
         var at = vec3f();
         var normal = vec3f();
         var uv = vec2f();
@@ -350,7 +465,7 @@ fn put(
             if rest == 0.0 {
                 break;
             }
-            corner = corners[corner.parent];
+            corner = corner_at(chunks, corner.parent);
         }
         var out: Placed;
         out.place = place(instance, sector, at * size, view.camera);
@@ -394,7 +509,7 @@ fn put(
         let c = seen[word >> 20u & 1023u];
         var special = 0u;
         if (settings.how & SPECIAL) != 0u {
-            special = cell_materials[materials + (words[cell.words + (word & 1023u)] >> 27u)];
+            special = cell_materials[materials + (words[cell_words + (word & 1023u)] >> 27u)];
         }
         // Where the corners will be is only known when they are drawn.
         if (special & MOVES) == 0u && min(a.z, min(b.z, c.z)) > 0.0 {
@@ -432,7 +547,7 @@ fn put(
         let word = words[triangles + triangle];
         var kind = 0u;
         if (settings.how & MIXED) != 0u {
-            let part = words[cell.words + (word & 1023u)] >> 27u;
+            let part = words[cell_words + (word & 1023u)] >> 27u;
             kind = cell_materials[materials + part] & 0xff000000u;
         }
         for (var k = 0u; k < 3u; k++) {
@@ -445,10 +560,10 @@ fn put(
 // The draw, and the counts for the CPU.
 @compute @workgroup_size(1)
 fn finish() {
-    let count = min(atomicLoad(&counts.indices), settings.index_room);
+    let count = min(atomicLoad(&counts.indices), settings.index_room) - counts.first_index;
     arguments[0] = count / 3u * 3u;
     arguments[1] = 1u;
-    arguments[2] = 0u;
+    arguments[2] = counts.first_index;
     arguments[3] = 0u;
     arguments[4] = 0u;
 }

@@ -8,13 +8,14 @@ use bytemuck::{Pod, Zeroable};
 
 use super::SCENE_WGSL;
 use super::buffers::{Growing, entry};
-use super::grains::Grains;
+use super::far::{Behind, SLOTS, TURNS, turn_of};
+use super::regolith::{bindings, bound, group};
 use crate::{Gpu, SHADE_WGSL, wgsl};
 
 /// Sizes of cells, as in `grains.wgsl`.
 const SIZES: u32 = 5;
 /// How often cells are looked for in a frame if there is no room for them, each time coarser.
-const ATTEMPTS: usize = 4;
+const ATTEMPTS: [usize; TURNS] = [4, 2];
 
 /// The counts as `grains.wgsl` writes them. After them come numbers for each kind and size.
 #[repr(C)]
@@ -29,9 +30,29 @@ pub(super) struct Counts {
     wanted_cells: u32,
     wanted_triangles: u32,
     whole: [u32; 2],
+    late: u32,
+    pub hidden: u32,
+    /// Where the second turn begins.
+    first: [u32; 2],
 }
 
 impl Counts {
+    /// For a scene without anything loose.
+    pub const NOTHING: Self = Self {
+        spans: 0,
+        cells: 0,
+        triangles: 0,
+        instances: 0,
+        strain: 1.0,
+        wanted_spans: 0,
+        wanted_cells: 0,
+        wanted_triangles: 0,
+        whole: [0; 2],
+        late: 0,
+        hidden: 0,
+        first: [0; 2],
+    };
+
     pub fn whole(&self) -> u64 {
         u64::from(self.whole[0]) | u64::from(self.whole[1]) << 32
     }
@@ -60,7 +81,9 @@ struct Settings {
     triangle_room: u32,
     shows: u32,
     kinds: u32,
-    padding: [u32; 2],
+    least: f32,
+    padding: u32,
+    behind: Behind,
 }
 
 /// How many of each there is room for.
@@ -108,6 +131,9 @@ impl Room {
 
 struct Pipelines {
     find: wgpu::ComputePipeline,
+    /// How the second turn begins.
+    turn: wgpu::ComputePipeline,
+    find_rest: wgpu::ComputePipeline,
     next_spans: wgpu::ComputePipeline,
     open: wgpu::ComputePipeline,
     again: wgpu::ComputePipeline,
@@ -119,17 +145,17 @@ struct Pipelines {
 /// Buffers that are there once a scene has loose things.
 struct Work {
     sorted: wgpu::Buffer,
-    draws: wgpu::Buffer,
-    groups: [wgpu::BindGroup; 3],
+    /// For each turn, as are the groups with the materials. Those with the scene are for each slot.
+    draws: [wgpu::Buffer; TURNS],
+    scene: [wgpu::BindGroup; SLOTS],
+    more: [wgpu::BindGroup; TURNS],
+    dispatch: wgpu::BindGroup,
     bytes: u64,
 }
 
-/// The GPU's copy of all rungs, and what it works with.
+/// What the GPU works with for the rungs in the pool of `stream.rs`.
 pub(super) struct Loose {
-    words: Growing,
-    /// How many of them are there.
-    sent: usize,
-    settings: wgpu::Buffer,
+    settings: [wgpu::Buffer; SLOTS],
     counts: Growing,
     no_counts: Growing,
     dispatch: wgpu::Buffer,
@@ -137,6 +163,8 @@ pub(super) struct Loose {
     pipelines: Pipelines,
     work: Option<Work>,
     kinds: u32,
+    tracks: u32,
+    is_used: bool,
     room: Room,
 }
 
@@ -144,32 +172,11 @@ impl Loose {
     pub fn new(gpu: &Gpu) -> Self {
         use wgpu::BufferUsages as Usage;
         let storage = Usage::STORAGE | Usage::COPY_DST;
-        let bound = |list: &[wgpu::BufferBindingType]| {
-            let entries: Vec<_> = (0..)
-                .zip(list)
-                .map(|(binding, ty)| wgpu::BindGroupLayoutEntry {
-                    binding,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: *ty,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                })
-                .collect();
-            gpu.device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("grains"),
-                    entries: &entries,
-                })
-        };
-        let uniform = wgpu::BufferBindingType::Uniform;
-        let read = wgpu::BufferBindingType::Storage { read_only: true };
-        let write = wgpu::BufferBindingType::Storage { read_only: false };
+        let bound = |list: &[wgpu::BindingType]| bound(gpu, "grains", list);
+        let [uniform, read, write, far] = bindings();
         let layouts = [
             bound(&[
-                uniform, read, read, read, read, uniform, write, write, write,
+                uniform, read, read, read, read, uniform, write, write, write, far, write,
             ]),
             bound(&[read, write, write]),
             bound(&[write]),
@@ -179,6 +186,7 @@ impl Loose {
             &[
                 SCENE_WGSL,
                 SHADE_WGSL,
+                wgsl!("hidden.wgsl"),
                 wgsl!("plant.wgsl"),
                 wgsl!("grains.wgsl"),
             ],
@@ -213,6 +221,8 @@ impl Loose {
         };
         let pipelines = Pipelines {
             find: pipeline("find", [true, false, false]),
+            turn: pipeline("turn", [true, false, true]),
+            find_rest: pipeline("find_rest", [true, false, false]),
             next_spans: pipeline("next_spans", [true, false, true]),
             open: pipeline("open", [true, true, false]),
             again: pipeline("again", [true, false, true]),
@@ -221,13 +231,10 @@ impl Loose {
             sort_cells: pipeline("sort_cells", [true, true, false]),
         };
         let loose = Self {
-            words: Growing::new(gpu, "grains", storage | Usage::COPY_SRC),
-            sent: 0,
-            settings: buffer(
-                "grains settings",
-                size_of::<Settings>() as u64,
-                Usage::UNIFORM | Usage::COPY_DST,
-            ),
+            settings: [(); SLOTS].map(|()| {
+                let usage = Usage::UNIFORM | Usage::COPY_DST;
+                buffer("grains settings", size_of::<Settings>() as u64, usage)
+            }),
             counts: Growing::new(gpu, "grains counts", storage | Usage::COPY_SRC),
             no_counts: Growing::new(gpu, "grains empty counts", storage | Usage::COPY_SRC),
             dispatch: buffer("grains dispatch", 12, storage | Usage::INDIRECT),
@@ -235,6 +242,8 @@ impl Loose {
             pipelines,
             work: None,
             kinds: 0,
+            tracks: 0,
+            is_used: false,
             room: Room::FIRST,
         };
         // Those who ask for the strain do so also when nothing is loose.
@@ -248,23 +257,9 @@ impl Loose {
         loose
     }
 
-    /// Sends the rungs of new meshes. Returns whether they have another buffer now.
-    pub fn fill(&mut self, gpu: &Gpu, grains: &Grains, sent: &mut u64) -> bool {
-        let words = &grains.words;
-        if words.len() == self.sent {
-            return false;
-        }
-        self.sent = words.len();
-        let is_new = self.words.extend(gpu, "grains", words, sent);
-        if is_new {
-            self.work = None;
-        }
-        is_new
-    }
-
-    /// The rungs, for the vertex shader.
-    pub fn words(&self) -> &wgpu::Buffer {
-        &self.words.buffer
+    /// Where in the counts it is told what was asked for of each track.
+    pub fn asks(&self) -> u64 {
+        size_of::<Counts>() as u64 + u64::from(self.kinds * SIZES) * 4
     }
 
     /// The counts, which begin with [`Counts`].
@@ -273,19 +268,16 @@ impl Loose {
     }
 
     pub fn is_used(&self) -> bool {
-        self.sent > 0
+        self.is_used
     }
 
     pub fn room(&self) -> Room {
         self.room
     }
 
-    /// Bytes on the GPU for the meshes, and for what changes in each frame.
-    pub fn bytes(&self) -> [u64; 2] {
-        [
-            self.sent as u64 * 4,
-            self.work.as_ref().map_or(0, |work| work.bytes),
-        ]
+    /// Bytes on the GPU for what changes in each frame.
+    pub fn bytes(&self) -> u64 {
+        self.work.as_ref().map_or(0, |work| work.bytes)
     }
 
     /// Makes more room if an earlier frame was short of it. Returns whether it did.
@@ -304,18 +296,22 @@ impl Loose {
     pub fn update(
         &mut self,
         gpu: &Gpu,
-        [view, instances, meshes, sectors, materials]: [&wgpu::Buffer; 5],
+        views: &[wgpu::Buffer; SLOTS],
+        [instances, meshes, sectors, materials, pool]: [&wgpu::Buffer; 5],
+        far: &wgpu::TextureView,
         is_new: bool,
-        kinds: u32,
+        (kinds, tracks, is_used): (u32, u32, bool),
     ) -> bool {
-        if !self.is_used() {
+        self.is_used = is_used;
+        if !is_used {
             return false;
         }
         let mut new_counts = false;
-        if kinds != self.kinds {
-            self.kinds = kinds;
+        if (kinds, tracks) != (self.kinds, self.tracks) {
+            (self.kinds, self.tracks) = (kinds, tracks);
             self.work = None;
-            let mut empty = vec![0_u32; size_of::<Counts>() / 4 + (kinds * SIZES) as usize];
+            let mut empty =
+                vec![0_u32; size_of::<Counts>() / 4 + (kinds * SIZES + tracks) as usize];
             let first = Counts {
                 strain: 1.0,
                 ..Counts::default()
@@ -342,59 +338,73 @@ impl Loose {
         let spans = make("grains spans", self.room.spans, Usage::empty());
         let found = make("grains found", self.room.cells, Usage::empty());
         let sorted = make("grains sorted", self.room.cells, Usage::VERTEX);
-        let draws = make("grains draws", kinds * SIZES, Usage::INDIRECT);
+        let late = make("grains late", self.room.spans, Usage::empty());
+        let draws = [(); TURNS].map(|()| make("grains draws", kinds * SIZES, Usage::INDIRECT));
         let group = |layout: usize, buffers: &[&wgpu::Buffer]| {
             let entries: Vec<_> = (0..)
                 .zip(buffers)
                 .map(|(i, buffer)| entry(i, buffer.as_entire_binding()))
                 .collect();
-            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("grains"),
-                layout: &self.layouts[layout],
-                entries: &entries,
-            })
+            group(gpu, "grains", &self.layouts[layout], &entries)
         };
-        let groups = [
-            group(
-                0,
-                &[
-                    view,
-                    instances,
-                    meshes,
-                    sectors,
-                    &self.words.buffer,
-                    &self.settings,
-                    &self.counts.buffer,
-                    &spans,
-                    &found,
-                ],
-            ),
-            group(1, &[materials, &sorted, &draws]),
-            group(2, &[&self.dispatch]),
-        ];
+        let scene = std::array::from_fn(|slot| {
+            let (view, settings) = (&views[slot], &self.settings[slot]);
+            let counts = &self.counts.buffer;
+            let buffers = [
+                view, instances, meshes, sectors, pool, settings, counts, &spans, &found,
+            ];
+            let buffers = (0..).zip(buffers);
+            let mut entries: Vec<_> = buffers
+                .map(|(i, buffer)| entry(i, buffer.as_entire_binding()))
+                .collect();
+            entries.push(entry(9, wgpu::BindingResource::TextureView(far)));
+            entries.push(entry(10, late.as_entire_binding()));
+            self::group(gpu, "grains", &self.layouts[0], &entries)
+        });
         self.work = Some(Work {
-            bytes: spans.size() + found.size() + sorted.size(),
+            bytes: spans.size() + found.size() + sorted.size() + late.size(),
+            scene,
+            more: draws
+                .each_ref()
+                .map(|draws| group(1, &[materials, &sorted, draws])),
+            dispatch: group(2, &[&self.dispatch]),
             sorted,
             draws,
-            groups,
         });
         new_counts
     }
 
-    /// Clears the counts of the last frame. Before the pass of [`find`](Self::find).
-    pub fn begin(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, allowance: f32, shows: u32) {
+    /// Clears the counts of the last frame in the first turn. Before the pass of
+    /// [`find`](Self::find).
+    pub fn begin(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        ([allowance, least], shows, behind): ([f32; 2], u32, Behind),
+        slot: usize,
+    ) {
         let settings = Settings {
             allowance,
             span_room: self.room.spans,
             cell_room: self.room.cells,
-            triangle_room: TRIANGLES,
+            // A shadow gets coarser earlier than the picture.
+            triangle_room: if slot < TURNS {
+                TRIANGLES
+            } else {
+                TRIANGLES / 2
+            },
             shows,
             kinds: self.kinds,
-            padding: [0; 2],
+            least,
+            padding: 0,
+            behind,
         };
         gpu.queue
-            .write_buffer(&self.settings, 0, bytemuck::bytes_of(&settings));
-        let size = size_of::<Counts>() as u64 + u64::from(self.kinds * SIZES) * 4;
+            .write_buffer(&self.settings[slot], 0, bytemuck::bytes_of(&settings));
+        if turn_of(slot) > 0 {
+            return;
+        }
+        let size = self.asks() + u64::from(self.tracks) * 4;
         encoder.copy_buffer_to_buffer(
             &self.no_counts.buffer,
             0,
@@ -405,30 +415,40 @@ impl Loose {
     }
 
     /// Records how the cells to draw are found and sorted.
-    pub fn find(&self, pass: &mut wgpu::ComputePass<'_>, instances: u32) {
+    pub fn find(&self, pass: &mut wgpu::ComputePass<'_>, instances: u32, slot: usize) {
         let Some(work) = &self.work else { return };
+        let turn = turn_of(slot);
         let all = &self.pipelines;
-        let [scene, more, dispatch] = &work.groups;
-        pass.set_bind_group(0, scene, &[]);
-        pass.set_bind_group(1, more, &[]);
+        pass.set_bind_group(0, &work.scene[slot], &[]);
+        pass.set_bind_group(1, &work.more[turn], &[]);
         // The pipelines that are started with these numbers do not have the group with them.
         let one = |pass: &mut wgpu::ComputePass<'_>, pipeline| {
             pass.set_pipeline(pipeline);
-            pass.set_bind_group(2, dispatch, &[]);
+            pass.set_bind_group(2, &work.dispatch, &[]);
             pass.dispatch_workgroups(1, 1, 1);
         };
-        for attempt in 0..ATTEMPTS {
-            if attempt == 0 {
-                pass.set_pipeline(&all.find);
-                pass.dispatch_workgroups(instances.div_ceil(64), 1, 1);
-                one(pass, &all.next_spans);
-            } else {
+        let find = if turn == 0 { &all.find } else { &all.find_rest };
+        for attempt in 0..ATTEMPTS[turn] {
+            if attempt > 0 {
                 // Does nothing more if there was room.
                 one(pass, &all.again);
-                pass.set_pipeline(&all.find);
-                pass.dispatch_workgroups_indirect(&self.dispatch, 0);
-                one(pass, &all.next_again);
+            } else if turn > 0 {
+                one(pass, &all.turn);
             }
+            pass.set_pipeline(find);
+            if attempt == 0 && turn == 0 {
+                pass.dispatch_workgroups(instances.div_ceil(64), 1, 1);
+            } else {
+                pass.dispatch_workgroups_indirect(&self.dispatch, 0);
+            }
+            one(
+                pass,
+                if attempt == 0 {
+                    &all.next_spans
+                } else {
+                    &all.next_again
+                },
+            );
             pass.set_pipeline(&all.open);
             pass.dispatch_workgroups_indirect(&self.dispatch, 0);
         }
@@ -441,7 +461,7 @@ impl Loose {
     pub fn draw<'a>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        used: &[bool],
+        (used, turn): (&[bool], usize),
         pipeline: impl Fn(usize) -> Option<&'a wgpu::RenderPipeline>,
     ) {
         let Some(work) = &self.work else { return };
@@ -453,7 +473,7 @@ impl Loose {
             pass.set_pipeline(pipeline);
             for size in 0..SIZES as usize {
                 let draw = (kind * SIZES as usize + size) as u64 * 16;
-                pass.draw_indirect(&work.draws, draw);
+                pass.draw_indirect(&work.draws[turn], draw);
             }
         }
     }

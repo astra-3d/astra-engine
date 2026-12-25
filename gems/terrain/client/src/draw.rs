@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 use ae_gem_terrain::{PAGE_QUADS, Relief};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DECAL_PASS, DEPTH_TEXTURE, KIND_WGSL, Kind, LIGHT_WGSL,
-    LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, OPAQUE_PASS, SCENE_WGSL, SEE_THROUGH_PASS,
-    SHADE_WGSL, SURFACE_WGSL, SceneBuffers, SunShade, View, WaitsForKinds, wgpu, wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, KIND_WGSL, Kind, LIGHT_WGSL, LIGHTS_WGSL,
+    LocalLights, NO_LIGHTS_WGSL, OPAQUE_PASS, REST_PASS, SCENE_WGSL, SEE_THROUGH_PASS, SHADE_WGSL,
+    SHADOW_WGSL, SURFACE_WGSL, SceneBuffers, SunShade, SunShadow, View, WaitsForKinds, wgpu, wgsl,
 };
 
 use crate::select::{Patch, select};
@@ -67,7 +67,7 @@ fn indices() -> Vec<u16> {
 impl Drawing {
     pub fn new(
         gpu: &Gpu,
-        shade: &SunShade,
+        (shade, shadow): (&SunShade, &SunShadow),
         lights: &LocalLights,
         pool: &Pool,
         colors: &[[f32; 3]; 8],
@@ -96,6 +96,7 @@ impl Drawing {
                 &[
                     SCENE_WGSL,
                     SHADE_WGSL,
+                    SHADOW_WGSL,
                     LIGHT_WGSL,
                     lamps.map_or(NO_LIGHTS_WGSL, |_| LIGHTS_WGSL),
                     wgsl!("terrain.wgsl"),
@@ -125,6 +126,7 @@ impl Drawing {
             .zip(entries)
             .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
             .chain(shade.entries(8))
+            .chain(shadow.entries(10))
             .collect();
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("terrain"),
@@ -228,7 +230,7 @@ pub fn add_pass(graph: &mut RenderGraph) {
             .writes(color)
             .writes(depth)
             .after(OPAQUE_PASS)
-            .before(DECAL_PASS)
+            .before(REST_PASS)
             .before(SEE_THROUGH_PASS)
             .run(move |world, cx| {
                 let Some(view) = View::of_frame(world, cx.size) else {
@@ -240,9 +242,10 @@ pub fn add_pass(graph: &mut RenderGraph) {
                 let mut drawing = drawing.lock().expect("no panic while held");
                 let drawing = drawing.get_or_insert_with(|| {
                     let shade = world.resource::<SunShade>();
+                    let shadow = world.resource::<SunShadow>();
                     let lights = world.resource::<LocalLights>();
                     let colors = &world.resource::<Settings>().0.colors;
-                    Drawing::new(cx.gpu, shade, lights, pool, colors)
+                    Drawing::new(cx.gpu, (shade, shadow), lights, pool, colors)
                 });
                 drawing.prepare(world, cx.gpu, &view);
                 let (color, depth) = (cx.view(color).clone(), cx.view(depth).clone());
@@ -308,6 +311,7 @@ fn layout(gpu: &Gpu) -> wgpu::BindGroupLayout {
         }
     }));
     entries.extend(SunShade::layout(8, ShaderStages::FRAGMENT));
+    entries.extend(SunShadow::layout(10, ShaderStages::FRAGMENT));
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain"),
@@ -391,6 +395,7 @@ fn with_material(
         let parts = [
             SCENE_WGSL,
             SHADE_WGSL,
+            SHADOW_WGSL,
             LIGHT_WGSL,
             lamps,
             SURFACE_WGSL,

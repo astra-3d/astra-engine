@@ -19,6 +19,7 @@ mod scene;
 mod schedule;
 mod shade;
 mod shader;
+mod shadow;
 mod surface;
 mod surroundings;
 mod tone;
@@ -34,13 +35,14 @@ pub use scene::{
     Extras, Grounds, Hit, Image, ImageError, ImageKind, InstanceId, Instances, KIND_WGSL, Kind,
     KindId, Kinds, LIGHT_WGSL, MAX_KINDS, ManyId, Material, MaterialId, Mesh, MeshError, MeshId,
     MeshInstance, Model, ModelError, OPAQUE_PASS, Picker, Posed, Primitive, REGOLITH_PASS,
-    RegolithStats, Rig, SCENE_WGSL, SEE_THROUGH_PASS, SURFACE_WGSL, Scene, SceneBuffers, SceneGem,
-    SceneStartup, SceneTime, Shows, Skin, TextureId, Unfinished, VEILS_WGSL, Veils, Vertex,
-    WaitsForKinds,
+    REST_PASS, RegolithStats, Rig, SCENE_WGSL, SEE_THROUGH_PASS, SHADOW_PASS, SURFACE_WGSL, Scene,
+    SceneBuffers, SceneGem, SceneStartup, SceneTime, Shows, Skin, TextureId, Unfinished,
+    VEILS_WGSL, Veils, Vertex, WaitsForKinds,
 };
 pub use schedule::{RenderSet, RenderStartup, Screen, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};
 pub use shader::Wgsl;
+pub use shadow::{SHADOW_WGSL, SunShadow};
 pub use surface::{Frame, WindowSurface};
 pub use surroundings::{SURROUNDINGS_WGSL, Surroundings};
 pub use tone::{Edges, Look, TONE_PASS, Tone};

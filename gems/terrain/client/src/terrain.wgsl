@@ -35,6 +35,9 @@ struct Patch {
 @group(0) @binding(7) var smooth_sampler: sampler;
 @group(0) @binding(8) var shade_map: texture_2d<f32>;
 @group(0) @binding(9) var shade_sampler: sampler;
+@group(0) @binding(10) var shadow_map: texture_depth_2d_array;
+@group(0) @binding(11) var shadow_sampler: sampler_comparison;
+@group(0) @binding(12) var<uniform> shadows: Shadows;
 
 const QUADS = 64;
 const SIDE = QUADS + 3;
@@ -221,7 +224,8 @@ fn shine(near: vec3f, to_eye: vec3f, normal: vec3f, dry: vec3f, dull: f32, metal
     let color = dry * mix(vec3f(1.0), vec3f(0.50, 0.47, 0.44), wet);
     let roughness = mix(dull, min(dull, 0.62), wet);
     let sun = reflect_sun(normal, to_eye, view.sun_direction, color, roughness, metallic);
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, near);
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, near)
+        * sun_shadow(shadow_map, shadow_sampler, shadows, view.sun_direction, near, normal);
     let lamps = reflect_lights(near, normal, to_eye, color, roughness, metallic);
     return color * view.ambient + sun * view.sun_color * reached + lamps;
 }

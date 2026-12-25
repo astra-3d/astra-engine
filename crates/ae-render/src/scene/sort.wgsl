@@ -33,7 +33,7 @@ fn begin_sorting() {
 }
 
 fn kind_of(triangle: u32) -> u32 {
-    return indices[triangle * 3u] >> 24u;
+    return indices[all[2] + triangle * 3u] >> 24u;
 }
 
 // Each group of triangles counts for itself first. Neighbours are mostly of one kind, so the
@@ -55,7 +55,7 @@ fn count_kinds(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocati
 
 @compute @workgroup_size(1)
 fn add_up() {
-    var sum = 0u;
+    var sum = all[2];
     for (var i = 0u; i < arrayLength(&draws); i++) {
         draws[i].instance_count = 1u;
         draws[i].first_index = sum;
@@ -84,7 +84,7 @@ fn spread(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_in
     if is_there {
         to += first[kind];
         for (var k = 0u; k < 3u; k++) {
-            sorted[to + k] = indices[id.x * 3u + k] & 0xffffffu;
+            sorted[to + k] = indices[all[2] + id.x * 3u + k] & 0xffffffu;
         }
     }
 }

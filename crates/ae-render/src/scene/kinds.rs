@@ -12,7 +12,8 @@ use super::regolith::Regolith;
 use super::veil::{self, VEIL_WGSL, Veils};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers};
 use crate::{
-    Gpu, LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, SHADE_WGSL, SURROUNDINGS_WGSL, Wgsl, wgsl,
+    Gpu, LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, SHADE_WGSL, SHADOW_WGSL, SURROUNDINGS_WGSL,
+    Wgsl, wgsl,
 };
 
 /// What a [`Kind`] gets for each pixel, and what it gives: the structs `Pixel` and `Surface`.
@@ -199,6 +200,8 @@ pub(super) struct Lit {
     pub with_lamps: Ways,
     /// What a see-through kind has besides: its ends, and what light it takes away.
     pub veil: Option<[Ways; 2]>,
+    /// For the map of the shadows, if those of the plain kind are not right for it.
+    casts: Option<Ways>,
     /// For solid things, which mirror others in the picture.
     pub mirrored: Option<Ways>,
     /// It lies on others, and is drawn after them.
@@ -286,6 +289,16 @@ impl Kinds {
         let plain = &self.slots[0].lit;
         own.or(plain.as_ref())
             .expect("the plain one is always there")
+    }
+
+    /// How a kind casts shadows. What is see-through or lies on others does not.
+    pub(super) fn casts(&self, kind: usize) -> Option<&Ways> {
+        let lit = self.lit(kind);
+        let plain = || self.slots[0].lit.as_ref()?.casts.as_ref();
+        if lit.veil.is_some() || lit.is_decal {
+            return None;
+        }
+        lit.casts.as_ref().or_else(plain)
     }
 
     /// What is wrong with the newest shader of a kind, if it did not work.
@@ -416,6 +429,10 @@ impl Maker {
             let more = kind.see_through.then(|| {
                 ["veil_ends_here", "veil_taken"].map(|f| VERTICES.map(|v| make(false, v, f)))
             });
+            let is_special = kind.holes || kind.both_sides || kind.reach > 0.0;
+            let is_plain = *kind == Kind::plain();
+            let casts = (is_plain || is_special && !kind.see_through && !kind.decal)
+                .then(|| VERTICES.map(|v| make(false, v, "casts")));
             let mirrors = kind.extras.mirrors && !kind.see_through && !kind.decal;
             let mirrored = mirrors.then(|| VERTICES.map(|v| make(false, v, "mirrored")));
             let join = |ways: [std::thread::ScopedJoinHandle<'_, _>; 3]| {
@@ -427,7 +444,9 @@ impl Maker {
                 Some([ends, taken]) => Some([ends?, taken?]),
                 None => None,
             };
+            let casts = casts.map(join).transpose()?;
             Ok(Lit {
+                casts,
                 plain: plain?,
                 with_lamps: with_lamps?,
                 veil,
@@ -446,6 +465,7 @@ impl Maker {
         let mut parts = vec![
             SCENE_WGSL,
             SHADE_WGSL,
+            SHADOW_WGSL,
             LIGHT_WGSL,
             SURROUNDINGS_WGSL,
             lamps,
@@ -483,7 +503,7 @@ impl Maker {
         let device = &self.gpu.device;
         let [scene, textures] = &self.scene;
         // What a shader does not use does not have to be bound either.
-        let looks_behind = kind.looks_behind() && fragment != "fragment";
+        let looks_behind = kind.looks_behind() && !matches!(fragment, "fragment" | "casts");
         let behind = looks_behind.then_some(&self.veil);
         let groups = [Some(scene), Some(textures), behind, Some(&self.lights)];
         let used = match (has_lamps, looks_behind) {
@@ -504,7 +524,9 @@ impl Maker {
             "placed_vertex" => &regolith,
             _ => &loose,
         };
+        let is_cast = fragment == "casts";
         let targets = match fragment {
+            "casts" => Vec::new(),
             "fragment" | "shown" => vec![Some(COLOR_FORMAT.into())],
             "decal" => vec![Some(wgpu::ColorTargetState {
                 format: COLOR_FORMAT,
@@ -521,7 +543,7 @@ impl Maker {
             })],
             _ => veil::targets(fragment),
         };
-        let is_first = matches!(fragment, "fragment" | "shown");
+        let is_first = matches!(fragment, "fragment" | "shown" | "casts");
         let (cull_mode, depth_compare) = match fragment {
             // The far sides of its box, where a solid thing is in front of them. So it does not
             // matter whether the camera is in the box.
@@ -553,7 +575,7 @@ impl Maker {
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: (!is_cast || kind.holes).then_some(wgpu::FragmentState {
                 module,
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),

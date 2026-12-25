@@ -1,6 +1,6 @@
 # Geometry without levels
 
-The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants. What is below about tiny triangles, streaming and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
+The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants, and both are streamed. What is hidden is left out. It casts shadows. A path of its own for tiny triangles was measured and [not built](#tiny-triangles). The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
 
 ## Why not levels
 
@@ -61,7 +61,7 @@ A forest has no entities. `Scene::add_many` takes one page of plants in one call
 
 ### Drawing
 
-1. Cull instances, then cells, against the view and the depth of the last frame.
+1. Cull instances, then cells, against the view and what hides them, see [below](#what-is-hidden).
 2. Corners of the cells that are left are placed in a compute shader.
 3. Triangles larger than a few pixels are drawn by the graphics card. Smaller ones are drawn by a compute shader, which is faster for them, and writes depth and the number of the triangle in one 64-bit word.
 4. Each pixel is shaded once, whatever is behind it.
@@ -70,9 +70,41 @@ Without 64-bit atomics the graphics card draws everything. On Metal, wgpu asks f
 
 **Many of one kind.** For 100,000 trees, placing the corners of each one in each frame is too much. Trees of one kind at nearly the same distance have nearly the same shape. Shapes are kept for fixed allowances, each larger by a fifth than the one before, and an instance is a mix of the two beside it. That stays without jumps, and nothing is placed while nobody moves.
 
-**Shadows** use the shape that the camera sees, or things would not fit their own shadows.
+**Shadows** use the shape that the camera sees, or things would not fit their own shadows. See [below](#shadows).
 
-**Streaming.** Coarse cells are loaded first, with all parents they need. Where fine ones are missing, the steps are held at 1, for all neighbours alike.
+### What is hidden
+
+Things are drawn in two turns (`far.rs`).
+
+1. Whatever the depth of the last picture does not hide is drawn.
+2. From the depth that is there now, smaller versions are made, each with the farthest depth of four pixels. All that the first turn has left out is compared with them, and drawn if it is not hidden.
+
+So an old picture only decides *when* something is drawn, and never *whether*. Nothing is missing when the camera jumps around a corner or when a wall falls: `tests/hidden.rs` compares each of these frames with one in which everything is drawn. The second turn is the pass `REST_PASS`. Terrain is drawn before it, so hills hide what is behind them.
+
+This applies to whole plants and rocks and to each of their cells. Meshes that are not Regolith ones hide others, and are not left out themselves. `Scene::draw_hidden` turns it off, to measure it. Two turns with the depth of the last picture are known from Haar and Aaltonen (2015).
+
+### Shadows
+
+The sun has a map of depth with four square levels around the camera, 2048 texels wide (`shadow.rs`). They go 12, 54, 243 and 1094 m to each side. All things of the scene cast shadows but see-through ones, and all of them and the land receive them.
+
+- **The same shaders.** A level is one more view for the shaders that choose cells and loose parts. Distances are still measured from the camera, so things have the shape that the picture shows. A surface may be off by a texel of the level, so far levels take coarse meshes.
+- **Only what is needed.** What can throw no shadow into the picture is left out, with a margin for a camera that turns. If the camera leaves the margin, the level is drawn again at once. Otherwise the finest level is drawn when something has moved, and the others take turns, every second or fourth frame.
+- **Edges stand still.** Levels move by whole texels, and an old level remembers from where it was drawn.
+
+`SunShadow` turns them off. Lamps cast none yet, and the land does not cast any on things.
+
+### Streaming
+
+Meshes share one buffer on the GPU, the *pool* (`stream.rs`). `Scene::set_regolith_budget` says how large it may get, 256 MB if nobody asks for something else.
+
+- **Tracks.** The data of a mesh is divided into tracks: the whole of its loose parts, the tree of its cells, and each piece close by (`pack.rs`). A track has stages from coarse to fine, and a stage needs nothing of a finer one. The first stage is always there, so there is never a hole.
+- **One number is asked for.** While the shaders choose what to draw, they tell for each track the finest band that somebody needs. The CPU gets these numbers some frames later and has another thread read the stages from the kept file, the coarsest first.
+- **One number answers.** Each track has a *floor*, a band that shaders do not go below. When a stage has arrived, the floor goes down slowly. All neighbours have the same one, so there are no gaps and no jumps.
+- **Too much for the budget:** all tracks are asked for coarser by the same number of bands, until it fits. What was not needed for the longest time goes first.
+
+There is no map of what is there and none of what is wanted, for groups or for places: only two numbers for each track. That is the difference to the patent of Microsoft below.
+
+The trees of cells stay on the GPU as a whole, next to the pool. They are small.
 
 ## In the editor
 
@@ -128,7 +160,7 @@ An experiment on the CPU of an Apple M4, 2026-12-24, with models of Poly Haven (
 | 1,024 | | 6.48 | 5.43 | 77.7 million | 1.26 million | 0.72 pixels |
 | 10,000 | | 10.37 | 5.02 | 713.6 million | 1.20 million | 1.42 pixels |
 
-Triangles in files are those of rocks in the view. With 1,024 and more, there is not enough room for half a pixel, so more is allowed. That bounds the time and the memory, which is 200 MB then. Tiny triangles and hidden rocks are what costs most, and stage 2 is about both.
+Triangles in files are those of rocks in the view. With 1,024 and more, there is not enough room for half a pixel, so more is allowed. That bounds the time and the memory, which is 200 MB then. Tiny triangles and hidden rocks are what costs most.
 
 **Jumps.** The camera goes away from a rock in 130 small steps, past the place where a level changes. The difference to all triangles changes by at most 1.5 of 255 from one picture to the next, the same all the time. With levels it is 0.6 most of the time and 5.7 at one moment. `tests/regolith.rs` checks it. The steady part is higher than with levels, because corners are always on their way: the light on them is a little off.
 
@@ -153,6 +185,34 @@ Triangles in files are those of rocks in the view. With 1,024 and more, there is
 
 Triangles in files are those of plants in the view. Half a pixel was asked for, and the jacarandas had not enough room for it: 6 million grains are drawn at most.
 
+**Hidden.** The same forests with everything drawn and with what is hidden left out, turn by turn in one run. In *houses*, two houses with a gap between them stand in front of the camera. *Rest* is the second turn.
+
+| Jacarandas | From | Find | Draw | Rest | Off by |
+|---|---|---|---|---|---|
+| 100 | the ground, all | 1.00 | 12.58 | 0.32 | 1.04 pixels |
+| | seen | 1.03 | 11.90 | 0.41 | 1.02 pixels |
+| 10,000 | the ground, all | 0.95 | 12.61 | 0.32 | 1.23 pixels |
+| | seen | 0.97 | 12.55 | 0.39 | 1.17 pixels |
+| 100 | houses, all | 1.00 | 10.79 | 0.28 | 1.07 pixels |
+| | seen | 0.88 | 5.92 | 0.34 | 0.50 pixels |
+| 10,000 | houses, all | 0.94 | 10.52 | 0.27 | 1.23 pixels |
+| | seen | 0.98 | 9.80 | 0.42 | 0.50 pixels |
+
+It costs less than 0.1 ms more. In an open forest it does not help, as there are gaps between leaves everywhere. Behind houses, the room that becomes free makes everything else finer.
+
+**Shadows.** `AE_BENCH_ONLY=shadows`: a walk through forests at 3 m/s while something else moves, so that levels are drawn all the time. *Shadows* is the mean of all frames, and in 95% of those with shadows to draw they took less than *Most*. *Picture* is the opaque pass with and without shadows on its surfaces.
+
+| Plants | Sun | Shadows | Most | Picture |
+|---|---|---|---|---|
+| 100 ferns | high | 0.63 | 1.68 | 1.28, without 0.77 |
+| 10,000 ferns | low | 1.06 | 1.21 | 3.16, without 2.43 |
+| 99,856 ferns | low | 1.98 | 2.82 | 3.60, without 2.84 |
+| 100 jacarandas | high | 2.35 | 3.43 | 12.48, without 10.85 |
+| 1,024 jacarandas | low | 4.68 | 5.49 | 12.40, without 10.83 |
+| 99,856 jacarandas | low | 4.65 | 5.23 | 12.49, without 10.80 |
+
+If nothing but the camera moves, ferns need 0.02 ms, and jacarandas 3.4 to 4.1 ms, as their detail comes and goes all the time.
+
 **Motion.** While the camera goes away from a jacaranda in steps of 1%, a pixel of it changes by 26.9 of 255 at most from one picture to the next, and by 24.9 with all triangles. No step stands out. `AE_BENCH_ONLY=walk` measures it.
 
 **One jacaranda** at 1280 × 720, compared with all of its triangles in a picture with 16 times as many pixels:
@@ -168,16 +228,40 @@ Triangles in files are those of plants in the view. Half a pixel was asked for, 
 
 At 542 m, where the tree is 40 pixels high, its trunk falls apart into single pixels. In wind, a fern at 10 m bends a fifth less than with all triangles. A field of ferns covers 1.09 times as much as it should at 30 m, and 1.41 times at 90 m, where each is one pixel.
 
-**Memory.** The jacaranda needs 456 MB on the GPU, and its file on the disk has 396 MB. Making it ready takes 22 s. Most of that is for close by, so it is the best reason for stage 4.
+**Memory.** All of the jacaranda has 456 MB. With streaming and the budget of 256 MB, a flight from 162 m to 16 m in two seconds (`AE_BENCH_ONLY=fly`, 1280 × 720, Apple M4) goes like this:
+
+| Metres | MB on the GPU | MB still to load | Coarser |
+|---|---|---|---|
+| 162 | 2 | 0 | 1.0 |
+| 69 | 15 | 0 | 1.0 |
+| 51 | 34 | 23 | 1.0 |
+| 29 | 69 | 7 | 1.0 |
+| 16 | 217 | 0 | 1.4 |
+
+Everything is there 0.4 s after the camera has stopped, and no picture changes more than the flight itself makes it change. With a budget of 64 MB it stays at 57 MB and is 4 times coarser at the end. Forests of 100 to 99,856 jacarandas need 177 to 195 MB at 2560 × 1440. The kept file has 478 MB, and making it takes 22 s.
 
 **The light.** Pulling corners together only by distance made bumps vanish from the light long before they vanished from the outline. So how much the direction of the surface turns counts as an error as well.
+
+### Tiny triangles
+
+`cargo bench -p ae-render --bench tiny` on an Apple M4, 2026-12-25, 2560 × 1440. Both ways find the nearest triangle for each pixel, and find the same one. The compute way only uses numbers of 32 bits, which all graphics cards have. Milliseconds:
+
+| Triangles | Legs | Card | Compute | Its first round alone |
+|---|---|---|---|---|
+| 1 million | 1 pixel | 1.13 | 1.62 | 1.13 |
+| 4 million | 0.7 pixels | 2.89 | 3.88 | 2.24 |
+| 4 million | 1 pixel | 3.33 | 4.27 | 2.42 |
+| 4 million | 2 pixels | 4.11 | 5.45 | 3.09 |
+| 4 million | 4 pixels | 4.19 | 8.46 | 5.01 |
+
+So the graphics card draws them itself. Cards of other brands may differ and were not measured. A forest needs 11 ms for 5.5 million triangles, which is far more than finding the nearest ones takes here. The rest is work for corners and for pixels that are drawn over, so shading once per pixel may save more.
 
 ## Stages
 
 1. **Rocks and buildings.** Built. Getting models ready and keeping that on the disk, the tree of cells and the walk on the GPU, drawn by the graphics card. View modes and statistics.
-2. **Tiny triangles.** The compute shader for them, shading once per pixel, and leaving out what is hidden.
+2. **Hidden things and shadows.** Built. A compute shader for tiny triangles does not pay off on the Apple M4, see [below](#tiny-triangles). Shading once per pixel is still open.
 3. **Trees.** Built: leaves and twigs that join, leaves with holes, wind, and forests of 100,000 trees. Left: trunks far away, wind on far plants, and a smaller file.
-4. **Worlds larger than memory.** Streaming, compressed cells, and land made in pieces that fit.
+4. **Worlds larger than memory.** Built: streaming. Left: compressed cells, and land made in pieces that fit.
 5. **Everything else.** Characters, shadows, and materials from the material graph.
 
 ## Open questions

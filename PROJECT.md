@@ -765,6 +765,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | Choices in a material graph are made when its shader is made | What is not chosen costs nothing. The price is a new shader when the quality changes |
 | 2026-12-25 | Proposed | `ae-gem-atmosphere-client` in the tests of `ae-gem-material-client` | Its gallery and benchmark need a sky to mirror |
 | 2026-12-25 | Proposed | `ae-gem-physics` holds things in place that are slow enough to sleep but do not fall asleep | Rapier keeps a group awake while a contact in it comes and goes, such as a hand that trembles on the floor. Of 150 people who fell, 144 now sleep and cost nothing |
+| 2026-12-25 | Proposed | Regolith is streamed by tracks with one number asked for and one floor, 256 MB at first | One jacaranda needs 217 MB instead of 456. There are no maps of residency, because of US 12,045,937 |
+| 2026-12-25 | Proposed | Hidden things are left out in two turns: the last picture decides when something is drawn, never whether | Nothing is missing for a frame. Behind houses drawing takes up to 45% less time (`plants` bench, M4) |
+| 2026-12-25 | Proposed | Shadows of the sun are four fixed squares around the camera, up to 1,094 m | Edges stand still when the camera turns. A forest of 10,000 ferns takes 1.1 ms, one of large trees 4.6 ms (`plants` bench, M4) |
+| 2026-12-25 | Proposed | No compute path for tiny triangles | The card itself is faster on the M4 at every size (`tiny` bench). To be measured again on NVIDIA and AMD |
 
 ## Open items
 

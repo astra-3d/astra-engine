@@ -38,16 +38,16 @@ pub struct Rays {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub(crate) struct ViewUniform {
-    view_projection: Mat4,
+    pub(crate) view_projection: Mat4,
     /// Pointing inwards: left, right, bottom, top, near.
-    planes: [Vec4; 5],
+    pub(crate) planes: [Vec4; 5],
     /// Relative to the middle of the sector.
     camera: Vec3,
     pub(crate) instance_count: u32,
-    sun_direction: Vec3,
+    pub(crate) sun_direction: Vec3,
     /// How large a pixel is at a distance of one metre, in metres.
     pub(crate) detail: f32,
-    sun_color: [f32; 3],
+    pub(crate) sun_color: [f32; 3],
     /// Seconds that the game has shown.
     pub(crate) time: f32,
     ambient: [f32; 3],
