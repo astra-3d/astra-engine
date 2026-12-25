@@ -764,6 +764,7 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | Decals are boxes that are drawn after solid things | They cost only where they are, and thousands are one call |
 | 2026-12-25 | Proposed | Choices in a material graph are made when its shader is made | What is not chosen costs nothing. The price is a new shader when the quality changes |
 | 2026-12-25 | Proposed | `ae-gem-atmosphere-client` in the tests of `ae-gem-material-client` | Its gallery and benchmark need a sky to mirror |
+| 2026-12-25 | Proposed | `ae-gem-physics` holds things in place that are slow enough to sleep but do not fall asleep | Rapier keeps a group awake while a contact in it comes and goes, such as a hand that trembles on the floor. Of 150 people who fell, 144 now sleep and cost nothing |
 
 ## Open items
 

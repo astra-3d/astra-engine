@@ -1,5 +1,6 @@
 //! One tick: what entities ask for goes in, time passes, and where everything is comes out.
 
+use std::collections::HashSet;
 use std::sync::PoisonError;
 
 use astra_engine::ecs::entity::EntityHashSet;
@@ -55,6 +56,9 @@ fn ruled(characters: &Query<(), With<Character>>, entity: Entity, body: &Body) -
     }
     body
 }
+
+/// Something that could sleep is held after so many seconds more.
+const HOLD: f32 = 0.1;
 
 /// Lists that are used again in every tick.
 #[derive(Default)]
@@ -195,6 +199,9 @@ impl Physics {
         to.set_gravity_scale(finite(body.gravity, 1.0), true);
         to.set_linear_damping(finite(body.drag, 0.0).max(0.0));
         to.set_angular_damping(finite(body.spin_drag, 0.0).max(0.0));
+        let slow = finite(body.sleeps_below, 0.05);
+        // Rapier keeps those awake whose limit is negative.
+        to.activation_mut().normalized_linear_threshold = if slow > 0.0 { slow } else { -1.0 };
         to.enable_ccd(body.is_bullet);
         let all = [
             r::LockedAxes::TRANSLATION_LOCKED_X,
@@ -322,6 +329,44 @@ impl Physics {
         }
         // At once, as a push in this tick needs the middle of the mass.
         body.recompute_mass_properties_from_colliders(&world.colliders);
+    }
+
+    /// Holds everything in its place that is slow enough to sleep, but does not fall asleep.
+    ///
+    /// Rapier lets things that touch or hang together sleep only if no contact of theirs has ended
+    /// lately. A hand that trembles on the floor keeps a whole body awake so. Once nothing moves,
+    /// contacts stay as they are, and all of them fall asleep.
+    fn hold(&mut self) {
+        let world = &self.world;
+        let bodies = || {
+            let all = world.islands.active_bodies();
+            all.filter_map(|handle| Some((handle, world.bodies.get(handle)?)))
+        };
+        let is_ready = |body: &r::RigidBody| {
+            let own = body.activation();
+            own.time_since_can_sleep > own.time_until_sleep + HOLD
+        };
+        let ready = bodies().filter(|(_, body)| body.is_dynamic() && is_ready(body));
+        let mut held: Vec<_> = ready.map(|(handle, _)| handle).collect();
+        if held.is_empty() {
+            return;
+        }
+        // Nothing that belongs together may move any more.
+        let island = |handle| world.islands.persistent_island_of(&world.bodies, handle);
+        let moving = bodies().filter(|(_, body)| !is_ready(body));
+        let moving: HashSet<_> = moving.filter_map(|(handle, _)| island(handle)).collect();
+        held.retain(|handle| island(*handle).is_some_and(|own| !moving.contains(&own)));
+        for handle in held {
+            let user_data = self.world.bodies[handle].user_data;
+            let Some(entry) = self.bodies.get(&entity_of(user_data)) else {
+                continue;
+            };
+            let pose = self.pose(entry.place);
+            let body = &mut self.world.bodies[handle];
+            body.set_position(pose, false);
+            body.set_linvel(Vec3::ZERO, false);
+            body.set_angvel(Vec3::ZERO, false);
+        }
     }
 
     /// Keeps the origin near to what moves, where numbers are exact.
@@ -537,6 +582,8 @@ pub(crate) fn advance(
     let heard = physics.listener.heard.get_mut();
     let heard = heard.unwrap_or_else(PoisonError::into_inner);
     physics.touches.append(heard);
+
+    physics.hold();
 
     // Those that fell asleep in this tick have moved a last time.
     let slept = physics.awake.len();

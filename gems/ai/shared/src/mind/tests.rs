@@ -494,7 +494,8 @@ fn the_same_input_gives_the_same_result() {
 fn the_examples_of_the_manual_can_be_followed() {
     let mut app = world();
     app.run_ticks(0).unwrap();
-    let manual = include_str!("../../../../../docs/manual/behaviour.md");
+    // Git may have put the line ends of Windows into it.
+    let manual = include_str!("../../../../../docs/manual/behaviour.md").replace('\r', "");
     let mut count = 0;
     for text in manual.split("```json\n").skip(1) {
         ready(&app, text.split("```").next().unwrap());

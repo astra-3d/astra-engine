@@ -50,6 +50,13 @@ How quickly it loses speed by itself, in shares of its speed in a second.
 
 How quickly it stops turning by itself.
 
+### sleeps_below
+
+`f32`
+
+It falls asleep if no point of it is faster than this for half a second, in m/s. Then it
+costs nothing, until something touches it or it gets another speed. 0 keeps it awake.
+
 ### locks
 
 [`Locks`](locks.md)

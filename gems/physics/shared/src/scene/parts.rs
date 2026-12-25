@@ -362,6 +362,7 @@ pub(crate) fn add(app: &mut App) {
                 Locks::default()
             },
             is_bullet: set.switch("bullet"),
+            ..Body::default()
         },
     );
     let collider = PartKind::with(

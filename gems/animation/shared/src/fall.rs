@@ -77,6 +77,14 @@ const CALM: [f32; 2] = [2.0, 14.0];
 /// The same for somebody who lies still. A hand that is caught under the body trembles otherwise.
 const STILL: [f32; 2] = [8.0, 50.0];
 
+/// Somebody whose limbs have come this far still moves: in metres, and in radians.
+const MOVES: [f32; 2] = [0.02, 0.15];
+/// How slow limbs have to be to fall asleep in physics, in m/s, while somebody falls, hardly
+/// moves, and lies. A hand under the body trembles and a leg sinks for seconds otherwise.
+const AWAKE: f32 = 0.05;
+const DROWSY: f32 = 0.3;
+const ASLEEP: f32 = 1.0;
+
 /// How much still moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Calm {
@@ -463,9 +471,10 @@ pub(crate) fn fall(
             Some((Position::new(sector, own.translation), own.rotation))
         });
         let places: Vec<_> = places.collect();
+        let [far, turned] = MOVES;
         let is_same = places.len() == falls.lies.len()
             && std::iter::zip(&places, &falls.lies)
-                .all(|(a, b)| (a.0 - b.0).length() < 0.02 && a.1.angle_between(b.1) < 0.15);
+                .all(|(a, b)| (a.0 - b.0).length() < far && a.1.angle_between(b.1) < turned);
         if is_same {
             falls.rests += tick;
         } else {
@@ -482,14 +491,15 @@ pub(crate) fn fall(
         };
         if calm != falls.calm {
             falls.calm = calm;
-            let [drag, spin_drag] = match calm {
-                Calm::Falls => LOOSE,
-                Calm::Rolls => CALM,
-                Calm::Lies => STILL,
+            let ([drag, spin_drag], sleeps_below) = match calm {
+                Calm::Falls => (LOOSE, AWAKE),
+                Calm::Rolls => (CALM, DROWSY),
+                Calm::Lies => (STILL, ASLEEP),
             };
             for part in &falls.parts {
                 if let Some(mut body) = world.get_mut::<Body>(part.entity) {
                     (body.drag, body.spin_drag) = (drag, spin_drag);
+                    body.sleeps_below = sleeps_below;
                 }
             }
         }

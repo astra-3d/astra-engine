@@ -47,6 +47,9 @@ pub struct Body {
     pub drag: f32,
     /// How quickly it stops turning by itself.
     pub spin_drag: f32,
+    /// It falls asleep if no point of it is faster than this for half a second, in m/s. Then it
+    /// costs nothing, until something touches it or it gets another speed. 0 keeps it awake.
+    pub sleeps_below: f32,
     /// Ways in which it cannot move.
     pub locks: Locks,
     /// Never passes through other moving bodies, however fast it is. This costs more. Fast
@@ -62,6 +65,7 @@ impl Default for Body {
             gravity: 1.0,
             drag: 0.0,
             spin_drag: 0.05,
+            sleeps_below: 0.05,
             locks: Locks::default(),
             is_bullet: false,
         }

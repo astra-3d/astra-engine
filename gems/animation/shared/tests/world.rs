@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use ae_gem_animation::{
     ANIMATION, AnimationGem, Animator, Falls, Figure, Goal, HELD, Held, Motions, Spot, seconds,
 };
-use ae_gem_physics::{Character, Collider, PhysicsGem, Shape};
+use ae_gem_physics::{Character, Collider, Physics, PhysicsGem, Shape, Velocity};
 use astra_engine::prelude::*;
 use astra_engine::scene::{Part, Place, SHAPE, SceneFile, SceneFileGem, Value, show};
 
@@ -269,6 +269,25 @@ fn a_sword_goes_with_the_hand_of_a_scene() {
     assert!(far > 0.3, "{far}");
 }
 
+#[test]
+fn who_lies_still_costs_nothing_and_can_be_pushed() {
+    let mut stage = Stage::new(&[FLAT], Quat::IDENTITY);
+    let falls = Falls::new(Vec3::X * 3.0);
+    stage.app.world_mut().entity_mut(stage.who).insert(falls);
+    stage.play(1.0);
+    rests(&mut stage.app, stage.who);
+    stage.play(1.0);
+    let awake = |stage: &Stage| stage.app.world().resource::<Physics>().awake();
+    assert_eq!(awake(&stage), 0);
+    let place = stage.place();
+    let world = stage.app.world_mut();
+    let chest = world.get::<Falls>(stage.who).unwrap().bodies().nth(1);
+    world.get_mut::<Velocity>(chest.unwrap()).unwrap().linear = Vec3::new(6.0, 3.0, 0.0);
+    stage.play(0.5);
+    assert!(awake(&stage) > 0);
+    assert!(stage.place().distance(place) > 0.3);
+}
+
 /// Waits until somebody lies still. How long that takes differs between machines, as each rounds
 /// in its own way.
 fn rests(app: &mut App, who: Entity) {
@@ -284,8 +303,9 @@ fn rests(app: &mut App, who: Entity) {
 
 #[test]
 fn everybody_lies_still_in_the_end() {
-    // Among 60 falls there were four in which a hand under the body trembled for good.
-    for i in [2, 9, 28, 41, 45, 48] {
+    // Among 150 falls these had a hand under the body that trembled for good, or a leg that sank
+    // slowly until the body jumped.
+    for i in [2, 9, 28, 41, 45, 48, 70, 85, 91, 119, 128, 133] {
         let odd = i as f32 * 0.7;
         let kick = Vec3::new(odd.sin(), 0.1 * (i % 5) as f32, odd.cos());
         let mut stage = Stage::new(&[FLAT], Quat::from_rotation_y(1.0));
