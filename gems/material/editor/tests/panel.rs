@@ -166,3 +166,45 @@ fn paint_gets_names_beside_its_card() {
     };
     assert!(name.contains("Moss"));
 }
+
+#[test]
+fn nodes_become_a_file_and_are_put_in_order() {
+    let clicks = [
+        "Rust",
+        "wait:2",
+        "Make a file of the chosen nodes",
+        "wait:3",
+        "Put the nodes in order",
+        "In columns, along the wires",
+        "wait:2",
+        "Find a node of this graph",
+        "type:how old",
+        "wait:2",
+        "How old",
+        "wait:2",
+        "Preview only the chosen node",
+        "wait:3",
+    ];
+    let (_, contents, _) = clicked(GRAPH, &clicks);
+    let graph = graph(contents);
+    // What a material sets stays in it, and nothing else was chosen.
+    assert!(graph.nodes.iter().all(|n| n.kind != "part"));
+    let surface = graph.nodes.iter().find(|n| n.kind == "surface").unwrap();
+    let is_left = |n: &ae_gem_material_client::Node| n.at[0] <= surface.at[0];
+    assert!(graph.nodes.iter().all(is_left));
+
+    let clicks = [
+        "Raindrops",
+        "wait:2",
+        "Make a file of the chosen nodes",
+        "wait:3",
+    ];
+    let (said, contents, _) = clicked(LAYERS, &clicks);
+    has(&said, "Open this file");
+    let file = "nodes/part.amaterial";
+    let is_part = |n: &ae_gem_material_client::Node| n.values.get("file") == Some(&file.into());
+    let Contents::Graph(graph) = contents else {
+        panic!("it has no nodes")
+    };
+    assert!(graph.nodes.iter().any(is_part));
+}

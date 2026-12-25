@@ -96,6 +96,8 @@ fn color(name: &str) -> Option<Color> {
         "Numbers" => hex(0x47555C),
         "Directions" => hex(0x55529A),
         "Patterns" => hex(0x74407F),
+        "Colours" => hex(0x8A5A2E),
+        "Choices" => hex(0x5F6B2E),
         _ => return None,
     })
 }
@@ -297,6 +299,25 @@ fn editor(work: Work, choices: &[Choice]) -> Element {
             pick(cx, work, found, Some(anchor));
         })
         .into()
+}
+
+/// The nodes and notes of the graph, by name: the number, what it says, and what it is.
+pub fn list(work: Work) -> Vec<(u64, String, String)> {
+    let library = work.library.get();
+    let mut all: Vec<_> = work.with_graph(|graph| {
+        let nodes = graph.nodes.iter().map(|node| {
+            let form = library.form(node);
+            let title = title(node, form.as_ref());
+            let kind = form.map_or(String::new(), |form| form.name);
+            let kind = if kind == title { String::new() } else { kind };
+            (node.id, title, kind)
+        });
+        let notes = graph.notes.iter();
+        let notes = notes.map(|note| (note.id, note.text.clone(), "Note".to_owned()));
+        nodes.chain(notes).collect()
+    });
+    all.sort_by_key(|(id, title, _)| (title.to_lowercase(), *id));
+    all
 }
 
 /// Every kind of node, to be added there.
