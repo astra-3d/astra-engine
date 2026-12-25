@@ -7,7 +7,8 @@ use ae_world::Sector;
 use bytemuck::Pod;
 use wgpu::util::DrawIndexedIndirectArgs;
 
-use super::regolith::{Regolith, RegolithStats, Shows};
+use super::far::Far;
+use super::regolith::{How, Regolith, RegolithStats, Shows};
 use super::texture::{self, MAX_TEXTURES};
 use super::{InstanceRecord, Part, SCENE_WGSL, Scene, Vertex};
 use crate::view::{View, ViewUniform};
@@ -364,9 +365,9 @@ impl SceneBuffers {
     }
 
     /// Sends what has changed in the scene since the last call. Sends nothing if nothing
-    /// has.
-    /// Waits for the finest detail that is needed if it `waits`.
-    pub fn update(&mut self, gpu: &Gpu, scene: &mut Scene, waits: bool) {
+    /// has. It waits for the finest detail that is needed if it `waits`. `size` is that of the
+    /// next picture.
+    pub fn update(&mut self, gpu: &Gpu, scene: &mut Scene, (waits, size): (bool, [u32; 2])) {
         let mut new = false;
         let mut new_textures = false;
         let sent = &mut self.sent;
@@ -470,7 +471,12 @@ impl SceneBuffers {
         ];
         let is_mixed = self.regolith_kinds.iter().filter(|used| **used).count() > 1;
         let kinds = (scene.kinds.len() as u32, is_mixed);
-        let how = (scene.regolith.budget, waits);
+        let how = How {
+            budget: scene.regolith.budget,
+            waits,
+            hides: scene.regolith.hides,
+            size,
+        };
         let pool = self.regolith.pool().clone();
         self.regolith.update(gpu, of_scene, new, kinds, how);
         if pool != *self.regolith.pool() {
@@ -726,11 +732,16 @@ impl SceneBuffers {
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
-        (view, size, shows): (&View, [u32; 2], Shows),
+        how: (&View, [u32; 2], Shows),
+        turn: usize,
     ) {
-        let how = (view.uniform.detail, size, shows);
-        self.regolith
-            .place(gpu, encoder, timing, how, self.instance_count);
+        let what = (self.instance_count, turn);
+        self.regolith.place(gpu, encoder, timing, how, what);
+    }
+
+    /// The depth that tells what is hidden.
+    pub(super) fn far(&self) -> &Far {
+        self.regolith.far()
     }
 
     /// Whether any mesh is a Regolith one.
@@ -746,13 +757,15 @@ impl SceneBuffers {
     }
 
     /// Records the draws that culling prepared, each kind of material with the pipelines for
-    /// meshes, for Regolith ones and for what is loose of them that it gets. Kinds that get none are left out.
+    /// meshes, for Regolith ones and for what is loose of them that it gets. Kinds that get none are left
+    /// out. Meshes are drawn with the first of the `turns`.
     pub(super) fn draw_kinds<'a>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        turns: Range<usize>,
         of: impl Fn(usize) -> Option<&'a [wgpu::RenderPipeline; 3]>,
     ) {
-        if self.begin(pass) {
+        if self.begin(pass) && turns.start == 0 {
             for (kind, draws) in &self.kinds {
                 let Some([meshes, ..]) = of(*kind) else {
                     continue;
@@ -763,15 +776,19 @@ impl SceneBuffers {
             }
         }
         let regolith = &self.regolith;
-        regolith.draw_kinds(pass, &self.regolith_kinds, |kind| {
-            of(kind).map(|all| &all[1])
-        });
+        for turn in turns.clone() {
+            regolith.draw_kinds(pass, (&self.regolith_kinds, turn), |kind| {
+                of(kind).map(|all| &all[1])
+            });
+        }
         if let Some(group) = &self.loose_group {
             pass.set_bind_group(0, group, &[]);
             let loose = regolith.loose();
-            loose.draw(pass, &self.regolith_kinds, |kind| {
-                of(kind).map(|all| &all[2])
-            });
+            for turn in turns {
+                loose.draw(pass, (&self.regolith_kinds, turn), |kind| {
+                    of(kind).map(|all| &all[2])
+                });
+            }
         }
     }
 
@@ -779,16 +796,21 @@ impl SceneBuffers {
     pub(super) fn draw_shown(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        turn: usize,
         [meshes, regolith, loose]: &[wgpu::RenderPipeline; 3],
     ) {
-        pass.set_pipeline(meshes);
-        self.draw(pass);
+        if turn == 0 {
+            pass.set_pipeline(meshes);
+            self.draw(pass);
+        } else {
+            self.begin(pass);
+        }
         pass.set_pipeline(regolith);
-        self.regolith.draw(pass);
+        self.regolith.draw(pass, turn);
         if let Some(group) = &self.loose_group {
             pass.set_bind_group(0, group, &[]);
             let all = self.regolith.loose();
-            all.draw(pass, &self.regolith_kinds, |_| Some(loose));
+            all.draw(pass, (&self.regolith_kinds, turn), |_| Some(loose));
         }
     }
 

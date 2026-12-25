@@ -1,6 +1,6 @@
 # Geometry without levels
 
-The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants, and both are streamed. What is below about tiny triangles, hidden things and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
+The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants, and both are streamed. What is hidden is left out. What is below about tiny triangles and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
 
 ## Why not levels
 
@@ -61,7 +61,7 @@ A forest has no entities. `Scene::add_many` takes one page of plants in one call
 
 ### Drawing
 
-1. Cull instances, then cells, against the view and the depth of the last frame.
+1. Cull instances, then cells, against the view and what hides them, see [below](#what-is-hidden).
 2. Corners of the cells that are left are placed in a compute shader.
 3. Triangles larger than a few pixels are drawn by the graphics card. Smaller ones are drawn by a compute shader, which is faster for them, and writes depth and the number of the triangle in one 64-bit word.
 4. Each pixel is shaded once, whatever is behind it.
@@ -71,6 +71,17 @@ Without 64-bit atomics the graphics card draws everything. On Metal, wgpu asks f
 **Many of one kind.** For 100,000 trees, placing the corners of each one in each frame is too much. Trees of one kind at nearly the same distance have nearly the same shape. Shapes are kept for fixed allowances, each larger by a fifth than the one before, and an instance is a mix of the two beside it. That stays without jumps, and nothing is placed while nobody moves.
 
 **Shadows** use the shape that the camera sees, or things would not fit their own shadows.
+
+### What is hidden
+
+Things are drawn in two turns (`far.rs`).
+
+1. Whatever the depth of the last picture does not hide is drawn.
+2. From the depth that is there now, smaller versions are made, each with the farthest depth of four pixels. All that the first turn has left out is compared with them, and drawn if it is not hidden.
+
+So an old picture only decides *when* something is drawn, and never *whether*. Nothing is missing when the camera jumps around a corner or when a wall falls: `tests/hidden.rs` compares each of these frames with one in which everything is drawn. The second turn is the pass `REST_PASS`. Terrain is drawn before it, so hills hide what is behind them.
+
+This applies to whole plants and rocks and to each of their cells. Meshes that are not Regolith ones hide others, and are not left out themselves. `Scene::draw_hidden` turns it off, to measure it. Two turns with the depth of the last picture are known from Haar and Aaltonen (2015).
 
 ### Streaming
 
@@ -163,6 +174,21 @@ Triangles in files are those of rocks in the view. With 1,024 and more, there is
 | 99,856 ferns | a hill | 0.47 | 8.41 | 159 million | 3.51 million | 0.50 pixels |
 
 Triangles in files are those of plants in the view. Half a pixel was asked for, and the jacarandas had not enough room for it: 6 million grains are drawn at most.
+
+**Hidden.** The same forests with everything drawn and with what is hidden left out, turn by turn in one run. In *houses*, two houses with a gap between them stand in front of the camera. *Rest* is the second turn.
+
+| Jacarandas | From | Find | Draw | Rest | Off by |
+|---|---|---|---|---|---|
+| 100 | the ground, all | 1.00 | 12.58 | 0.32 | 1.04 pixels |
+| | seen | 1.03 | 11.90 | 0.41 | 1.02 pixels |
+| 10,000 | the ground, all | 0.95 | 12.61 | 0.32 | 1.23 pixels |
+| | seen | 0.97 | 12.55 | 0.39 | 1.17 pixels |
+| 100 | houses, all | 1.00 | 10.79 | 0.28 | 1.07 pixels |
+| | seen | 0.88 | 5.92 | 0.34 | 0.50 pixels |
+| 10,000 | houses, all | 0.94 | 10.52 | 0.27 | 1.23 pixels |
+| | seen | 0.98 | 9.80 | 0.42 | 0.50 pixels |
+
+It costs less than 0.1 ms more. In an open forest it does not help, as there are gaps between leaves everywhere. Behind houses, the room that becomes free makes everything else finer.
 
 **Motion.** While the camera goes away from a jacaranda in steps of 1%, a pixel of it changes by 26.9 of 255 at most from one picture to the next, and by 24.9 with all triangles. No step stands out. `AE_BENCH_ONLY=walk` measures it.
 

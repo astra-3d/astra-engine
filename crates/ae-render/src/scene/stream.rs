@@ -321,7 +321,7 @@ impl Streams {
             head[entry..entry + 2].copy_from_slice(&[at + 1, packed.chunks[i].cells]);
         }
         for i in 0..mesh.tracks.len() {
-            mesh.tracks[i].floor = mesh.goal(i);
+            mesh.tracks[i].floor = mesh.goal(i, self.bias > 0.0);
             head[floors + i] = mesh.tracks[i].floor.to_bits();
         }
         self.write(gpu, place, &head);
@@ -347,7 +347,8 @@ impl Streams {
     /// it is there at once.
     pub fn update(&mut self, gpu: &Gpu, asks: Option<&[u32]>, waits: bool) -> Streamed {
         self.frame += 1;
-        let seconds = self.before.elapsed().as_secs_f32().min(0.1);
+        // One slow frame does not make a large step.
+        let seconds = self.before.elapsed().as_secs_f32().min(1.0 / 30.0);
         self.before = Instant::now();
         if let Some(asks) = asks {
             self.hear(asks);
@@ -474,7 +475,7 @@ impl Streams {
                 missing += stages.iter().map(|s| u64::from(s.words) * 4).sum::<u64>();
                 if track.waits == 0 && (i < PIECES || is_open) {
                     // Those that are the furthest away from what they should be come first.
-                    let far = mesh.goal(i) - track.asked.unwrap_or(0.0);
+                    let far = mesh.goal(i, self.bias > 0.0) - track.asked.unwrap_or(0.0);
                     next.push((far, m, i));
                 }
             }
@@ -618,7 +619,7 @@ impl Streams {
             let stage = mesh.packed.stages_of(i)[there];
             mesh.drop(&mut self.room, &stage);
             mesh.tracks[i].target = mesh.tracks[i].target.min(there);
-            mesh.tracks[i].floor = mesh.tracks[i].floor.max(mesh.goal(i));
+            mesh.tracks[i].floor = mesh.tracks[i].floor.max(mesh.goal(i, self.bias > 0.0));
             return true;
         }
         false
@@ -632,7 +633,7 @@ impl Streams {
             let before: Vec<u32> = mesh.tracks.iter().map(|t| t.floor.to_bits()).collect();
             // Cells before the whole, which waits for them.
             for i in [CELLS, WHOLE].into_iter().chain(PIECES..mesh.tracks.len()) {
-                let goal = mesh.goal(i);
+                let goal = mesh.goal(i, self.bias > 0.0);
                 let track = &mut mesh.tracks[i];
                 let Some(asked) = track.asked else {
                     track.floor = goal;
@@ -693,11 +694,12 @@ impl Mesh {
     }
 
     /// The floor that a track should have.
-    fn goal(&self, i: usize) -> f32 {
+    fn goal(&self, i: usize, is_full: bool) -> f32 {
         let track = &self.tracks[i];
         let stages = self.packed.stages_of(i);
         let far = self.packed.bands()[0];
-        let there = if track.asked.is_some() {
+        // Without enough room, what is finer than it should be can go at any time.
+        let there = if is_full && track.asked.is_some() {
             track.there.min(track.target)
         } else {
             track.there

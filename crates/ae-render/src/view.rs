@@ -38,7 +38,7 @@ pub struct Rays {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub(crate) struct ViewUniform {
-    view_projection: Mat4,
+    pub(crate) view_projection: Mat4,
     /// Pointing inwards: left, right, bottom, top, near.
     planes: [Vec4; 5],
     /// Relative to the middle of the sector.

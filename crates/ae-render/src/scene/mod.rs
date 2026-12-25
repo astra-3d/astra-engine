@@ -7,6 +7,7 @@ mod buffers;
 mod cells;
 mod detail;
 mod draw;
+mod far;
 mod grains;
 mod kinds;
 mod loose;
@@ -40,8 +41,8 @@ use ae_look::Smooth;
 pub use buffers::SceneBuffers;
 pub use detail::Detail;
 pub use draw::{
-    COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup,
-    SceneTime, WaitsForKinds,
+    COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, OPAQUE_PASS, REST_PASS, SceneGem,
+    SceneStartup, SceneTime, WaitsForKinds,
 };
 pub use kinds::{KIND_WGSL, Kind, KindId, Kinds, MAX_KINDS, SURFACE_WGSL};
 pub use model::{Model, ModelError};
@@ -883,6 +884,12 @@ impl Scene {
         self.changes.order = true;
         self.changes.counts = true;
         Ok(MeshId(id))
+    }
+
+    /// Draws [`Detail::Regolith`] meshes also where something is in front of them, or leaves them
+    /// out there, as at first. The picture is the same. For tests and measurements.
+    pub fn draw_hidden(&mut self, all: bool) {
+        self.regolith.hides = !all;
     }
 
     /// How many bytes of the GPU's memory [`Detail::Regolith`] meshes may use together, 256 MB at

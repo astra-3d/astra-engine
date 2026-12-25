@@ -6,7 +6,8 @@
 //!
 //! First one plant from further and further away, compared with all of its triangles: how much of
 //! the picture it covers and how bright it is, in a picture with 16 times as many pixels. Then
-//! forests at 2560 x 1440: milliseconds on the GPU, the middle of 40 frames.
+//! forests at 2560 x 1440: milliseconds on the GPU, the middle of 60 frames,
+//! with everything drawn and with what is hidden left out.
 //! `AE_BENCH_ONLY` is `walk`, `fly`, `one` or `forests` for a single part, and
 //! `AE_BENCH_BUDGET` is the memory for Regolith meshes in MB.
 //! `AE_BENCH_PICTURES=folder` saves pictures. Without a model it takes the fern of the example.
@@ -17,7 +18,7 @@ use ae_app::{App, Render};
 use ae_ecs::prelude::*;
 use ae_render::{
     Camera, Detail, Gpu, Material, Mesh, MeshInstance, Model, OPAQUE_PASS, Picture, REGOLITH_PASS,
-    RegolithStats, RenderGraph, Scene, SceneGem, Screen, WaitsForKinds, wgpu,
+    REST_PASS, RegolithStats, RenderGraph, Scene, SceneGem, Screen, WaitsForKinds, wgpu,
 };
 use ae_world::glam::{Quat, Vec3};
 use ae_world::{Sector, Transform};
@@ -256,7 +257,7 @@ fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
         texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
-    println!("  plants  from         find    draw     cpu");
+    println!("  plants  from       drawn   find    draw    rest     cpu");
     for side in [10_u16, 32, 100, 316] {
         let (mut app, mesh, _, radius) = app(gpu, read(), Detail::Regolith);
         let mut scene = app.world_mut().resource_mut::<Scene>();
@@ -267,6 +268,9 @@ fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
         let wide = f32::from(side) * radius * 2.0 + 1000.0;
         let ground = scene.add_mesh(&Mesh::cuboid(Vec3::new(wide, 1.0, wide), ground));
         let ground = MeshInstance(ground.expect("a box"));
+        let white = scene.add_material(Material::default());
+        let house_mesh = scene.add_mesh(&Mesh::cuboid(Vec3::ONE, white));
+        let house_mesh = house_mesh.expect("a box");
         let world = app.world_mut();
         // Plants have their foot at the origin.
         let foot = 0.0;
@@ -318,8 +322,24 @@ fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
                 Vec3::new(0.0, radius * 5.0, edge + 2.0 * radius),
                 Vec3::new(0.0, 0.0, edge * 0.2),
             ),
+            (
+                "houses",
+                Vec3::new(0.0, foot + 0.14 * radius, edge * 0.3),
+                Vec3::new(0.0, foot + 0.4 * radius, 0.0),
+            ),
         ] {
             look_from(&mut app, Transform::at(eye).looking_at(to));
+            if name == "houses" {
+                // Two of them, with a gap between them.
+                for x in [-0.7, 0.8] {
+                    let house = Transform {
+                        translation: eye + Vec3::new(x, 0.3, -0.8) * radius,
+                        scale: Vec3::new(1.2, 1.5, 0.4) * radius,
+                        ..Transform::IDENTITY
+                    };
+                    app.world_mut().spawn((MeshInstance(house_mesh), house));
+                }
+            }
             if let Some(folder) = pictures {
                 for _ in 0..60 {
                     Picture::take(&mut app, SIZE);
@@ -329,44 +349,55 @@ fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
             }
             let graph = &mut app.world_mut().resource_mut::<RenderGraph>();
             graph.time_passes(gpu);
-            let mut times = [const { Vec::new() }; 3];
-            for frame in 0..100 {
-                let before = Instant::now();
-                app.world_mut().run_schedule(Render);
-                let mut encoder = gpu.device.create_command_encoder(&Default::default());
-                let world = app.world_mut();
-                let passes = world.resource_scope(|world, mut graph: Mut<RenderGraph>| {
-                    let recorded = graph.record(world, gpu, &mut encoder, &view, SIZE);
-                    recorded.expect("the passes fit together");
-                    gpu.queue.submit([encoder.finish()]);
-                    times[2].push(before.elapsed().as_secs_f64() * 1000.0);
-                    graph.times(gpu)
-                });
-                // The first ones make room.
-                if frame < 60 {
-                    continue;
-                }
-                for (name, [from, to]) in passes {
-                    match name {
-                        REGOLITH_PASS => times[0].push(to - from),
-                        OPAQUE_PASS => times[1].push(to - from),
-                        _ => {}
+            // Turn by turn, as other programs may need the graphics card too.
+            let mut both = [(); 2].map(|()| ([const { Vec::new() }; 4], RegolithStats::default()));
+            for round in 0..8 {
+                let (times, stats) = &mut both[round % 2];
+                app.world_mut()
+                    .resource_mut::<Scene>()
+                    .draw_hidden(round % 2 == 0);
+                for frame in 0..60 {
+                    let before = Instant::now();
+                    app.world_mut().run_schedule(Render);
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    let world = app.world_mut();
+                    let passes = world.resource_scope(|world, mut graph: Mut<RenderGraph>| {
+                        let recorded = graph.record(world, gpu, &mut encoder, &view, SIZE);
+                        recorded.expect("the passes fit together");
+                        gpu.queue.submit([encoder.finish()]);
+                        times[2].push(before.elapsed().as_secs_f64() * 1000.0);
+                        graph.times(gpu)
+                    });
+                    // The first ones make room.
+                    if frame < 45 {
+                        continue;
+                    }
+                    for (name, [from, to]) in passes {
+                        match name {
+                            REGOLITH_PASS => times[0].push(to - from),
+                            OPAQUE_PASS => times[1].push(to - from),
+                            REST_PASS => times[3].push(to - from),
+                            _ => {}
+                        }
                     }
                 }
+                *stats = *app.world().resource::<RegolithStats>();
             }
-            let [find, draw, cpu] = times.each_mut().map(|t| middle(t));
-            let stats = *app.world().resource::<RegolithStats>();
-            println!(
-                "  {:>6}  {name:<10} {find:>6.2}  {draw:>6.2}  {cpu:>6.2}   {:.0} million in files, {:.2} drawn in {} cells, off by {:.2} pixels, {} MB and {} MB, {:.1} times coarser",
-                u32::from(side) * u32::from(side),
-                stats.whole as f64 / 1e6,
-                f64::from(stats.triangles) / 1e6,
-                stats.cells,
-                stats.pixels,
-                stats.mesh_bytes >> 20,
-                stats.frame_bytes >> 20,
-                stats.coarser,
-            );
+            for ((times, stats), how) in both.iter_mut().zip(["all", "seen"]) {
+                let [find, draw, cpu, rest] = times.each_mut().map(|t| middle(t));
+                println!(
+                    "  {:>6}  {name:<10} {how:<4} {find:>6.2}  {draw:>6.2}  {rest:>6.2}  {cpu:>6.2}   {:.0} million in files, {:.2} drawn in {} cells, {} hidden, off by {:.2} pixels, {} MB and {} MB, {:.1} times coarser",
+                    u32::from(side) * u32::from(side),
+                    stats.whole as f64 / 1e6,
+                    f64::from(stats.triangles) / 1e6,
+                    stats.cells,
+                    stats.hidden,
+                    stats.pixels,
+                    stats.mesh_bytes >> 20,
+                    stats.frame_bytes >> 20,
+                    stats.coarser,
+                );
+            }
         }
     }
 }

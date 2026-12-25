@@ -131,13 +131,18 @@ fn still(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f) -> f32 {
     return saturate((mesh.reach - far) / (mesh.reach * 0.2));
 }
 
-// Whether a ball may be in the picture.
-fn is_in(view: View, instance: Instance, sector: vec2f, middle: vec3f, radius: f32) -> bool {
-    let center = place(instance, sector, middle, view.camera);
+// An upper bound for how much the matrix stretches any direction. Exact without shear.
+fn stretch(instance: Instance) -> f32 {
     let m = transpose(mat3x3f(instance.row_x.xyz, instance.row_y.xyz, instance.row_z.xyz));
     let s = transpose(m) * m;
     let sums = abs(s[0]) + abs(s[1]) + abs(s[2]);
-    let reach = radius * sqrt(max(sums.x, max(sums.y, sums.z))) + view.reach;
+    return sqrt(max(sums.x, max(sums.y, sums.z)));
+}
+
+// Whether a ball may be in the picture.
+fn is_in(view: View, instance: Instance, sector: vec2f, middle: vec3f, radius: f32) -> bool {
+    let center = place(instance, sector, middle, view.camera);
+    let reach = radius * stretch(instance) + view.reach;
     for (var i = 0u; i < 5u; i++) {
         let plane = view.planes[i];
         if dot(plane.xyz, center) + plane.w < -reach {

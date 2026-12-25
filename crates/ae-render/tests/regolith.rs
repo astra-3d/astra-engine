@@ -145,6 +145,9 @@ fn it_looks_like_all_triangles_from_anywhere() {
     let directory = tempfile::tempdir().unwrap();
     let model = Model::read(rock(&directory, 150)).unwrap();
     let mut regolith = app(&gpu, &model, Detail::Regolith);
+    // The large rock hides others from some places, and triangles are counted here.
+    let mut scene = regolith.world_mut().resource_mut::<Scene>();
+    scene.draw_hidden(true);
     let mut full = app(&gpu, &model, Detail::Full);
     let mut before = u32::MAX;
     let mut worst = Vec::new();

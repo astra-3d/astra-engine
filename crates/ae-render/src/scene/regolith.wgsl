@@ -1,6 +1,5 @@
 // Finds the cells of Regolith meshes to draw, puts their corners in place and lists the
-// triangles that are seen. Needs `scene.wgsl` and
-// `plant.wgsl`. `cells.rs` has the same layouts.
+// triangles that are seen. Needs `scene.wgsl`, `behind.wgsl` and `plant.wgsl`. `cells.rs` has the same layouts.
 
 // The words of a corner in the pool, in this order.
 struct Corner {
@@ -58,6 +57,14 @@ struct Counts {
     wanted_corners: u32,
     wanted_listed: u32,
     wanted_open: u32,
+    // What the first turn has left for the second, and what is hidden in that as well.
+    late: atomic<u32>,
+    hidden: atomic<u32>,
+    // Where the second turn begins.
+    first_cell: u32,
+    first_corner: u32,
+    first_listed: u32,
+    first_index: u32,
     // What is asked for of each track, see `stream.rs`.
     asks: array<atomic<u32>>,
 }
@@ -76,6 +83,7 @@ struct Settings {
     // for `sort.wgsl`: `MIXED`. Whether some materials are seen from both sides or move corners:
     // `SPECIAL`.
     how: u32,
+    behind: Behind,
 }
 
 const MIXED: u32 = 1u;
@@ -104,6 +112,9 @@ const SHOWS_MOVING: u32 = 4u;
 @group(0) @binding(9) var<storage, read> loose: array<u32>;
 // All data of meshes that is there. `pack.rs` tells how it is laid out.
 @group(0) @binding(10) var<storage, read> words: array<u32>;
+@group(0) @binding(11) var far_depth: texture_2d<f32>;
+// Instances and cells that were hidden in the last picture.
+@group(0) @binding(12) var<storage, read_write> late: array<vec2u>;
 // Materials, with their kinds in the highest 8 bits and what is special about them below.
 @group(1) @binding(0) var<storage, read> cell_materials: array<u32>;
 @group(1) @binding(1) var<storage, read_write> placed: array<Placed>;
@@ -144,6 +155,26 @@ fn is_seen(instance: Instance, middle: vec3f, radius: f32) -> bool {
     return is_in(view, instance, sectors[instance.sector], middle, radius);
 }
 
+fn is_hidden(instance: Instance, middle: vec3f, radius: f32) -> bool {
+    let at = place(instance, sectors[instance.sector], middle, view.camera);
+    return is_behind(settings.behind, at, radius * stretch(instance) + view.reach);
+}
+
+// Leaves a cell and all below it for the second turn, or out of that. Returns false if there is
+// no room for it, then it has to be drawn now.
+fn leave(slot: u32, cell: u32) -> bool {
+    if settings.behind.turn == 1u {
+        atomicAdd(&counts.hidden, 1u);
+        return true;
+    }
+    let at = atomicAdd(&counts.late, 1u);
+    if at < settings.open_room {
+        late[at] = vec2u(slot, cell);
+        return true;
+    }
+    return false;
+}
+
 // How much of a step is done.
 fn share_of(eye: Eye, allowed: f32, error: f32) -> f32 {
     if eye.is_banded {
@@ -179,9 +210,40 @@ fn begin(@builtin(global_invocation_id) id: vec3u) {
         // Forests have more in their files than fits into 32 bits.
         atomicAdd(&counts.whole_high, 1u);
     }
+    let root = words[mesh.cells - 1u + 8u] - 1u;
+    if is_hidden(instance, mesh.center, mesh.radius) && leave(slot, root) {
+        return;
+    }
     let at = atomicAdd(&counts.open[0], 1u);
     if at < settings.open_room {
-        open[at] = vec2u(slot, words[mesh.cells - 1u + 8u] - 1u);
+        open[at] = vec2u(slot, root);
+    }
+}
+
+// The second turn begins.
+@compute @workgroup_size(1)
+fn turn() {
+    counts.first_cell = min(atomicLoad(&counts.cells), settings.cell_room);
+    counts.first_corner = min(atomicLoad(&counts.corners), settings.corner_room);
+    counts.first_listed = atomicLoad(&counts.listed);
+    counts.first_index = min(atomicLoad(&counts.indices), settings.index_room) / 3u * 3u;
+    atomicStore(&counts.cells, counts.first_cell);
+    atomicStore(&counts.corners, counts.first_corner);
+    atomicStore(&counts.indices, counts.first_index);
+    atomicStore(&counts.open[0], 0u);
+    atomicStore(&counts.open[1], 0u);
+    counts.round = 0u;
+    counts.is_short = 0u;
+    arguments[0] = (min(atomicLoad(&counts.late), settings.open_room) + 63u) / 64u;
+    arguments[1] = 1u;
+    arguments[2] = 1u;
+}
+
+@compute @workgroup_size(64)
+fn begin_rest(@builtin(global_invocation_id) id: vec3u) {
+    if id.x < min(atomicLoad(&counts.late), settings.open_room) {
+        atomicAdd(&counts.open[0], 1u);
+        open[id.x] = late[id.x];
     }
 }
 
@@ -237,6 +299,9 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
         if !is_seen(instance, cell.seen_middle, cell.seen_radius) {
             continue;
         }
+        if is_hidden(instance, cell.seen_middle, cell.seen_radius) && leave(first.x, i) {
+            continue;
+        }
         let wanted = wanted_at(eye, max(distance(eye.at, cell.middle) - cell.radius, 0.0));
         let allowed = max(wanted, eye.floor);
         if cell.child_count > 0u {
@@ -277,7 +342,8 @@ fn again() {
     counts.wanted_corners = max(counts.wanted_corners, corners_);
     counts.wanted_listed = max(counts.wanted_listed, listed);
     let fits = counts.is_short == 0u && cells_ <= settings.cell_room
-        && corners_ <= settings.corner_room && listed * 3u <= settings.index_room;
+        && corners_ <= settings.corner_room
+        && counts.first_index + (listed - counts.first_listed) * 3u <= settings.index_room;
     atomicStore(&counts.open[0], 0u);
     atomicStore(&counts.open[1], 0u);
     counts.round = 0u;
@@ -288,11 +354,18 @@ fn again() {
     if fits {
         return;
     }
-    arguments[0] = (view.instance_count + 63u) / 64u;
     counts.strain *= 4.0;
-    atomicStore(&counts.cells, 0u);
-    atomicStore(&counts.corners, 0u);
-    atomicStore(&counts.listed, 0u);
+    atomicStore(&counts.cells, counts.first_cell);
+    atomicStore(&counts.corners, counts.first_corner);
+    atomicStore(&counts.listed, counts.first_listed);
+    if settings.behind.turn == 1u {
+        // The two turns differ in what is allowed now. That can only be seen for a frame or two.
+        arguments[0] = (min(atomicLoad(&counts.late), settings.open_room) + 63u) / 64u;
+        atomicStore(&counts.hidden, 0u);
+        return;
+    }
+    arguments[0] = (view.instance_count + 63u) / 64u;
+    atomicStore(&counts.late, 0u);
     atomicStore(&counts.tested, 0u);
     atomicStore(&counts.instances, 0u);
     atomicStore(&counts.whole, 0u);
@@ -303,9 +376,9 @@ const ROW: u32 = 256u;
 
 @compute @workgroup_size(1)
 fn begin_placing() {
-    let count = min(atomicLoad(&counts.cells), settings.cell_room);
+    let count = min(atomicLoad(&counts.cells), settings.cell_room) - counts.first_cell;
     // They were counted to know if there is room. Now each cell takes its part.
-    atomicStore(&counts.corners, 0u);
+    atomicStore(&counts.corners, counts.first_corner);
     arguments[0] = min(count, ROW);
     arguments[1] = (count + ROW - 1u) / ROW;
     arguments[2] = 1u;
@@ -331,7 +404,7 @@ fn put(
     @builtin(workgroup_id) group: vec3u,
     @builtin(local_invocation_index) me: u32,
 ) {
-    let number = group.y * ROW + group.x;
+    let number = group.y * ROW + group.x + counts.first_cell;
     if me == 0u {
         let count = min(atomicLoad(&counts.cells), settings.cell_room);
         job = select(vec2u(NOTHING), chosen[min(number, settings.cell_room - 1u)], number < count);
@@ -485,10 +558,10 @@ fn put(
 // The draw, and the counts for the CPU.
 @compute @workgroup_size(1)
 fn finish() {
-    let count = min(atomicLoad(&counts.indices), settings.index_room);
+    let count = min(atomicLoad(&counts.indices), settings.index_room) - counts.first_index;
     arguments[0] = count / 3u * 3u;
     arguments[1] = 1u;
-    arguments[2] = 0u;
+    arguments[2] = counts.first_index;
     arguments[3] = 0u;
     arguments[4] = 0u;
 }
