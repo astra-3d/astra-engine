@@ -138,6 +138,32 @@ Give a character the part **Traveller** and set how far it jumps, how high, and 
 
 All three count only for characters who have them, so others stay on the ground. On ledges narrower than 1 m some jumps are missed: put a **Passage** there. In a town with 400 houses this makes no difference to the time that 10,000 walkers need in a tick (9.2 ms on an Apple M4, `cargo bench -p ae-gem-navigation --bench habits`). Only when ground is measured for the first time, that takes about 0.3 ms more for each piece of 16 × 16 m.
 
+## Through the air
+
+Birds, drones and ghosts have the part **Flyer** and not **Character**. `me.go_to`, `me.go_after` and `me.patrol` work for them too, and so do the tasks of [behaviours](behaviour.md#behaviours-that-are-drawn). They fly around houses, over walls and through windows, and nobody has to prepare anything.
+
+```rust
+use ae_gem_navigation::Travels;
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Stays above the player.
+    pub struct Drone {}
+}
+
+impl Script for Drone {
+    fn fixed_update(&mut self, me: &mut Me) {
+        if let Some(player) = me.find("Player")
+            && let Some(place) = me.position_of(player)
+        {
+            me.go_to(place + Vec3::Y * 4.0, 7.0);
+        }
+    }
+}
+```
+
+A flyer weighs nothing and stays where it is when it has nowhere to go. It keeps away from others and from characters, and can be pushed. A window has to be about twice as wide as the flyer. It goes around what lies still; what moves all the time it only bumps into. Areas do not count in the air.
+
 ## Things to do all the time
 
 These are said in every `fixed_update`, or `crowd_update` for thousands, as long as they should go on:

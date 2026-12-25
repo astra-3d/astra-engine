@@ -1,6 +1,6 @@
 ---
 title: "Trip"
-description: "Sends a Character somewhere."
+description: "Sends a Character or a Flyer somewhere."
 kind: "component"
 package: "ae-gem-navigation"
 source: "gems/navigation/shared/src/lib.rs"
@@ -13,7 +13,7 @@ generated: true
 use ae_gem_navigation::Trip;
 ```
 
-Sends a [`Character`](../ae-gem-physics/character.md) somewhere. Without it, the character stops being led.
+Sends a [`Character`](../ae-gem-physics/character.md) or a [`Flyer`](flyer.md) somewhere. Without it, that is no longer led.
 
 An entity that gets it also gets `Way`.
 

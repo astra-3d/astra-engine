@@ -21,6 +21,8 @@ What somebody with [`Senses`](senses.md) knows about others.
 |---|---|
 | [`all`](#all) | Everybody it knows something about, in no order. |
 | [`of`](#of) | What it knows about somebody. |
+| [`anger`](#anger) | How angry it is with somebody, from 0 on. |
+| [`provoke`](#provoke) | Makes it more angry with somebody, or less with a number below 0. |
 | [`foe`](#foe) | The enemy that matters most: one it is sure of, better seen than remembered, and the nearest of them to a place. |
 | [`suspicion`](#suspicion) | What it has noticed last without being sure, such as a noise. |
 | [`forget`](#forget) | Forgets somebody, for example when nobody is where they were seen last. |
@@ -50,6 +52,34 @@ What it knows about somebody.
 
 **Returns** [`Option<&Known>`](known.md)
 
+### anger
+
+```rust
+fn anger(&self, who: Entity) -> f32
+```
+
+How angry it is with somebody, from 0 on.
+
+**Parameters**
+
+- `who`: `Entity`
+
+**Returns** `f32`
+
+### provoke
+
+```rust
+fn provoke(&mut self, who: Entity, much: f32)
+```
+
+Makes it more angry with somebody, or less with a number below 0. Of its own, anger halves
+every 10 seconds.
+
+**Parameters**
+
+- `who`: `Entity`
+- `much`: `f32`
+
 ### foe
 
 ```rust
@@ -57,7 +87,8 @@ fn foe(&self, from: Position) -> Option<&Known>
 ```
 
 The enemy that matters most: one it is sure of, better seen than remembered, and the
-nearest of them to a place.
+nearest of them to a place. With an anger of 1, somebody matters like one who is half as
+far away, with 2 like one a third as far away, and so on.
 
 **Parameters**
 

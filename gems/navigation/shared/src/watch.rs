@@ -5,6 +5,7 @@ use astra_engine::ecs::entity::EntityHashMap;
 use astra_engine::prelude::*;
 
 use crate::Paths;
+use crate::air::Air;
 
 /// For how many ticks something has to lie still until the ground around it is measured again.
 const REST: u64 = 12;
@@ -21,7 +22,7 @@ pub(crate) struct Watched {
 }
 
 pub(crate) fn watch(
-    mut paths: ResMut<Paths>,
+    (mut paths, mut air): (ResMut<Paths>, ResMut<Air>),
     physics: Res<Physics>,
     changed: Query<One, (Changed3, Without<Character>)>,
     bodies: Query<(&Body, Has<Character>)>,
@@ -37,6 +38,7 @@ pub(crate) fn watch(
     for entity in gone.read() {
         moved.remove(&entity);
         if let Some(area) = known.remove(&entity) {
+            air.forget(area);
             forget(&mut paths, area);
         }
     }
@@ -51,8 +53,10 @@ pub(crate) fn watch(
             return tick - *since < REST;
         };
         if let Some(before) = known.insert(*entity, area) {
+            air.forget(before);
             forget(&mut paths, before);
         }
+        air.forget(area);
         forget(&mut paths, area);
         false
     });
@@ -62,6 +66,7 @@ pub(crate) fn watch(
         if is_loose || collider.is_trigger {
             moved.remove(&entity);
             if let Some(area) = known.remove(&entity) {
+                air.forget(area);
                 forget(&mut paths, area);
             }
             continue;

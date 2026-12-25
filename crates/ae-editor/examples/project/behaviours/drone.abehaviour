@@ -1,0 +1,65 @@
+{
+  "values": [
+    {
+      "name": "route",
+      "holds": "target"
+    }
+  ],
+  "states": [
+    {
+      "name": "Rounds",
+      "does": [
+        {
+          "do": "patrol",
+          "route": "route",
+          "speed": 3.0,
+          "rest": 0.5
+        }
+      ],
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Watches",
+      "does": [
+        {
+          "do": "go to",
+          "to": "enemy",
+          "speed": 6.0,
+          "near": 5.0
+        }
+      ],
+      "again": true,
+      "at": [
+        340,
+        0
+      ]
+    }
+  ],
+  "ways": [
+    {
+      "from": [
+        "Rounds"
+      ],
+      "to": "Watches",
+      "when": [
+        {
+          "on": "enemy"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Watches"
+      ],
+      "to": "Rounds",
+      "when": [
+        {
+          "off": "enemy"
+        }
+      ]
+    }
+  ]
+}

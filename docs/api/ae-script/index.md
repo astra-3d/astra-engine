@@ -75,6 +75,7 @@ patching has to be started again.
 | [`Collision`](collision.md) | What an object has met. |
 | [`Control`](control.md) | Something that the player can do, and what it is done with. |
 | [`Controls`](controls.md) | The controls of the game, and those that the player has chosen instead. |
+| [`Crowd`](crowd.md) | Runs something of a gem for many objects at the same time, as [`Script::crowd_update`](script.md#crowd_update) does for scripts. |
 | [`Curve`](curve.md) | A number that depends on another one, set by points in the editor: how hard a hit is after so many metres, or how much experience the next level needs. |
 | [`CurvePoint`](curvepoint.md) | A point of a curve. |
 | [`Dice`](dice.md) | Where chance comes from. |

@@ -28,6 +28,9 @@ The same for [`One`](../ae-script/one.md) of a crowd.
 | [`notice`](#notice) | Notices somebody, after all of the crowd have run. |
 | [`give_up`](#give_up) | Forgets somebody, after all of the crowd have run. |
 | [`make_noise`](#make_noise) | Makes a noise, after all of the crowd have run. |
+| [`anger_at`](#anger_at) | How angry it is with somebody, from 0 on. |
+| [`provoke`](#provoke) | Makes it more angry with somebody, as [`Aware::provoke`](aware.md#provoke), after all of the crowd have run. |
+| [`set_relation`](#set_relation) | Changes what two sides are to each other, after all of the crowd have run. |
 
 ### foe
 
@@ -135,3 +138,44 @@ Makes a noise, after all of the crowd have run.
 **Parameters**
 
 - `reach`: `f32`
+
+### anger_at
+
+```rust
+fn anger_at(&self, who: Entity) -> f32
+```
+
+How angry it is with somebody, from 0 on.
+
+**Parameters**
+
+- `who`: `Entity`
+
+**Returns** `f32`
+
+### provoke
+
+```rust
+fn provoke(&mut self, by: Entity, much: f32)
+```
+
+Makes it more angry with somebody, as [`Aware::provoke`](aware.md#provoke), after all of the crowd have run.
+
+**Parameters**
+
+- `by`: `Entity`
+- `much`: `f32`
+
+### set_relation
+
+```rust
+fn set_relation(&mut self, one: &str, other: &str, relation: Relation)
+```
+
+Changes what two sides are to each other, after all of the crowd have run.
+
+**Parameters**
+
+- `one`: `&str`
+- `other`: `&str`
+- `relation`: [`Relation`](relation.md)

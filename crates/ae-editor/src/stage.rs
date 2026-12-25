@@ -602,6 +602,10 @@ impl Stage {
         };
         play.advance(elapsed)
     }
+    /// The world of the scene that is edited.
+    pub fn edited(&mut self) -> &mut World {
+        self.edit.app.world_mut()
+    }
     /// The world of the game that runs.
     pub fn playing(&mut self) -> Option<&mut World> {
         Some(self.play.as_mut()?.app.world_mut())

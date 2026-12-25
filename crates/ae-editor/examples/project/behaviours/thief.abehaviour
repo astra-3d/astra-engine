@@ -1,0 +1,293 @@
+{
+  "values": [
+    {
+      "name": "treasure",
+      "holds": "target"
+    },
+    {
+      "name": "exit",
+      "holds": "target"
+    },
+    {
+      "name": "hideout",
+      "holds": "target"
+    },
+    {
+      "name": "stolen",
+      "whose": "world"
+    },
+    {
+      "name": "caught",
+      "whose": "world"
+    }
+  ],
+  "states": [
+    {
+      "name": "Heist",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Sneaks",
+      "inside": "Heist",
+      "does": [
+        {
+          "do": "go to",
+          "speed": 2.2,
+          "to": "treasure",
+          "near": 1.2
+        }
+      ],
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Takes it",
+      "inside": "Heist",
+      "does": [
+        {
+          "do": "animate",
+          "movement": "PickUp_Table"
+        },
+        {
+          "do": "tell",
+          "event": "take",
+          "to": "An object",
+          "who": "treasure"
+        }
+      ],
+      "at": [
+        330,
+        0
+      ]
+    },
+    {
+      "name": "Escapes",
+      "inside": "Heist",
+      "does": [
+        {
+          "do": "go to",
+          "speed": 4.4,
+          "to": "exit",
+          "near": 1.0
+        }
+      ],
+      "at": [
+        330,
+        150
+      ]
+    },
+    {
+      "name": "Hides",
+      "inside": "Heist",
+      "does": [
+        {
+          "do": "find a place",
+          "value": "hideout",
+          "hides": "enemy",
+          "away": "enemy",
+          "around": "enemy",
+          "least": 7.0,
+          "reach": 16.0
+        },
+        {
+          "do": "go to",
+          "to": "hideout",
+          "speed": 4.8,
+          "near": 0.4
+        },
+        {
+          "do": "wait",
+          "seconds": 0.4,
+          "more": 1.0
+        }
+      ],
+      "at": [
+        0,
+        150
+      ]
+    },
+    {
+      "name": "Runs away",
+      "inside": "Heist",
+      "does": [
+        {
+          "do": "flee",
+          "speed": 4.8,
+          "far": 13.0
+        }
+      ],
+      "at": [
+        0,
+        300
+      ]
+    },
+    {
+      "name": "Is away",
+      "does": [
+        {
+          "do": "add",
+          "value": "stolen"
+        },
+        {
+          "do": "wait",
+          "seconds": 1.5
+        },
+        {
+          "do": "appear"
+        },
+        {
+          "do": "tell",
+          "event": "again",
+          "to": "Everybody"
+        }
+      ],
+      "at": [
+        660,
+        150
+      ]
+    },
+    {
+      "name": "Is caught",
+      "does": [
+        {
+          "do": "stop"
+        },
+        {
+          "do": "add",
+          "value": "caught"
+        },
+        {
+          "do": "wait",
+          "seconds": 1.5
+        },
+        {
+          "do": "appear"
+        },
+        {
+          "do": "tell",
+          "event": "again",
+          "to": "Everybody"
+        }
+      ],
+      "at": [
+        660,
+        -60
+      ]
+    }
+  ],
+  "ways": [
+    {
+      "from": [
+        "Heist"
+      ],
+      "to": "Is caught",
+      "when": [
+        {
+          "fired": "caught"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Sneaks"
+      ],
+      "to": "Hides",
+      "when": [
+        {
+          "on": "enemy seen"
+        },
+        {
+          "below": [
+            "enemy distance",
+            5.5
+          ]
+        }
+      ]
+    },
+    {
+      "from": [
+        "Hides"
+      ],
+      "to": "Runs away",
+      "when": [
+        {
+          "on": "failed"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Hides"
+      ],
+      "to": "Runs away",
+      "when": [
+        {
+          "on": "enemy seen"
+        },
+        {
+          "below": [
+            "enemy distance",
+            4.0
+          ]
+        }
+      ]
+    },
+    {
+      "from": [
+        "Hides"
+      ],
+      "to": "Sneaks"
+    },
+    {
+      "from": [
+        "Sneaks"
+      ],
+      "to": "Takes it",
+      "when": [
+        {
+          "on": "done"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Runs away"
+      ],
+      "to": "Sneaks"
+    },
+    {
+      "from": [
+        "Takes it"
+      ],
+      "to": "Escapes"
+    },
+    {
+      "from": [
+        "Escapes"
+      ],
+      "to": "Is away",
+      "when": [
+        {
+          "on": "done"
+        }
+      ]
+    },
+    {
+      "from": [
+        "Is away"
+      ],
+      "to": "Heist"
+    },
+    {
+      "from": [
+        "Is caught"
+      ],
+      "to": "Heist"
+    }
+  ]
+}

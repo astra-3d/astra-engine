@@ -1,6 +1,6 @@
 //! What a level says about its ground: where one can jump or climb, and where it is dangerous.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use ae_gem_physics::Character;
 use astra_engine::prelude::*;
@@ -198,6 +198,10 @@ pub struct Wanted {
     pub place: Position,
 }
 
+/// Which doors and lifts are [`Wanted`] in this tick, for systems. Scripts are told.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Calls(pub Vec<(Entity, Wanted)>);
+
 /// One way through a passage.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Link {
@@ -335,7 +339,8 @@ impl Mark {
     }
 }
 
-type Marks = HashMap<(Entity, bool), Mark>;
+/// In a fixed order, as the ways out of a tile are numbered by it.
+pub(crate) type Marks = BTreeMap<(Entity, bool), Mark>;
 
 impl Paths {
     pub(crate) fn links(&self) -> impl Iterator<Item = &Link> {

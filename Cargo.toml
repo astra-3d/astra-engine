@@ -45,6 +45,7 @@ ae-gem-physics = { path = "gems/physics/shared", version = "0.0.0" }
 ae-gem-navigation = { path = "gems/navigation/shared", version = "0.0.0" }
 ae-editor = { path = "crates/ae-editor", version = "0.0.0" }
 ae-gem-ai = { path = "gems/ai/shared", version = "0.0.0" }
+ae-gem-ai-editor = { path = "gems/ai/editor", version = "0.0.0" }
 ae-gem-animation = { path = "gems/animation/shared", version = "0.0.0" }
 ae-gem-animation-client = { path = "gems/animation/client", version = "0.0.0" }
 ae-gem-animation-editor = { path = "gems/animation/editor", version = "0.0.0" }

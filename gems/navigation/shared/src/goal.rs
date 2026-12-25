@@ -11,12 +11,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use astra_engine::prelude::*;
 
-use crate::tile::{Door, Field, LINK, NONE, SIDE, Size, Tile, TileId, WAYS};
+use crate::tile::{Door, Field, Gate, LINK, NONE, SIDE, Size, Tile, TileId, WAYS};
 
 /// Ways that are this much longer than the best one so far are not looked at, in metres.
 const SLACK: f32 = 4.0;
 /// More gates are not looked at for one goal.
 const MOST: usize = 200_000;
+
+/// How much lower the ground beside a goal on a small thing can be, and how far away, in metres.
+pub(crate) const BESIDE: f32 = 1.45;
+/// A floor that has less room than this can be the top of a thing, in square metres.
+const SMALL: f32 = 3.0;
 
 /// The arrows of a tile take about as long as this many gates.
 const ARROWS: usize = 50;
@@ -74,6 +79,17 @@ impl Tiles {
     /// The floor under some feet, or the nearest one up to some cells away. It can be a little
     /// above, and `below` metres under them.
     pub fn find(&self, size: Size, feet: Position, cells: i32, below: f32) -> Found {
+        self.find_only(size, feet, cells, below, |_| true)
+    }
+
+    fn find_only(
+        &self,
+        size: Size,
+        feet: Position,
+        cells: i32,
+        below: f32,
+        is_good: impl Fn(Spot) -> bool,
+    ) -> Found {
         let (id, [x, z]) = size.at(feet);
         let local = feet - id.corner();
         let above = size.step() + 0.5;
@@ -95,8 +111,9 @@ impl Tiles {
                             continue;
                         }
                         let far = way.length_squared();
-                        if best.is_none_or(|(least, _)| far < least) {
-                            best = Some((far, Spot { tile, floor }));
+                        let spot = Spot { tile, floor };
+                        if best.is_none_or(|(least, _)| far < least) && is_good(spot) {
+                            best = Some((far, spot));
                         }
                     }
                 }
@@ -106,6 +123,29 @@ impl Tiles {
             }
         }
         Found::Nothing
+    }
+
+    /// The ground beside a small floor that is higher or lower than all around it, such as the top
+    /// of a pedestal or of a chest.
+    fn beside(&self, size: Size, spot: Spot, feet: Position) -> Found {
+        let is_small = |spot: Spot| {
+            let tile = self.get(spot.tile);
+            tile.is_none_or(|tile| {
+                let piece = tile.floor(spot.floor).piece;
+                let is_passage = |gate: &Gate| gate.link.is_some() && gate.piece == piece;
+                let own = tile.floors.iter().filter(|floor| floor.piece == piece);
+                own.count() as f32 * size.cell().powi(2) < SMALL
+                    && !tile.gates.iter().any(is_passage)
+            })
+        };
+        let Some(top) = self.place(spot).filter(|_| is_small(spot)) else {
+            return Found::Nothing;
+        };
+        let cells = (BESIDE / size.cell()).ceil() as i32;
+        self.find_only(size, feet, cells, BESIDE, |spot| {
+            let place = self.place(spot);
+            place.is_some_and(|place| (place - top).y.abs() > size.step()) && !is_small(spot)
+        })
     }
 
     /// Whether one can go straight from a spot to a place, on level or sloped ground.
@@ -193,6 +233,8 @@ pub(crate) struct Goal {
     pub wanted: Position,
     size: Size,
     spot: Option<(Spot, Position, u16)>,
+    /// The ground beside it with its piece, if it is on something onto which nobody can walk.
+    beside: Option<(Spot, u16)>,
     /// It is nowhere near a floor.
     is_nowhere: bool,
     nodes: Vec<Node>,
@@ -214,6 +256,7 @@ impl Goal {
             wanted,
             size,
             spot: None,
+            beside: None,
             is_nowhere: false,
             nodes: Vec::new(),
             first: HashMap::new(),
@@ -228,7 +271,15 @@ impl Goal {
 
     /// Whether what it knows depends on a tile.
     pub fn knows(&self, tile: TileId) -> bool {
-        self.first.contains_key(&tile) || self.spot.is_none_or(|(spot, ..)| spot.tile == tile)
+        self.first.contains_key(&tile)
+            || self.spot.is_none()
+            || self.ends().any(|(spot, _)| spot.tile == tile)
+    }
+
+    /// Where the way can end, with the piece of each.
+    fn ends(&self) -> impl Iterator<Item = (Spot, u16)> + use<> {
+        let own = self.spot.map(|(spot, _, piece)| (spot, piece));
+        own.into_iter().chain(self.beside)
     }
 
     /// The arrows of a piece of a tile. Nothing if nobody has asked yet, and nothing in it if
@@ -310,13 +361,26 @@ impl Goal {
             return true;
         };
         let piece = tile.floor(spot.floor).piece;
+        self.beside = match tiles.beside(self.size, spot, self.wanted) {
+            Found::Spot(spot) => tiles.piece(spot).map(|piece| (spot, piece)),
+            Found::Missing(tile) => {
+                missing.push(tile);
+                return false;
+            }
+            Found::Nothing => None,
+        };
         self.spot = Some((spot, place, piece));
-        let field = tile.field(&[(spot.floor, 0.0, NONE)], self.size.cell());
-        if let Some(first) = self.nodes_of(tiles, spot.tile) {
-            for (i, gate) in tile.gates.iter().enumerate() {
-                let far = field.far[usize::from(gate.middle)];
-                if far.is_finite() {
-                    self.reach(first + i as u32, far, None);
+        for (spot, _) in self.ends() {
+            let Some(tile) = tiles.get(spot.tile) else {
+                continue;
+            };
+            let field = tile.field(&[(spot.floor, 0.0, NONE)], self.size.cell());
+            if let Some(first) = self.nodes_of(tiles, spot.tile) {
+                for (i, gate) in tile.gates.iter().enumerate() {
+                    let far = field.far[usize::from(gate.middle)];
+                    if far.is_finite() {
+                        self.reach(first + i as u32, far, None);
+                    }
                 }
             }
         }
@@ -355,12 +419,13 @@ impl Goal {
         budget: &mut usize,
         missing: &mut Vec<TileId>,
     ) -> Option<bool> {
-        let (spot, goal, piece) = self.spot?;
+        let (_, goal, _) = self.spot?;
         let Some(tile) = tiles.get(ask.tile) else {
             missing.push(ask.tile);
             return None;
         };
-        if spot.tile == ask.tile && piece == ask.piece {
+        let is_end = |(spot, piece): (Spot, u16)| spot.tile == ask.tile && piece == ask.piece;
+        if self.ends().any(is_end) {
             return Some(true);
         }
         let first = self.nodes_of(tiles, ask.tile)?;
@@ -502,12 +567,11 @@ impl Goal {
     /// The arrows of a tile, from all that is known about its gates.
     fn arrows(&self, tiles: &Tiles, id: TileId) -> Option<Field> {
         let tile = tiles.get(id)?;
-        let (spot, goal, _) = self.spot?;
+        let (_, goal, _) = self.spot?;
         let corner = id.corner() - goal;
         let mut seeds = Vec::with_capacity(SIDE * 4);
-        if spot.tile == id {
-            seeds.push((spot.floor, 0.0, NONE));
-        }
+        let ends = self.ends().filter(|(spot, _)| spot.tile == id);
+        seeds.extend(ends.map(|(spot, _)| (spot.floor, 0.0, NONE)));
         let first = self
             .first
             .get(&id)
@@ -541,14 +605,7 @@ impl Goal {
 }
 
 /// Whether one of some floors at the edge of a tile leads to a gate of the next one.
-fn meets(
-    tile: &Tile,
-    id: TileId,
-    way: usize,
-    floors: &[u16],
-    next: &Tile,
-    gate: &crate::tile::Gate,
-) -> bool {
+fn meets(tile: &Tile, id: TileId, way: usize, floors: &[u16], next: &Tile, gate: &Gate) -> bool {
     floors.iter().any(|floor| {
         let there = tile.leads(id, *floor, way);
         there.is_some_and(|(_, cell, layer)| {

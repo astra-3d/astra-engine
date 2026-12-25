@@ -47,6 +47,7 @@ drawn again when it changes.
 | [`is_playing`](#is_playing) | Whether a game runs or waits. |
 | [`frames`](#frames) | Goes up with each frame of the game. |
 | [`playing`](#playing) | Asks or changes something in the game that runs, with the entity that an object of the scene has become. |
+| [`edited`](#edited) | Asks something in the world of the scene that is edited, such as what the gems and scripts of the project have added to it. |
 | [`game`](#game) | The same for everything in the game that runs. |
 
 ### hold
@@ -387,6 +388,22 @@ inside.
 - `ask`: `impl FnOnce(&mut World, Entity) -> R`
 
 **Returns** `Option<R>`
+
+### edited
+
+```rust
+fn edited<R>(self, ask: impl FnOnce(&mut World) -> R) -> R
+```
+
+Asks something in the world of the scene that is edited, such as what the gems and scripts
+of the project have added to it. It is there without a game too. No signal may be set
+inside.
+
+**Parameters**
+
+- `ask`: `impl FnOnce(&mut World) -> R`
+
+**Returns** `R`
 
 ### game
 

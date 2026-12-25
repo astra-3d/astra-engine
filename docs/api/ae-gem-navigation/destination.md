@@ -19,7 +19,7 @@ Where a [`Trip`](trip.md) leads.
 
 ### Place
 
-A place on the ground.
+A place on the ground, or in the air for a [`Flyer`](flyer.md).
 
 - [`Position`](../ae-world/position.md)
 

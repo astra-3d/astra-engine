@@ -10,6 +10,7 @@ use astra_engine::prelude::*;
 use astra_engine::script::tell;
 
 use crate::danger::Dangers;
+use crate::relations::{Relation, Sides};
 
 /// How often somebody looks around, in seconds.
 const LOOK: f32 = 0.1;
@@ -21,6 +22,10 @@ const CLOSELY: usize = 6;
 const SQUARE: f32 = 8.0;
 /// Fewer than this many are looked at one by one.
 const FEW: usize = 32;
+/// After this many seconds, anger is half as much.
+const COOLS: f32 = 10.0;
+/// Less anger than this is none.
+const CALM: f32 = 0.02;
 /// The most noises of a tick.
 const LOUDEST: usize = 256;
 
@@ -141,6 +146,8 @@ impl Known {
 #[derive(Component, Clone, Debug, Default)]
 pub struct Memory {
     known: Vec<Known>,
+    /// With whom it is angry, and how much.
+    grudges: Vec<(Entity, f32)>,
     /// The danger that it has noticed.
     pub(crate) fear: Option<Entity>,
 }
@@ -156,12 +163,36 @@ impl Memory {
         self.known.iter().find(|k| k.who == who)
     }
 
+    /// How angry it is with somebody, from 0 on.
+    pub fn anger(&self, who: Entity) -> f32 {
+        let own = self.grudges.iter().find(|(other, _)| *other == who);
+        own.map_or(0.0, |(_, much)| *much)
+    }
+
+    /// Makes it more angry with somebody, or less with a number below 0. Of its own, anger halves
+    /// every 10 seconds.
+    pub fn provoke(&mut self, who: Entity, much: f32) {
+        let new = (self.anger(who) + much).clamp(0.0, 1e6);
+        self.grudges.retain(|(other, _)| *other != who);
+        if new.is_nan() || new < CALM {
+            return;
+        }
+        if self.grudges.len() >= MOST {
+            // The smallest grudge makes room.
+            let all = self.grudges.iter().enumerate();
+            let least = all.min_by(|a, b| a.1.1.total_cmp(&b.1.1)).map(|(i, _)| i);
+            self.grudges.swap_remove(least.unwrap_or(0));
+        }
+        self.grudges.push((who, new));
+    }
+
     /// The enemy that matters most: one it is sure of, better seen than remembered, and the
-    /// nearest of them to a place.
+    /// nearest of them to a place. With an anger of 1, somebody matters like one who is half as
+    /// far away, with 2 like one a third as far away, and so on.
     pub fn foe(&self, from: Position) -> Option<&Known> {
         let sure = self.known.iter().filter(|k| k.is_sure());
         sure.min_by(|a, b| {
-            let far = |k: &Known| (k.place - from).length_squared();
+            let far = |k: &Known| (k.place - from).length() / (1.0 + self.anger(k.who));
             let seen = b.is_seen.cmp(&a.is_seen);
             seen.then(far(a).total_cmp(&far(b)))
         })
@@ -385,7 +416,7 @@ pub(crate) fn sense(
     entities: &Entities,
     time: Res<TickTime>,
     news: Res<News>,
-    dangers: Res<Dangers>,
+    (dangers, sides): (Res<Dangers>, Res<Sides>),
     mut teams: Local<Teams>,
 ) {
     let delta = time.delta.as_secs_f32();
@@ -401,11 +432,24 @@ pub(crate) fn sense(
     let teams = &*teams;
     let physics = physics.as_deref();
     noises.0.truncate(LOUDEST);
-    let side = |who| others.get(who).ok().map(|(_, side, ..)| side.id);
-    let loud: Vec<(Noise, Option<u64>)> = noises.0.drain(..).map(|n| (n, side(n.who))).collect();
+    let whose = |who| others.get(who).ok().map(|(_, side, ..)| side.id);
+    let loud: Vec<(Noise, Option<u64>)> = noises.0.drain(..).map(|n| (n, whose(n.who))).collect();
     // Everybody has a turn of their own, so that no tick has more to do than others.
     let turns = (LOOK / delta).round().max(1.0) as u64;
     let step = turns as f32 * delta;
+    let cools = 0.5_f32.powf(step / COOLS);
+    let sides = &*sides;
+    // Whether it fights somebody of a side. In peace, it is only against those who made it angry.
+    let fights = |own: Option<u64>, other: u64, who: Option<Entity>, memory: &Memory| {
+        let Some(own) = own else { return true };
+        match sides.between(own, other) {
+            Relation::Enemies => true,
+            Relation::Friends => false,
+            Relation::Peace => {
+                who.map_or(!memory.grudges.is_empty(), |who| memory.anger(who) > 0.0)
+            }
+        }
+    };
     ComputeTaskPool::get_or_init(TaskPool::default);
     minds.par_iter_mut().for_each(
         |(own, senses, mut memory, side, footing, sector, transform)| {
@@ -424,7 +468,7 @@ pub(crate) fn sense(
                 let far = (noise.place - middle).length();
                 let reach = noise.reach * senses.hearing;
                 let is_heard = noise.who != own
-                    && (whose.is_none() || *whose != side)
+                    && whose.is_none_or(|whose| fights(side, whose, Some(noise.who), &memory))
                     && far <= reach
                     && (far <= reach / 2.0 || looks.is_clear(noise.place, noise.who));
                 if is_heard {
@@ -458,9 +502,16 @@ pub(crate) fn sense(
             let wide = (senses.angle.clamp(0.0, 360.0) / 2.0).to_radians().cos();
             let own_at = middle - base;
             let reach = senses.sight.max(senses.near);
-            let foes = teams.0.iter().filter(|(id, _)| Some(**id) != side);
-            for (_, team) in foes {
+            let foes = teams
+                .0
+                .iter()
+                .filter(|(id, _)| fights(side, **id, None, &memory));
+            for (id, team) in foes {
+                let is_peace = side.is_some_and(|own| sides.between(own, *id) != Relation::Enemies);
                 team.near(own_at, reach, |one, far| {
+                    if is_peace && memory.anger(one.who) <= 0.0 {
+                        return;
+                    }
                     let is_near = far <= senses.near * senses.near;
                     let sight = senses.sight * one.visible;
                     let way = (one.at - own_at).with_y(0.0);
@@ -471,6 +522,12 @@ pub(crate) fn sense(
                     // It keeps an eye on those that it knows.
                     let is_known = memory.of(one.who).is_some();
                     few.add(if is_known { far - 1e9 } else { far }, one);
+                });
+            }
+            if !memory.grudges.is_empty() {
+                memory.grudges.retain_mut(|(who, much)| {
+                    *much *= cools;
+                    *much >= CALM && entities.contains(*who)
                 });
             }
             if memory.known.is_empty() && few.all[0].is_none() {
@@ -515,6 +572,24 @@ pub(crate) fn sense(
                 if sure < 1.0 && sure + more >= 1.0 {
                     say(one.who, true);
                 }
+            }
+            if !sides.is_simple() {
+                // Whoever is no longer an enemy is left alone.
+                let Memory { known, grudges, .. } = &mut *memory;
+                known.retain(|k| {
+                    let (Some(own), Some(other)) = (side, whose(k.who)) else {
+                        return true;
+                    };
+                    let stays = match sides.between(own, other) {
+                        Relation::Enemies => true,
+                        Relation::Friends => false,
+                        Relation::Peace => grudges.iter().any(|(who, _)| *who == k.who),
+                    };
+                    if !stays && k.is_sure() {
+                        say(k.who, false);
+                    }
+                    stays
+                });
             }
             memory.known.retain(|k| {
                 // A noise can be of something that is gone, and is still worth a look.

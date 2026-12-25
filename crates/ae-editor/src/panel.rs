@@ -231,6 +231,13 @@ impl Desk {
         })
     }
 
+    /// Asks something in the world of the scene that is edited, such as what the gems and scripts
+    /// of the project have added to it. It is there without a game too. No signal may be set
+    /// inside.
+    pub fn edited<R>(self, ask: impl FnOnce(&mut World) -> R) -> R {
+        self.document.stage(|stage| ask(stage.edited()))
+    }
+
     /// The same for everything in the game that runs.
     pub fn game<R>(self, ask: impl FnOnce(&mut World) -> R) -> Option<R> {
         self.document.stage(|stage| stage.playing().map(ask))

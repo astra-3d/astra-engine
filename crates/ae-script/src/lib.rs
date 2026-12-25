@@ -94,7 +94,7 @@ mod touch;
 
 use ae_ecs::prelude::Entity;
 pub use controls::{Control, Controls, Press, Stick};
-pub use crowd::One;
+pub use crowd::{Crowd, One};
 pub use curve::{Curve, CurvePoint, Gradient, GradientPoint};
 pub use dice::{Dice, noise};
 pub use edit::Edited;

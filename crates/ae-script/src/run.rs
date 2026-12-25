@@ -579,10 +579,17 @@ fn kind<S: Script>() -> PartKind {
 pub trait AddScript {
     /// Adds a kind of script, which scenes can use and the editor offers.
     fn add_script<S: Script>(&mut self) -> &mut Self;
+
+    /// Adds what all scripts need, without a script. Gems that use [`Me`] or
+    /// [`Crowd`](crate::Crowd) call it, as a project may have no script at all.
+    fn add_scripting(&mut self) -> &mut Self;
 }
 
 impl AddScript for App {
-    fn add_script<S: Script>(&mut self) -> &mut Self {
+    fn add_scripting(&mut self) -> &mut Self {
+        if self.world().contains_resource::<Ends>() {
+            return self;
+        }
         self.init_resource::<Input>()
             .init_resource::<Ends>()
             .init_resource::<Meetings>()
@@ -600,42 +607,44 @@ impl AddScript for App {
             .init_resource::<Dice>()
             .init_resource::<Games>()
             .init_resource::<AllKeep>();
+        let tick = (Rings, Wakes, Starts, Scripts, Mail, Follow, Reactions);
+        let frame = (Rings, Wakes, Starts, Answers, Scripts, Mail, Follow, Late);
+        crate::sketch::add(self);
+        let is_late = |late: Res<IsLate>| late.0;
+        // What late scripts have moved takes its children along in the same frame.
+        let follow = ae_scene::__follow
+            .run_if(is_late)
+            .run_if(ae_scene::__is_needed);
+        self.configure_sets(FixedUpdate, tick.chain())
+            .configure_sets(Update, frame.chain())
+            .add_systems(FixedUpdate, controls::begin.before(Rings))
+            .add_systems(Update, controls::begin.before(Rings))
+            .add_systems(Update, controls::end.after(Late))
+            .add_systems(Leave, end)
+            .add_systems(Update, event::gather.after(Starts).before(Answers))
+            .add_systems(FixedUpdate, timer::ring.in_set(Rings))
+            .add_systems(FixedUpdate, mail.in_set(Mail))
+            .add_systems(FixedUpdate, mail.after(Reactions))
+            .add_systems(Update, timer::pass.in_set(Rings))
+            .add_systems(Update, mail.in_set(Mail))
+            .add_systems(Update, follow.after(Late));
+        self
+    }
+
+    fn add_script<S: Script>(&mut self) -> &mut Self {
+        self.add_scripting();
         let id = TypeId::of::<S>();
         let mut ends = self.world_mut().resource_mut::<Ends>();
         if ends.0.iter().any(|(other, _)| *other == id) {
             log::warn!("the script {} was added twice", type_name::<S>());
             return self;
         }
-        let is_first = ends.0.is_empty();
         ends.0.push((
             id,
             [event::quit::<S>, finish_all::<S>, event::sketch_still::<S>],
         ));
         let mut keeps = self.world_mut().resource_mut::<AllKeep>();
         keeps.0.push(games::keeps::<S>());
-        if is_first {
-            let tick = (Rings, Wakes, Starts, Scripts, Mail, Follow, Reactions);
-            let frame = (Rings, Wakes, Starts, Answers, Scripts, Mail, Follow, Late);
-            crate::sketch::add(self);
-            let is_late = |late: Res<IsLate>| late.0;
-            // What late scripts have moved takes its children along in the same frame.
-            let follow = ae_scene::__follow
-                .run_if(is_late)
-                .run_if(ae_scene::__is_needed);
-            self.configure_sets(FixedUpdate, tick.chain())
-                .configure_sets(Update, frame.chain())
-                .add_systems(FixedUpdate, controls::begin.before(Rings))
-                .add_systems(Update, controls::begin.before(Rings))
-                .add_systems(Update, controls::end.after(Late))
-                .add_systems(Leave, end)
-                .add_systems(Update, event::gather.after(Starts).before(Answers))
-                .add_systems(FixedUpdate, timer::ring.in_set(Rings))
-                .add_systems(FixedUpdate, mail.in_set(Mail))
-                .add_systems(FixedUpdate, mail.after(Reactions))
-                .add_systems(Update, timer::pass.in_set(Rings))
-                .add_systems(Update, mail.in_set(Mail))
-                .add_systems(Update, follow.after(Late));
-        }
         self.add_part(kind::<S>())
             .add_systems(FixedUpdate, wake::<S>.in_set(Wakes))
             .add_systems(Update, wake::<S>.in_set(Wakes))

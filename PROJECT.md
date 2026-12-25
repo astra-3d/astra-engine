@@ -745,6 +745,11 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Required | The modes of the editor are Select, Terrain and Vegetation | The user asked for it. Vegetation should do what Foliage of Unreal does |
 | 2026-12-25 | Proposed | Plants are no entities, and those that grow by rules are in no file | Half a million around the camera cost the CPU 0.2 ms in a frame (`gems/vegetation/client/benches/meadow.rs`, M4). A country of grass takes no room |
 | 2026-12-25 | Proposed | Every painted plant stands on what lies below it, and a stroke is not bound to one object | A stroke that begins on a rock should go on over the grass |
+| 2026-12-25 | Proposed | One kind of file for behaviours, `.abehaviour`, with states, choosing by scores and lists of tasks | A designer learns one thing and not three. Behaviours in code stay |
+| 2026-12-25 | Proposed | Behaviours run on all cores, see the world as it was before, and what they change comes afterwards in the order of the entities | The same input gives the same result |
+| 2026-12-25 | Proposed | Things that fly are free bodies that find their way without a map made before | The air is too large to store. They share trips, tasks and scripts with walkers |
+| 2026-12-25 | Proposed | Navigation sorts requests and divides its work by a fixed number, not by that of the cores | Games differed from run to run before |
+| 2026-12-25 | Proposed | `serde` and `serde_json` in `ae-gem-ai`, and `ae-gem-animation` with its feature `animation` | Behaviours are files, and their tasks start movements. All were in the workspace already |
 
 ## Open items
 

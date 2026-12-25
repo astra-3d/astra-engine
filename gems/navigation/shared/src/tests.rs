@@ -103,6 +103,59 @@ fn it_goes_through_a_door_and_up_stairs() {
 }
 
 #[test]
+fn it_goes_beside_something_that_stands_on_a_pedestal() {
+    let mut app = app();
+    floor(&mut app);
+    block(&mut app, [1.0, 1.0, 1.0], [8.0, 0.5, 3.0]);
+    // In the corner of four tiles.
+    block(&mut app, [1.0, 1.0, 1.0], [0.0, 0.5, 0.0]);
+    let from_afar = Trip {
+        near: 1.2,
+        ..Trip::to(at(8.0, 1.1, 3.0), 4.0)
+    };
+    let one = walker(&mut app, [-30.0, 0.0], from_afar);
+    let near = walker(&mut app, [5.0, 6.0], Trip::to(at(8.0, 1.1, 3.0), 4.0));
+    arrive(&mut app, &[one, near], 60 * 15);
+    for one in [one, near] {
+        let place = place(&app, one);
+        let far = (place - Vec3::new(8.0, 0.9, 3.0)).with_y(0.0).length();
+        assert!(far < 1.5 && (place.y - 0.9).abs() < 0.1, "{place}");
+    }
+    let middle = Trip {
+        near: 1.2,
+        ..Trip::to(at(0.0, 1.15, 0.0), 4.0)
+    };
+    let two = walker(&mut app, [-20.0, 9.0], middle);
+    arrive(&mut app, &[two], 60 * 15);
+    // Nobody can reach a high tower.
+    block(&mut app, [1.0, 6.0, 1.0], [-8.0, 3.0, 3.0]);
+    let up = walker(&mut app, [-5.0, 6.0], Trip::to(at(-8.0, 6.0, 3.0), 4.0));
+    app.run_ticks(200).unwrap();
+    assert_eq!(going(&app, up), Going::NoWay);
+}
+
+#[test]
+fn it_goes_around_a_bench_to_the_place_behind_it() {
+    let mut app = app();
+    floor(&mut app);
+    block(&mut app, [2.2, 0.44, 0.5], [-16.0, 0.22, -6.0]);
+    let mut all = Vec::new();
+    for (i, x) in [-16.7, -16.2, -15.8, -15.3].into_iter().enumerate() {
+        // The height of a place is that of the middle of the bench.
+        let to = at(-16.5 + (i % 2) as f32, 0.22, -6.65);
+        let trip = Trip {
+            near: 0.25,
+            ..Trip::to(to, 1.5)
+        };
+        let one = walker(&mut app, [x, -5.0 + i as f32], trip);
+        app.run_ticks(60 * 8).unwrap();
+        all.push(going(&app, one));
+        app.world_mut().despawn(one);
+    }
+    assert_eq!(all, [Going::There; 4]);
+}
+
+#[test]
 fn it_notices_when_a_door_opens_and_closes() {
     let mut app = app();
     floor(&mut app);

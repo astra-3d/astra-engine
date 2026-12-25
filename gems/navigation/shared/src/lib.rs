@@ -68,9 +68,11 @@
 //!
 //! Nothing replicates or persists. The server finds the ways, and clients see characters move.
 
+mod air;
 mod aloud;
 mod around;
 mod cross;
+mod fly;
 mod goal;
 mod habit;
 mod mark;
@@ -93,10 +95,11 @@ use astra_engine::prelude::*;
 use astra_engine::script::Scripts;
 
 pub use around::Nearby;
+pub use fly::Flyer;
 use goal::{Goal, Tiles};
 pub use habit::{Habits, HabitsOne};
-pub use mark::{Area, How, Passage, Traveller, Wanted};
-pub use parts::{AREA, PASSAGE, TRAVELLER};
+pub use mark::{Area, Calls, How, Passage, Traveller, Wanted};
+pub use parts::{AREA, FLYER, PASSAGE, TRAVELLER};
 use tile::{Size, TileId};
 pub use travel::{Travels, TravelsOne};
 
@@ -121,6 +124,9 @@ impl Gem for NavigationGem {
     fn build(&self, app: &mut App) {
         parts::add(app);
         app.init_resource::<Paths>()
+            .init_resource::<Calls>()
+            .init_resource::<air::Air>()
+            .init_resource::<fly::Quests>()
             .configure_sets(FixedUpdate, Navigate.after(Scripts).before(Simulate))
             .add_systems(
                 FixedUpdate,
@@ -134,6 +140,7 @@ impl Gem for NavigationGem {
                     steer::steer,
                     cross::cross,
                     cross::call,
+                    (fly::think, fly::search, fly::fly).chain(),
                 )
                     .chain()
                     .in_set(Navigate),
@@ -145,13 +152,13 @@ impl Gem for NavigationGem {
 /// Where a [`Trip`] leads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Destination {
-    /// A place on the ground.
+    /// A place on the ground, or in the air for a [`Flyer`].
     Place(Position),
     /// Another entity, wherever it goes.
     Entity(Entity),
 }
 
-/// Sends a [`Character`] somewhere. Without it, the character stops being led.
+/// Sends a [`Character`] or a [`Flyer`] somewhere. Without it, that is no longer led.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 #[require(Way)]
 pub struct Trip {
@@ -247,7 +254,7 @@ pub struct Paths {
     /// Tiles for which somebody asked who could only look.
     asked: Mutex<Vec<TileId>>,
     /// Passages and areas.
-    marks: HashMap<(Entity, bool), mark::Mark>,
+    marks: mark::Marks,
     /// What doors and lifts are told after this tick.
     calls: Vec<(Entity, Wanted)>,
     tick: u64,
@@ -255,7 +262,7 @@ pub struct Paths {
 
 /// All who want to go here share a search. For those who hunt somebody from far away, "here" is
 /// larger.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 struct GoalKey {
     /// Who is hunted.
     who: Option<Entity>,
