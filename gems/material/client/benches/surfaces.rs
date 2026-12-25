@@ -54,6 +54,8 @@ const EXTRAS: &[(&str, &[(&str, &str)])] = &[
         &[("coat", ""), ("fuzz", ""), ("stretch", ""), ("inside", "")],
     ),
     ("that mirrors what is near", &[("mirrors", "yes")]),
+    // Rays that come back to the camera end at once, so this is what following them costs.
+    ("floor that mirrors the wall", &[("mirrors", "yes")]),
     ("with 10,000 decals", &[]),
     ("with glow", &[]),
 ];
@@ -225,6 +227,11 @@ fn main() {
             let mesh = Mesh::cuboid(Vec3::new(8.0, 5.0, 0.2), MaterialId::default());
             let mesh = scene.add_mesh(&mesh).expect("a wall");
             let place = Transform::at(Vec3::new(0.0, 1.6, 0.0));
+            if what.starts_with("floor") {
+                let floor = Mesh::cuboid(Vec3::new(40.0, 0.1, 40.0), MaterialId::default());
+                let floor = scene.add_mesh(&floor).expect("a floor");
+                world.spawn((MeshInstance(floor), wears.clone(), Transform::IDENTITY));
+            }
             let wall = world.spawn((MeshInstance(mesh), wears, place)).id();
             if what.contains("decals") {
                 let mut graph = extra(&[("decal", "yes")]);
@@ -286,7 +293,8 @@ fn main() {
             }
         }
         let eye = Vec3::new(0.0, 1.6, 3.0);
-        let look = Vec3::new(0.0, if is_wall { 1.6 } else { 0.4 }, 0.0);
+        let is_ahead = is_wall && !what.starts_with("floor");
+        let look = Vec3::new(0.0, if is_ahead { 1.6 } else { 0.4 }, 0.0);
         world.spawn((Camera::default(), Transform::at(eye).looking_at(look)));
         world.insert_resource(Screen::of(SIZE));
         if what == "with glow" {

@@ -76,12 +76,29 @@ What stages 3 to 6 cost, measured there with `cargo bench -p ae-gem-material-cli
 | the same in the wind | 10.0 |
 | A wall that fills the picture, with a colour | 0.24 |
 | the same with bumps and depth | 1.08 |
-| 10,000 boxes of glass, one behind the other | 3.3 |
+| 10,000 boxes of glass, one behind the other | 3.9 |
 | A wall of glass that fills the picture | 1.5 |
 | A wall of cobbles without repeats, with scattered leaves | 2.0 |
 | the same with puddles and rings of rain over it, as two layers | 4.3 |
 | Cobbles, moss, snow, water and embers for paint, without paint | 6.1 |
 | the same, painted all over | 7.2 |
+
+What a surface can have besides, on a wall that fills the picture:
+
+| | GPU, ms |
+|---|---|
+| One colour | 0.37 |
+| the same under the sky of the atmosphere | 0.38 |
+| with varnish | 0.48 |
+| with fuzz | 0.38 |
+| with scratches | 0.53 |
+| with light inside | 0.35 |
+| with all four | 0.75 |
+| that mirrors what is near, facing the camera, so that rays end at once | 2.7 |
+| with a floor before it, where rays are followed | 5.0 |
+| with 10,000 decals, about ten on top of each other | 8.8 |
+
+Glow takes about 0.5 ms for the whole picture. Boxes of glass one behind the other take 3.9 ms since they have haze and tint what is between them; it was 3.3 before.
 
 Land at 1,000 m/s takes 1.4 ms in plain colours and 3.5 ms with `land.amaterial` (`cargo bench -p ae-gem-terrain-client --bench flight -- passes material`). Most of it is its noise: each layer of *Noise* that is seen costs about 0.25 ms on a full picture, so a texture is the better choice where one will do. All layers of a material are worked out, also where only one is seen.
 
