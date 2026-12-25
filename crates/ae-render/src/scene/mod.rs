@@ -41,7 +41,7 @@ pub use draw::{
     COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, OPAQUE_PASS, SceneGem, SceneStartup,
     SceneTime, WaitsForKinds,
 };
-pub use kinds::{KIND_WGSL, Kind, KindId, Kinds, MAX_KINDS, SURFACE_WGSL};
+pub use kinds::{Extras, KIND_WGSL, Kind, KindId, Kinds, MAX_KINDS, SURFACE_WGSL};
 pub use model::{Model, ModelError};
 pub use others::{CastGround, Grounds, Unfinished};
 pub use pick::{Hit, Picker};
@@ -50,7 +50,7 @@ pub use regolith::{REGOLITH_PASS, RegolithStats, Shows};
 pub use sync::{Instances, MeshInstance};
 pub(crate) use texture::MAX_TEXTURES;
 pub use texture::{Image, ImageError, ImageKind};
-pub use veil::{SEE_THROUGH_PASS, VEILS_WGSL, Veils};
+pub use veil::{DECAL_PASS, SEE_THROUGH_PASS, VEILS_WGSL, Veils};
 
 /// The structs `View` and `Instance`, and how to place a point of an instance, for shaders
 /// that draw the scene. It needs [`SHADE_WGSL`](crate::SHADE_WGSL).

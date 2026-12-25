@@ -5,6 +5,7 @@
 @group(0) @binding(5) var haze_out: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(6) var shade_map: texture_2d<f32>;
 @group(0) @binding(7) var shade_sampler: sampler;
+@group(1) @binding(0) var skybox: texture_cube<f32>;
 
 @compute @workgroup_size(8, 8)
 fn sky(@builtin(global_invocation_id) id: vec3u) {
@@ -65,6 +66,8 @@ fn haze(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let direction = normalize(ray_through((vec2f(id.xy) + 0.5) / vec2f(size.xy)));
+    let level = air.turn * vec3f(direction.x, max(direction.y, 0.1), direction.z);
+    let behind = textureSampleLevel(skybox, smooth_sampler, level, 5.0).rgb * air.skybox_brightness;
     var sum = Light(vec3f(0.0), vec3f(1.0));
     var before = 0.0;
     for (var slice = 0u; slice < size.z; slice++) {
@@ -80,6 +83,11 @@ fn haze(@builtin(global_invocation_id) id: vec3u) {
             before = end;
         }
         let through = dot(sum.through, vec3f(1.0 / 3.0));
-        textureStore(haze_out, vec3u(id.xy, slice), vec4f(sum.light, through));
+        var light = sum.light;
+        if air.skybox == 2u {
+            // Air takes the colour of the picture close to the horizon, without its details.
+            light = behind * (1.0 - through);
+        }
+        textureStore(haze_out, vec3u(id.xy, slice), vec4f(light, through));
     }
 }

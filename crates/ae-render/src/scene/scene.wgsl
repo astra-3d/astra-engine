@@ -20,6 +20,12 @@ struct View {
     reach: f32,
     // Where the places relative to the camera begin, in the world. It begins again after 65,536 m.
     origin: vec3f,
+    // 1 if there is a picture of the sky to mirror, or 0.
+    mirrors: f32,
+    // The light that the ground sends up.
+    ground: vec3f,
+    // 1 if there is haze, or 0.
+    hazes: f32,
     shade: Shade,
 }
 

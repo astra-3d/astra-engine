@@ -3,6 +3,7 @@
 use ae_ecs::prelude::*;
 use bytemuck::{Pod, Zeroable};
 
+use crate::glow::Glow;
 use crate::{
     COLOR_TEXTURE, DEPTH_TEXTURE, Gpu, Pass, RenderGraph, TargetId, TextureDescription, wgsl,
 };
@@ -22,6 +23,10 @@ pub struct Look {
     pub tone: Tone,
     /// How the stairs of edges are smoothed. With [`Tone::Plain`] they stay.
     pub edges: Edges,
+    /// How much of the light a lens scatters, so that bright things have a soft glow. 0.05 is a
+    /// good camera, 0.2 is a dream, and 0 is nothing and costs nothing. There is none with
+    /// [`Tone::Plain`].
+    pub glow: f32,
 }
 
 impl Default for Look {
@@ -30,6 +35,7 @@ impl Default for Look {
             exposure: 1.0,
             tone: Tone::Neutral,
             edges: Edges::Smooth,
+            glow: 0.0,
         }
     }
 }
@@ -65,7 +71,8 @@ pub enum Edges {
 struct Uniform {
     exposure: f32,
     is_plain: u32,
-    padding: [u32; 2],
+    glow: f32,
+    padding: u32,
 }
 
 /// The finished picture before its edges are smoothed. Reading it gives linear colours, so that
@@ -92,30 +99,61 @@ pub(crate) fn add_pass(gpu: &Gpu, graph: &mut RenderGraph) {
     let passes = Passes::new(gpu, graph.screen_format());
     let draw = move |world: &World, cx: &mut crate::PassContext<'_>| {
         let look = world.get_resource::<Look>().copied().unwrap_or_default();
+        let glow = if look.tone == Tone::Plain || !look.glow.is_finite() {
+            0.0
+        } else {
+            look.glow.clamp(0.0, 1.0)
+        };
         let values = Uniform {
             exposure: look.exposure,
             is_plain: u32::from(look.tone == Tone::Plain),
-            padding: [0; 2],
+            glow,
+            padding: 0,
         };
         let bytes = bytemuck::bytes_of(&values);
         cx.gpu.queue.write_buffer(&passes.uniform, 0, bytes);
-        let colors = wgpu::BindingResource::TextureView(cx.view(color));
         let uniform = passes.uniform.as_entire_binding();
-        let timing = cx.timing();
+        let mut timing = cx.timing();
+        let spread = if glow > 0.0 {
+            // The time begins with the glow.
+            let first = timing.clone().map(|t| wgpu::RenderPassTimestampWrites {
+                end_of_pass_write_index: None,
+                ..t
+            });
+            timing = timing.map(|t| wgpu::RenderPassTimestampWrites {
+                beginning_of_pass_write_index: None,
+                ..t
+            });
+            let picture = cx.view(color).clone();
+            passes
+                .glow
+                .spread(cx.gpu, cx.encoder, &picture, cx.size, first)
+        } else {
+            passes.glow.forget();
+            passes.glow.none.clone()
+        };
+        let colors = wgpu::BindingResource::TextureView(cx.view(color));
+        let spread = wgpu::BindingResource::TextureView(&spread);
+        let between = wgpu::BindingResource::Sampler(&passes.glow.sampler);
+        let sources = [uniform, colors, spread, between];
+        let screen = cx.view(screen).clone();
         let smooth = match look.edges {
             _ if look.tone == Tone::Plain => None,
             Edges::Off => None,
             Edges::Fast => Some(&passes.fast),
             Edges::Smooth => Some(&passes.smooth),
         };
-        let screen = cx.view(screen).clone();
         let Some(smooth) = smooth else {
-            let group = group(cx.gpu, &passes.direct, [uniform, colors]);
+            let group = group(cx.gpu, &passes.direct, sources);
             let targets = [Some(target(&screen, wgpu::LoadOp::Load))];
             return cover(cx.encoder, &passes.direct, &group, &targets, timing);
         };
         // The time of the pass is from the beginning of the first to the end of the second.
-        let first = timing.clone().map(|t| wgpu::RenderPassTimestampWrites {
+        // With a glow, it has begun already.
+        let has_begun =
+            |t: &wgpu::RenderPassTimestampWrites<'_>| t.beginning_of_pass_write_index.is_none();
+        let first = timing.clone().filter(|t| !has_begun(t));
+        let first = first.map(|t| wgpu::RenderPassTimestampWrites {
             end_of_pass_write_index: None,
             ..t
         });
@@ -125,7 +163,7 @@ pub(crate) fn add_pass(gpu: &Gpu, graph: &mut RenderGraph) {
         });
         let depth = cx.view(depth).clone();
         let (shown, brightness) = (cx.view(shown).clone(), cx.view(brightness).clone());
-        let tone = group(cx.gpu, &passes.stored, [uniform, colors]);
+        let tone = group(cx.gpu, &passes.stored, sources);
         // Every pixel is written.
         let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
         let targets = [&shown, &brightness].map(|view| Some(target(view, clear)));
@@ -154,6 +192,7 @@ pub(crate) fn add_pass(gpu: &Gpu, graph: &mut RenderGraph) {
 }
 
 struct Passes {
+    glow: Glow,
     uniform: wgpu::Buffer,
     between: wgpu::Sampler,
     exact: wgpu::Sampler,
@@ -181,6 +220,7 @@ impl Passes {
             pipeline(gpu, &edges, "fragment", &to_screen, &constants)
         };
         Self {
+            glow: Glow::new(gpu),
             uniform: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(TONE_PASS),
                 size: size_of::<Uniform>() as u64,

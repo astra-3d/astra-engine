@@ -6,7 +6,13 @@
       "at": [
         0.0,
         300.0
-      ]
+      ],
+      "values": {
+        "fifth": "Forest",
+        "first": "Grass",
+        "fourth": "Snow",
+        "second": "Rock"
+      }
     },
     {
       "id": 5,

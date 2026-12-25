@@ -40,6 +40,14 @@ It is not a language for the rules of a game. Those stay in Rust.
 - Order in a frame: solid, then with holes, then land, water, sky and clouds, then see-through, then sparks.
 - **See-through surfaces need no order.** The GPU draws all of a kind at once, so nothing could sort them, and sorting whole objects would jump where they cross. Instead, they are drawn three times. First: how near the nearest one is in each pixel, and how far the farthest. Second: how much light they take away, summed up at four depths between those two, and how they colour, bend and blur what is behind them. Third: their own light, less by what the sum says is in front of them. Sums and products do not depend on an order. Two surfaces are exact, and more of them if they are not close to each other within the same quarter. The idea to add up lost light in slices goes back to the opacity shadow maps of Kim and Neumann (2001); what is ours is to use it from the eye, between the ends of each pixel, and to take a surface's own share out of the sum.
 
+**Mirrors** (`surroundings.rs`). The atmosphere draws the sky into one square picture, which has the whole sphere in it, with smaller versions for rough surfaces. It is only made again when the sky changes. Each surface takes from it what its shine would, by curves that we fitted to the sum over all directions, so it needs no table. This is plain arithmetic and gives the same picture on every GPU.
+
+**What is near** (`march.wgsl`) is followed through the finished picture, for kinds that ask for it. They are drawn a second time at the same depth, and add the difference between what the ray meets and the sky that was there. A ray counts only where it goes from before a thing to behind it, and the place is worked out between the pixels. Where it passes behind an edge, it fades to the sky, as nobody knows how thick a thing is.
+
+**Decals** are the far sides of boxes, drawn after everything solid, with the place taken from the depth. All of a kind are one indirect call.
+
+**Steady shine.** Where the normal bends much within a pixel, a surface is made as much rougher. Without that, rims and bumps far away sparkle in motion.
+
 ## Stages
 
 Each one ends with something to try in the editor, a benchmark, and a look at it in motion.
@@ -68,12 +76,29 @@ What stages 3 to 6 cost, measured there with `cargo bench -p ae-gem-material-cli
 | the same in the wind | 10.0 |
 | A wall that fills the picture, with a colour | 0.24 |
 | the same with bumps and depth | 1.08 |
-| 10,000 boxes of glass, one behind the other | 3.3 |
+| 10,000 boxes of glass, one behind the other | 3.9 |
 | A wall of glass that fills the picture | 1.5 |
 | A wall of cobbles without repeats, with scattered leaves | 2.0 |
 | the same with puddles and rings of rain over it, as two layers | 4.3 |
 | Cobbles, moss, snow, water and embers for paint, without paint | 6.1 |
 | the same, painted all over | 7.2 |
+
+What a surface can have besides, on a wall that fills the picture:
+
+| | GPU, ms |
+|---|---|
+| One colour | 0.37 |
+| the same under the sky of the atmosphere | 0.38 |
+| with varnish | 0.48 |
+| with fuzz | 0.38 |
+| with scratches | 0.53 |
+| with light inside | 0.35 |
+| with all four | 0.75 |
+| that mirrors what is near, facing the camera, so that rays end at once | 2.7 |
+| with a floor before it, where rays are followed | 5.0 |
+| with 10,000 decals, about ten on top of each other | 8.8 |
+
+Glow takes about 0.5 ms for the whole picture. Boxes of glass one behind the other take 3.9 ms since they have haze and tint what is between them; it was 3.3 before.
 
 Land at 1,000 m/s takes 1.4 ms in plain colours and 3.5 ms with `land.amaterial` (`cargo bench -p ae-gem-terrain-client --bench flight -- passes material`). Most of it is its noise: each layer of *Noise* that is seen costs about 0.25 ms on a full picture, so a texture is the better choice where one will do. All layers of a material are worked out, also where only one is seen.
 

@@ -2,7 +2,7 @@
 
 use ae_gem_atmosphere_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Look, Picture, SceneGem, Tone};
+use astra_engine_client::render::{Kind, Look, Picture, SceneGem, Tone, WaitsForKinds};
 
 const SIZE: [u32; 2] = [320, 180];
 
@@ -123,6 +123,97 @@ fn far_things_fade_into_the_haze() {
     );
     // Air makes far mountains blue.
     assert!(middle.z > middle.x * 1.2, "{middle}");
+}
+
+/// A plate that hides all behind it looks the same whether it is drawn as a solid or a see-through
+/// thing, at every distance. One that hides nothing is not there.
+#[test]
+fn see_through_things_fade_like_solid_ones() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let from = Vec3::Y * 500.0;
+    let sun = sun_direction(11.0, 45.0, 10.0);
+    let seen = |away: f32, see_through: bool, opacity: f32| {
+        let mut app = app(&gpu, from, from - Vec3::Z, sun);
+        app.insert_resource(WaitsForKinds);
+        let mut scene = app.world_mut().resource_mut::<Scene>();
+        let wgsl = format!(
+            "fn surface(at: Pixel) -> Surface {{
+                var out: Surface;
+                out.normal = at.normal;
+                out.color = vec3f(0.3, 0.1, 0.05);
+                out.roughness = 1.0;
+                out.opacity = {opacity:?};
+                return out;
+            }}"
+        );
+        let kind = scene.add_kind(Kind {
+            name: "plate".into(),
+            wgsl: wgsl.into(),
+            see_through,
+            ..Kind::default()
+        });
+        let material = scene.add_material(Material {
+            kind: kind.unwrap(),
+            ..Material::default()
+        });
+        let plate = Mesh::cuboid(Vec3::new(1.0, 1.0, 0.001), material);
+        let plate = MeshInstance(scene.add_mesh(&plate).unwrap());
+        app.world_mut().spawn((
+            plate,
+            Transform {
+                scale: Vec3::splat(away * 0.3),
+                ..Transform::at(from - Vec3::Z * away)
+            },
+        ));
+        let name = format!("plate-{away}-{see_through}-{opacity}");
+        let [r, g, b, _] = take(&mut app, &name).at(160, 90).map(f32::from);
+        Vec3::new(r, g, b)
+    };
+    let mut last = Vec3::ZERO;
+    for away in [20.0, 2_000.0, 20_000.0] {
+        let [solid, glass] = [false, true].map(|is| seen(away, is, 1.0));
+        assert!(
+            (solid - glass).abs().max_element() < 4.0,
+            "{away}: {solid} {glass}"
+        );
+        assert!((solid - last).abs().max_element() > 10.0, "{solid} {last}");
+        last = solid;
+    }
+    let none = [20.0, 20_000.0].map(|away| seen(away, true, 0.0));
+    assert!((none[0] - none[1]).abs().max_element() < 2.0, "{none:?}");
+}
+
+/// Polished metal looks like what is above it, and rough metal like the average of that.
+#[test]
+fn metal_mirrors_the_sky() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let sun = sun_direction(17.0, 45.0, 10.0);
+    let from = Vec3::Y * 2.0;
+    // Down on a floor, and up to where its mirrored picture is.
+    let way = Vec3::new(0.0, -1.0, -1.0);
+    let seen = |floor: Option<f32>, way: Vec3| {
+        let mut app = app(&gpu, from, from + way, sun);
+        if let Some(roughness) = floor {
+            let mut scene = app.world_mut().resource_mut::<Scene>();
+            let metal = scene.add_material(Material {
+                base_color: [1.0; 4],
+                roughness,
+                metallic: 1.0,
+                ..Material::default()
+            });
+            let floor = Mesh::cuboid(Vec3::new(200.0, 0.1, 200.0), metal);
+            let floor = MeshInstance(scene.add_mesh(&floor).unwrap());
+            app.world_mut().spawn((floor, Transform::IDENTITY));
+        }
+        let name = format!("metal-{}-{}", floor.unwrap_or(9.0), way.y);
+        let [r, g, b, _] = take(&mut app, &name).at(160, 90).map(f32::from);
+        Vec3::new(r, g, b)
+    };
+    let sky = seen(None, way * Vec3::new(1.0, -1.0, 1.0));
+    let mirror = seen(Some(0.05), way);
+    assert!((sky - mirror).abs().max_element() < 8.0, "{sky} {mirror}");
+    let rough = seen(Some(0.6), way);
+    assert!(rough.min_element() > 30.0, "{rough}");
 }
 
 #[test]

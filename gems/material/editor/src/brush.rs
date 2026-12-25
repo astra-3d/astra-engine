@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ae_editor::astra::Color;
-use ae_editor::astra::reactive::{Signal, signal, untrack};
+use ae_editor::astra::reactive::{Signal, effect, signal, untrack};
 use ae_editor::astra::ui::Element;
-use ae_editor::astra::widgets::{Flex, NumberField, Slider};
+use ae_editor::astra::widgets::{Dynamic, Flex, NumberField, Slider};
 use ae_editor::kit::{self, icons};
 use ae_editor::{Desk, Held, Panel, Touch};
 use ae_gem_material_client::{Brush, Materials, PAINT, Paint, Wears, paint as put};
@@ -24,9 +24,26 @@ const KINDS: [(&str, u32); 4] = [
     ("Fourth", 0x00F5_8FB8),
 ];
 
+/// What the material of an object calls the kinds of paint. None without paint in it.
+fn names(desk: Desk, object: ObjectId) -> Option<Vec<String>> {
+    let found = desk.in_scene(object, |world, entity| {
+        let wears = world.get::<Wears>(entity)?;
+        let materials = world.get_resource::<Materials>()?;
+        let files = wears.parts.iter().chain([&wears.file]);
+        let mut layers = files.map(|file| materials.paint_layers(file));
+        let layers = layers.find(|layers| !layers.is_empty())?;
+        Some(layers.iter().map(|layer| layer.name.clone()).collect())
+    });
+    found.flatten()
+}
+
 /// The panel with the brush, for [`Project::panel`](ae_editor::Project::panel).
 pub fn paint() -> Panel {
     Panel::new("Paint", icons::BRUSH, body).mode_of(PAINT)
+}
+
+fn plain() -> Vec<String> {
+    KINDS.map(|(name, _)| name.to_owned()).into()
 }
 
 /// What a stroke has changed: all paint before and after it. Blocks that are the same are shared.
@@ -52,11 +69,18 @@ struct Painter {
     soft: Signal<f64>,
     strength: Signal<f64>,
     kind: Signal<usize>,
+    /// What the material of the thing calls them.
+    names: Signal<Vec<String>>,
     erases: Signal<bool>,
     strokes: RefCell<Strokes>,
 }
 
 impl Painter {
+    fn name(&self, object: ObjectId) {
+        let names = names(self.desk, object).unwrap_or_else(plain);
+        self.names.set_if_changed(names);
+    }
+
     fn brush(&self, is_opposite: bool) -> Brush {
         Brush {
             radius: self.radius.get_untracked() as f32,
@@ -182,6 +206,7 @@ impl Held for Painter {
 
     fn touch(&self, touch: Touch) {
         if touch.is_first {
+            self.name(touch.object);
             let begun = self.begin(touch.object);
             let now = begun.map(|(file, before)| (touch.object, file, before));
             self.strokes.borrow_mut().now = now;
@@ -256,10 +281,16 @@ fn body(desk: Desk) -> Element {
         soft: signal(50.0),
         strength: signal(60.0),
         kind: signal(0),
+        names: signal(plain()),
         erases: signal(false),
         strokes: RefCell::default(),
     });
     desk.hold_while_on(painter.clone());
+    let own = Rc::clone(&painter);
+    effect(move || {
+        let selected = desk.selected().filter(|_| desk.is_on());
+        untrack(|| selected.iter().for_each(|object| own.name(*object)));
+    });
     let erases = painter.erases;
     let erase = kit::changing(
         move || (icons::ERASER, erases.get()),
@@ -274,7 +305,14 @@ fn body(desk: Desk) -> Element {
     let redo = step(icons::REDO, "Redo a stroke", false);
     let says = || ("Drag over things".to_owned(), kit::LABEL);
     let head = kit::head(says, [erase, undo, redo]);
-    let kinds = KINDS.map(|(name, _)| name);
+    let (names, kind) = (painter.names, painter.kind);
+    let kinds = Dynamic::new(
+        move || names.get(),
+        move |names| {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            kit::choice("Paint", &names, kind)
+        },
+    );
     let [low, high] = SIZES;
     let size = NumberField::new("Radius", painter.radius, low..=high);
     let size = size.precision(2).unlabelled().unit(" m");
@@ -284,10 +322,7 @@ fn body(desk: Desk) -> Element {
     };
     let rows = [
         head,
-        kit::row(
-            "Paint",
-            vec![(1.0, kit::choice("Paint", &kinds, painter.kind))],
-        ),
+        kit::row("Paint", vec![(1.0, kinds.into())]),
         kit::row("Radius  ·  [ ]", vec![(1.0, size.into())]),
         slider("Softness", painter.soft),
         slider("Strength", painter.strength),

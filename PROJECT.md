@@ -759,6 +759,11 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | Hair, tails and capes are a spring for each joint, and what they must not go through is found from the mesh | Nobody sets up capsules by hand |
 | 2026-12-25 | Proposed | A blow bends the body by springs over the finished pose, without physics | Thousands can be hit, and only who falls costs bodies in physics |
 | 2026-12-25 | Proposed | A movement that arrives somewhere spreads the difference evenly over the time that is left | It is exact at the end, and right when the body is pushed on its way |
+| 2026-12-25 | Proposed | Surfaces mirror the sky from one picture, with curves that we fitted ourselves and no table | It looks the same on every brand of GPU, and is made again only when the sky changes |
+| 2026-12-25 | Proposed | What is near is mirrored only if the material asks for it, by rays through the picture | It costs 2.7 to 5.0 ms at 2560 × 1440 (`gems/material/client/benches/surfaces.rs`, M4). It cannot show what is not in the picture |
+| 2026-12-25 | Proposed | Decals are boxes that are drawn after solid things | They cost only where they are, and thousands are one call |
+| 2026-12-25 | Proposed | Choices in a material graph are made when its shader is made | What is not chosen costs nothing. The price is a new shader when the quality changes |
+| 2026-12-25 | Proposed | `ae-gem-atmosphere-client` in the tests of `ae-gem-material-client` | Its gallery and benchmark need a sky to mirror |
 
 ## Open items
 

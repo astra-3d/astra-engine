@@ -10,7 +10,7 @@ use astra_engine_client::scene::Shown;
 use serde::{Deserialize, Serialize};
 
 use crate::compile::compile_live;
-use crate::{Compiled, Graph, Library, Mistake, Preset, Value};
+use crate::{Compiled, Graph, Layer, Library, Mistake, Preset, Quality, Value};
 
 /// A material that is another one with other values.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -141,6 +141,28 @@ impl Materials {
         Some(self.graph(file)?.compiled.paint.is_some())
     }
 
+    /// The four kinds of paint, as the material of a file calls them. The number of each is
+    /// [`Brush::kind`](crate::Brush::kind). There are none if the material does not look at paint,
+    /// or if the file is not in use; [`shared`](Self::shared) makes it so.
+    pub fn paint_layers(&self, file: &str) -> &[Layer] {
+        self.graph(file).map_or(&[], |g| &g.compiled.paint_layers)
+    }
+
+    /// The same for the eight layers of land.
+    pub fn land_layers(&self, file: &str) -> &[Layer] {
+        self.graph(file).map_or(&[], |g| &g.compiled.land_layers)
+    }
+
+    /// The file that a material is from.
+    pub fn file_of(&self, material: MaterialId) -> Option<&str> {
+        if let Some(own) = self.own.get(&material) {
+            return Some(&own.file);
+        }
+        let mut files = self.files.iter();
+        let (name, _) = files.find(|(_, file)| file.material == Some(material))?;
+        Some(name)
+    }
+
     /// Shows a file as if it had this in it, until it changes on the disk. That is for programs
     /// that edit it. Nothing happens if the file is not in use.
     pub fn change(&mut self, scene: &mut Scene, file: &str, contents: &Contents) {
@@ -182,6 +204,22 @@ impl Materials {
         if let Some(mistake) = self.library.mistake(name) {
             log::error!(name, "{mistake}");
         }
+    }
+
+    /// Makes all graphs again for another quality, with the next frame that is ready. Only those
+    /// with a node "By quality" get another shader.
+    pub fn set_quality(&mut self, scene: &mut Scene, quality: Quality) {
+        if self.library.quality == quality {
+            return;
+        }
+        self.library.quality = quality;
+        let graphs = self.files.iter();
+        let graphs =
+            graphs.filter_map(|(name, f)| Some((name.clone(), f.graph.as_deref()?.clone())));
+        for (name, graph) in graphs.collect::<Vec<_>>() {
+            self.take(scene, &name, Ok(Contents::Graph(graph)));
+        }
+        self.refresh(scene);
     }
 
     /// What graphs here can use.
@@ -388,6 +426,8 @@ impl Materials {
                         both_sides: compiled.both_sides,
                         see_through: compiled.see_through,
                         reach: compiled.reach,
+                        decal: compiled.decal,
+                        extras: compiled.extras,
                     };
                     let kind = match file.kind {
                         Some(kind) => {

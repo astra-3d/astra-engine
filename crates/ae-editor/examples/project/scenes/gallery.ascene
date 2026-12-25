@@ -1,0 +1,567 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          1.7,
+          5.6
+        ],
+        "rotation": [
+          -9,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        },
+        {
+          "kind": "glow",
+          "settings": {
+            "strength": 0.06
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -38,
+          -62,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.5,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.3,
+              0.36,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Floor",
+      "place": {
+        "position": [
+          0,
+          -0.05,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          14,
+          0.1,
+          14
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/polished-floor.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Wall",
+      "place": {
+        "position": [
+          0,
+          1.6,
+          -3.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          10,
+          3.2,
+          0.3
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/bricks.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Car paint",
+      "place": {
+        "position": [
+          -3.0,
+          0.55,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.1,
+          1.1,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/car-paint.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Brushed steel",
+      "place": {
+        "position": [
+          -1.5,
+          0.55,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.1,
+          1.1,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/brushed-steel.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Velvet",
+      "place": {
+        "position": [
+          0.0,
+          0.55,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.1,
+          1.1,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/velvet.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Chrome",
+      "place": {
+        "position": [
+          1.5,
+          0.55,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.1,
+          1.1,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/chrome.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Blue car paint",
+      "place": {
+        "position": [
+          3.0,
+          0.55,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1.1,
+          1.1,
+          1.1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/blue-car-paint.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Head",
+      "place": {
+        "position": [
+          0.75,
+          0.0,
+          1.7
+        ],
+        "rotation": [
+          0,
+          165,
+          0
+        ],
+        "scale": [
+          2.2,
+          2.2,
+          2.2
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/head.glb"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/skin.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Lamp shade",
+      "place": {
+        "position": [
+          1.6,
+          1.1,
+          -1.7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.7,
+          0.9,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/paper.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Tube",
+      "place": {
+        "position": [
+          -3.6,
+          1.9,
+          -2.9
+        ],
+        "rotation": [
+          0,
+          0,
+          90
+        ],
+        "scale": [
+          0.09,
+          1.6,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/neon.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Tube 2",
+      "place": {
+        "position": [
+          3.4,
+          1.9,
+          -2.9
+        ],
+        "rotation": [
+          0,
+          0,
+          90
+        ],
+        "scale": [
+          0.09,
+          1.6,
+          0.09
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Cylinder"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/neon-blue.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Stripes on the floor",
+      "place": {
+        "position": [
+          -0.8,
+          0,
+          1.9
+        ],
+        "rotation": [
+          0,
+          12,
+          0
+        ],
+        "scale": [
+          2.2,
+          0.4,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/stripes.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Stain on the floor",
+      "place": {
+        "position": [
+          2.4,
+          0,
+          1.7
+        ],
+        "rotation": [
+          0,
+          30,
+          0
+        ],
+        "scale": [
+          1.6,
+          0.4,
+          1.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/stain.amaterial"
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Stripes on the wall",
+      "place": {
+        "position": [
+          0.2,
+          1.9,
+          -3.05
+        ],
+        "rotation": [
+          90,
+          0,
+          0
+        ],
+        "scale": [
+          2.0,
+          0.6,
+          0.6
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Box"
+          }
+        },
+        {
+          "kind": "material",
+          "settings": {
+            "file": "materials/stripes.amaterial"
+          }
+        }
+      ]
+    }
+  ]
+}

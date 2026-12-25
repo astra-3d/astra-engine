@@ -328,3 +328,94 @@ fn only_a_see_through_surface_knows_what_is_behind_it() {
     graph.set(1, "see-through", text("yes"));
     assert!(compile(&graph).unwrap().see_through);
 }
+
+#[test]
+fn a_graph_names_its_paint_and_its_land() {
+    let mut graph = graph();
+    let [paint, land] = ["paint", "land"].map(|kind| graph.add(kind));
+    graph.set(paint, "second", text("Moss"));
+    graph.set(land, "fifth", text(" Snow "));
+    // What leads nowhere is not looked at, whatever its name is.
+    let made = compile(&graph).unwrap();
+    assert!(made.paint_layers.is_empty() && made.land_layers.is_empty());
+    graph.link((paint, "second"), (1, "roughness"));
+    graph.link((land, "fifth"), (1, "metallic"));
+    let made = compile(&graph).unwrap();
+    let all = |layers: &[Layer]| -> Vec<(String, bool)> {
+        layers.iter().map(|l| (l.name.clone(), l.is_used)).collect()
+    };
+    let one = |name: &str, is_used| (name.to_owned(), is_used);
+    assert_eq!(
+        all(&made.paint_layers),
+        [
+            one("First", false),
+            one("Moss", true),
+            one("Third", false),
+            one("Fourth", false)
+        ]
+    );
+    assert_eq!(made.land_layers.len(), 8);
+    assert_eq!(made.land_layers[4].name, "Snow");
+    let form = Library::default().form(graph.node(land).unwrap()).unwrap();
+    assert_eq!(
+        (&*form.outputs[4].name, &*form.outputs[4].key),
+        ("Snow", "fifth")
+    );
+}
+
+/// What is not chosen is not in the shader, and may even be wrong.
+#[test]
+fn a_choice_costs_only_what_is_chosen() {
+    let mut graph = graph();
+    let switch = graph.add("switch");
+    let noise = graph.add("noise");
+    let cells = graph.add("cells");
+    graph.link((noise, "out"), (switch, "no"));
+    graph.link((cells, "edge"), (switch, "yes"));
+    graph.link((switch, "out"), (1, "roughness"));
+    let wgsl = compile(&graph).unwrap().wgsl;
+    assert!(wgsl.contains("noise(") && !wgsl.contains("stones("));
+    graph.set(switch, "on", text("yes"));
+    assert!(compile(&graph).unwrap().wgsl.contains("stones("));
+
+    let quality = graph.add("quality");
+    graph.link((switch, "out"), (quality, "high"));
+    graph.links.retain(|link| link.to.0 != 1);
+    graph.link((quality, "out"), (1, "roughness"));
+    let mut library = Library::default();
+    let high = library.compile(&graph).unwrap().wgsl;
+    assert!(high.contains("stones("));
+    library.quality = Quality::Low;
+    let low = library.compile(&graph).unwrap().wgsl;
+    assert!(!low.contains("stones("));
+}
+
+/// Varnish, fuzz and the rest are only there if something is more than 0.
+#[test]
+fn extras_are_only_there_if_used() {
+    let mut graph = graph();
+    assert_eq!(compile(&graph).unwrap().extras, Default::default());
+    graph.set(1, "coat", Value::Number(0.0));
+    assert!(!compile(&graph).unwrap().extras.coat);
+    graph.set(1, "coat", Value::Number(1.0));
+    graph.set(1, "mirrors", text("yes"));
+    // Also in a look that lies over another one.
+    let [below, above, over] = ["look", "look", "layers"].map(|kind| graph.add(kind));
+    graph.set(above, "fuzz", Value::Numbers(vec![0.2, 0.0, 0.0]));
+    graph.link((below, "out"), (over, "below"));
+    graph.link((above, "out"), (over, "above"));
+    graph.link((over, "out"), (1, "look"));
+    let extras = compile(&graph).unwrap().extras;
+    assert!(extras.fuzz && extras.mirrors && !extras.inside && !extras.stretch);
+    graph.set(1, "decal", text("yes"));
+    assert!(compile(&graph).unwrap().decal);
+}
+
+#[test]
+fn coordinates_can_be_split() {
+    let mut graph = graph();
+    let [uv, split] = ["uv", "split"].map(|kind| graph.add(kind));
+    graph.link((uv, "out"), (split, "a"));
+    graph.link((split, "y"), (1, "roughness"));
+    compile(&graph).unwrap();
+}

@@ -153,6 +153,7 @@ fn a_kind_knows_the_place_and_the_time() {
             && dot(at.eye, at.normal) > 0.95;
         out.light = vec3f(f32(here), at.time / 10.0, 0.0);
         out.normal = at.normal;
+        out.roughness = 1.0;
         return out;
     }";
     let mut app = app(&gpu, |scene| {

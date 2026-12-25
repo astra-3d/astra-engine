@@ -3,13 +3,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
-use astra_engine_client::render::SURFACE_WGSL;
 use astra_engine_client::render::wgpu::naga;
+use astra_engine_client::render::{Extras, SURFACE_WGSL};
 
 use crate::code::Code;
 use crate::flat::{Flat, INNER};
-use crate::library::{Item, Library, file_of, name_of, width_of};
-use crate::nodes::{Corner, Holds, Input, MOVED, NodeKind, Output, Role, Unlinked, node_kind};
+use crate::library::{Item, Library, Quality, file_of, name_of, own_name, width_of};
+use crate::nodes::{
+    Corner, Holds, Input, LAND_NODE, MOVED, NodeKind, Output, PAINT_NODE, Role, Unlinked, node_kind,
+};
 use crate::{End, Graph, Mistake, Node, Value};
 
 /// What a graph becomes.
@@ -22,6 +24,10 @@ pub struct Compiled {
     pub parameters: Vec<Parameter>,
     /// The word that says where the paint of a thing is, if the graph looks at paint.
     pub paint: Option<u32>,
+    /// The four kinds of paint as the graph calls them, or nothing if it does not look at paint.
+    pub paint_layers: Vec<Layer>,
+    /// The eight layers of land as the graph calls them, or nothing if it does not look at land.
+    pub land_layers: Vec<Layer>,
     /// How many words of 32 bits a material takes, for its parameters and what is
     /// [`fixed`](Self::fixed).
     pub words: u32,
@@ -36,6 +42,19 @@ pub struct Compiled {
     pub see_through: bool,
     /// How many metres it moves corners at most.
     pub reach: f32,
+    /// It lies on other things.
+    pub decal: bool,
+    /// What its surface has besides the usual.
+    pub extras: Extras,
+}
+
+/// Something that a brush can put on a thing or on land, as a material calls it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Layer {
+    /// What people call it, such as "Moss". Without a name in the graph it is "First" and so on.
+    pub name: String,
+    /// Whether the material shows it, or has a name for it.
+    pub is_used: bool,
 }
 
 /// Something that each material of a kind can set.
@@ -234,6 +253,11 @@ fn write_flat(graph: &Graph, library: &Library, is_live: bool) -> Result<Compile
         live: is_live.then(Live::default),
         is_corner: false,
         is_clear: says_yes(nodes_end, "see-through")?,
+        quality: library.quality,
+        extras: Extras {
+            mirrors: says_yes(nodes_end, "mirrors")?,
+            ..Extras::default()
+        },
     };
     writer.place_fixed();
     let mut wgsl = writer.function(end)?;
@@ -300,6 +324,8 @@ struct Writer<'a> {
     is_corner: bool,
     /// The surface is see-through.
     is_clear: bool,
+    quality: Quality,
+    extras: Extras,
 }
 
 impl<'a> Writer<'a> {
@@ -364,6 +390,9 @@ impl<'a> Writer<'a> {
             if id == end && (input.key == MOVED) != self.is_corner {
                 continue;
             }
+            if self.chosen(id)?.is_some_and(|key| key != input.key) {
+                continue;
+            }
             let to = End(id, input.key.into());
             if let Some(from) = self.links.get(&to) {
                 match is_open.get(&from.0) {
@@ -377,6 +406,20 @@ impl<'a> Writer<'a> {
             }
         }
         Ok(order)
+    }
+
+    /// The only input that a node with a choice takes.
+    fn chosen(&self, id: u64) -> Result<Option<&'static str>, Mistake> {
+        let (node, kind) = self.nodes[&id];
+        Ok(match kind.role {
+            Role::Switch => Some(if says_yes(node, "on")? { "yes" } else { "no" }),
+            Role::Quality => Some(match self.quality {
+                Quality::Low => "low",
+                Quality::Medium => "medium",
+                Quality::High => "high",
+            }),
+            _ => None,
+        })
     }
 
     fn node(&mut self, id: u64) -> Result<(), Mistake> {
@@ -429,6 +472,19 @@ impl<'a> Writer<'a> {
                         self.keep(id, output.key, code, None, output.holds);
                     }
                 }
+                return Ok(());
+            }
+            Role::Switch | Role::Quality => {
+                let key = self.chosen(id)?;
+                let input = kind.inputs.iter().find(|input| Some(input.key) == key);
+                let input = input.expect("it has an input for each choice");
+                let (code, smooth, holds) = if let Some(made) = self.made(node, input) {
+                    (made.code.clone(), made.smooth.clone(), made.holds)
+                } else {
+                    let holds = Holds::Wide(self.width(node, input)?);
+                    (self.input(node, input, holds)?, None, holds)
+                };
+                self.keep(id, kind.outputs[0].key, code, smooth, holds);
                 return Ok(());
             }
             Role::Plain => {}
@@ -632,6 +688,13 @@ impl<'a> Writer<'a> {
                 (Holds::Wide(1), Holds::Wide(_)) => {
                     Ok(widened(made.code.clone(), made.holds, holds))
                 }
+                // Coordinates lie on a plane of a room, so nodes such as "Split" take them too.
+                (Holds::Wide(2), Holds::Wide(3))
+                    if input.holds == Holds::Wide(3)
+                        && node_kind(&node.kind).is_some_and(|k| k.role == Role::Plain) =>
+                {
+                    Ok(format!("vec3f({}, 0.0)", made.code))
+                }
                 (Holds::Wide(a), Holds::Wide(b)) => Err(Mistake::at(
                     node.id,
                     format!("\"{}\" needs {b} numbers and gets {a}", name(node, input)),
@@ -709,10 +772,53 @@ impl<'a> Writer<'a> {
             if base.is_some() && self.made(node, input).is_none() {
                 continue;
             }
+            let extra = match input.key {
+                "coat" => Some(&mut self.extras.coat),
+                "fuzz" => Some(&mut self.extras.fuzz),
+                "stretch" => Some(&mut self.extras.stretch),
+                "inside" => Some(&mut self.extras.inside),
+                _ => None,
+            };
+            if let Some(extra) = extra {
+                let own = numbers(node, input.key, 3, &[0.0])?;
+                let is_linked = self.links.contains_key(&End(node.id, input.key.into()));
+                *extra |= is_linked || own.iter().any(|number| *number > 0.0);
+            }
             let value = self.input(node, input, input.holds)?;
             _ = writeln!(text, "    {name}.{} = {value};", input.key);
         }
         Ok(text)
+    }
+
+    /// The names and the use of the outputs of all nodes of a kind, or nothing if none of them
+    /// leads to the surface.
+    fn layers(&self, key: &str) -> Vec<Layer> {
+        let mut nodes: Vec<_> = (self.nodes.iter())
+            .filter(|(_, (node, _))| node.kind == key)
+            .collect();
+        // The names of the outer graph go before those of graphs in it.
+        nodes.sort_unstable_by_key(|(id, _)| **id);
+        let is_used = |key: &str| {
+            nodes
+                .iter()
+                .any(|(id, _)| self.done.contains_key(&(**id, key)))
+        };
+        let outputs = node_kind(key).map_or(&[][..], |kind| kind.outputs);
+        let all: Vec<_> = (outputs.iter())
+            .map(|output| {
+                let mut names = nodes.iter();
+                let name = names.find_map(|(_, (node, _))| own_name(node, output.key));
+                Layer {
+                    name: name.unwrap_or(output.name).to_owned(),
+                    is_used: name.is_some() || is_used(output.key),
+                }
+            })
+            .collect();
+        if outputs.iter().any(|output| is_used(output.key)) {
+            all
+        } else {
+            Vec::new()
+        }
     }
 
     fn finish(self, end: u64, functions: &str, moves: bool) -> Result<Compiled, Mistake> {
@@ -733,6 +839,7 @@ impl<'a> Writer<'a> {
                 "corners can only move if \"reach\" is above 0",
             ));
         }
+        let [paint_layers, land_layers] = [PAINT_NODE, LAND_NODE].map(|key| self.layers(key));
         let (end, fixed) = self
             .live
             .map_or((0, Vec::new()), |live| (live.end, live.fixed));
@@ -740,12 +847,16 @@ impl<'a> Writer<'a> {
             wgsl,
             parameters: self.parameters,
             paint: self.paint,
+            paint_layers,
+            land_layers,
             words: self.words.max(end),
             fixed,
             holes: says_yes(node, "holes")?,
             both_sides: says_yes(node, "both-sides")?,
             see_through: self.is_clear,
             reach: if moves { reach } else { 0.0 },
+            decal: says_yes(node, "decal")?,
+            extras: self.extras,
         })
     }
 }

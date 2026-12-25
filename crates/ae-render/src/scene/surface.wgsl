@@ -34,6 +34,22 @@ struct Surface {
     light: vec3f,
     // Below 0.5 is a hole, for a kind with holes. For a see-through kind, how much there is of it.
     opacity: f32,
+    // For kinds with a coat: how much varnish lies over the rest, from 0 to 1, how rough it is, and
+    // where it faces.
+    coat: f32,
+    coat_roughness: f32,
+    coat_normal: vec3f,
+    // For kinds with fuzz: the colour of fibres that stand up, as of velvet and dust.
+    fuzz: vec3f,
+    fuzz_roughness: f32,
+    // For kinds that are stretched: how much longer the shine is across scratches, from 0 to 1, and
+    // the direction in which those go, of any length.
+    stretch: f32,
+    scratches: vec3f,
+    // For kinds with an inside: how far each colour of light wanders below the surface, from 0 to
+    // 1. If it is as thin as a leaf, with 1, that much comes through from behind.
+    inside: vec3f,
+    thin: f32,
     // The rest is only for see-through kinds. How much of each colour of light goes through.
     through: vec3f,
     // How much more slowly light goes through it than through air: 0.5 for glass, 0.33 for water.

@@ -3,10 +3,15 @@
 struct Look {
     exposure: f32,
     is_plain: u32,
+    // How much of the light is scattered.
+    glow: f32,
 }
 
 @group(0) @binding(0) var<uniform> look: Look;
 @group(0) @binding(1) var colors: texture_2d<f32>;
+// The picture as a lens scatters it, half as large.
+@group(0) @binding(2) var scattered: texture_2d<f32>;
+@group(0) @binding(3) var between: sampler;
 
 @vertex
 fn vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -54,7 +59,11 @@ struct Shown {
 }
 
 fn show(position: vec4f) -> Shown {
-    let texel = textureLoad(colors, vec2i(position.xy), 0);
+    var texel = textureLoad(colors, vec2i(position.xy), 0);
+    if look.glow > 0.0 {
+        let uv = position.xy / vec2f(textureDimensions(colors));
+        texel = mix(texel, vec4f(textureSampleLevel(scattered, between, uv, 0.0).rgb, texel.a), look.glow);
+    }
     let light = max(texel.rgb * look.exposure, vec3f(0.0));
     if look.is_plain != 0u {
         return Shown(vec4f(light, texel.a), 0.0);

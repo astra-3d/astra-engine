@@ -16,12 +16,15 @@ use ae_gem_material_client::{
 use astra_engine_client::prelude::{Mut, Scene, Vec3, World};
 
 use crate::cards::Choice;
+use crate::edit::{self, Order};
 use crate::{ENDING, USED, cards, tried};
 
 /// The endings of files of models.
 pub const MODELS: &[&str] = &["glb", "gltf"];
 /// Where new files go.
 const FOLDER: &str = "materials";
+/// Where nodes go that become a file.
+const PARTS: &str = "nodes";
 /// So many files can be based on each other.
 const DEEP: usize = 8;
 /// So many older versions are searched for what is pasted.
@@ -92,6 +95,8 @@ pub struct Work {
     clear: Signal<bool>,
     /// Older graphs, for what is pasted: the clipboard has only cards.
     before: Signal<Rc<RefCell<Vec<Graph>>>>,
+    /// The node that the preview shows alone.
+    pub alone: Signal<Option<u64>>,
 }
 
 impl Work {
@@ -114,6 +119,7 @@ impl Work {
             steps: signal(0),
             clear: signal(false),
             before: signal(Rc::default()),
+            alone: signal(None),
         };
         effect(move || {
             let files = work.desk.files(USED);
@@ -281,6 +287,7 @@ impl Work {
         batch(|| {
             self.chosen.set(Selection::new());
             self.camera.set(None);
+            self.alone.set(None);
         });
         self.show();
     }
@@ -315,16 +322,120 @@ impl Work {
             return;
         };
         let doc = untrack(|| self.open.get());
-        let change = |world: &mut World| {
+        let change = |world: &mut World, contents: &Contents| {
             if world.contains_resource::<Materials>() && world.contains_resource::<Scene>() {
                 world.resource_scope(|world, mut materials: Mut<Materials>| {
                     let mut scene = world.resource_mut::<Scene>();
-                    materials.change(&mut scene, &path, &doc.0);
+                    materials.change(&mut scene, &path, contents);
                 });
             }
         };
-        self.preview.get_untracked().world(change);
-        self.desk.game(change);
+        // The game never shows a node alone.
+        let alone = self.alone.get_untracked().and_then(|id| match &doc.0 {
+            Contents::Graph(graph) => edit::only(graph, &self.library.get_untracked(), id),
+            Contents::Look(_) => None,
+        });
+        if alone.is_none() {
+            self.alone.set_if_changed(None);
+        }
+        let shown = alone.map(Contents::Graph);
+        let preview = self.preview.get_untracked();
+        preview.world(|world| change(world, shown.as_ref().unwrap_or(&doc.0)));
+        self.desk.game(|world| change(world, &doc.0));
+    }
+
+    /// Lets the preview show only what comes out of the node that is chosen, or everything again.
+    pub fn show_alone(self) {
+        let chosen = self.chosen.get_untracked();
+        let id = match (self.alone.get_untracked(), chosen.first()) {
+            (None, Some(id)) if chosen.len() == 1 => Some(*id),
+            (None, _) => {
+                self.desk
+                    .tell("Select the node that the preview should show.");
+                return;
+            }
+            _ => None,
+        };
+        self.alone.set(id);
+        self.send();
+        if id.is_some() && self.alone.get_untracked().is_none() {
+            self.desk.tell("Nothing comes out of this node.");
+        }
+    }
+
+    /// Makes a file of its own out of what is chosen, and uses it here.
+    pub fn take_out(self) {
+        if !untrack(|| self.is_graph()) {
+            self.desk
+                .tell("This material only has other values. Its nodes are in another file.");
+            return;
+        }
+        let library = self.library.get_untracked();
+        let chosen = self.chosen.get_untracked();
+        // The frame that they are in often says what they do.
+        let mut graph = untrack(|| self.with_graph(Clone::clone));
+        let group = graph.groups.iter().find(|group| {
+            let mut all = group.nodes.iter();
+            !group.name.is_empty() && all.all(|id| chosen.contains(id))
+        });
+        let name: String = group.map_or("part", |group| &group.name).to_lowercase();
+        let name: String = name
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect();
+        let files = untrack(|| self.desk.files(USED));
+        let path = |i: usize| match i {
+            1 => format!("{PARTS}/{name}.{}", ENDING[0]),
+            i => format!("{PARTS}/{name}-{i}.{}", ENDING[0]),
+        };
+        let free = (1..).map(path).find(|path| !files.contains(path));
+        let file = free.unwrap_or_default();
+        let (part, id) = match edit::take_out(&mut graph, &library, &chosen, &file) {
+            Ok(made) => made,
+            Err(why) => return self.desk.tell(why),
+        };
+        let text = Doc(Contents::Graph(part)).text() + "\n";
+        if let Err(why) = self.desk.write(&file, &text) {
+            return self
+                .desk
+                .tell(format!("{file} could not be written: {why}"));
+        }
+        let files = untrack(|| self.desk.files(USED));
+        self.read_files(&files, self.given.get_untracked().as_deref());
+        self.edit("", |old| *old = graph);
+        self.chosen.set([id].into());
+        self.desk.tell(format!("The nodes are in {file} now."));
+    }
+
+    /// Puts what is chosen in order, or everything if nothing or only one is.
+    pub fn put_in_order(self, order: Order) {
+        let chosen = self.chosen.get_untracked();
+        let cards = self.cards.get_untracked();
+        let ids = untrack(|| self.with_graph(|g| g.nodes.iter().map(|n| n.id).collect::<Vec<_>>()));
+        let all = ids
+            .into_iter()
+            .filter(|id| chosen.len() < 2 || chosen.contains(id))
+            .filter_map(|id| {
+                let r = cards.node(id)?.rect;
+                Some((id, [r.x(), r.y(), r.width(), r.height()]))
+            })
+            .collect();
+        self.edit("", |g| {
+            let places = edit::ordered(g, &all, order);
+            edit::put(g, &places);
+        });
+    }
+
+    /// Goes to a card and chooses it.
+    pub fn go_to(self, id: u64) {
+        let cards = self.cards.get_untracked();
+        let Some(card) = cards.node(id) else { return };
+        let zoom = self.view.get_untracked().map_or(1.0, |(_, now)| now.zoom());
+        let camera = Camera::new(card.rect.center(), zoom.max(0.8));
+        batch(|| {
+            self.chosen.set([id].into());
+            self.camera.set(Some(camera));
+        });
     }
 
     /// What stands in the way of drawing it. It is followed.

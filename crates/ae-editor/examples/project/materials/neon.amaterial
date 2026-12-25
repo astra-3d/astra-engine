@@ -1,0 +1,109 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "surface",
+      "at": [
+        600.0,
+        0.0
+      ],
+      "values": {
+        "roughness": 0.4
+      }
+    },
+    {
+      "id": 2,
+      "kind": "own-color",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "name": "Colour",
+        "value": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "kind": "own-color",
+      "at": [
+        -200.0,
+        140.0
+      ],
+      "values": {
+        "name": "Light",
+        "value": [
+          1.0,
+          0.25,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "kind": "own-number",
+      "at": [
+        -200.0,
+        280.0
+      ],
+      "values": {
+        "name": "Strength",
+        "value": 9.0
+      }
+    },
+    {
+      "id": 5,
+      "kind": "multiply",
+      "at": [
+        60.0,
+        140.0
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        2,
+        "out"
+      ],
+      "to": [
+        1,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        5,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "out"
+      ],
+      "to": [
+        5,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        5,
+        "out"
+      ],
+      "to": [
+        1,
+        "light"
+      ]
+    }
+  ]
+}
