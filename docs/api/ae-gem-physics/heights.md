@@ -37,6 +37,12 @@ In metres. Rows go from low to high z, and in a row x grows. The entity is in th
 middle of them. The first and the last corner of a square are joined by the edge
 between its two triangles.
 
+### holes
+
+`Vec<usize>`
+
+The numbers of heights in the middle of a hole. A triangle with two of them is not there.
+
 ## Traits
 
 `Clone`, `Debug`, `Default`, `PartialEq`

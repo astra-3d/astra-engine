@@ -750,6 +750,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | Things that fly are free bodies that find their way without a map made before | The air is too large to store. They share trips, tasks and scripts with walkers |
 | 2026-12-25 | Proposed | Navigation sorts requests and divides its work by a fixed number, not by that of the cores | Games differed from run to run before |
 | 2026-12-25 | Proposed | `serde` and `serde_json` in `ae-gem-ai`, and `ae-gem-animation` with its feature `animation` | Behaviours are files, and their tasks start movements. All were in the workspace already |
+| 2026-12-25 | Proposed | Leaves far away are loose triangles that join in pairs and keep their area, in steps that are made in advance and shared by all plants of a kind | A crown that is pulled into itself vanishes. How much a step covers is checked on the CPU, as leaves hide each other |
+| 2026-12-25 | Proposed | `BLEND` in a model without any opacity is solid, and one that is nearly all or nothing gets holes | Many files of plants say `BLEND` for leaves that are not clear at all |
+| 2026-12-25 | Proposed | A triangle of ground is not there if two of its corners are in a hole | It is closest to the hole that is drawn, and needs no triangles of its own |
 
 ## Open items
 
