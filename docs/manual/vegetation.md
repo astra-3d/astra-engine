@@ -45,7 +45,7 @@ A click on a kind shows its values and puts it alone into the brush. The small b
 
 All values also reach the plants that are there already, except those that say where plants come: density, distance, slope, height, groups and ground. These count for new strokes, and for plants that grow by themselves.
 
-**Trunk** is kept in the file, but bodies do not stop at plants yet.
+**Trunk** is an upright cylinder that bodies and characters run into: its radius, and its height. With a radius of 0 they go through. For this, the game needs `SolidPlantsGem::default()` of `ae_gem_vegetation`, whose feature `physics` has to be on.
 
 ## Brushes
 

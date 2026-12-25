@@ -33,6 +33,20 @@ pub struct CellId {
 }
 
 impl CellId {
+    /// The cell of this size that a place is in.
+    pub fn at(at: Position, size: u8) -> Self {
+        let side = (BED << size) as f32;
+        let along = |sector: i32, local: f32| {
+            let half = SECTOR_SIZE / 2.0;
+            i64::from(sector) * (BEDS >> size) + ((local + half) / side).floor() as i64
+        };
+        Self {
+            size,
+            x: along(at.sector.x, at.local.x),
+            z: along(at.sector.z, at.local.z),
+        }
+    }
+
     /// The length of a side, in metres.
     pub fn side(self) -> f32 {
         (BED << self.size) as f32

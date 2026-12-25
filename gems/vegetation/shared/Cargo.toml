@@ -11,7 +11,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Lets things run into trunks and rocks.
+physics = ["dep:ae-gem-physics"]
+
 [dependencies]
+ae-gem-physics = { workspace = true, optional = true }
 ae-gem-terrain.workspace = true
 astra-engine.workspace = true
 flate2 = "1.1.11"
@@ -19,7 +24,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 
 [dev-dependencies]
+ae-gem-terrain = { workspace = true, features = ["physics"] }
 tempfile = "3.27.0"
+
+[[bench]]
+name = "forest"
+harness = false
+required-features = ["physics"]
 
 [[bench]]
 name = "grow"

@@ -24,9 +24,13 @@ mod gardener;
 mod grow;
 mod kind;
 mod part;
+#[cfg(feature = "physics")]
+mod solid;
 
 pub use garden::{CellId, Garden, Plant};
 pub use gardener::{Gardener, Onto, Surface, Taken};
 pub use grow::{Grower, Placed};
 pub use kind::PlantKind;
 pub use part::{PLANTS, PlantsFile, ShownPlants, add_plants_part, follow_plants};
+#[cfg(feature = "physics")]
+pub use solid::{SolidPlant, SolidPlantsGem};

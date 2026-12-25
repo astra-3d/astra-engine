@@ -186,6 +186,7 @@ dependencies = [
  "ae-gem-terrain-client",
  "ae-gem-terrain-editor",
  "ae-gem-ui-client",
+ "ae-gem-vegetation",
  "ae-gem-vegetation-client",
  "ae-gem-vegetation-editor",
  "ae-gem-vfx-client",
@@ -467,6 +468,7 @@ dependencies = [
 name = "ae-gem-vegetation"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-physics",
  "ae-gem-terrain",
  "astra-engine",
  "flate2",

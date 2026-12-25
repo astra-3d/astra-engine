@@ -22,6 +22,7 @@ use ae_gem_strategic_camera_client::StrategicCameraGem;
 use ae_gem_terrain::SolidLandGem;
 use ae_gem_terrain_client::TerrainGem;
 use ae_gem_ui_client::UiClientGem;
+use ae_gem_vegetation::SolidPlantsGem;
 use ae_gem_vegetation_client::VegetationGem;
 use ae_gem_vfx_client::{VfxGem, VfxViewGem};
 use astra_engine_client::prelude::*;
@@ -44,6 +45,7 @@ fn game(audio: AudioClientGem) -> App {
         .add_gem(TerrainGem::default())
         .add_gem(SolidLandGem::default())
         .add_gem(VegetationGem::default())
+        .add_gem(SolidPlantsGem::default())
         .add_gem(audio)
         .set_tick_rate(TickRate::new(60).expect("more than none"));
     scripts::add(&mut app);

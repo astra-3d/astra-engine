@@ -39,6 +39,8 @@ Nothing here replicates. Every computer has the same files, and gets the same pl
 | [`PlantKind`](plantkind.md) | A kind of plant, or of rocks, or of anything else that stands around in large numbers. |
 | [`PlantsFile`](plantsfile.md) | Shows the plants of a folder. |
 | [`ShownPlants`](shownplants.md) | The garden that is there now. |
+| [`SolidPlant`](solidplant.md) | On the entities with the [`Collider`](../ae-gem-physics/collider.md)s of plants, so that a game knows what was hit. |
+| [`SolidPlantsGem`](solidplantsgem.md) | Makes plants solid around everything with a [`Body`](../ae-gem-physics/body.md), for servers and clients. |
 | [`Taken`](taken.md) | A plant in somebody's hand. |
 
 ## Enums

@@ -394,7 +394,8 @@ No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because 
 - **Cells.** They are 32 to 256 m long, the longer the further a kind is seen. Two threads find the plants of the cells around the camera, near ones first, and read the models. The renderer gets a whole cell at once (`Scene::add_many`), and no plant is an entity.
 - **Edges.** A kind shrinks towards its reach and is gone there. Cells come 12 m before that and go 48 m behind it, so nobody sees one come or go, and a camera that moves to and fro loads nothing again.
 - **The brush** asks for every plant what lies below it, land or an object. A stroke is one step to undo, and a thread writes it.
-- **Not there yet:** bodies go through plants, and there is no wind.
+- **Solid plants** (`solid.rs`, feature `physics`). `SolidPlantsGem` puts cylinders on the trunks in the cells of 32 m around bodies, as `SolidLandGem` does with land: a thread finds them a second ahead, and a body that is close to missing ones waits for them.
+- **Not there yet:** wind.
 
 `cargo bench -p ae-gem-vegetation-client --bench meadow` drives through ferns and boulders with 20 m/s for 10 s, at 2560 × 1440. On the M4, one run, until the GPU is done:
 
@@ -405,6 +406,8 @@ No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because 
 | 511,225 | 18.5 ms | 21.8 ms | 23.2 ms |
 
 `cargo bench -p ae-gem-vegetation --bench grow`: one core of the M4 grows 13.8 million plants in a second. A touch of a brush of 20 m takes 1.0 ms on land.
+
+`cargo bench -p ae-gem-vegetation --features physics --bench forest`: with 5,000 characters that run outwards, a tick takes 5.3 ms without trees and 6.0 ms among 11,075 solid ones (M4, median of 300).
 
 ## Sky and haze
 

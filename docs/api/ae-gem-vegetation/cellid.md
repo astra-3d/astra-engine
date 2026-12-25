@@ -37,6 +37,21 @@ Cells of this size towards the viewer.
 
 ## Functions
 
+### at
+
+```rust
+fn at(at: Position, size: u8) -> Self
+```
+
+The cell of this size that a place is in.
+
+**Parameters**
+
+- `at`: [`Position`](../ae-world/position.md)
+- `size`: `u8`
+
+**Returns** `Self`
+
 ### side
 
 ```rust
