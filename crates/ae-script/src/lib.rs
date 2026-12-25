@@ -58,18 +58,34 @@
 mod choice;
 mod controls;
 mod crowd;
+mod curve;
+mod data;
 mod dice;
 mod edit;
 mod event;
+mod failing;
 mod field;
+mod find;
+#[cfg(test)]
+mod find_tests;
+mod games;
+#[cfg(test)]
+mod games_tests;
 mod me;
 mod message;
+mod motion;
 mod note;
 mod run;
+mod scenes;
+#[cfg(test)]
+mod scenes_tests;
 mod sketch;
 mod state;
 #[cfg(test)]
 mod state_tests;
+mod steps;
+#[cfg(test)]
+mod steps_tests;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -79,15 +95,22 @@ mod touch;
 use ae_ecs::prelude::Entity;
 pub use controls::{Control, Controls, Press, Stick};
 pub use crowd::One;
+pub use curve::{Curve, CurvePoint, Gradient, GradientPoint};
+pub use dice::{Dice, noise};
 pub use edit::Edited;
 pub use event::Pointed;
+pub use failing::Failing;
 pub use field::{Field, Fields, Hue, ModelPath, Pattern, ScenePath, Target};
+pub use games::{GameSaved, SavedGame};
 pub use me::{Me, pointer_ray};
 pub use message::tell;
+pub use motion::{Ease, Spring, Springy, pulse, turn_between};
 pub use note::{Notes, note};
 pub use run::{AddScript, Answers, Late, Reactions, Scripts, Waits, end, sketch_still};
+pub use scenes::SceneOpened;
 pub use sketch::{Sketch, SketchLine, sketch};
 pub use state::{State, Stateful, StatefulOne, States};
+pub use steps::Steps;
 pub use store::Saves;
 pub use timer::{Timer, ease};
 pub use touch::{Bumps, Collision, Meeting, Meetings, Signal, Signals, Touching, bearer};
@@ -313,8 +336,9 @@ pub trait Script: Fields {
 ///
 /// Fields with a value are shown there, with their comment as the help. The value is the
 /// default. `#[range(..)]` and `#[unit("..")]` may stand between the comment and the name, in
-/// this order. Fields without a value belong to the script alone and begin empty. See
-/// [`Field`] for the types that can be shown.
+/// this order. Fields without a value belong to the script alone and begin empty. With `#[saved]`
+/// they are in [saved games](Me::save_game), where those with a value always are. See [`Field`]
+/// for the types that can be shown.
 ///
 /// The name of the type is what scenes remember, so renaming it takes it off its objects.
 #[macro_export]
@@ -326,6 +350,7 @@ macro_rules! script {
                 $(#[doc = $doc:literal])*
                 $(#[range($range:expr)])?
                 $(#[unit($unit:literal)])?
+                $(#[saved $($no:ident)?])?
                 $field_vis:vis $field:ident : $type:ty $(= $value:expr)?
             ),* $(,)?
         }
@@ -362,6 +387,20 @@ macro_rules! script {
             #[allow(unused_variables)]
             fn write(&self, all: &mut ::std::vec::Vec<(&'static str, $crate::__Value)>) {
                 $( $crate::__field!(@write self, all, $field, $type $(, $value)?); )*
+            }
+
+            #[allow(unused_variables)]
+            fn keep(&self, all: &mut $crate::__More) {
+                $( $( $($no)? $crate::__keep(::core::stringify!($field), &self.$field, all); )? )*
+            }
+
+            #[allow(unused_variables)]
+            fn bring_back(&mut self, all: &$crate::__More) {
+                $( $( $($no)? $crate::__bring_back(
+                    ::core::stringify!($field),
+                    &mut self.$field,
+                    all,
+                ); )? )*
             }
         }
     };
@@ -417,6 +456,25 @@ macro_rules! group {
         impl ::core::default::Default for $name {
             fn default() -> Self {
                 Self { $( $field: $value, )* }
+            }
+        }
+
+        impl $crate::__serde::Serialize for $name {
+            fn serialize<T: $crate::__serde::Serializer>(
+                &self,
+                to: T,
+            ) -> ::core::result::Result<T::Ok, T::Error> {
+                $crate::__serde::Serialize::serialize(&$crate::Field::value(self), to)
+            }
+        }
+
+        impl<'de> $crate::__serde::Deserialize<'de> for $name {
+            fn deserialize<T: $crate::__serde::Deserializer<'de>>(
+                from: T,
+            ) -> ::core::result::Result<Self, T::Error> {
+                static HOLDS: ::std::sync::OnceLock<[$crate::__Property; 1]> =
+                    ::std::sync::OnceLock::new();
+                $crate::__regrouped(from, &HOLDS)
             }
         }
 
@@ -496,12 +554,21 @@ macro_rules! __field {
 }
 
 #[doc(hidden)]
-pub use ae_scene::{Holds as __Holds, Settings as __Settings, Value as __Value};
+pub use ae_scene::More as __More;
+#[doc(hidden)]
+pub use ae_scene::{
+    Holds as __Holds, Property as __Property, Settings as __Settings, Value as __Value,
+};
 #[doc(hidden)]
 pub use choice::{
     choice as __choice, chosen as __chosen, holds as __holds, is_choice as __is_choice,
+    named as __named,
 };
 #[doc(hidden)]
 pub use field::List as __List;
 #[doc(hidden)]
-pub use field::{group as __group, grouped as __grouped};
+pub use field::{group as __group, grouped as __grouped, regrouped as __regrouped};
+#[doc(hidden)]
+pub use games::{bring_back as __bring_back, keep as __keep};
+#[doc(hidden)]
+pub use serde as __serde;

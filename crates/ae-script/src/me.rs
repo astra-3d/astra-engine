@@ -13,7 +13,7 @@ use ae_scene::{Child, Inside, ObjectId, PartKinds, Shown, Value};
 use ae_world::glam::{EulerRot, Quat, Vec3};
 use ae_world::{Position, Sector, Transform};
 
-use crate::run::{self, Live, Next, NextScene, Wish, Wishes};
+use crate::run::{self, Live, Wish, Wishes};
 use crate::{Field, Pattern, Script, Target};
 
 /// From the camera through the pointer, as [`Me::pointer_ray`] gives it. For gems.
@@ -542,18 +542,6 @@ impl<'w> Me<'w> {
     }
 
     // ---- The game --------------------------------------------------------------------
-
-    /// Shows another scene of the project, such as `"scenes/cave.ascene"`, once all scripts have
-    /// run. Everything of this one goes, and the game has its usual speed. Resources stay, so
-    /// keep there what the next scene needs.
-    pub fn open_scene(&mut self, path: &str) {
-        self.world.resource_mut::<NextScene>().0 = Some(Next::Other(path.into()));
-    }
-
-    /// Begins the scene from its start.
-    pub fn restart_scene(&mut self) {
-        self.world.resource_mut::<NextScene>().0 = Some(Next::Again);
-    }
 
     /// Ends the game. In the editor, it stops.
     pub fn quit(&mut self) {

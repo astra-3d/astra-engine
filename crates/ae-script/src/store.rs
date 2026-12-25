@@ -174,7 +174,7 @@ fn read(path: &Path) -> io::Result<BTreeMap<String, Value>> {
     Ok(serde_json::from_value(file["values"].take())?)
 }
 
-fn replace(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn replace(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }

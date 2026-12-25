@@ -14,4 +14,4 @@ workspace = true
 [dependencies]
 ae-app.workspace = true
 ae-ecs.workspace = true
-glam = { version = "0.33.12", features = ["bytemuck"] }
+glam = { version = "0.33.12", features = ["bytemuck", "serde"] }

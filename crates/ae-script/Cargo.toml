@@ -19,9 +19,17 @@ ae-input.workspace = true
 ae-look.workspace = true
 ae-scene.workspace = true
 ae-world.workspace = true
-serde = "1.0.230"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
 [[bench]]
 name = "many"
+harness = false
+
+[[bench]]
+name = "spawn"
+harness = false
+
+[[bench]]
+name = "games"
 harness = false

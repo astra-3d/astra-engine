@@ -840,3 +840,94 @@ fn a_crowd_runs_at_the_same_time() {
     run(10);
     assert!(run(300) == run(300), "chance does not depend on threads");
 }
+
+script! {
+    /// Has settings that are made of others.
+    struct Mixer {
+        /// How strong.
+        strength: crate::Curve = crate::Curve::new(&[(0.0, 1.0), (10.0, 0.0)]),
+        sky: crate::Gradient = crate::Gradient::new(&[(0.0, Hue::hex(0xFF0000))]),
+        #[range(0.0..=9.0)]
+        #[unit("s")]
+        pause: std::ops::RangeInclusive<f32> = 1.0..=3.0,
+        waves: std::ops::RangeInclusive<u32> = 1..=2,
+        size: ae_world::glam::Vec2 = ae_world::glam::Vec2::new(2.0, 1.0),
+        way: crate::Ease = crate::Ease::Bounce,
+    }
+}
+
+impl Script for Mixer {}
+
+#[test]
+fn settings_can_be_made_of_others() {
+    let mut app = app();
+    app.add_script::<Mixer>();
+    let pair = |a: &'static str, x: f32, b: &'static str, y: f32| Value::Group {
+        group: [(a.into(), x.into()), (b.into(), y.into())].into(),
+    };
+    let points = vec![pair("at", 4.0, "value", 8.0), pair("at", 2.0, "value", 6.0)];
+    let part = Part::new("Mixer")
+        .with("strength", Value::List { list: points })
+        .with("pause", pair("from", 99.0, "to", 2.0));
+    let mut file = SceneFile::default();
+    let first = file.add("As it is", None, vec![Part::new("Mixer")]);
+    let second = file.add("Set", None, vec![part]);
+    seen(&mut app, &file);
+    app.run_ticks(1).unwrap();
+    let mut look = |id| {
+        let entity = app.world().resource::<Shown>().entity(id).unwrap();
+        me(&mut app, entity).ask(|m: &mut Mixer, _| {
+            let strength = (m.strength.at(0.0), m.strength.at(3.0));
+            assert_eq!(
+                (m.waves.clone(), m.size.x, m.way),
+                (1..=2, 2.0, crate::Ease::Bounce)
+            );
+            assert_eq!(m.sky.at(0.3), Hue::hex(0xFF0000));
+            (strength, m.pause.clone())
+        })
+    };
+    let as_it_is = look(first).unwrap();
+    assert_eq!((as_it_is.0.0, as_it_is.1), (1.0, 1.0..=3.0));
+    // The range keeps 99 at 9, and it is turned around.
+    assert_eq!(look(second).unwrap(), ((6.0, 7.0), 2.0..=9.0));
+}
+
+#[test]
+fn data_is_read_out_of_files_of_objects() {
+    let folder = std::env::temp_dir().join(format!("ae-data-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let write = |pause: f32| {
+        let mut file = SceneFile::default();
+        let ends = [("from".into(), pause.into()), ("to".into(), 8.0.into())];
+        let part = Part::new("Mixer").with("pause", Value::Group { group: ends.into() });
+        file.add("Slow mixer", None, vec![part]);
+        file.write(folder.join("slow.aobject")).unwrap();
+    };
+    write(5.0);
+    let mut app = App::new();
+    app.add_gem(SceneFileGem::default());
+    app.add_script::<Mixer>().add_script::<Nest>();
+    app.build().unwrap();
+    show(app.world_mut(), &SceneFile::default(), &folder);
+    let entity = app.world_mut().spawn(Transform::IDENTITY).id();
+    let slow = crate::Pattern("slow.aobject".into());
+    let first = me(&mut app, entity).data::<Mixer>(&slow).unwrap();
+    assert_eq!((first.pause.clone(), first.size.x), (5.0..=8.0, 2.0));
+    let again = me(&mut app, entity).data::<Mixer>(&slow).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
+    // It has no such script, there is none, and there is no such file.
+    assert!(me(&mut app, entity).data::<Nest>(&slow).is_none());
+    let none = [crate::Pattern::NONE, crate::Pattern("no.aobject".into())];
+    assert!(
+        none.iter()
+            .all(|p| me(&mut app, entity).data::<Mixer>(p).is_none())
+    );
+    // As the editor does when files change.
+    write(6.0);
+    app.world_mut()
+        .resource_mut::<ae_scene::Patterns>()
+        .forget();
+    let new = me(&mut app, entity).data::<Mixer>(&slow).unwrap();
+    assert_eq!(new.pause, 6.0..=8.0);
+    std::fs::remove_dir_all(folder).unwrap();
+}

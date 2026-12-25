@@ -236,6 +236,11 @@ impl One<'_> {
         self.dice.part()
     }
 
+    /// Chance with more functions, as [`Me::dice`](crate::Me::dice).
+    pub fn dice(&mut self) -> &mut Dice {
+        &mut self.dice
+    }
+
     /// A component as it was before this tick.
     pub fn get<C: Component>(&self) -> Option<&C> {
         self.seen.world.get::<C>(self.entity)
@@ -472,7 +477,9 @@ fn run<S: Script>(
             is_unused: false,
         };
         let script = &mut job.script;
-        let done = catch_unwind(AssertUnwindSafe(|| script.crowd_update(&mut one)));
+        let done = catch_unwind(AssertUnwindSafe(|| {
+            crate::failing::crowd_update(script, &mut one)
+        }));
         is_unused |= one.is_unused;
         job.is_turned = one.transform.rotation != job.transform.rotation;
         job.moved = (one.place != before && one.place.local.is_finite()).then_some(one.place);

@@ -12,6 +12,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Light](#light)
 - [Sun](#sun)
 - [Camera](#camera)
+- [Tags](#tags)
 - [Held](#held)
 - [Animation](#animation)
 - [Sound](#sound)
@@ -87,6 +88,14 @@ Takes the picture of the game. The first one in the scene counts. (`camera`)
 |---|---|---|---|---|
 | Field of view | `view` | The angle between the bottom and the top of the picture. | 1 to 170 ° | 45 |
 | Near | `near` | Anything closer is not drawn. | 0.001 to 100 m | 0.1 |
+
+## Tags
+
+Words by which others find it. (`tags`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Tags | `tags` | Words such as "enemy" or "can burn". Scripts find everything with a word. | A list |  |
 
 ## Held
 

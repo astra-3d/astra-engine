@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Me, One};
 
 /// How deep states can be inside of each other.
@@ -110,6 +112,45 @@ impl<S> Default for States<S> {
             wish: None,
             seconds: [0.0; DEEPEST],
         }
+    }
+}
+
+/// How saved games have it.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    now: Option<String>,
+    before: Option<String>,
+    wish: Option<String>,
+    seconds: [f32; DEEPEST],
+}
+
+impl<S: State> Serialize for States<S> {
+    fn serialize<T: serde::Serializer>(&self, to: T) -> Result<T::Ok, T::Error> {
+        let name = |state: Option<S>| state.map(|s| s.name().to_owned());
+        let saved = Saved {
+            now: name(self.now),
+            before: name(self.before),
+            wish: name(self.wish),
+            seconds: self.seconds,
+        };
+        saved.serialize(to)
+    }
+}
+
+impl<'de, S: State> Deserialize<'de> for States<S> {
+    /// It goes on in the state, without entering it again.
+    fn deserialize<T: serde::Deserializer<'de>>(from: T) -> Result<Self, T::Error> {
+        let saved = Saved::deserialize(from)?;
+        let find = |name: Option<String>| {
+            let name = name?;
+            S::ALL.iter().copied().find(|s| s.name() == name)
+        };
+        Ok(Self {
+            now: find(saved.now),
+            before: find(saved.before),
+            wish: find(saved.wish),
+            seconds: saved.seconds,
+        })
     }
 }
 

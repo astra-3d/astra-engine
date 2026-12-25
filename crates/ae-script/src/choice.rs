@@ -1,6 +1,7 @@
 //! Fields with a few things to choose from.
 
 use ae_scene::{Holds, Settings, Value};
+use serde::Deserialize;
 
 use crate::field::words;
 
@@ -59,6 +60,24 @@ macro_rules! choices {
             ];
         }
 
+        impl $crate::__serde::Serialize for $name {
+            fn serialize<T: $crate::__serde::Serializer>(
+                &self,
+                to: T,
+            ) -> ::core::result::Result<T::Ok, T::Error> {
+                to.serialize_str(Self::NAMES[*self as usize])
+            }
+        }
+
+        impl<'de> $crate::__serde::Deserialize<'de> for $name {
+            fn deserialize<T: $crate::__serde::Deserializer<'de>>(
+                from: T,
+            ) -> ::core::result::Result<Self, T::Error> {
+                let at = $crate::__named(from, Self::NAMES)?;
+                ::core::result::Result::Ok(Self::ALL[at])
+            }
+        }
+
         impl $crate::Field for $name {
             type End = ();
 
@@ -83,6 +102,14 @@ macro_rules! choices {
             }
         }
     };
+}
+
+/// Which of several names is saved.
+#[doc(hidden)]
+pub fn named<'de, T: serde::Deserializer<'de>>(from: T, names: &[&str]) -> Result<usize, T::Error> {
+    let name = String::deserialize(from)?;
+    let at = names.iter().position(|n| **n == name);
+    at.ok_or_else(|| serde::de::Error::custom(format_args!("there is no {name} any more")))
 }
 
 /// The default is the first of what a setting can be.
