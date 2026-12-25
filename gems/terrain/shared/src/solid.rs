@@ -119,6 +119,9 @@ fn solid(page: &Page, scale: Scale) -> Arc<Heights> {
         count: [HEIGHT_SIDE; 2],
         spacing: SPACING,
         heights: page.heights.iter().map(|n| scale.metres(*n)).collect(),
+        holes: (0..page.heights.len())
+            .filter(|i| page.is_hole(*i))
+            .collect(),
     })
 }
 

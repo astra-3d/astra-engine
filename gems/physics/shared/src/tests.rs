@@ -989,6 +989,7 @@ fn ground_is_as_high_as_its_triangles() {
         count: [3, 2],
         spacing: 2.0,
         heights: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        holes: vec![],
     };
     let ground = Collider::new(Shape::Ground(Arc::new(heights)));
     let ground = app.world_mut().spawn((ground, at(0.0, 10.0, 0.0))).id();
@@ -1007,6 +1008,30 @@ fn ground_is_as_high_as_its_triangles() {
     // A free body cannot be ground.
     app.world_mut().entity_mut(ground).insert(Body::default());
     app.run_ticks(2).unwrap();
+}
+
+#[test]
+fn ground_has_holes_where_it_should() {
+    let mut app = app();
+    // Holes at two corners that are beside each other take only the triangle with both.
+    let heights = Heights {
+        count: [3, 2],
+        spacing: 2.0,
+        heights: vec![0.0; 6],
+        holes: vec![0, 1],
+    };
+    let ground = Collider::new(Shape::Ground(Arc::new(heights)));
+    app.world_mut().spawn((ground, at(0.0, 10.0, 0.0)));
+    app.run_ticks(1).unwrap();
+    let is_solid = |x: f32, z: f32| {
+        let from = origin(Vec3::new(x, 20.0, z));
+        let hit = physics(&app).ray(from, Vec3::NEG_Y, 50.0, &Look::default());
+        hit.is_some()
+    };
+    // The edge between the triangles goes from (-2, -1) to (0, 1).
+    assert!(!is_solid(-0.5, -0.5));
+    assert!(is_solid(-1.5, 0.5));
+    assert!(is_solid(0.5, 0.0) && is_solid(1.5, 0.0));
 }
 
 /// The triangles of boxes, each side cut into `parts` × `parts` squares.

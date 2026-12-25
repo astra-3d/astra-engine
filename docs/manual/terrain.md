@@ -43,7 +43,7 @@ If the project has a file `land.amaterial`, the land gets that [material](materi
 | Loose ground slides | Steep ground falls until it can rest |
 | Rain washes out | Water carries ground down into valleys |
 | Back to level ground | Undoes all shaping under the brush |
-| Make a hole, close holes | For caves and cellars. Bodies do not fall through holes yet |
+| Make a hole, close holes | For caves and cellars. Bodies fall through |
 | Paint a layer | Grass, rock, sand and the others |
 
 `[` and `]` change the radius. **Softness** says how much weaker the brush gets towards its edge, and **Edge** in which way. Undo and redo are beside the name of the tool. Every stroke is saved by itself, in the background.

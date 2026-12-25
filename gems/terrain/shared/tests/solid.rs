@@ -133,3 +133,39 @@ fn what_appears_or_flies_quickly_does_not_fall_through() {
     assert!(pages(&mut app) <= 2);
     assert!(app.world().resource::<Physics>().awake() <= 1);
 }
+
+#[test]
+fn things_fall_through_holes_until_they_are_closed() {
+    let folder = tempfile::tempdir().unwrap();
+    let area = Area {
+        first: FIRST,
+        size: [1, 1],
+    };
+    let land = Land::create(folder.path(), Scale::for_range(-20.0, 20.0), area).unwrap();
+    let mut app = App::new();
+    app.add_gem(PhysicsGem)
+        .add_gem(SolidLandGem::new(land.clone()))
+        .set_tick_rate(TickRate::new(60).unwrap());
+    let middle = Position::new(FIRST, Vec3::new(5.0, 0.0, 5.0));
+    let brush = LandBrush {
+        radius: 5.0,
+        ..LandBrush::default()
+    };
+    let mut sculptor = Sculptor::new(land);
+    // How deep a ball is after falling for a second.
+    let mut fall = |x: f32| {
+        let ball = (Body::default(), Collider::new(Shape::Ball(0.5)));
+        let ball = (ball, FIRST, Transform::at(Vec3::new(5.0 + x, 2.0, 5.0)));
+        let ball = app.world_mut().spawn(ball).id();
+        app.run_ticks(60).unwrap();
+        let y = place(&app, ball).local.y;
+        app.world_mut().despawn(ball);
+        y
+    };
+    assert!(fall(0.0) > 0.0);
+    sculptor.touch(middle, &brush, Tool::Dig).unwrap();
+    assert!(fall(0.0) < -1.0);
+    assert!(fall(8.0) > 0.0);
+    sculptor.touch(middle, &brush, Tool::Fill).unwrap();
+    assert!(fall(0.0) > 0.0);
+}

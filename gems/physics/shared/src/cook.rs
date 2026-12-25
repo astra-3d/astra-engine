@@ -136,6 +136,29 @@ fn ground(from: &Heights, scale: Vec3) -> Option<SharedShape> {
     for status in field.cells_statuses_mut().data_mut() {
         status.insert(HeightFieldCellStatus::ZIGZAG_SUBDIVISION);
     }
+    if !from.holes.is_empty() {
+        let mut is_hole = vec![false; x * z];
+        for hole in &from.holes {
+            *is_hole.get_mut(*hole)? = true;
+        }
+        for i in 0..z - 1 {
+            for j in 0..x - 1 {
+                let sides = [
+                    (0, 1, HeightFieldCellStatus::LEFT_TRIANGLE_REMOVED),
+                    (1, 0, HeightFieldCellStatus::RIGHT_TRIANGLE_REMOVED),
+                ];
+                for (right, down, gone) in sides {
+                    let corners = [(0, 0), (1, 1), (right, down)];
+                    let count = corners.iter().filter(|(a, b)| is_hole[(i + b) * x + j + a]);
+                    if count.count() >= 2 {
+                        let mut status = field.cell_status(i, j);
+                        status.insert(gone);
+                        field.set_cell_status(i, j, status);
+                    }
+                }
+            }
+        }
+    }
     Some(shape)
 }
 
