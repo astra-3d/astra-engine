@@ -10,6 +10,10 @@ use crate::{Area, Land, Page, PageId, Scale};
 /// All copies of a [`Land`] have the same ones.
 #[derive(Debug, Default)]
 pub(crate) struct Edits {
+    /// Every page there is, of the level of sectors and above.
+    sectors: Arc<HashSet<PageId>>,
+    /// Whether the index does not have them yet.
+    is_index_old: bool,
     pages: HashMap<PageId, Edit>,
     unsaved: HashSet<PageId>,
     version: u64,
@@ -26,6 +30,21 @@ struct Edit {
 pub(crate) type Shared = Arc<RwLock<Edits>>;
 
 impl Edits {
+    pub fn new(sectors: HashSet<PageId>) -> Self {
+        Self {
+            sectors: Arc::new(sectors),
+            ..Self::default()
+        }
+    }
+
+    pub fn sectors(&self) -> Arc<HashSet<PageId>> {
+        Arc::clone(&self.sectors)
+    }
+
+    pub fn has(&self, id: PageId) -> bool {
+        self.sectors.contains(&id)
+    }
+
     pub fn get(&self, id: PageId) -> Option<&Arc<Page>> {
         self.pages.get(&id).map(|edit| &edit.page)
     }
@@ -85,9 +104,18 @@ impl Land {
         }
     }
 
+    /// Makes other sectors the ones that there are.
+    pub(crate) fn set_sectors(&self, sectors: Arc<HashSet<PageId>>) {
+        let mut edits = self.edits_mut();
+        edits.version += 1;
+        edits.sectors = sectors;
+        edits.is_index_old = true;
+    }
+
     /// Whether something has changed that is not in the files yet.
     pub fn is_unsaved(&self) -> bool {
-        !self.edits().unsaved.is_empty()
+        let edits = self.edits();
+        edits.is_index_old || !edits.unsaved.is_empty()
     }
 
     /// Writes what has changed into the files. A crash in the middle leaves every file either as
@@ -115,6 +143,15 @@ impl Land {
                     edits.unsaved.remove(id);
                 }
             }
+        }
+        let sectors = {
+            let edits = self.edits();
+            edits.is_index_old.then(|| edits.sectors())
+        };
+        if let Some(sectors) = sectors {
+            self.write_index()?;
+            let mut edits = self.edits_mut();
+            edits.is_index_old = !Arc::ptr_eq(&edits.sectors, &sectors);
         }
         // What was saved the last time has been seen by everybody, and can be read again.
         let mut edits = self.edits_mut();

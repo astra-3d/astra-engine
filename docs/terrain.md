@@ -10,7 +10,7 @@ Asked for on 2026-12-25: a mode for terrain in the editor, import, land made of 
 | Drawing | Pages of eight levels around the camera, 1.4 ms at 2560 × 1440 on an Apple M4 | Levels for views from much higher up |
 | Files | Packed without loss, and only what somebody knew: 16 km² of a source with 30 m take less than 0.4 MB | Measured on real land of 512 × 512 km |
 | Import | PNG, RAW, R16 and TIFF with heights of the real world, in one file or in tiles, with masks for layers. Heights and layers go out again | Importing a new base below what was made by hand |
-| Editing | The mode Terrain: 12 tools, undo, new land up to 512 km from its buttons | Adding sectors, curves, copying, layers of edits, stamps |
+| Editing | The mode Terrain: 15 tools with roads, rivers and stamps, brushes that are bound to slopes and heights, undo, land that grows and shrinks | Layers of edits, roads that can be moved later |
 | Finest detail | 2 m between heights | 0.5 m or less where players walk |
 
 ## The main idea: store only what is known

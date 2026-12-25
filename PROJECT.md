@@ -753,6 +753,8 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | Leaves far away are loose triangles that join in pairs and keep their area, in steps that are made in advance and shared by all plants of a kind | A crown that is pulled into itself vanishes. How much a step covers is checked on the CPU, as leaves hide each other |
 | 2026-12-25 | Proposed | `BLEND` in a model without any opacity is solid, and one that is nearly all or nothing gets holes | Many files of plants say `BLEND` for leaves that are not clear at all |
 | 2026-12-25 | Proposed | A triangle of ground is not there if two of its corners are in a hole | It is closest to the hole that is drawn, and needs no triangles of its own |
+| 2026-12-25 | Proposed | A road is drawn with one stroke and shapes the ground at once | It needs no object and no dialog. Moving it later needs layers of edits, which come with stage 4 of `docs/terrain.md` |
+| 2026-12-25 | Proposed | The sectors of land belong to its changes, and not to its files alone | Land grows and shrinks while it is shown, and undo works for that too |
 
 ## Open items
 
