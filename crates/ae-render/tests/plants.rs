@@ -3,7 +3,8 @@
 use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_render::{
-    Camera, Detail, Gpu, MeshId, Model, Picture, RegolithStats, Scene, SceneGem, WaitsForKinds,
+    Camera, Detail, Gpu, Kind, Material, MeshId, Model, Picture, RegolithStats, Scene, SceneGem,
+    WaitsForKinds,
 };
 use ae_world::glam::{Affine3A, Quat, Vec3};
 use ae_world::{Sector, Transform};
@@ -184,4 +185,89 @@ fn a_model_that_was_made_ready_in_another_thread_looks_the_same() {
         });
         assert!(a == b && a.iter().any(|p| p[3] > 0), "{detail:?}");
     }
+}
+
+/// The mean of the columns in which something is drawn.
+fn middle(picture: &Picture) -> f32 {
+    let columns = picture.pixels.iter().zip(0..).filter(|(p, _)| p[3] > 0);
+    let columns = columns.map(|(_, i): (_, u32)| (i % picture.size[0]) as f32);
+    let (sum, count) = columns.fold((0.0, 0.0), |(sum, count), x| (sum + x, count + 1.0));
+    sum / f32::max(count, 1.0)
+}
+
+/// Close by there are cells and pieces, and far away the whole plant is one.
+#[test]
+fn wind_bends_loose_leaves_as_far_as_all_triangles() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    // How far the middle goes to the side, in pixels, at each distance.
+    let ways = [Detail::Regolith, Detail::Full].map(|detail| {
+        let (mut app, mesh) = app(&gpu, detail);
+        let mut scene = app.world_mut().resource_mut::<Scene>();
+        let _ = scene.add_many(Sector::ORIGIN, &[(mesh, Affine3A::IDENTITY)]);
+        let [still, wind] = [0.0, 1.0].map(|much| {
+            let kind = scene.add_kind(Kind {
+                name: "wind".into(),
+                wgsl: format!(
+                    "fn surface(at: Pixel) -> Surface {{
+                        var out: Surface;
+                        out.light = vec3f(1.0);
+                        out.normal = at.normal;
+                        out.roughness = 1.0;
+                        return out;
+                    }}
+                    fn moved(at: Pixel) -> vec3f {{ return vec3f(at.own.y * {much:?}, 0.0, 0.0); }}"
+                )
+                .into(),
+                both_sides: true,
+                reach: 2.0,
+                ..Kind::default()
+            });
+            kind.expect("room for a kind")
+        });
+        [1.5, 4.0, 10.0].map(|far| {
+            look_from(&mut app, Transform::at(Vec3::Z * far));
+            let [a, b] = [still, wind].map(|kind| {
+                let mut scene = app.world_mut().resource_mut::<Scene>();
+                for id in scene.materials(mesh) {
+                    let material = Material {
+                        kind,
+                        ..Material::default()
+                    };
+                    scene.set_material(id, material);
+                }
+                middle(&take(&mut app))
+            });
+            b - a
+        })
+    });
+    println!("pixels to the side: {ways:?}");
+    for (ours, all) in ways[0].into_iter().zip(ways[1]) {
+        assert!(all > 2.0, "there is no wind: {ways:?}");
+        assert!((ours - all).abs() < all * 0.15 + 0.5, "{ways:?}");
+    }
+}
+
+/// More than 32 bits can count.
+#[test]
+fn triangles_of_very_many_plants_are_counted() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let (mut app, mesh) = app(&gpu, Detail::Regolith);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let one = [(mesh, Affine3A::IDENTITY)];
+    let page = scene.add_many(Sector::ORIGIN, &one);
+    look_from(&mut app, Transform::at(Vec3::Z * 500.0));
+    let whole = |app: &mut App| {
+        // The numbers come some frames later.
+        for _ in 0..3 {
+            take(app);
+        }
+        app.world().resource::<RegolithStats>().whole
+    };
+    let each = whole(&mut app);
+    assert!(each > 2000, "{each}");
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    scene.remove_many(page);
+    let count = u32::MAX as usize / each as usize + 1000;
+    let _ = scene.add_many(Sector::ORIGIN, &vec![one[0]; count]);
+    assert_eq!(whole(&mut app), each * count as u64);
 }

@@ -7,6 +7,7 @@
 //! First one plant from further and further away, compared with all of its triangles: how much of
 //! the picture it covers and how bright it is, in a picture with 16 times as many pixels. Then
 //! forests at 2560 x 1440: milliseconds on the GPU, the middle of 40 frames.
+//! `AE_BENCH_ONLY` is `walk`, `one` or `forests` for a single part, and
 //! `AE_BENCH_PICTURES=folder` saves pictures. Without a model it takes the fern of the example.
 
 use std::time::Instant;
@@ -118,6 +119,39 @@ fn one(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
                 picture.save(name).expect("a file");
             }
         }
+    }
+}
+
+/// The camera goes away from one plant in steps of 1%. How much each pixel of it changes from one
+/// picture to the next, of 255: in the middle, and at most.
+fn walk(gpu: &Gpu, read: &dyn Fn() -> Model) {
+    for detail in [Detail::Regolith, Detail::Full] {
+        let (mut app, radius) = alone(gpu, read(), detail);
+        let size = SIZE.map(|side| side / 2);
+        let mut before: Option<Picture> = None;
+        let mut changes = Vec::new();
+        for step in 0..160_u8 {
+            go(&mut app, 2.5 * 1.01_f32.powi(step.into()), radius);
+            for _ in 0..if step == 0 { 8 } else { 0 } {
+                Picture::take(&mut app, size);
+            }
+            let now = Picture::take(&mut app, size);
+            if let Some(before) = &before {
+                let change = now.pixels.iter().zip(&before.pixels);
+                let change: f64 = change.map(|(a, b)| f64::from(a[1].abs_diff(b[1]))).sum();
+                changes.push(change / covers(&now).0);
+            }
+            before = Some(now);
+        }
+        let most = changes.iter().copied().fold(0.0, f64::max);
+        println!(
+            "{detail:?}: {:.1} change in the middle, {most:.1} at most",
+            middle(&mut changes)
+        );
+        drop(app);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the GPU is done");
     }
 }
 
@@ -289,10 +323,14 @@ fn main() {
     };
     let pictures = std::env::var("AE_BENCH_PICTURES").ok();
     let what = std::env::var("AE_BENCH_ONLY").unwrap_or_default();
-    if what != "forests" {
+    let wants = |name: &str| what.is_empty() || what == name;
+    if wants("walk") {
+        walk(&gpu, &read);
+    }
+    if wants("one") {
         one(&gpu, &read, pictures.as_deref());
     }
-    if what != "one" {
+    if wants("forests") {
         forests(&gpu, &read, pictures.as_deref());
     }
 }

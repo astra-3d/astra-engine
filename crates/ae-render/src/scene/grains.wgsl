@@ -26,6 +26,7 @@ struct Counts {
     wanted_cells: u32,
     wanted_triangles: u32,
     whole: atomic<u32>,
+    whole_high: atomic<u32>,
     // By the kind and the size.
     sizes: array<atomic<u32>>,
 }
@@ -115,7 +116,11 @@ fn find(@builtin(global_invocation_id) id: vec3u) {
     if mesh.cells == 0u || eye.is_far {
         // The others are counted by `regolith.wgsl`.
         atomicAdd(&counts.instances, 1u);
-        atomicAdd(&counts.whole, mesh.levels);
+        let whole = atomicAdd(&counts.whole, mesh.levels);
+        if whole + mesh.levels < whole {
+            // Forests have more in their files than fits into 32 bits.
+            atomicAdd(&counts.whole_high, 1u);
+        }
     }
     if eye.is_far {
         add(slot, tables, bands, eye.whole - first_band, size);
@@ -191,6 +196,7 @@ fn again() {
     atomicStore(&counts.triangles, 0u);
     atomicStore(&counts.instances, 0u);
     atomicStore(&counts.whole, 0u);
+    atomicStore(&counts.whole_high, 0u);
     for (var i = 0u; i < settings.kinds * SIZES; i++) {
         atomicStore(&counts.sizes[i], 0u);
     }

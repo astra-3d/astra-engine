@@ -46,6 +46,7 @@ struct Counts {
     tested: atomic<u32>,
     listed: atomic<u32>,
     whole: atomic<u32>,
+    whole_high: atomic<u32>,
     // How much more than asked for is allowed, because there was no room.
     strain: f32,
     // Whether a list of open cells was too short.
@@ -145,7 +146,11 @@ fn begin(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     atomicAdd(&counts.instances, 1u);
-    atomicAdd(&counts.whole, mesh.levels);
+    let whole = atomicAdd(&counts.whole, mesh.levels);
+    if whole + mesh.levels < whole {
+        // Forests have more in their files than fits into 32 bits.
+        atomicAdd(&counts.whole_high, 1u);
+    }
     let at = atomicAdd(&counts.open[0], 1u);
     if at < settings.open_room {
         open[at] = vec2u(slot, mesh.cells - 1u);
@@ -253,6 +258,7 @@ fn again() {
     atomicStore(&counts.tested, 0u);
     atomicStore(&counts.instances, 0u);
     atomicStore(&counts.whole, 0u);
+    atomicStore(&counts.whole_high, 0u);
 }
 
 const ROW: u32 = 256u;

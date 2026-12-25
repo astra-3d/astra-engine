@@ -40,8 +40,8 @@ const SHAPE_PROPERTIES: &[Property] = &[
         "LOD",
         "What is drawn when it is small in the picture. Automatic takes the LODs in the file, and \
          if it has none, the engine makes them. Regolith has no LODs: triangles become fewer one \
-         by one, so that nobody sees a change. It is for rocks, buildings and other solid things \
-         with very many triangles, not for leaves or for models with bones. Off always draws all \
+         by one, so that nobody sees a change. It is for rocks, buildings, trees and other things \
+         with very many triangles, not for models with bones. Off always draws all \
          triangles.",
         Holds::Choice(&[
             "Automatic",

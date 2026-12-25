@@ -227,7 +227,8 @@ struct Counts {
     instances: u32,
     tested: u32,
     listed: u32,
-    whole: u32,
+    /// The lower and the higher half.
+    whole: [u32; 2],
     strain: f32,
     is_short: u32,
     wanted_cells: u32,
@@ -666,7 +667,7 @@ impl Regolith {
         let before = self.stats;
         self.stats = RegolithStats {
             instances: counts.instances + grains.instances,
-            whole: u64::from(counts.whole) + u64::from(grains.whole),
+            whole: (u64::from(counts.whole[0]) | u64::from(counts.whole[1]) << 32) + grains.whole(),
             tested: counts.tested,
             cells: counts.cells + grains.cells,
             listed: counts.listed + grains.triangles,

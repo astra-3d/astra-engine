@@ -28,10 +28,14 @@ pub(super) struct Counts {
     wanted_spans: u32,
     wanted_cells: u32,
     wanted_triangles: u32,
-    pub whole: u32,
+    whole: [u32; 2],
 }
 
 impl Counts {
+    pub fn whole(&self) -> u64 {
+        u64::from(self.whole[0]) | u64::from(self.whole[1]) << 32
+    }
+
     /// What was needed, as a part of the most there can be.
     pub fn load(&self) -> f32 {
         let parts = [
