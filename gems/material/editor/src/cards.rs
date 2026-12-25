@@ -117,6 +117,8 @@ fn style() -> GraphStyle {
         cards.block = (2.0, Color::TRANSPARENT);
         cards.icons[1] = 0.0;
         cards.states[0] = kit::WRONG;
+        // The names of ports matter more than calm, as the surface has many of them.
+        cards.detail = cards.detail.map(|zoom| zoom.min(0.5));
     }
     style
 }
