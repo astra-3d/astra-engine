@@ -1,6 +1,6 @@
 # Geometry without levels
 
-The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants. What is below about tiny triangles, streaming and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
+The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants, and both are streamed. What is below about tiny triangles, hidden things and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
 
 ## Why not levels
 
@@ -72,7 +72,18 @@ Without 64-bit atomics the graphics card draws everything. On Metal, wgpu asks f
 
 **Shadows** use the shape that the camera sees, or things would not fit their own shadows.
 
-**Streaming.** Coarse cells are loaded first, with all parents they need. Where fine ones are missing, the steps are held at 1, for all neighbours alike.
+### Streaming
+
+Meshes share one buffer on the GPU, the *pool* (`stream.rs`). `Scene::set_regolith_budget` says how large it may get, 256 MB if nobody asks for something else.
+
+- **Tracks.** The data of a mesh is divided into tracks: the whole of its loose parts, the tree of its cells, and each piece close by (`pack.rs`). A track has stages from coarse to fine, and a stage needs nothing of a finer one. The first stage is always there, so there is never a hole.
+- **One number is asked for.** While the shaders choose what to draw, they tell for each track the finest band that somebody needs. The CPU gets these numbers some frames later and has another thread read the stages from the kept file, the coarsest first.
+- **One number answers.** Each track has a *floor*, a band that shaders do not go below. When a stage has arrived, the floor goes down slowly. All neighbours have the same one, so there are no gaps and no jumps.
+- **Too much for the budget:** all tracks are asked for coarser by the same number of bands, until it fits. What was not needed for the longest time goes first.
+
+There is no map of what is there and none of what is wanted, for groups or for places: only two numbers for each track. That is the difference to the patent of Microsoft below.
+
+The trees of cells stay on the GPU as a whole, next to the pool. They are small.
 
 ## In the editor
 
@@ -168,7 +179,17 @@ Triangles in files are those of plants in the view. Half a pixel was asked for, 
 
 At 542 m, where the tree is 40 pixels high, its trunk falls apart into single pixels. In wind, a fern at 10 m bends a fifth less than with all triangles. A field of ferns covers 1.09 times as much as it should at 30 m, and 1.41 times at 90 m, where each is one pixel.
 
-**Memory.** The jacaranda needs 456 MB on the GPU, and its file on the disk has 396 MB. Making it ready takes 22 s. Most of that is for close by, so it is the best reason for stage 4.
+**Memory.** All of the jacaranda has 456 MB. With streaming and the budget of 256 MB, a flight from 162 m to 16 m in two seconds (`AE_BENCH_ONLY=fly`, 1280 × 720, Apple M4) goes like this:
+
+| Metres | MB on the GPU | MB still to load | Coarser |
+|---|---|---|---|
+| 162 | 2 | 0 | 1.0 |
+| 69 | 15 | 0 | 1.0 |
+| 51 | 34 | 23 | 1.0 |
+| 29 | 69 | 7 | 1.0 |
+| 16 | 217 | 0 | 1.4 |
+
+Everything is there 0.4 s after the camera has stopped, and no picture changes more than the flight itself makes it change. With a budget of 64 MB it stays at 57 MB and is 4 times coarser at the end. Forests of 100 to 99,856 jacarandas need 177 to 195 MB at 2560 × 1440. The kept file has 478 MB, and making it takes 22 s.
 
 **The light.** Pulling corners together only by distance made bumps vanish from the light long before they vanished from the outline. So how much the direction of the surface turns counts as an error as well.
 
@@ -177,7 +198,7 @@ At 542 m, where the tree is 40 pixels high, its trunk falls apart into single pi
 1. **Rocks and buildings.** Built. Getting models ready and keeping that on the disk, the tree of cells and the walk on the GPU, drawn by the graphics card. View modes and statistics.
 2. **Tiny triangles.** The compute shader for them, shading once per pixel, and leaving out what is hidden.
 3. **Trees.** Built: leaves and twigs that join, leaves with holes, wind, and forests of 100,000 trees. Left: trunks far away, wind on far plants, and a smaller file.
-4. **Worlds larger than memory.** Streaming, compressed cells, and land made in pieces that fit.
+4. **Worlds larger than memory.** Built: streaming. Left: compressed cells, and land made in pieces that fit.
 5. **Everything else.** Characters, shadows, and materials from the material graph.
 
 ## Open questions

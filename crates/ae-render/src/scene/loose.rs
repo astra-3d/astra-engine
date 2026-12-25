@@ -8,7 +8,6 @@ use bytemuck::{Pod, Zeroable};
 
 use super::SCENE_WGSL;
 use super::buffers::{Growing, entry};
-use super::grains::Grains;
 use crate::{Gpu, SHADE_WGSL, wgsl};
 
 /// Sizes of cells, as in `grains.wgsl`.
@@ -32,6 +31,19 @@ pub(super) struct Counts {
 }
 
 impl Counts {
+    /// For a scene without anything loose.
+    pub const NOTHING: Self = Self {
+        spans: 0,
+        cells: 0,
+        triangles: 0,
+        instances: 0,
+        strain: 1.0,
+        wanted_spans: 0,
+        wanted_cells: 0,
+        wanted_triangles: 0,
+        whole: [0; 2],
+    };
+
     pub fn whole(&self) -> u64 {
         u64::from(self.whole[0]) | u64::from(self.whole[1]) << 32
     }
@@ -124,11 +136,8 @@ struct Work {
     bytes: u64,
 }
 
-/// The GPU's copy of all rungs, and what it works with.
+/// What the GPU works with for the rungs in the pool of `stream.rs`.
 pub(super) struct Loose {
-    words: Growing,
-    /// How many of them are there.
-    sent: usize,
     settings: wgpu::Buffer,
     counts: Growing,
     no_counts: Growing,
@@ -137,6 +146,8 @@ pub(super) struct Loose {
     pipelines: Pipelines,
     work: Option<Work>,
     kinds: u32,
+    tracks: u32,
+    is_used: bool,
     room: Room,
 }
 
@@ -221,8 +232,6 @@ impl Loose {
             sort_cells: pipeline("sort_cells", [true, true, false]),
         };
         let loose = Self {
-            words: Growing::new(gpu, "grains", storage | Usage::COPY_SRC),
-            sent: 0,
             settings: buffer(
                 "grains settings",
                 size_of::<Settings>() as u64,
@@ -235,6 +244,8 @@ impl Loose {
             pipelines,
             work: None,
             kinds: 0,
+            tracks: 0,
+            is_used: false,
             room: Room::FIRST,
         };
         // Those who ask for the strain do so also when nothing is loose.
@@ -248,23 +259,9 @@ impl Loose {
         loose
     }
 
-    /// Sends the rungs of new meshes. Returns whether they have another buffer now.
-    pub fn fill(&mut self, gpu: &Gpu, grains: &Grains, sent: &mut u64) -> bool {
-        let words = &grains.words;
-        if words.len() == self.sent {
-            return false;
-        }
-        self.sent = words.len();
-        let is_new = self.words.extend(gpu, "grains", words, sent);
-        if is_new {
-            self.work = None;
-        }
-        is_new
-    }
-
-    /// The rungs, for the vertex shader.
-    pub fn words(&self) -> &wgpu::Buffer {
-        &self.words.buffer
+    /// Where in the counts it is told what was asked for of each track.
+    pub fn asks(&self) -> u64 {
+        size_of::<Counts>() as u64 + u64::from(self.kinds * SIZES) * 4
     }
 
     /// The counts, which begin with [`Counts`].
@@ -273,19 +270,16 @@ impl Loose {
     }
 
     pub fn is_used(&self) -> bool {
-        self.sent > 0
+        self.is_used
     }
 
     pub fn room(&self) -> Room {
         self.room
     }
 
-    /// Bytes on the GPU for the meshes, and for what changes in each frame.
-    pub fn bytes(&self) -> [u64; 2] {
-        [
-            self.sent as u64 * 4,
-            self.work.as_ref().map_or(0, |work| work.bytes),
-        ]
+    /// Bytes on the GPU for what changes in each frame.
+    pub fn bytes(&self) -> u64 {
+        self.work.as_ref().map_or(0, |work| work.bytes)
     }
 
     /// Makes more room if an earlier frame was short of it. Returns whether it did.
@@ -304,18 +298,20 @@ impl Loose {
     pub fn update(
         &mut self,
         gpu: &Gpu,
-        [view, instances, meshes, sectors, materials]: [&wgpu::Buffer; 5],
+        [view, instances, meshes, sectors, materials, pool]: [&wgpu::Buffer; 6],
         is_new: bool,
-        kinds: u32,
+        (kinds, tracks, is_used): (u32, u32, bool),
     ) -> bool {
-        if !self.is_used() {
+        self.is_used = is_used;
+        if !is_used {
             return false;
         }
         let mut new_counts = false;
-        if kinds != self.kinds {
-            self.kinds = kinds;
+        if (kinds, tracks) != (self.kinds, self.tracks) {
+            (self.kinds, self.tracks) = (kinds, tracks);
             self.work = None;
-            let mut empty = vec![0_u32; size_of::<Counts>() / 4 + (kinds * SIZES) as usize];
+            let mut empty =
+                vec![0_u32; size_of::<Counts>() / 4 + (kinds * SIZES + tracks) as usize];
             let first = Counts {
                 strain: 1.0,
                 ..Counts::default()
@@ -362,7 +358,7 @@ impl Loose {
                     instances,
                     meshes,
                     sectors,
-                    &self.words.buffer,
+                    pool,
                     &self.settings,
                     &self.counts.buffer,
                     &spans,
@@ -394,7 +390,7 @@ impl Loose {
         };
         gpu.queue
             .write_buffer(&self.settings, 0, bytemuck::bytes_of(&settings));
-        let size = size_of::<Counts>() as u64 + u64::from(self.kinds * SIZES) * 4;
+        let size = self.asks() + u64::from(self.tracks) * 4;
         encoder.copy_buffer_to_buffer(
             &self.no_counts.buffer,
             0,

@@ -27,7 +27,7 @@ struct Counts {
     wanted_triangles: u32,
     whole: atomic<u32>,
     whole_high: atomic<u32>,
-    // By the kind and the size.
+    // By the kind and the size. After them comes what is asked for of each track, see `stream.rs`.
     sizes: array<atomic<u32>>,
 }
 
@@ -64,8 +64,12 @@ fn number(at: u32) -> f32 {
     return bitcast<f32>(words[at]);
 }
 
+fn ask(track: u32, band: f32) {
+    atomicMax(&counts.sizes[settings.kinds * SIZES + track], ask_for(band));
+}
+
 // The rung of a list of them. `band` counts from the first one.
-fn add(slot: u32, table: u32, rungs: u32, band: f32, still_: f32) {
+fn add(slot: u32, chunks: u32, table: u32, rungs: u32, band: f32, still_: f32) {
     let inside = clamp(band, 0.0, f32(rungs));
     let rung = min(u32(inside), rungs - 1u);
     let first = words[table + rung * 2u];
@@ -80,10 +84,18 @@ fn add(slot: u32, table: u32, rungs: u32, band: f32, still_: f32) {
     if count == 0u {
         return;
     }
-    let need = (count + LONG - 1u) / LONG;
-    let to = atomicAdd(&counts.spans, need);
-    for (var i = 0u; i < need && to + i < settings.span_room; i++) {
-        spans[to + i] = vec4u(slot, first + i * LONG * 12u, min(count - i * LONG, LONG), how);
+    for (var c = first; c < first + count; c++) {
+        // Where a chunk is and 1, and how many cells it has.
+        let place = words[chunks + c * 2u];
+        let cells = words[chunks + c * 2u + 1u];
+        if place == 0u {
+            continue;
+        }
+        let need = (cells + LONG - 1u) / LONG;
+        let to = atomicAdd(&counts.spans, need);
+        for (var i = 0u; i < need && to + i < settings.span_room; i++) {
+            spans[to + i] = vec4u(slot, place - 1u + i * LONG * 12u, min(cells - i * LONG, LONG), how);
+        }
     }
 }
 
@@ -106,13 +118,18 @@ fn find(@builtin(global_invocation_id) id: vec3u) {
     if size == 0.0 || !is_in(view, instance, sector, mesh.center, mesh.radius) {
         return;
     }
-    let eye = eye_on(instance, mesh, sector, view.camera, settings.allowance * counts.strain);
     let head = mesh.grains - 1u;
+    let floors = head + words[head + 7u];
+    let first_ask = words[head + 9u];
+    let of_whole = vec2f(number(floors), number(floors + 1u));
+    let eye = eye_on(instance, mesh, sector, view.camera, settings.allowance * counts.strain, of_whole);
     let pieces = words[head];
     let bands = words[head + 1u];
     let piece_bands = words[head + 2u];
     let first_band = f32(words[head + 3u]);
-    let tables = words[head + 5u];
+    let tables = head + words[head + 5u];
+    let chunks = head + words[head + 6u];
+    ask(first_ask, select(min(eye.wanted, mesh.far_band), eye.wanted, eye.wants_whole));
     if mesh.cells == 0u || eye.is_far {
         // The others are counted by `regolith.wgsl`.
         atomicAdd(&counts.instances, 1u);
@@ -123,11 +140,14 @@ fn find(@builtin(global_invocation_id) id: vec3u) {
         }
     }
     if eye.is_far {
-        add(slot, tables, bands, eye.whole - first_band, size);
-        return;
+        add(slot, chunks, tables, bands, eye.whole - first_band, size);
+        if eye.wants_whole {
+            return;
+        }
+        // Its pieces are only asked for.
     }
     for (var i = 0u; i < pieces; i++) {
-        let ball = head + 8u + i * 4u;
+        let ball = head + 16u + i * 4u;
         let middle = vec3f(number(ball), number(ball + 1u), number(ball + 2u));
         let radius = number(ball + 3u);
         if !is_in(view, instance, sector, middle, radius) {
@@ -135,7 +155,12 @@ fn find(@builtin(global_invocation_id) id: vec3u) {
         }
         let far = max(distance(eye.at, middle) - radius * 0.7, 0.0);
         let table = tables + (bands + i * piece_bands) * 2u;
-        add(slot, table, piece_bands, band_at(eye, far) - first_band, size);
+        let wanted = band_at(eye, far);
+        ask(first_ask + 2u + i, wanted);
+        if !eye.is_far {
+            let band = max(wanted, number(floors + 2u + i));
+            add(slot, chunks, table, piece_bands, band - first_band, size);
+        }
     }
 }
 

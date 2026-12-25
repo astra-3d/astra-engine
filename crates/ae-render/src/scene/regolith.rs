@@ -14,11 +14,12 @@ use ae_ecs::prelude::*;
 use ae_world::glam::Vec3;
 use bytemuck::{Pod, Zeroable};
 
-use super::SCENE_WGSL;
 use super::buffers::{Growing, entry};
-use super::cells::{CellRecord, Cells, CornerRecord};
-use super::grains::Grains;
+use super::cells::CellRecord;
 use super::loose::{self, Loose};
+use super::pack::Packed;
+use super::stream::{self, Streams};
+use super::{MeshRecord, SCENE_WGSL};
 use crate::{Gpu, SHADE_WGSL, wgsl};
 
 /// The name of the pass that chooses the cells of Regolith meshes and puts their corners in
@@ -67,8 +68,15 @@ pub struct RegolithStats {
     pub corners: u32,
     /// How many pixels a surface may be off. It is more than usual if too much is in the view.
     pub pixels: f32,
-    /// Bytes on the GPU that hold the meshes.
+    /// Bytes on the GPU that hold the meshes, with [`Scene::set_regolith_budget`] as the limit.
+    ///
+    /// [`Scene::set_regolith_budget`]: super::Scene::set_regolith_budget
     pub mesh_bytes: u64,
+    /// Bytes that still have to be loaded for what is seen.
+    pub missing: u64,
+    /// How much coarser meshes are than they should be, as there is no room for more. 1 is
+    /// as they should be.
+    pub coarser: f32,
     /// Bytes on the GPU for what changes in each frame.
     pub frame_bytes: u64,
     /// Whether nothing is adapted any more. Until then the next picture of the same view can be
@@ -79,70 +87,55 @@ pub struct RegolithStats {
 /// The part of a mesh in the lists of all.
 #[derive(Clone, Debug)]
 struct Part {
-    cells: Range<usize>,
-    /// The finest cells of what is loose.
-    grains: Range<usize>,
+    /// Which of the [`Packed`] it is.
+    packed: usize,
     materials: Range<usize>,
 }
 
 /// The Regolith meshes of a scene.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct RegolithMeshes {
-    corners: Vec<CornerRecord>,
-    words: Vec<u32>,
-    cells: Vec<CellRecord>,
+    packed: Vec<Arc<Packed>>,
+    /// Where the GPU has the head of each and 1.
+    heads: Vec<u32>,
     materials: Vec<u32>,
-    grains: Grains,
     of: HashMap<u32, Part>,
-    depth: u32,
-    is_new: bool,
+    pub budget: u64,
+}
+
+impl Default for RegolithMeshes {
+    fn default() -> Self {
+        Self {
+            packed: Vec::new(),
+            heads: Vec::new(),
+            materials: Vec::new(),
+            of: HashMap::new(),
+            budget: stream::BUDGET,
+        }
+    }
 }
 
 impl RegolithMeshes {
-    /// Returns the place of the cell with the whole mesh and 1, or 0 if there is none, and the same
-    /// for the rungs of what is loose.
-    pub fn add(&mut self, mesh: u32, ready: Cells, materials: Range<usize>) -> [u32; 2] {
-        let corner = self.corners.len() as u32;
-        let first = self.cells.len();
-        let mut cells = ready.cells;
-        for cell in &mut cells {
-            // The highest bits of a corner tell the part, so there is room for 134 million.
-            let words = &ready.words[cell.words as usize..];
-            let (corners, triangles) = words.split_at(cell.corner_count as usize);
-            cell.words = self.words.len() as u32;
-            self.words.extend(corners.iter().map(|word| word + corner));
-            let triangles = &triangles[..cell.triangle_count as usize];
-            self.words.extend(triangles);
-            cell.children += first as u32;
-        }
-        self.cells.extend(cells);
-        let corners = ready.corners.into_iter().map(|mut c| {
-            c.parent += corner;
-            c
-        });
-        self.corners.extend(corners);
-        self.depth = self.depth.max(ready.depth);
-        let cells = first..self.cells.len();
-        let has_grains = !ready.grains.words.is_empty();
-        let before = self.grains.finest.len();
-        let head = if has_grains {
-            self.grains.append(ready.grains) + 1
-        } else {
-            0
-        };
-        let root = if cells.is_empty() {
-            0
-        } else {
-            cells.end as u32
-        };
+    pub fn add(&mut self, mesh: u32, packed: Arc<Packed>, materials: Range<usize>) {
         let part = Part {
-            cells,
-            grains: before..self.grains.finest.len(),
+            packed: self.packed.len(),
             materials,
         };
+        self.packed.push(packed);
         self.of.insert(mesh, part);
-        self.is_new = true;
-        [root, head]
+    }
+
+    /// Tells all meshes where the GPU has them.
+    pub fn place(&self, meshes: &mut [MeshRecord]) {
+        for (mesh, part) in &self.of {
+            let mesh = &mut meshes[*mesh as usize];
+            let head = self.heads.get(part.packed).copied().unwrap_or(0);
+            for place in [&mut mesh.cells, &mut mesh.grains] {
+                if *place > 0 {
+                    *place = head;
+                }
+            }
+        }
     }
 
     /// Keeps the materials of the parts of a mesh. Returns where they begin.
@@ -185,15 +178,7 @@ impl RegolithMeshes {
     /// another kind.
     fn finest(&self, mesh: u32, is_near: impl Fn(Vec3, f32) -> bool) -> Option<Vec<[Vec3; 3]>> {
         let part = self.of.get(&mesh)?;
-        let cells = self.cells[part.cells.clone()].iter();
-        let near = cells.filter(|cell| {
-            cell.child_count == 0 && is_near(cell.seen_middle.into(), cell.seen_radius)
-        });
-        let position = |i: u32| Vec3::from(self.corners[i as usize].position);
-        let solid = near.flat_map(|cell| cell.triangles(&self.words));
-        let mut all: Vec<_> = solid.map(|t| t.map(position)).collect();
-        all.extend(self.grains.near(part.grains.clone(), is_near));
-        Some(all)
+        Some(self.packed[part.packed].finest(is_near))
     }
 
     /// The triangles that a ray may meet, or none for a mesh of another kind.
@@ -334,6 +319,8 @@ struct Reader {
     strain: f32,
     room: Room,
     loose: loose::Room,
+    /// The tracks in it, and whether what is loose has some too.
+    tracks: (u32, bool),
     state: Arc<AtomicU8>,
 }
 
@@ -379,14 +366,21 @@ pub(super) struct Regolith {
     /// Whether some materials are seen from both sides or move corners.
     pub is_special: bool,
     loose: Loose,
-    corners: Growing,
-    words: Growing,
+    has_leaves: bool,
+    /// The one that everything is bound to.
+    pool: Option<wgpu::Buffer>,
+    streams: Streams,
+    /// The trees of cells of all meshes, which are small and always there.
+    tree: Vec<CellRecord>,
+    depth: u32,
     cells: Growing,
     materials: Growing,
     settings: wgpu::Buffer,
+    /// After them come what was asked for of each track of `stream.rs`.
     counts: wgpu::Buffer,
     /// What the counts are at the beginning of a frame.
     no_counts: wgpu::Buffer,
+    tracks: u32,
     dispatch: wgpu::Buffer,
     draw: wgpu::Buffer,
     layouts: [wgpu::BindGroupLayout; 4],
@@ -437,9 +431,9 @@ impl Regolith {
         let write = wgpu::BufferBindingType::Storage { read_only: false };
         let layouts = [
             bound(&[
-                uniform, read, read, read, read, uniform, write, write, write, read,
+                uniform, read, read, read, read, uniform, write, write, write, read, read,
             ]),
-            bound(&[read, read, read, write, write]),
+            bound(&[read, write, write]),
             bound(&[write]),
             bound(&[read, read, write, write, write]),
         ];
@@ -511,19 +505,15 @@ impl Regolith {
             put: pipeline("put", [true, true, false]),
             finish: pipeline("finish", [true, false, true]),
         };
-        let counts = size_of::<Counts>() as u64;
-        let no_counts = buffer("regolith empty counts", counts, storage | Usage::COPY_SRC);
-        let nothing = Counts {
-            strain: 1.0,
-            ..Counts::default()
-        };
-        gpu.queue
-            .write_buffer(&no_counts, 0, bytemuck::bytes_of(&nothing));
+        let [counts, no_counts] = counts_of(gpu, 0);
         Self {
             is_special: false,
             loose: Loose::new(gpu),
-            corners: Growing::new(gpu, "regolith corners", storage | Usage::COPY_SRC),
-            words: Growing::new(gpu, "regolith words", storage | Usage::COPY_SRC),
+            has_leaves: false,
+            pool: None,
+            streams: Streams::new(gpu),
+            tree: Vec::new(),
+            depth: 0,
             cells: Growing::new(gpu, "regolith cells", storage | Usage::COPY_SRC),
             materials: Growing::new(gpu, "regolith materials", storage),
             settings: buffer(
@@ -531,8 +521,9 @@ impl Regolith {
                 size_of::<Settings>() as u64,
                 Usage::UNIFORM | Usage::COPY_DST,
             ),
-            counts: buffer("regolith counts", counts, storage | Usage::COPY_SRC),
+            counts,
             no_counts,
+            tracks: 0,
             dispatch: buffer("regolith dispatch", 12, storage | Usage::INDIRECT),
             draw: buffer("regolith draw", 20, storage | Usage::INDIRECT),
             layouts,
@@ -549,31 +540,41 @@ impl Regolith {
         }
     }
 
-    /// Sends the meshes if there are new ones. Returns whether the vertex shader has to get another
-    /// buffer with rungs.
-    pub fn fill(&mut self, gpu: &Gpu, meshes: &mut RegolithMeshes, sent: &mut u64) -> bool {
-        if !std::mem::take(&mut meshes.is_new) {
-            return false;
+    /// Sends the coarsest stages of new meshes. The vertex shader may need another
+    /// [`pool`](Self::pool) after it.
+    pub fn fill(&mut self, gpu: &Gpu, meshes: &mut RegolithMeshes, sent: &mut u64) {
+        self.streams.set_budget(meshes.budget);
+        for packed in &meshes.packed[meshes.heads.len().min(meshes.packed.len())..] {
+            let first = self.tree.len() as u32;
+            self.tree.extend(&packed.cells);
+            for cell in &mut self.tree[first as usize..] {
+                cell.children += first;
+            }
+            let root = if packed.cells.is_empty() {
+                0
+            } else {
+                self.tree.len() as u32
+            };
+            let head = self.streams.add(gpu, Arc::clone(packed), root);
+            meshes.heads.push(head);
+            self.depth = self.depth.max(packed.depth);
+            self.has_leaves |= packed.has_leaves();
         }
-        let new = [
-            self.corners
-                .extend(gpu, "regolith corners", &meshes.corners, sent),
-            self.words
-                .extend(gpu, "regolith words", &meshes.words, sent),
-            self.cells
-                .extend(gpu, "regolith cells", &meshes.cells, sent),
-        ];
-        if new.contains(&true) {
+        if self.cells.extend(gpu, "regolith cells", &self.tree, sent) {
             self.work = None;
         }
         // Three steps down the tree in each. One is there also if everything is loose.
-        self.rounds = meshes.depth.div_ceil(3).max(1);
-        let is_new = self.loose.fill(gpu, &meshes.grains, sent);
-        self.stats.mesh_bytes = (size_of_val(&*meshes.corners)
-            + size_of_val(&*meshes.words)
-            + size_of_val(&*meshes.cells)) as u64
-            + self.loose.bytes()[0];
-        is_new
+        self.rounds = if meshes.packed.is_empty() {
+            0
+        } else {
+            self.depth.div_ceil(3).max(1)
+        };
+        *sent += self.streams.take_sent();
+    }
+
+    /// The memory that has the data of all meshes. It may be another one in each frame.
+    pub fn pool(&self) -> &wgpu::Buffer {
+        self.streams.pool()
     }
 
     /// Sends the materials of the parts of all meshes, with their kinds in the highest 8 bits.
@@ -596,17 +597,40 @@ impl Regolith {
         scene: [&wgpu::Buffer; 4],
         is_new: bool,
         kinds: (u32, bool),
+        (budget, waits): (u64, bool),
     ) {
         if self.rounds == 0 {
             return;
         }
-        self.read(gpu);
+        let asks = self.read(gpu);
+        self.streams.set_budget(budget);
+        let streamed = self.streams.update(gpu, asks.as_deref(), waits);
+        self.stats.missing = streamed.missing;
+        self.stats.coarser = streamed.coarser;
+        self.stats.mesh_bytes = self.streams.used() + size_of_val(&*self.tree) as u64;
+        if streamed.is_busy {
+            self.stats.is_settled = false;
+            self.calm = 0;
+        }
+        let tracks = self.streams.track_count();
+        if tracks != self.tracks {
+            self.tracks = tracks;
+            [self.counts, self.no_counts] = counts_of(gpu, tracks);
+            self.work = None;
+        }
+        let pool = self.streams.pool().clone();
+        let is_new = is_new || self.pool.as_ref() != Some(&pool);
         let [view, instances, meshes, sectors] = scene;
-        let with_materials = [view, instances, meshes, sectors, &self.materials.buffer];
+        let materials = &self.materials.buffer;
+        let with_materials = [view, instances, meshes, sectors, materials, &pool];
         let is_new = is_new
-            | self
-                .loose
-                .update(gpu, with_materials, is_new || self.work.is_none(), kinds.0);
+            | self.loose.update(
+                gpu,
+                with_materials,
+                is_new || self.work.is_none(),
+                (kinds.0, tracks, self.has_leaves),
+            );
+        self.pool = Some(pool);
         let is_other = std::mem::replace(&mut self.kinds, kinds) != kinds;
         if self.work.is_none() || is_new || is_other {
             self.make(gpu, scene);
@@ -615,7 +639,7 @@ impl Regolith {
         let free = |r: &Reader| r.state.load(Ordering::Acquire) == FREE;
         self.reader = self.readers.iter().position(free);
         if self.reader.is_none() && self.readers.len() < 4 {
-            let size = COUNTS + size_of::<loose::Counts>() as u64;
+            let size = 256;
             let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ;
             self.reader = Some(self.readers.len());
             self.readers.push(Reader {
@@ -623,6 +647,7 @@ impl Regolith {
                 strain: 1.0,
                 room: self.room,
                 loose: self.loose.room(),
+                tracks: (0, false),
                 state: Arc::default(),
             });
         }
@@ -630,11 +655,18 @@ impl Regolith {
             let reader = &mut self.readers[i];
             (reader.strain, reader.room) = (self.strain, self.room);
             reader.loose = self.loose.room();
+            reader.tracks = (tracks, self.loose.is_used());
+            let size = COUNTS + size_of::<loose::Counts>() as u64 + u64::from(tracks) * 8;
+            if reader.buffer.size() < size {
+                let usage = reader.buffer.usage();
+                reader.buffer = buffer(gpu, "regolith counts for the CPU", size, usage);
+            }
         }
     }
 
     /// Takes the counts of earlier frames that have arrived, and makes room if it was short.
-    fn read(&mut self, gpu: &Gpu) {
+    /// Returns what was asked for of each track.
+    fn read(&mut self, gpu: &Gpu) -> Option<Vec<u32>> {
         if let Some(reader) = self.reader.take().map(|i| &self.readers[i])
             && reader.state.load(Ordering::Acquire) == WRITTEN
         {
@@ -648,12 +680,29 @@ impl Regolith {
         }
         _ = gpu.device.poll(wgpu::PollType::Poll);
         let mut last = None;
+        let mut asked = None;
         for reader in &self.readers {
             if reader.state.load(Ordering::Acquire) == READY {
                 if let Ok(bytes) = reader.buffer.slice(..).get_mapped_range() {
-                    let (counts, grains) = bytes.split_at(COUNTS as usize);
+                    let (tracks, has_leaves) = reader.tracks;
+                    let (counts, rest) = bytes.split_at(COUNTS as usize);
+                    let (grains, rest) = rest.split_at(size_of::<loose::Counts>());
                     let counts = bytemuck::pod_read_unaligned::<Counts>(counts);
-                    let grains = bytemuck::pod_read_unaligned::<loose::Counts>(grains);
+                    let grains = if has_leaves {
+                        bytemuck::pod_read_unaligned::<loose::Counts>(grains)
+                    } else {
+                        loose::Counts::NOTHING
+                    };
+                    let words = rest
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|w| u32::from_ne_bytes(*w));
+                    let words: Vec<u32> = words.take(tracks as usize * 2).collect();
+                    let (cells, leaves) = words.split_at(tracks as usize);
+                    let both = cells.iter().zip(leaves);
+                    let asks = both.map(|(a, b)| if has_leaves { *a.max(b) } else { *a });
+                    asked = Some(asks.collect());
                     let had = (reader.room, reader.loose);
                     last = Some((counts, grains, reader.strain, had));
                 }
@@ -662,7 +711,7 @@ impl Regolith {
             }
         }
         let Some((counts, grains, strain, had)) = last else {
-            return;
+            return asked;
         };
         let before = self.stats;
         self.stats = RegolithStats {
@@ -706,6 +755,7 @@ impl Regolith {
             self.room = room;
             self.work = None;
         }
+        asked
     }
 
     fn make(&mut self, gpu: &Gpu, [view, instances, meshes, sectors]: [&wgpu::Buffer; 4]) {
@@ -762,18 +812,10 @@ impl Regolith {
                     &open,
                     &chosen,
                     self.loose.counts(),
+                    self.streams.pool(),
                 ],
             ),
-            group(
-                1,
-                &[
-                    &self.corners.buffer,
-                    &self.words.buffer,
-                    &self.materials.buffer,
-                    &placed,
-                    &indices,
-                ],
-            ),
+            group(1, &[&self.materials.buffer, &placed, &indices]),
             group(2, &[&self.dispatch]),
             group(2, &[&self.draw]),
         ];
@@ -801,7 +843,7 @@ impl Regolith {
         if let Some(sorted) = &sorted {
             self.stats.frame_bytes += sorted.indices.size();
         }
-        self.stats.frame_bytes += self.loose.bytes()[1];
+        self.stats.frame_bytes += self.loose.bytes();
         self.work = Some(Work {
             open,
             chosen,
@@ -897,10 +939,20 @@ impl Regolith {
         }
         drop(pass);
         if let Some(reader) = self.reader.map(|i| &self.readers[i]) {
-            encoder.copy_buffer_to_buffer(&self.counts, 0, &reader.buffer, 0, None);
+            let to = &reader.buffer;
+            encoder.copy_buffer_to_buffer(&self.counts, 0, to, 0, Some(COUNTS));
             let size = size_of::<loose::Counts>() as u64;
-            let from = self.loose.counts();
-            encoder.copy_buffer_to_buffer(from, 0, &reader.buffer, COUNTS, Some(size));
+            let tracks = u64::from(self.tracks) * 4;
+            let asks = COUNTS + size;
+            if tracks > 0 {
+                encoder.copy_buffer_to_buffer(&self.counts, COUNTS, to, asks, Some(tracks));
+            }
+            if has_loose {
+                let from = self.loose.counts();
+                encoder.copy_buffer_to_buffer(from, 0, to, COUNTS, Some(size));
+                let first = self.loose.asks();
+                encoder.copy_buffer_to_buffer(from, first, to, asks + tracks, Some(tracks));
+            }
             reader.state.store(WRITTEN, Ordering::Release);
         }
     }
@@ -962,6 +1014,25 @@ impl Regolith {
             0 => Float32x3, 1 => Snorm16x2, 2 => Float32x2, 3 => Uint32, 4 => Uint32
         ],
     };
+}
+
+/// The counts with what was asked for of so many tracks, and what they are at the beginning.
+fn counts_of(gpu: &Gpu, tracks: u32) -> [wgpu::Buffer; 2] {
+    use wgpu::BufferUsages as Usage;
+    let usage = Usage::STORAGE | Usage::COPY_DST | Usage::COPY_SRC;
+    // Shaders cannot have a list with nothing in it.
+    let size = COUNTS + u64::from(tracks.max(1)) * 4;
+    let both = ["regolith counts", "regolith empty counts"].map(|l| buffer(gpu, l, size, usage));
+    let nothing = Counts {
+        strain: 1.0,
+        ..Counts::default()
+    };
+    // The rest of a new buffer is 0.
+    for buffer in &both {
+        gpu.queue
+            .write_buffer(buffer, 0, bytemuck::bytes_of(&nothing));
+    }
+    both
 }
 
 fn buffer(gpu: &Gpu, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {

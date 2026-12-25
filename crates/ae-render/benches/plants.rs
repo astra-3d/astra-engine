@@ -7,7 +7,8 @@
 //! First one plant from further and further away, compared with all of its triangles: how much of
 //! the picture it covers and how bright it is, in a picture with 16 times as many pixels. Then
 //! forests at 2560 x 1440: milliseconds on the GPU, the middle of 40 frames.
-//! `AE_BENCH_ONLY` is `walk`, `one` or `forests` for a single part, and
+//! `AE_BENCH_ONLY` is `walk`, `fly`, `one` or `forests` for a single part, and
+//! `AE_BENCH_BUDGET` is the memory for Regolith meshes in MB.
 //! `AE_BENCH_PICTURES=folder` saves pictures. Without a model it takes the fern of the example.
 
 use std::time::Instant;
@@ -35,6 +36,9 @@ fn app(gpu: &Gpu, model: Model, detail: Detail) -> (App, MeshInstance, Vec3, f32
     app.insert_resource(WaitsForKinds);
     Picture::set_up(&mut app, gpu);
     let mut scene = app.world_mut().resource_mut::<Scene>();
+    if let Ok(megabytes) = std::env::var("AE_BENCH_BUDGET") {
+        scene.set_regolith_budget(megabytes.parse::<u64>().expect("a number") << 20);
+    }
     let before = Instant::now();
     let mesh = scene.add_model(model.with_detail(detail));
     let mesh = mesh.expect("it can be drawn");
@@ -109,6 +113,12 @@ fn one(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
             stats.triangles,
             stats.pixels,
         );
+        println!(
+            "        {} MB of meshes, {} MB missing, {:.1} times coarser",
+            stats.mesh_bytes >> 20,
+            stats.missing >> 20,
+            stats.coarser
+        );
         if let Some(folder) = pictures {
             for (name, picture) in [
                 ("regolith", &ours),
@@ -152,6 +162,59 @@ fn walk(gpu: &Gpu, read: &dyn Fn() -> Model) {
         gpu.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("the GPU is done");
+    }
+}
+
+/// The camera flies to one plant from 12 radii to 1.2 in two seconds, at 60 pictures a second, and
+/// nothing waits for what has to be loaded. How much is missing on the way, and how much each pixel
+/// changes from one picture to the next.
+fn fly(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
+    let size = SIZE.map(|side| side / 2);
+    let (mut app, radius) = alone(gpu, read(), Detail::Regolith);
+    go(&mut app, 12.0, radius);
+    for _ in 0..8 {
+        Picture::take(&mut app, size);
+    }
+    app.world_mut().remove_resource::<WaitsForKinds>();
+    let begin = Instant::now();
+    let mut before: Option<Picture> = None;
+    let mut saved = 0;
+    println!("  frame   radii   MB there   missing   coarser   change");
+    for frame in 0..600_u16 {
+        let part = f32::from(frame.min(120)) / 120.0;
+        go(&mut app, 12.0 * 0.1_f32.powf(part), radius);
+        let now = Picture::take(&mut app, size);
+        let stats = *app.world().resource::<RegolithStats>();
+        let change = before.as_ref().map_or(0.0, |before| {
+            let change = now.pixels.iter().zip(&before.pixels);
+            let change: f64 = change.map(|(a, b)| f64::from(a[1].abs_diff(b[1]))).sum();
+            change / covers(&now).0
+        });
+        if frame % 15 == 0 || stats.is_settled && frame > 120 {
+            println!(
+                "  {frame:>5} {:>7.1} {:>10} {:>9} {:>9.1} {change:>8.1}",
+                12.0 * 0.1_f32.powf(part),
+                stats.mesh_bytes >> 20,
+                stats.missing >> 20,
+                stats.coarser
+            );
+        }
+        if let Some(folder) = pictures.filter(|_| frame >= 60 && frame % 15 == 0 && saved < 8) {
+            let name = format!("{folder}/fly-{saved}.png");
+            now.save(name).expect("a file");
+            saved += 1;
+        }
+        before = Some(now);
+        if stats.is_settled && frame > 120 {
+            println!(
+                "  all is there {:.2} s after the start",
+                begin.elapsed().as_secs_f64()
+            );
+            break;
+        }
+        let next = f64::from(frame + 1) / 60.0;
+        let left = next - begin.elapsed().as_secs_f64();
+        std::thread::sleep(std::time::Duration::from_secs_f64(left.max(0.0)));
     }
 }
 
@@ -294,7 +357,7 @@ fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
             let [find, draw, cpu] = times.each_mut().map(|t| middle(t));
             let stats = *app.world().resource::<RegolithStats>();
             println!(
-                "  {:>6}  {name:<10} {find:>6.2}  {draw:>6.2}  {cpu:>6.2}   {:.0} million in files, {:.2} drawn in {} cells, off by {:.2} pixels, {} MB and {} MB",
+                "  {:>6}  {name:<10} {find:>6.2}  {draw:>6.2}  {cpu:>6.2}   {:.0} million in files, {:.2} drawn in {} cells, off by {:.2} pixels, {} MB and {} MB, {:.1} times coarser",
                 u32::from(side) * u32::from(side),
                 stats.whole as f64 / 1e6,
                 f64::from(stats.triangles) / 1e6,
@@ -302,6 +365,7 @@ fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
                 stats.pixels,
                 stats.mesh_bytes >> 20,
                 stats.frame_bytes >> 20,
+                stats.coarser,
             );
         }
     }
@@ -326,6 +390,9 @@ fn main() {
     let wants = |name: &str| what.is_empty() || what == name;
     if wants("walk") {
         walk(&gpu, &read);
+    }
+    if wants("fly") {
+        fly(&gpu, &read, pictures.as_deref());
     }
     if wants("one") {
         one(&gpu, &read, pictures.as_deref());

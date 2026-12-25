@@ -97,12 +97,13 @@ fn send(
     (mut kinds, waits): (ResMut<Kinds>, Option<Res<WaitsForKinds>>),
 ) {
     kinds.update(&scene, waits.is_some());
-    buffers.update(&gpu, &mut scene);
+    buffers.update(&gpu, &mut scene, waits.is_some());
     stats.set_if_neq(buffers.regolith_stats());
 }
 
-/// While this is there, each frame waits until the shaders of all kinds of materials are ready. For
-/// tests and single pictures.
+/// While this is there, each frame waits until the shaders of all kinds of materials are ready, and
+/// until all detail of [`Detail::Regolith`](super::Detail::Regolith) meshes is there that earlier
+/// frames have asked for. For tests and single pictures.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct WaitsForKinds;
 

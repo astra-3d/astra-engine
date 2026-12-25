@@ -226,11 +226,11 @@ fn grain_vertex(@location(0) what: vec4u, @builtin(vertex_index) number: u32) ->
         out.position = vec4f(0.0, 0.0, 0.0, 1.0);
         return out;
     }
-    let list = rungs[rungs[head + 9u] + triangle];
+    let list = rungs[head + rungs[head + 9u] + triangle];
     // Those of a cell in which nothing moves have half as many words.
     let is_still = (rungs[head + 10u] & 0x8000u) != 0u;
     let size = select(6u, 3u, is_still);
-    let at = rungs[head + 8u] + extractBits(list, (number % 3u) * 10u, 10u) * size;
+    let at = head + rungs[head + 8u] + extractBits(list, (number % 3u) * 10u, 10u) * size;
     let how = unpack2x16unorm(what.z);
     let first = vec3(rungs[at], rungs[at + 1u], rungs[at + 2u]);
     let now = vec3f(vec3u(first.x & 0xffffu, first.x >> 16u, first.y & 0xffffu));

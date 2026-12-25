@@ -271,3 +271,94 @@ fn triangles_of_very_many_plants_are_counted() {
     let _ = scene.add_many(Sector::ORIGIN, &vec![one[0]; count]);
     assert_eq!(whole(&mut app), each * count as u64);
 }
+
+/// How different two pictures are, in 1/100 of 255 for each pixel of the second.
+fn difference(a: &Picture, b: &Picture) -> u32 {
+    let change = a.pixels.iter().zip(&b.pixels);
+    let change: u32 = change.map(|(a, b)| u32::from(a[1].abs_diff(b[1]))).sum();
+    change * 100 / drawn(b).max(1)
+}
+
+/// Without waiting: the coarsest is there at once, and then it gets finer in small steps.
+#[test]
+fn what_is_loaded_later_does_not_jump() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let (mut app, mesh) = app(&gpu, Detail::Regolith);
+    let place = Transform::at(Vec3::new(0.2, 0.5, 1.0) * 1.5).looking_at(Vec3::Y * 0.1);
+    look_from(&mut app, place);
+    // Shaders are not what this is about.
+    take(&mut app);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let _ = scene.add_many(Sector::ORIGIN, &[(mesh, Affine3A::IDENTITY)]);
+    app.world_mut().remove_resource::<WaitsForKinds>();
+    let first = Picture::take(&mut app, SIZE);
+    assert!(drawn(&first) > 0, "nothing is there in the first picture");
+    let stats = |app: &App| *app.world().resource::<RegolithStats>();
+    let had = stats(&app).mesh_bytes;
+    let (mut before, mut most, mut frames) = (first.clone(), 0, 0);
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(8));
+        let now = Picture::take(&mut app, SIZE);
+        most = most.max(difference(&now, &before));
+        before = now;
+        frames += 1;
+        let stats = stats(&app);
+        if stats.is_settled && stats.missing == 0 {
+            break;
+        }
+        assert!(frames < 1000, "{stats:?}");
+    }
+    app.insert_resource(WaitsForKinds);
+    let fine = take(&mut app);
+    let all = difference(&first, &fine);
+    println!("{frames} frames; at most {most} in one, {all} in all; {had} bytes at first");
+    assert!(stats(&app).mesh_bytes > had);
+    assert_eq!(difference(&before, &fine), 0);
+    // One step of a camera that goes away changes as much, see the test above.
+    assert!(most < 700 && most * 2 < all, "{most} of {all}");
+}
+
+#[test]
+fn no_more_memory_is_used_than_allowed() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let (mut app, mesh) = app(&gpu, Detail::Regolith);
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    let _ = scene.add_many(Sector::ORIGIN, &[(mesh, Affine3A::IDENTITY)]);
+    look_from(&mut app, Transform::at(Vec3::new(0.0, 0.3, 1.2)));
+    let free = take(&mut app);
+    let stats = |app: &App| *app.world().resource::<RegolithStats>();
+    let needed = stats(&app).mesh_bytes;
+    assert!(stats(&app).coarser == 1.0 && stats(&app).missing == 0);
+    let mut before = needed;
+    for part in [2, 3] {
+        let budget = needed / part;
+        let mut scene = app.world_mut().resource_mut::<Scene>();
+        scene.set_regolith_budget(budget);
+        // It is asked for again, and what is too much has to make room first.
+        for i in 0..20 {
+            let far = if i % 2 == 0 { 1.2 } else { 1.25 };
+            look_from(&mut app, Transform::at(Vec3::new(0.0, 0.3, far)));
+            Picture::take(&mut app, SIZE);
+        }
+        look_from(&mut app, Transform::at(Vec3::new(0.0, 0.3, 1.2)));
+        let picture = take(&mut app);
+        let stats = stats(&app);
+        println!(
+            "{budget} of {needed} bytes: {stats:?}, {} pixels of {}",
+            drawn(&picture),
+            drawn(&free)
+        );
+        assert!(stats.coarser > 1.0);
+        assert!(stats.mesh_bytes < before);
+        before = stats.mesh_bytes;
+        // It is still all there, only coarser.
+        let part = drawn(&picture) * 100 / drawn(&free);
+        assert!((80..125).contains(&part), "{part}%");
+    }
+    let mut scene = app.world_mut().resource_mut::<Scene>();
+    scene.set_regolith_budget(256 << 20);
+    for _ in 0..3 {
+        take(&mut app);
+    }
+    assert_eq!(difference(&take(&mut app), &free), 0);
+}

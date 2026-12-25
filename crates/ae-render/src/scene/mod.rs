@@ -12,11 +12,13 @@ mod kinds;
 mod loose;
 mod model;
 mod others;
+mod pack;
 mod pick;
 mod pose;
 mod regolith;
 mod shapes;
 mod smooth;
+mod stream;
 mod sync;
 mod texture;
 mod veil;
@@ -30,8 +32,8 @@ use ae_world::Sector;
 use ae_world::glam::{Affine3A, Vec3};
 use bytemuck::{Pod, Zeroable};
 
-use cells::Cells;
 use detail::Level;
+use pack::Packed;
 use regolith::RegolithMeshes;
 
 use ae_look::Smooth;
@@ -291,12 +293,12 @@ struct MeshRecord {
     bucket_count: u32,
     /// How many meshes with fewer triangles there are. Their buckets come after its own.
     levels: u32,
-    /// The cell of the whole mesh and 1, or 0 for one of another kind. Then `levels` is the
-    /// number of its triangles.
+    /// Where the head of a mesh with cells is and 1, see `pack.rs`, or 0 for one of another kind.
+    /// For a head `levels` is the number of its triangles.
     cells: u32,
     /// How far each of them is from the mesh, in metres.
     errors: [f32; detail::LEVELS],
-    /// Where its rungs are and 1, or 0 for one without loose parts, see `grains.rs`.
+    /// The same for one with loose parts, or 0.
     grains: u32,
     /// The band from which on it is drawn as a whole, and the one that its pieces end with.
     bands: [f32; 2],
@@ -883,12 +885,20 @@ impl Scene {
         Ok(MeshId(id))
     }
 
+    /// How many bytes of the GPU's memory [`Detail::Regolith`] meshes may use together, 256 MB at
+    /// first. If more would be needed for what is seen, all of them are drawn a little coarser. A
+    /// buffer that is larger already stays, and only what is in it gets less.
+    pub fn set_regolith_budget(&mut self, bytes: u64) {
+        self.regolith.budget = bytes;
+    }
+
     /// Adds a sound mesh that is drawn without levels, see [`Detail::Regolith`].
-    fn add_cells(&mut self, mesh: &Mesh, cells: Cells) -> Result<MeshId, MeshError> {
-        if cells.cells.is_empty() && cells.grains.words.is_empty() {
+    fn add_cells(&mut self, mesh: &Mesh, cells: Arc<Packed>) -> Result<MeshId, MeshError> {
+        if cells.cells.is_empty() && !cells.has_leaves() {
             return Err(MeshError::Empty);
         }
-        let bands = cells.grains.bands();
+        let bands = cells.bands();
+        let is_there = [!cells.cells.is_empty(), cells.has_leaves()];
         let places = || mesh.vertices.iter().map(|v| Vec3::from(v.position));
         let low = places().fold(Vec3::INFINITY, Vec3::min);
         let high = places().fold(Vec3::NEG_INFINITY, Vec3::max);
@@ -899,7 +909,9 @@ impl Scene {
         let materials = mesh.primitives.iter().map(|p| p.material.0);
         let materials = self.regolith.add_materials(materials);
         let first_bucket = materials.start as u32;
-        let [cells, grains] = self.regolith.add(id, cells, materials);
+        self.regolith.add(id, cells, materials);
+        // The GPU's copy tells later where they are.
+        let [cells, grains] = is_there.map(u32::from);
         self.meshes.push(MeshRecord {
             center: center.into(),
             radius,

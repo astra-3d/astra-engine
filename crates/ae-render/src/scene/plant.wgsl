@@ -8,10 +8,10 @@ struct Mesh {
     first_bucket: u32,
     bucket_count: u32,
     levels: u32,
-    // The cell with the whole mesh and 1, or 0 for a mesh without cells.
+    // Where its head in the pool is and 1, or 0 for a mesh without cells.
     cells: u32,
     errors: vec4f,
-    // Where its rungs are and 1, or 0 for one without loose parts.
+    // The same for a mesh with loose parts, or 0.
     grains: u32,
     // From this band on it can be drawn as a whole.
     far_band: f32,
@@ -35,6 +35,11 @@ struct Eye {
     one: f32,
     last: f32,
     is_banded: bool,
+    // What cells allow at least, as nothing finer is there yet, in metres.
+    floor: f32,
+    // The band of the whole if everything were there, and whether it is far away then.
+    wanted: f32,
+    wants_whole: bool,
     // It is drawn as a whole, and not in pieces and cells.
     is_far: bool,
 }
@@ -47,8 +52,9 @@ fn allowed_in(band: f32) -> f32 {
     return exp2((band - 40.0) * 0.5);
 }
 
-// `allowance` is what is allowed at a distance of one metre in the world.
-fn eye_on(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f, allowance: f32) -> Eye {
+// `allowance` is what is allowed at a distance of one metre in the world. `floors` are the bands
+// below which the whole and the cells are not there, see `stream.rs`.
+fn eye_on(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f, allowance: f32, floors: vec2f) -> Eye {
     let x = instance.row_x.xyz;
     let y = instance.row_y.xyz;
     let z = instance.row_z.xyz;
@@ -69,6 +75,7 @@ fn eye_on(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f, allowanc
     var eye: Eye;
     eye.at = (a * way.x + b * way.y + c * way.z) / whole;
     eye.allowance = allowance * least / max(most, 1e-30);
+    eye.floor = allowed_in(floors.y);
     if mesh.grains != 0u {
         let far = distance(eye.at, mesh.center);
         let radii = far / max(mesh.radius, 1e-30);
@@ -81,17 +88,34 @@ fn eye_on(instance: Instance, mesh: Mesh, sector: vec2f, camera: vec3f, allowanc
             eye.whole = min(eye.whole, eye.last + 6.0 * log2(radii / FAR));
             eye.is_far = eye.whole >= mesh.far_band;
         }
+        eye.wanted = eye.whole;
+        eye.wants_whole = eye.is_far;
+        if floors.x > mesh.far_band + 0.02 {
+            // Its pieces are not there yet.
+            eye.is_far = true;
+            eye.whole = max(eye.whole, floors.x);
+        }
     }
     return eye;
 }
 
 // The band at a place of a mesh with loose parts that is not drawn as a whole.
 fn band_at(eye: Eye, far: f32) -> f32 {
-    return min(mix(band_of(eye.allowance * far), eye.whole, eye.one), eye.last);
+    return min(mix(band_of(eye.allowance * far), eye.wanted, eye.one), eye.last);
 }
 
 // What is allowed so far from the eye, in metres.
 fn allowed_at(eye: Eye, far: f32) -> f32 {
+    return max(wanted_at(eye, far), eye.floor);
+}
+
+// How a band is written for `stream.rs`: larger is finer, and 0 is nothing.
+fn ask_for(band: f32) -> u32 {
+    return 1u + u32(clamp(200.0 - band, 0.0, 1000.0) * 16.0);
+}
+
+// The same if everything were there.
+fn wanted_at(eye: Eye, far: f32) -> f32 {
     if eye.is_banded {
         return allowed_in(band_at(eye, far));
     }

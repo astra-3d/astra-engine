@@ -365,13 +365,15 @@ impl SceneBuffers {
 
     /// Sends what has changed in the scene since the last call. Sends nothing if nothing
     /// has.
-    pub fn update(&mut self, gpu: &Gpu, scene: &mut Scene) {
+    /// Waits for the finest detail that is needed if it `waits`.
+    pub fn update(&mut self, gpu: &Gpu, scene: &mut Scene, waits: bool) {
         let mut new = false;
         let mut new_textures = false;
         let sent = &mut self.sent;
         if scene.changes.geometry {
             self.vertices.extend(gpu, "vertices", &scene.vertices, sent);
-            new |= self.regolith.fill(gpu, &mut scene.regolith, sent);
+            self.regolith.fill(gpu, &mut scene.regolith, sent);
+            scene.regolith.place(&mut scene.meshes);
             if !scene.skins.is_empty() {
                 new |= self.skins.fill(gpu, "skins", &scene.skins, sent);
             }
@@ -382,6 +384,7 @@ impl SceneBuffers {
             new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
         } else if scene.changes.order || scene.changes.meshes {
             // Meshes in another dress have no new corners.
+            scene.regolith.place(&mut scene.meshes);
             new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
         }
         if scene.changes.order {
@@ -467,7 +470,12 @@ impl SceneBuffers {
         ];
         let is_mixed = self.regolith_kinds.iter().filter(|used| **used).count() > 1;
         let kinds = (scene.kinds.len() as u32, is_mixed);
-        self.regolith.update(gpu, of_scene, new, kinds);
+        let how = (scene.regolith.budget, waits);
+        let pool = self.regolith.pool().clone();
+        self.regolith.update(gpu, of_scene, new, kinds, how);
+        if pool != *self.regolith.pool() {
+            self.bind(gpu);
+        }
         if new_textures {
             self.bind_textures(gpu);
         }
@@ -608,7 +616,7 @@ impl SceneBuffers {
             })
         };
         self.draw_group = Some(group(&self.skins.buffer));
-        self.loose_group = Some(group(self.regolith.loose().words()));
+        self.loose_group = Some(group(self.regolith.pool()));
     }
 
     fn bind_textures(&mut self, gpu: &Gpu) {
