@@ -42,7 +42,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
 
     let met = meet(direction, limit, grain(id.xy));
     // Air in front of the clouds.
-    let haze = haze_before(place, ray, met.away);
+    let haze = haze_before(place, met.away);
     let left = color_left(direction, 0.0, met.away);
     let colored = left * haze.a / max(dot(left, vec3f(1.0 / 3.0)), 1e-6);
     let light = met.light * colored + haze.rgb * (1.0 - met.through);

@@ -22,6 +22,9 @@ override SHOWS_HOW: bool = false;
 @group(0) @binding(9) var<storage, read> faces: array<u32>;
 // What materials have for their kind.
 @group(0) @binding(10) var<storage, read> material_words: array<u32>;
+// The sky, for `sky_around`.
+@group(0) @binding(11) var sky_picture: texture_2d<f32>;
+@group(0) @binding(12) var sky_sampler: sampler;
 @group(1) @binding(0) var texture_sampler: sampler;
 @group(1) @binding(1) var textures: binding_array<texture_2d<f32>>;
 
@@ -35,7 +38,8 @@ struct VertexIn {
 }
 
 struct VertexOut {
-    @builtin(position) position: vec4f,
+    // The same in every pass, so that something can be drawn once more over itself.
+    @invariant @builtin(position) position: vec4f,
     // Relative to the camera.
     @location(0) place: vec3f,
     @location(1) normal: vec3f,
@@ -231,15 +235,82 @@ fn shown(in: VertexOut) -> @location(0) vec4f {
 
 // The surface in the light of the sun and of lamps.
 fn lit(at: Pixel, looks: Surface, place: vec3f) -> vec3f {
+    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, place);
+    var top: Mirrored;
+    let around = around_and_top(at, looks, &top) + max(looks.light, vec3f());
+    if IS_LAYERED {
+        let layers = layered(at, looks);
+        var light = around + reflect_layers(layers, at.eye, view.sun_direction, 0.0) * view.sun_color * reached;
+        var walk = lights_at(place);
+        loop {
+            let index = next_light(&walk);
+            if index == NO_LIGHT {
+                break;
+            }
+            let lamp = light_here(index, place);
+            light += reflect_layers(layers, at.eye, lamp.toward, lamp.size) * lamp.color;
+        }
+        return light;
+    }
     let color = max(looks.color, vec3f());
     // A perfect mirror would show the sun as a point of infinite brightness.
     let roughness = clamp(looks.roughness, 0.05, 1.0);
     let metallic = clamp(looks.metallic, 0.0, 1.0);
-    let normal = looks.normal * inverseSqrt(max(dot(looks.normal, looks.normal), 1e-20));
+    let normal = length_one(looks.normal);
     let sun = reflect_sun(normal, at.eye, view.sun_direction, color, roughness, metallic);
-    let reached = sun_reaches(shade_map, shade_sampler, view.shade, view.sun_direction, place);
     let lamps = reflect_lights(place, normal, at.eye, color, roughness, metallic);
-    return color * view.ambient + sun * view.sun_color * reached + lamps + max(looks.light, vec3f());
+    return around + sun * view.sun_color * reached + lamps;
+}
+
+// What a layer mirrors of the sky: where from, how much of it, how far it is spread, and the light.
+struct Mirrored {
+    way: vec3f,
+    spread: f32,
+    share: vec3f,
+    light: vec3f,
+}
+
+fn mirrored_by(eye: vec3f, normal: vec3f, straight: vec3f, roughness: f32) -> Mirrored {
+    let a = roughness * roughness;
+    let n_eye = dot(normal, eye);
+    // A rough surface sends more of what is above it than of what a mirror would show.
+    let way = normalize(mix(2.0 * max(n_eye, 0.0) * normal - eye, normal, a * a));
+    let spread = mirror_spread(roughness);
+    let share = mirror_share(clamp(n_eye, 0.0, 1.0), straight, roughness);
+    if view.mirrors == 0.0 {
+        return Mirrored(way, spread, share, plain_sky(view.ambient, way, spread));
+    }
+    return Mirrored(way, spread, share, sky_around(sky_picture, sky_sampler, view.ground, way, spread));
+}
+
+// The even light on something that faces a direction. What faces up has the light of the sky, and a
+// wall half of it.
+fn dull_around(normal: vec3f) -> vec3f {
+    if view.mirrors == 0.0 {
+        return view.ambient;
+    }
+    return mix(view.ground, view.ambient, 0.5 + 0.5 * normal.y);
+}
+
+// The light of the sky and of the ground that a surface sends to the eye. `top` is what its
+// uppermost layer mirrors.
+fn around_and_top(at: Pixel, looks: Surface, top: ptr<function, Mirrored>) -> vec3f {
+    if IS_LAYERED {
+        return layers_around(layered(at, looks), at.eye, top);
+    }
+    let color = max(looks.color, vec3f());
+    let roughness = clamp(looks.roughness, 0.05, 1.0);
+    let metallic = clamp(looks.metallic, 0.0, 1.0);
+    let normal = length_one(looks.normal);
+    *top = mirrored_by(at.eye, normal, mix(vec3f(0.04), color, metallic), roughness);
+    let light = (1.0 - (*top).share) * (1.0 - metallic) * color * dull_around(normal) + (*top).share * (*top).light;
+    if view.mirrors != 0.0 {
+        return light;
+    }
+    // Without a sky, dull things have an even light and exactly their colour.
+    let smooth_ = 1.0 - smoothstep(0.35, 0.7, roughness);
+    (*top).share *= smooth_;
+    return mix(color * view.ambient, light, smooth_);
 }
 
 @fragment

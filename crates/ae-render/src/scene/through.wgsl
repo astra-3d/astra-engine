@@ -1,24 +1,11 @@
-// See-through surfaces, with `veil.wgsl` and `opaque.wgsl`. They are drawn three times: how near and
+// See-through surfaces, with `veil.wgsl`, `behind.wgsl` and `opaque.wgsl`. They are drawn three times: how near and
 // far they are, how much light they take away, and what they look like.
 
-// The solid things behind them: how deep they are, and the picture in smaller and smaller versions.
-@group(2) @binding(0) var solid_depth: texture_depth_2d;
-@group(2) @binding(1) var solid_picture: texture_2d<f32>;
-@group(2) @binding(2) var solid_sampler: sampler;
 @group(2) @binding(3) var veil_ends: texture_2d<f32>;
 @group(2) @binding(4) var veil_sums: texture_2d<f32>;
+@group(2) @binding(5) var veil_through: texture_2d<f32>;
 
 const LEAST_LEFT: f32 = 0.001;
-
-fn on_screen(place: vec3f) -> vec2f {
-    let clip = view.view_projection * vec4f(place, 1.0);
-    return clip.xy / max(clip.w, 1e-4) * vec2f(0.5, -0.5) + 0.5;
-}
-
-fn depth_behind(uv: vec2f) -> f32 {
-    let size = textureDimensions(solid_depth);
-    return textureLoad(solid_depth, clamp(vec2i(uv * vec2f(size)), vec2i(), vec2i(size) - 1), 0);
-}
 
 // How many metres it is along the look to the next solid thing.
 fn gap(at: Pixel) -> f32 {
@@ -103,11 +90,22 @@ fn veil_light(in: VertexOut, @builtin(front_facing) is_front: bool) -> @location
     let place = veil_place(textureLoad(veil_ends, pixel, 0).xy, in.position.z);
     let sums = textureLoad(veil_sums, pixel, 0);
     // Not what it takes away itself.
-    let own = taken(veil.through) * veil_sum(veil_share(place), place);
-    let left = exp(-max(veil_sum(sums, place) - own, 0.0));
+    let own = taken(veil.through);
+    let before = veil_sum(sums, place) - own * veil_sum(veil_share(place), place);
+    let others = textureLoad(veil_through, pixel, 0).rgb / max(veil.through, vec3f(LEAST_LEFT));
+    let left = veil_tint(others, before, sums.w - own);
     // Light that goes through does not come back as colour.
     looks.color *= 1.0 - clamp(looks.through, vec3f(), vec3f(1.0));
     let sent = max(looks.light, vec3f());
-    looks.light = view.ambient * veil.straight * (1.0 - clamp(looks.roughness, 0.0, 1.0));
-    return vec4f((lit(at, looks, in.place) * veil.light_share + sent) * left, 0.0);
+    looks.light = vec3f();
+    var light = lit(at, looks, in.place) * veil.light_share + sent;
+    if HAS_MIRRORS {
+        var top: Mirrored;
+        around_and_top(at, looks, &top);
+        light += from_picture(in.place, top) * veil.light_share;
+    }
+    // What is behind it has the haze up to there already. So as much as it hides of that, there has
+    // to be of the haze in front of it.
+    let haze = haze_before_it(in.position.xy, at.far);
+    return vec4f((light * haze.a + haze.rgb * (1.0 - veil.through)) * left, 0.0);
 }

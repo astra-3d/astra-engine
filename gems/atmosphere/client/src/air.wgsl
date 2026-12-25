@@ -18,6 +18,8 @@ struct Air {
     cover_depth: f32,
     // Makes the light of the molecules brighter, for the eye only. 1 is real air.
     tint: vec3f,
+    // The light of the whole sky on the ground, with the clouds.
+    ambient: vec3f,
     // The way through the top left corner of the picture, and from there to the others.
     corner: vec3f,
     across: vec3f,

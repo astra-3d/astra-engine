@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 use ae_gem_terrain::{PAGE_QUADS, Relief, Scale};
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    COLOR_FORMAT, COLOR_TEXTURE, DEPTH_TEXTURE, KIND_WGSL, Kind, LIGHT_WGSL, LIGHTS_WGSL,
-    LocalLights, NO_LIGHTS_WGSL, OPAQUE_PASS, SCENE_WGSL, SEE_THROUGH_PASS, SHADE_WGSL,
-    SURFACE_WGSL, SceneBuffers, SunShade, View, WaitsForKinds, wgpu, wgsl,
+    COLOR_FORMAT, COLOR_TEXTURE, DECAL_PASS, DEPTH_TEXTURE, KIND_WGSL, Kind, LIGHT_WGSL,
+    LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, OPAQUE_PASS, SCENE_WGSL, SEE_THROUGH_PASS,
+    SHADE_WGSL, SURFACE_WGSL, SceneBuffers, SunShade, View, WaitsForKinds, wgpu, wgsl,
 };
 
 use crate::select::{Patch, select};
@@ -227,6 +227,7 @@ pub fn add_pass(graph: &mut RenderGraph, drawing: Mutex<Drawing>) {
             .writes(color)
             .writes(depth)
             .after(OPAQUE_PASS)
+            .before(DECAL_PASS)
             .before(SEE_THROUGH_PASS)
             .run(move |world, cx| {
                 let Some(view) = View::of_frame(world, cx.size) else {

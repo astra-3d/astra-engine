@@ -10,7 +10,9 @@ use super::draw::{COLOR_FORMAT, OPAQUE_PASS};
 use super::regolith::Regolith;
 use super::veil::{self, VEIL_WGSL, Veils};
 use super::{LIGHT_WGSL, SCENE_WGSL, Scene, SceneBuffers};
-use crate::{Gpu, LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, SHADE_WGSL, Wgsl, wgsl};
+use crate::{
+    Gpu, LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL, SHADE_WGSL, SURROUNDINGS_WGSL, Wgsl, wgsl,
+};
 
 /// What a [`Kind`] gets for each pixel, and what it gives: the structs `Pixel` and `Surface`.
 pub const SURFACE_WGSL: Wgsl = wgsl!("surface.wgsl");
@@ -63,6 +65,29 @@ pub struct Kind {
     /// `look_up`. Everything in the scene is drawn from so much further away, so it should not be
     /// more than needed.
     pub reach: f32,
+    /// It lies on other things, as a sticker or a stain does. Its mesh is a box, and what is solid
+    /// in that gets its look, as much as its opacity says. `uv` and `own` are places in the box,
+    /// which is seen from above. It is for solid kinds, and nothing moves its corners.
+    pub decal: bool,
+    /// What else its surface has.
+    pub extras: Extras,
+}
+
+/// What a surface can have besides colour, roughness and metal. The fields of `Surface` that belong
+/// to something only count if it is here, and what is not here costs nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extras {
+    /// A layer of varnish over the rest, as on cars: `coat`, `coat_roughness` and `coat_normal`.
+    pub coat: bool,
+    /// Fibres that stand up, as of velvet: `fuzz` and `fuzz_roughness`.
+    pub fuzz: bool,
+    /// Scratches in one direction, as of brushed metal: `stretch` and `scratches`.
+    pub stretch: bool,
+    /// Light that goes in and comes out elsewhere, as with skin and leaves: `inside` and `thin`.
+    pub inside: bool,
+    /// It mirrors what else is in the picture, and not only the sky. Then it is drawn twice, and
+    /// each of its pixels follows a way through the picture.
+    pub mirrors: bool,
 }
 
 impl Kind {
@@ -71,9 +96,15 @@ impl Kind {
     pub fn solid_wgsl(&self) -> String {
         let solid = Self {
             see_through: false,
+            decal: false,
             ..self.clone()
         };
         solid.flags() + &solid.wgsl
+    }
+
+    /// Whether it needs the picture and the depth of solid things.
+    fn looks_behind(&self) -> bool {
+        self.see_through || self.decal || self.extras.mirrors
     }
 
     /// What comes before its own WGSL and tells the rest of the shader what it is.
@@ -86,6 +117,19 @@ impl Kind {
             self.both_sides,
             self.reach.clamp(0.0, 1e6),
             self.wgsl.contains(".own"),
+        );
+        let Extras {
+            coat,
+            fuzz,
+            stretch,
+            inside,
+            mirrors,
+        } = self.extras;
+        flags += &format!(
+            "const HAS_COAT: bool = {coat};\nconst HAS_FUZZ: bool = {fuzz};\n\
+             const HAS_STRETCH: bool = {stretch};\nconst HAS_INSIDE: bool = {inside};\n\
+             const HAS_MIRRORS: bool = {mirrors};\nconst IS_LAYERED: bool = {};\n",
+            coat || fuzz || stretch || inside,
         );
         if !self.see_through {
             flags += "fn gap(at: Pixel) -> f32 { return 1e6; }\nfn picture_behind(at: Pixel, way: vec2f, blur: f32) -> vec3f { return vec3f(); }\n";
@@ -145,6 +189,10 @@ pub(super) struct Lit {
     pub with_lamps: Pair,
     /// What a see-through kind has besides: its ends, and what light it takes away.
     pub veil: Option<[Pair; 2]>,
+    /// For solid things, which mirror others in the picture.
+    pub mirrored: Option<Pair>,
+    /// It lies on others, and is drawn after them.
+    pub is_decal: bool,
 }
 
 #[derive(Default)]
@@ -349,6 +397,8 @@ impl Maker {
             };
             let look = if kind.see_through {
                 "veil_light"
+            } else if kind.decal {
+                "decal"
             } else {
                 "fragment"
             };
@@ -356,6 +406,8 @@ impl Maker {
             let more = kind.see_through.then(|| {
                 ["veil_ends_here", "veil_taken"].map(|f| VERTICES.map(|v| make(false, v, f)))
             });
+            let mirrors = kind.extras.mirrors && !kind.see_through && !kind.decal;
+            let mirrored = mirrors.then(|| VERTICES.map(|v| make(false, v, "mirrored")));
             let join = |pair: [std::thread::ScopedJoinHandle<'_, _>; 2]| {
                 let [a, b] = pair.map(|made| made.join().unwrap_or_else(|p| resume_unwind(p)));
                 Ok::<Pair, String>([a?, b?])
@@ -369,6 +421,8 @@ impl Maker {
                 plain: plain?,
                 with_lamps: with_lamps?,
                 veil,
+                mirrored: mirrored.map(join).transpose()?,
+                is_decal: kind.decal && !kind.see_through,
             })
         })
     }
@@ -383,13 +437,26 @@ impl Maker {
             SCENE_WGSL,
             SHADE_WGSL,
             LIGHT_WGSL,
+            SURROUNDINGS_WGSL,
             lamps,
             SURFACE_WGSL,
             KIND_WGSL,
+            wgsl!("layers.wgsl"),
             wgsl!("opaque.wgsl"),
         ];
+        if kind.looks_behind() {
+            parts.extend([
+                wgsl!("blur.wgsl"),
+                wgsl!("behind.wgsl"),
+                wgsl!("march.wgsl"),
+            ]);
+        }
         if kind.see_through {
-            parts.extend([VEIL_WGSL, wgsl!("blur.wgsl"), wgsl!("through.wgsl")]);
+            parts.extend([VEIL_WGSL, wgsl!("through.wgsl")]);
+        } else if kind.decal {
+            parts.push(wgsl!("decal.wgsl"));
+        } else if kind.extras.mirrors {
+            parts.push(wgsl!("mirrored.wgsl"));
         }
         let own = kind.flags() + &kind.wgsl;
         self.gpu.try_shader(OPAQUE_PASS, &parts, &own)
@@ -405,9 +472,10 @@ impl Maker {
         let device = &self.gpu.device;
         let [scene, textures] = &self.scene;
         // What a shader does not use does not have to be bound either.
-        let veil = kind.see_through.then_some(&self.veil);
-        let groups = [Some(scene), Some(textures), veil, Some(&self.lights)];
-        let used = match (has_lamps, kind.see_through) {
+        let looks_behind = kind.looks_behind() && fragment != "fragment";
+        let behind = looks_behind.then_some(&self.veil);
+        let groups = [Some(scene), Some(textures), behind, Some(&self.lights)];
+        let used = match (has_lamps, looks_behind) {
             (true, _) => 4,
             (_, true) => 3,
             _ => 2,
@@ -424,10 +492,30 @@ impl Maker {
         } else {
             &regolith
         };
-        let targets = if kind.see_through {
-            veil::targets(fragment)
-        } else {
-            vec![Some(COLOR_FORMAT.into())]
+        let targets = match fragment {
+            "fragment" | "shown" => vec![Some(COLOR_FORMAT.into())],
+            "decal" => vec![Some(wgpu::ColorTargetState {
+                format: COLOR_FORMAT,
+                blend: Some(wgpu::BlendState {
+                    color: wgpu::BlendState::ALPHA_BLENDING.color,
+                    // What is there stays solid.
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            _ => veil::targets(fragment),
+        };
+        let is_first = matches!(fragment, "fragment" | "shown");
+        let (cull_mode, depth_compare) = match fragment {
+            // The far sides of its box, where a solid thing is in front of them. So it does not
+            // matter whether the camera is in the box.
+            "decal" => (Some(wgpu::Face::Front), wgpu::CompareFunction::Less),
+            "mirrored" => (Some(wgpu::Face::Back), wgpu::CompareFunction::Equal),
+            _ => (Some(wgpu::Face::Back), wgpu::CompareFunction::Greater),
         };
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(OPAQUE_PASS),
@@ -442,13 +530,13 @@ impl Maker {
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
-                cull_mode: (!kind.both_sides).then_some(wgpu::Face::Back),
+                cull_mode: cull_mode.filter(|_| !kind.both_sides || kind.decal),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(!kind.see_through),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
+                depth_write_enabled: Some(is_first),
+                depth_compare: Some(depth_compare),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),

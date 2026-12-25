@@ -316,7 +316,7 @@ fn the_range_clears_all_three_hundred_emitters_together() {
 
 /// Sparks behind dark glass are darker, and those in front of it are not.
 #[test]
-fn glass_darkens_only_what_is_behind_it() {
+fn glass_tints_only_what_is_behind_it() {
     let Some(gpu) = Gpu::for_test() else { return };
     let brightness = |glass_at: Option<f32>| {
         let (mut app, _) = setup(&gpu, VfxAsset::from_bytes(ID, EMBERS).unwrap());
@@ -328,7 +328,7 @@ fn glass_darkens_only_what_is_behind_it() {
                 out.normal = at.normal;
                 out.roughness = 1.0;
                 out.opacity = 1.0;
-                out.through = vec3f(0.26);
+                out.through = vec3f(0.26, 0.6, 0.1);
                 return out;
             }";
             let kind = scene.add_kind(Kind {
@@ -359,12 +359,16 @@ fn glass_darkens_only_what_is_behind_it() {
             app.run_ticks(1).unwrap();
             picture = Picture::take(&mut app, SIZE);
         }
-        picture.pixels.iter().map(|p| linear(*p).x).sum::<f32>()
+        picture.pixels.iter().map(|p| linear(*p)).sum::<Vec3>()
     };
     let alone = brightness(None);
     let behind = brightness(Some(4.0));
     let before = brightness(Some(-4.0));
-    assert!(alone > 0.0);
-    assert!((before / alone - 1.0).abs() < 0.05, "{before} {alone}");
-    assert!((behind / alone - 0.25).abs() < 0.08, "{behind} {alone}");
+    // Only what the embers have: they are red with some green.
+    for (channel, through) in [(0, 0.25), (1, 0.576)] {
+        let [alone, behind, before] = [alone, behind, before].map(|light| light[channel]);
+        assert!(alone > 0.0);
+        assert!((before / alone - 1.0).abs() < 0.05, "{before} {alone}");
+        assert!((behind / alone - through).abs() < 0.08, "{behind} {alone}");
+    }
 }

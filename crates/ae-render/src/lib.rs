@@ -10,6 +10,7 @@
 //! Windows, which are `ae-platform`'s, and effects such as water or fog, which are gems
 //! that add passes to the graph.
 
+mod glow;
 mod gpu;
 mod graph;
 mod lights;
@@ -19,6 +20,7 @@ mod schedule;
 mod shade;
 mod shader;
 mod surface;
+mod surroundings;
 mod tone;
 mod view;
 
@@ -28,17 +30,18 @@ pub use graph::{GraphError, Pass, PassContext, RenderGraph, TargetId, TextureDes
 pub use lights::{LIGHTS_WGSL, LocalLights, NO_LIGHTS_WGSL};
 pub use picture::Picture;
 pub use scene::{
-    Bone, COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DEPTH_TEXTURE, Detail, Hit, Image, ImageError,
-    ImageKind, InstanceId, Instances, KIND_WGSL, Kind, KindId, Kinds, LIGHT_WGSL, MAX_KINDS,
-    Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, Model, ModelError, OPAQUE_PASS,
-    Picker, Posed, Primitive, REGOLITH_PASS, RegolithStats, Rig, SCENE_WGSL, SEE_THROUGH_PASS,
-    SURFACE_WGSL, Scene, SceneBuffers, SceneGem, SceneStartup, SceneTime, Shows, Skin, TextureId,
-    VEILS_WGSL, Veils, Vertex, WaitsForKinds,
+    Bone, COLOR_FORMAT, COLOR_TEXTURE, CULL_PASS, DECAL_PASS, DEPTH_TEXTURE, Detail, Extras, Hit,
+    Image, ImageError, ImageKind, InstanceId, Instances, KIND_WGSL, Kind, KindId, Kinds,
+    LIGHT_WGSL, MAX_KINDS, Material, MaterialId, Mesh, MeshError, MeshId, MeshInstance, Model,
+    ModelError, OPAQUE_PASS, Picker, Posed, Primitive, REGOLITH_PASS, RegolithStats, Rig,
+    SCENE_WGSL, SEE_THROUGH_PASS, SURFACE_WGSL, Scene, SceneBuffers, SceneGem, SceneStartup,
+    SceneTime, Shows, Skin, TextureId, VEILS_WGSL, Veils, Vertex, WaitsForKinds,
 };
 pub use schedule::{RenderSet, RenderStartup, Screen, configure};
 pub use shade::{SHADE_WGSL, ShadeArea, ShadeUniform, SunShade};
 pub use shader::Wgsl;
 pub use surface::{Frame, WindowSurface};
+pub use surroundings::{SURROUNDINGS_WGSL, Surroundings};
 pub use tone::{Edges, Look, TONE_PASS, Tone};
 pub use view::{Rays, View};
 pub use wgpu;

@@ -15,7 +15,7 @@ use super::{Scene, SceneBuffers, Smooth, smooth};
 use crate::lights::{self, Lamps};
 use crate::{
     Camera, Gpu, LocalLights, Look, Pass, RenderGraph, RenderSet, RenderStartup, Sun, SunShade,
-    TextureDescription, View, tone,
+    Surroundings, TextureDescription, View, tone,
 };
 
 /// The name of the pass that draws solid surfaces.
@@ -150,14 +150,20 @@ impl View {
         if let Some(time) = world.get_resource::<SceneTime>() {
             view.uniform.time = time.now.as_secs_f32();
         }
-        let shade = world.get_resource::<SunShade>();
-        Some(shade.map_or(view, |shade| view.with_shade(shade)))
+        if let Some(shade) = world.get_resource::<SunShade>() {
+            view = view.with_shade(shade);
+        }
+        if let Some(around) = world.get_resource::<Surroundings>() {
+            view = view.with_surroundings(around);
+        }
+        Some(view)
     }
 }
 
 fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGraph>) {
     let shade = SunShade::new(&gpu);
-    let buffers = SceneBuffers::new(&gpu, &shade);
+    let around = Surroundings::new(&gpu);
+    let buffers = SceneBuffers::new(&gpu, &shade, &around);
     let lights = LocalLights::new(&gpu);
     // Copied by what one can look through, such as water.
     let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -177,7 +183,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
             usage,
         },
     );
-    let veils = Veils::new(&gpu);
+    let veils = Veils::new(&gpu, &around);
     let kinds = Kinds::new(&gpu, &buffers, &lights, &veils);
     let shown = kinds.shown();
     graph.add(
@@ -255,7 +261,7 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
                 let kinds = world.resource::<Kinds>();
                 buffers.draw_kinds(&mut pass, |kind| {
                     let lit = kinds.lit(kind);
-                    let is_solid = lit.veil.is_none();
+                    let is_solid = lit.veil.is_none() && !lit.is_decal;
                     is_solid.then_some(if has_lamps {
                         &lit.with_lamps
                     } else {
@@ -270,5 +276,6 @@ fn add_passes(mut commands: Commands, gpu: Res<Gpu>, mut graph: ResMut<RenderGra
     commands.insert_resource(buffers);
     commands.insert_resource(kinds);
     commands.insert_resource(shade);
+    commands.insert_resource(around);
     commands.insert_resource(lights);
 }
