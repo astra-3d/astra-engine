@@ -446,6 +446,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-vegetation"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-terrain",
+ "astra-engine",
+ "flate2",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ae-gem-vfx"
 version = "0.0.0"
 dependencies = [
