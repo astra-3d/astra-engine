@@ -17,6 +17,7 @@ description: "The documentation of Astra Engine."
 - [Films](manual/films.md): cameras, characters, sounds and effects on one timeline.
 - [Materials](manual/materials.md): surfaces made of nodes, from files, with values that scripts change.
 - [Terrain](manual/terrain.md): land from brushes or pictures, as large as a country.
+- [Vegetation](manual/vegetation.md): grass, trees and rocks by the million, from a brush or from rules.
 - [Parts](manual/parts.md): everything that the inspector can set.
 - [API](api/index.md): every public type, with its functions and fields.
 

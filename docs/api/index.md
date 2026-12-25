@@ -54,6 +54,9 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 | [ae-gem-terrain-client](ae-gem-terrain-client/index.md) | Draws the land of ae-gem-terrain, and loads it around the camera. |
 | [ae-gem-terrain-editor](ae-gem-terrain-editor/index.md) | The mode of the editor for land: making it, shaping it, and painting its layers. |
 | [ae-gem-ui-client](ae-gem-ui-client/index.md) | The interface of a game: texts, buttons, bars and menus, over the picture and over things. |
+| [ae-gem-vegetation](ae-gem-vegetation/index.md) | Plants, rocks and whatever else stands on land by the million: painted, or grown by rules. |
+| [ae-gem-vegetation-client](ae-gem-vegetation-client/index.md) | Draws the plants of ae-gem-vegetation around the camera. |
+| [ae-gem-vegetation-editor](ae-gem-vegetation-editor/index.md) | The mode of the editor for plants: painting them, and rules by which they grow. |
 | [ae-gem-vfx](ae-gem-vfx/index.md) | Live Astra VFX effects in Astra Engine. |
 | [ae-gem-vfx-client](ae-gem-vfx-client/index.md) | Live Astra VFX effects in Astra Engine. |
 | [ae-gem-water](ae-gem-water/index.md) | A gem with a sea: which waves the wind makes, and how high the water is at a place and a moment. |

@@ -196,6 +196,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `diagnostics` | Logs tick times and time per gem | M0 |
 | `strategic-camera` | A camera that looks down on the world: pan, drag, turn, zoom towards the pointer | M2 |
 | `terrain` | Height-field terrain, material layers from masks, holes, import from Astra Terrain | M2 |
+| `vegetation` | Plants and rocks by the million, painted or grown by rules, and their mode in the editor | started before M5 |
 | `net` | QUIC transport, sessions, channels, protocol versions | M3 |
 | `replication` | Entity replication, areas of interest, interpolation, prediction | M3 |
 | `status` | A page with health and metrics of a server | M3 |
@@ -741,6 +742,9 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | Data assets are files of objects with a script of settings; curves, gradients and ranges are lists and groups | The editor makes, opens and chooses them already, and `Holds` needs no new kinds |
 | 2026-12-25 | Proposed | A script that fails stops the game, unless the game says `Failing::Rests` | While a game is made a mistake should be seen; a player should not lose an evening to it |
 | 2026-12-25 | Proposed | `glam` in `ae-world` has its feature `serde`, and `serde` in `ae-script` has `derive` | A script can save a `Vec3`. Both were in the tree already |
+| 2026-12-25 | Required | The modes of the editor are Select, Terrain and Vegetation | The user asked for it. Vegetation should do what Foliage of Unreal does |
+| 2026-12-25 | Proposed | Plants are no entities, and those that grow by rules are in no file | Half a million around the camera cost the CPU 0.2 ms in a frame (`gems/vegetation/client/benches/meadow.rs`, M4). A country of grass takes no room |
+| 2026-12-25 | Proposed | Every painted plant stands on what lies below it, and a stroke is not bound to one object | A stroke that begins on a rock should go on over the grass |
 
 ## Open items
 

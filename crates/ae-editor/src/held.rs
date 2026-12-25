@@ -15,13 +15,17 @@ use std::rc::Rc;
 pub trait Held {
     /// How large it is, in metres, and the colour of the ring that shows that. It is followed.
     fn mark(&self) -> (f32, Color);
-    /// The pointer is pressed there, or goes on. A stroke stays on the object where it began.
+    /// The pointer is pressed there, or goes on.
     fn touch(&self, touch: Touch);
     /// The pointer is released, so the stroke is over.
     fn rest(&self) {}
     /// It only touches ground that is not a mesh, such as land, and goes through things on it.
     fn is_for_ground(&self) -> bool {
         false
+    }
+    /// A stroke stays on the object where it began, and goes through others.
+    fn stays(&self) -> bool {
+        true
     }
     /// It goes on touching the place under the pointer while that is pressed and rests, as spray
     /// does. It is asked about 25 times in a second.
@@ -91,6 +95,28 @@ impl Desk {
             eye.target = place;
             eye.distance = distance;
         });
+    }
+
+    /// What lies below a place: the object, the place on it, and where its surface looks. Things
+    /// that are not objects of the scene, such as plants, are gone through. Of `land`, only the
+    /// place is looked for, and it says that it looks up.
+    pub fn below(self, from: Vec3, land: Option<ObjectId>) -> Option<(ObjectId, Vec3, Vec3)> {
+        const BESIDE: f32 = 0.05;
+        self.document.stage(|stage| {
+            let mut at = |x: f32, z: f32| {
+                let from = from + Vec3::new(x, 0.0, z);
+                let (object, far) = stage.cast(from, Vec3::NEG_Y)?;
+                Some((object, from - Vec3::Y * far))
+            };
+            let (object, place) = at(0.0, 0.0)?;
+            if land == Some(object) {
+                return Some((object, place, Vec3::Y));
+            }
+            let mut beside = |x, z| at(x, z).filter(|b| b.0 == object).map(|b| b.1 - place);
+            let ways = beside(0.0, BESIDE).zip(beside(BESIDE, 0.0));
+            let up = ways.map(|(a, b)| a.cross(b).normalize_or(Vec3::Y));
+            Some((object, place, up.unwrap_or(Vec3::Y)))
+        })
     }
 
     /// Whether the pointer has what this panel gave it. It is followed.
@@ -239,9 +265,10 @@ impl Stroke {
         let aim = aim_of(&*held);
         let (from, way) = (lens.eye.position(), lens.ray(self.last));
         let hit = document.stage(|stage| aim(stage, from, way));
-        let Some((_, far)) = hit.filter(|(id, _)| *id == self.object) else {
+        let Some((object, far)) = hit.filter(|(id, _)| !held.stays() || *id == self.object) else {
             return;
         };
+        self.object = object;
         self.place = from + way * far;
         let touch = Touch {
             object: self.object,
@@ -260,14 +287,15 @@ impl Stroke {
         };
         let aim = aim_of(&*held);
         let from = lens.eye.position();
+        let own = self.object;
         let place = |at: Point| {
             let way = lens.ray(at);
             let hit = document.stage(|stage| aim(stage, from, way));
-            hit.filter(|(id, _)| *id == self.object)
-                .map(|(_, far)| from + way * far)
+            hit.filter(|(id, _)| !held.stays() || *id == own)
+                .map(|(id, far)| (id, from + way * far))
         };
         let gap = held.mark().0 * 0.25;
-        let far = place(p).map(|to| to.distance(self.place));
+        let far = place(p).map(|(_, to)| to.distance(self.place));
         if far.is_some_and(|far| far < gap) {
             return;
         }
@@ -277,10 +305,10 @@ impl Stroke {
         batch(|| {
             for i in 1..=steps as u8 {
                 let at = start + (p - start) * (f32::from(i) / steps);
-                if let Some(place) = place(at) {
-                    self.place = place;
+                if let Some((object, place)) = place(at) {
+                    (self.object, self.place) = (object, place);
                     held.touch(Touch {
-                        object: self.object,
+                        object,
                         place,
                         is_first: false,
                         is_opposite,

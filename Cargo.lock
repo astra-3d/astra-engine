@@ -185,6 +185,8 @@ dependencies = [
  "ae-gem-terrain-client",
  "ae-gem-terrain-editor",
  "ae-gem-ui-client",
+ "ae-gem-vegetation-client",
+ "ae-gem-vegetation-editor",
  "ae-gem-vfx-client",
  "astra",
  "astra-engine",
@@ -454,6 +456,31 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "ae-gem-vegetation-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-terrain",
+ "ae-gem-terrain-client",
+ "ae-gem-vegetation",
+ "astra-engine-client",
+ "tempfile",
+]
+
+[[package]]
+name = "ae-gem-vegetation-editor"
+version = "0.0.0"
+dependencies = [
+ "ae-editor",
+ "ae-gem-terrain",
+ "ae-gem-terrain-client",
+ "ae-gem-terrain-editor",
+ "ae-gem-vegetation",
+ "ae-gem-vegetation-client",
+ "astra-engine-client",
  "tempfile",
 ]
 

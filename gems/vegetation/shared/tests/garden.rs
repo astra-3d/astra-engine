@@ -183,8 +183,13 @@ fn plants_stand_on_other_things_and_are_moved() {
     let own = kind(1);
     let garden = Garden::create(folder.path().join("plants"), vec![own.clone()]).unwrap();
     let mut gardener = Gardener::new(garden.clone(), None);
-    let mut roof = |at: Position| (at.local.x < 3.0).then_some((7.0, Vec3::Y));
-    let on = Onto::Other(&mut roof);
+    let mut roof = |at: Position| {
+        (at.local.x < 3.0).then_some(Surface::Other {
+            y: 7.0,
+            up: Vec3::Y,
+        })
+    };
+    let on = Onto::Any(&mut roof);
     gardener
         .paint(at(0.0, 0.0), 6.0, std::slice::from_ref(&own), 1.0, on)
         .unwrap();
@@ -203,13 +208,27 @@ fn plants_stand_on_other_things_and_are_moved() {
     }
     let place = at(100.0, 10.0);
     gardener
-        .put_one(place, &own, Onto::Other(&mut |_| Some((2.0, Vec3::Y))))
+        .put_one(
+            place,
+            &own,
+            Onto::Any(&mut |_| {
+                Some(Surface::Other {
+                    y: 2.0,
+                    up: Vec3::Y,
+                })
+            }),
+        )
         .unwrap();
     let taken = gardener.take(at(101.0, 10.0), 3.0).unwrap().unwrap();
     assert!(gardener.take(at(101.0, 10.0), 3.0).unwrap().is_none());
-    let ground = &mut |_| Some((4.0, Vec3::Y));
+    let ground = &mut |_| {
+        Some(Surface::Other {
+            y: 4.0,
+            up: Vec3::Y,
+        })
+    };
     gardener
-        .put_back(taken, at(-300.0, 10.0), Onto::Other(ground))
+        .put_back(taken, at(-300.0, 10.0), Onto::Any(ground))
         .unwrap();
     let moved = found(-300.0);
     assert_eq!(moved.len(), 1);
@@ -222,7 +241,12 @@ fn damaged_files_are_found() {
     let own = kind(1);
     let garden = Garden::create(folder.path().join("a"), vec![own.clone()]).unwrap();
     let mut gardener = Gardener::new(garden.clone(), None);
-    let on = Onto::Other(&mut |_| Some((4.0, Vec3::Y)));
+    let on = Onto::Any(&mut |_| {
+        Some(Surface::Other {
+            y: 4.0,
+            up: Vec3::Y,
+        })
+    });
     gardener.put_one(at(0.0, 0.0), &own, on).unwrap();
     garden.save().unwrap();
     let file = folder.path().join("a/0_0.plants");

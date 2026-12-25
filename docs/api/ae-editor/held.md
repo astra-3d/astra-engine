@@ -34,7 +34,7 @@ How large it is, in metres, and the colour of the ring that shows that. It is fo
 fn touch(&self, touch: Touch)
 ```
 
-The pointer is pressed there, or goes on. A stroke stays on the object where it began.
+The pointer is pressed there, or goes on.
 
 **Parameters**
 
@@ -46,6 +46,7 @@ The pointer is pressed there, or goes on. A stroke stays on the object where it 
 |---|---|
 | [`rest`](#rest) | The pointer is released, so the stroke is over. |
 | [`is_for_ground`](#is_for_ground) | It only touches ground that is not a mesh, such as land, and goes through things on it. |
+| [`stays`](#stays) | A stroke stays on the object where it began, and goes through others. |
 | [`goes_on`](#goes_on) | It goes on touching the place under the pointer while that is pressed and rests, as spray does. |
 | [`resize`](#resize) | The keys `[` and `]` make it smaller and larger. |
 | [`step`](#step) | Takes its last work back, or does it again. |
@@ -65,6 +66,16 @@ fn is_for_ground(&self) -> bool
 ```
 
 It only touches ground that is not a mesh, such as land, and goes through things on it.
+
+**Returns** `bool`
+
+### stays
+
+```rust
+fn stays(&self) -> bool
+```
+
+A stroke stays on the object where it began, and goes through others.
 
 **Returns** `bool`
 

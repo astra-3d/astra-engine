@@ -27,6 +27,7 @@ drawn again when it changes.
 | [`hold_while_on`](#hold_while_on) | Gives the pointer something whenever the mode of this panel is on. |
 | [`add`](#add) | Adds an object in the middle of the scene and selects it. |
 | [`look_at`](#look_at) | Lets the eye of the scene look at a place, from so many metres away. |
+| [`below`](#below) | What lies below a place: the object, the place on it, and where its surface looks. |
 | [`holds`](#holds) | Whether the pointer has what this panel gave it. |
 | [`in_scene`](#in_scene) | Asks or changes something in the scene as the editor shows it, with the entity of an object. |
 | [`set`](#set) | Changes a setting of an object in the scene, which gets the part if it has none. |
@@ -110,6 +111,23 @@ Lets the eye of the scene look at a place, from so many metres away.
 
 - `place`: `Vec3`
 - `distance`: `f32`
+
+### below
+
+```rust
+fn below(self, from: Vec3, land: Option<ObjectId>) -> Option<(ObjectId, Vec3, Vec3)>
+```
+
+What lies below a place: the object, the place on it, and where its surface looks. Things
+that are not objects of the scene, such as plants, are gone through. Of `land`, only the
+place is looked for, and it says that it looks up.
+
+**Parameters**
+
+- `from`: `Vec3`
+- `land`: [`Option<ObjectId>`](../ae-scene/objectid.md)
+
+**Returns** [`Option<(ObjectId, Vec3, Vec3)>`](../ae-scene/objectid.md)
 
 ### holds
 

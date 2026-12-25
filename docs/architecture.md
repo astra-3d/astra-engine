@@ -385,6 +385,27 @@ So regions cost a little more, and are worth it when one thread is not enough. A
 
 No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because the driver finishes its shaders then; it is not in the table. The files had just been written, so they came from memory and not from the disk. The run draws land alone, without a window.
 
+## Vegetation
+
+`gems/vegetation/shared` has the files, the rules and the brushes, `gems/vegetation/client` draws, and `gems/vegetation/editor` is the mode.
+
+- **Two sources.** Plants that somebody painted are in files. Those that grow by rules are in none: a cell and a kind always give the same ones. The brush can take some of these away, which only sets a mark.
+- **Files.** `kinds.aplants` has the kinds as JSON. Painted plants lie in beds of 32 m, one packed file for each sector. A plant on land knows no height, so it follows the land; one on an object keeps its height and the way of the surface.
+- **Cells.** They are 32 to 256 m long, the longer the further a kind is seen. Two threads find the plants of the cells around the camera, near ones first, and read the models. The renderer gets a whole cell at once (`Scene::add_many`), and no plant is an entity.
+- **Edges.** A kind shrinks towards its reach and is gone there. Cells come 12 m before that and go 48 m behind it, so nobody sees one come or go, and a camera that moves to and fro loads nothing again.
+- **The brush** asks for every plant what lies below it, land or an object. A stroke is one step to undo, and a thread writes it.
+- **Not there yet:** bodies go through plants, and there is no wind.
+
+`cargo bench -p ae-gem-vegetation-client --bench meadow` drives through ferns and boulders with 20 m/s for 10 s, at 2560 × 1440. On the M4, one run, until the GPU is done:
+
+| Plants around the camera | Median | 99 % below | Longest |
+|---|---|---|---|
+| None | 4.8 ms | 5.8 ms | 14.5 ms |
+| 51,104 | 7.0 ms | 9.7 ms | 13.5 ms |
+| 511,225 | 18.5 ms | 21.8 ms | 23.2 ms |
+
+`cargo bench -p ae-gem-vegetation --bench grow`: one core of the M4 grows 13.8 million plants in a second. A touch of a brush of 20 m takes 1.0 ms on land.
+
 ## Sky and haze
 
 `gems/atmosphere` computes what air does to the light of the sun, after Hillaire (2020). The game moves `Sun::direction`, for example with `sun_direction(hour, latitude, season)`, and everything else follows from it: the colour of the sun, the light of the sky on the ground, the sky itself and the haze in front of distant things. `Atmosphere` sets how much dust there is.

@@ -54,6 +54,12 @@ The triangles in these cells.
 Triangles that were left for the graphics card, after those without a pixel were taken
 out.
 
+### grains
+
+`u32`
+
+How many of them are grains: leaves, twigs and whole plants far away.
+
 ### corners
 
 `u32`

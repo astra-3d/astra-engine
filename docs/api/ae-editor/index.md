@@ -61,6 +61,7 @@ away afterwards, so a game can never damage a scene.
 | [`Shown`](shown.md) | What a [`screenshot`](index.md#screenshot) shows. |
 | [`Source`](source.md) | How the program with the editor was built, so that it can be built again. |
 | [`Touch`](touch.md) | Where something that is [`Held`](held.md) touches the scene. |
+| [`Writer`](writer.md) | Saves one thing after the other in a thread, so that two never write the same file. |
 
 ## Enums
 
@@ -830,6 +831,14 @@ const LABEL: Color = _;
 
 Other text, and what is turned off.
 
+### LEAF
+
+```rust
+const LEAF: Icon = _;
+```
+
+A leaf.
+
 ### LEVEL
 
 ```rust
@@ -957,6 +966,14 @@ const PERSON: Icon = _;
 ```
 
 Somebody who walks.
+
+### PLANT
+
+```rust
+const PLANT: Icon = _;
+```
+
+A small plant.
 
 ### PLAY
 
@@ -1118,6 +1135,14 @@ const STOP: Icon = _;
 
 A square.
 
+### SWAP
+
+```rust
+const SWAP: Icon = _;
+```
+
+Two arrows that go around, for one in place of another.
+
 ### TITLE
 
 ```rust
@@ -1133,6 +1158,14 @@ const TRASH: Icon = _;
 ```
 
 A bin.
+
+### TREE
+
+```rust
+const TREE: Icon = _;
+```
+
+A tree with a round crown.
 
 ### TURN
 

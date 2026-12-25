@@ -22,16 +22,29 @@ const STEPS: usize = 100;
 pub enum Onto<'a> {
     /// The land. They follow it when it is shaped later.
     Land,
-    /// Something else. The function gets a place and says how high the surface is there, and
-    /// where it looks.
-    Other(&'a mut dyn FnMut(Position) -> Option<(f32, Vec3)>),
+    /// Whatever is there. The function gets a place and says what that is.
+    Any(&'a mut dyn FnMut(Position) -> Option<Surface>),
+}
+
+/// What is at a place, for [`Onto::Any`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Surface {
+    /// The land. Plants follow it when it is shaped later.
+    Land,
+    /// Something else.
+    Other {
+        /// How high it is there.
+        y: f32,
+        /// Where it looks.
+        up: Vec3,
+    },
 }
 
 impl std::fmt::Debug for Onto<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Land => "Land",
-            Self::Other(_) => "Other",
+            Self::Any(_) => "Any",
         })
     }
 }
@@ -123,29 +136,28 @@ impl Gardener {
         Ok(())
     }
 
-    fn foot(&mut self, at: [f64; 2], y: f32, on: &mut Onto<'_>) -> Result<Option<Foot>> {
-        match on {
-            Onto::Land => match &mut self.footing {
-                Some(footing) => footing.at(at),
-                None => Ok(None),
-            },
-            Onto::Other(surface) => Ok(surface(position(at, y)).map(|(y, up)| Foot {
-                y,
-                up,
-                layers: [255; _],
-            })),
-        }
+    /// The ground at a place, and how a plant notes where that looks.
+    fn foot(&mut self, at: [f64; 2], y: f32, on: &mut Onto<'_>) -> Result<Option<(Foot, [i8; 2])>> {
+        let surface = match on {
+            Onto::Land => Some(Surface::Land),
+            Onto::Any(find) => find(position(at, y)),
+        };
+        Ok(match (surface, &mut self.footing) {
+            (Some(Surface::Land), Some(footing)) => footing.at(at)?.map(|foot| (foot, ON_LAND)),
+            (Some(Surface::Other { y, up }), _) => {
+                let layers = [255; _];
+                // Never the number that stands for land.
+                let way = [up.x, up.z].map(|v| (v * 127.0).round() as i8);
+                Some((Foot { y, up, layers }, way))
+            }
+            _ => None,
+        })
     }
 
-    fn plant(&mut self, kind: &PlantKind, at: [f64; 2], foot: &Foot, on: &Onto<'_>) -> Plant {
-        let up = match on {
-            Onto::Land => ON_LAND,
-            // Never the number that stands for land.
-            Onto::Other(_) => [foot.up.x, foot.up.z].map(|v| (v * 127.0).round() as i8),
-        };
+    fn plant(&mut self, kind: &PlantKind, at: [f64; 2], y: f32, up: [i8; 2]) -> Plant {
         let mut plant = Plant {
             place: [0; 2],
-            y: foot.y,
+            y,
             kind: kind.id,
             model: self.chance.byte(),
             size: self.chance.byte(),
@@ -216,13 +228,13 @@ impl Gardener {
                 if !is_free {
                     continue;
                 }
-                let Some(foot) = self.foot(place, at.local.y, &mut on)? else {
+                let Some((foot, up)) = self.foot(place, at.local.y, &mut on)? else {
                     continue;
                 };
                 if !kind.likes(place, &foot, self.chance.share()) {
                     continue;
                 }
-                let plant = self.plant(kind, place, &foot, &on);
+                let plant = self.plant(kind, place, foot.y, up);
                 new.entry(bed_at(place)).or_default().push(plant);
                 near.entry([x, z]).or_default().push(place);
             }
@@ -253,10 +265,10 @@ impl Gardener {
         if let Some(footing) = &mut self.footing {
             footing.refresh();
         }
-        let Some(foot) = self.foot(place, at.local.y, &mut on)? else {
+        let Some((foot, up)) = self.foot(place, at.local.y, &mut on)? else {
             return Ok(());
         };
-        let plant = self.plant(kind, place, &foot, &on);
+        let plant = self.plant(kind, place, foot.y, up);
         self.add(HashMap::from([(bed_at(place), vec![plant])]))
     }
 
@@ -419,12 +431,8 @@ impl Gardener {
     pub fn put_back(&mut self, taken: Taken, at: Position, mut on: Onto<'_>) -> Result<()> {
         let place = wide(at);
         let mut plant = taken.0;
-        if let Some(foot) = self.foot(place, at.local.y, &mut on)? {
-            plant.y = foot.y;
-            plant.up = match on {
-                Onto::Land => ON_LAND,
-                Onto::Other(_) => [foot.up.x, foot.up.z].map(|v| (v * 127.0).round() as i8),
-            };
+        if let Some((foot, up)) = self.foot(place, at.local.y, &mut on)? {
+            (plant.y, plant.up) = (foot.y, up);
         }
         plant.go(place);
         self.add(HashMap::from([(bed_at(place), vec![plant])]))

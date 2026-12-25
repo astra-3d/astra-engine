@@ -38,6 +38,7 @@ that add passes to the graph.
 | [`Kinds`](kinds.md) | The pipelines of all kinds. |
 | [`LocalLights`](locallights.md) | The lamps of a frame on the GPU, for passes that shade something. |
 | [`Look`](look.md) | How the light of the scene becomes a picture. |
+| [`ManyId`](manyid.md) | Instances that were added together, see [`Scene::add_many`](scene.md#add_many). |
 | [`Material`](material.md) | How a surface looks. |
 | [`MaterialId`](materialid.md) | A material of a [`Scene`](scene.md). |
 | [`Mesh`](mesh.md) | A shape made of triangles. |

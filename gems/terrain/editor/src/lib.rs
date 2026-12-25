@@ -10,7 +10,6 @@
 //! Nothing here replicates or persists, apart from the files of the land.
 
 mod bring;
-mod keep;
 mod tools;
 
 use std::cell::RefCell;
@@ -23,7 +22,7 @@ use ae_editor::astra::widgets::{
     Button, Dropdown, Dynamic, Flex, MenuEntry, NumberField, ScrollArea, Slider, Toggle,
 };
 use ae_editor::kit::{self, icons};
-use ae_editor::{Desk, Held, Panel, Touch};
+use ae_editor::{Desk, Held, Panel, Touch, Writer};
 use ae_gem_terrain::{
     Area, Falloff, Flattens, LAND, LAYERS, Land, LandBrush, PageId, Picture, Scale, Sculptor,
     ShownLand,
@@ -32,7 +31,6 @@ use astra_engine_client::prelude::{Position, Sector, Vec3};
 use astra_engine_client::scene::{Part, Value};
 
 use bring::Bring;
-use keep::Keeper;
 use tools::{Kind, TOOLS};
 
 /// The smallest and largest brush, in metres.
@@ -130,7 +128,7 @@ struct Shaper {
     desk: Desk,
     values: Values,
     strokes: RefCell<Strokes>,
-    keeper: Keeper,
+    keeper: Writer<Land>,
 }
 
 impl Shaper {
@@ -150,7 +148,7 @@ impl Shaper {
     }
 
     fn save(&self, land: &Land) {
-        self.keeper.save(land);
+        self.keeper.save(land.clone());
     }
 }
 
@@ -254,11 +252,19 @@ impl Held for Shaper {
 }
 
 fn body(desk: Desk) -> Element {
+    // Several strokes may be in it already.
+    let save = |land: &Land| {
+        if land.is_unsaved() {
+            land.save()
+        } else {
+            Ok(())
+        }
+    };
     let shaper = Rc::new(Shaper {
         desk,
         values: Values::new(),
         strokes: RefCell::default(),
-        keeper: Keeper::default(),
+        keeper: Writer::new(save),
     });
     desk.hold_while_on(shaper.clone());
     let new = Plan::new();
