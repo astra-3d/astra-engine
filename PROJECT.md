@@ -755,6 +755,10 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | A triangle of ground is not there if two of its corners are in a hole | It is closest to the hole that is drawn, and needs no triangles of its own |
 | 2026-12-25 | Proposed | A road is drawn with one stroke and shapes the ground at once | It needs no object and no dialog. Moving it later needs layers of edits, which come with stage 4 of `docs/terrain.md` |
 | 2026-12-25 | Proposed | The sectors of land belong to its changes, and not to its files alone | Land grows and shrinks while it is shown, and undo works for that too |
+| 2026-12-25 | Proposed | States inside of states are laid out flat when a graph is checked | Running a graph costs the same with or without them |
+| 2026-12-25 | Proposed | Hair, tails and capes are a spring for each joint, and what they must not go through is found from the mesh | Nobody sets up capsules by hand |
+| 2026-12-25 | Proposed | A blow bends the body by springs over the finished pose, without physics | Thousands can be hit, and only who falls costs bodies in physics |
+| 2026-12-25 | Proposed | A movement that arrives somewhere spreads the difference evenly over the time that is left | It is exact at the end, and right when the body is pushed on its way |
 
 ## Open items
 

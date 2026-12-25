@@ -15,6 +15,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Tags](#tags)
 - [Held](#held)
 - [Animation](#animation)
+- [Hair, tail, cape](#hair, tail, cape)
 - [Sound](#sound)
 - [Film](#film)
 - [Material](#material)
@@ -55,7 +56,7 @@ Gives it a form that is seen. (`shape`)
 |---|---|---|---|---|
 | Form | `form` | What it looks like. | Box, Ball, Cylinder, Cone, Capsule, Plane, Model | Box |
 | Model | `model` | A glTF file of the project. Only if Form is Model. | A file: glb, gltf |  |
-| LOD | `lod` | What is drawn when it is small in the picture. Automatic takes the LODs in the file, and if it has none, the engine makes them. Regolith has no LODs: triangles become fewer one by one, so that nobody sees a change. It is for rocks, buildings and other solid things with very many triangles, not for leaves or for models with bones. Off always draws all triangles. Only if Form is Model. | Automatic, From the model, Made by the engine, Regolith, Off | Automatic |
+| LOD | `lod` | What is drawn when it is small in the picture. Automatic takes the LODs in the file, and if it has none, the engine makes them. Regolith has no LODs: triangles become fewer one by one, so that nobody sees a change. It is for rocks, buildings, trees and other things with very many triangles, not for models with bones. Off always draws all triangles. Only if Form is Model. | Automatic, From the model, Made by the engine, Regolith, Off | Automatic |
 | Color | `color` | The colour of its surface. Only if Form is Box or Ball or Cylinder or Cone or Capsule or Plane. | A colour | 0.8, 0.8, 0.8 |
 | Roughness | `roughness` | 0 is a mirror, and 1 is dull. Only if Form is Box or Ball or Cylinder or Cone or Capsule or Plane. | 0 to 1 | 0.6 |
 | Metal | `metal` | 1 for bare metal, 0 for everything else. Only if Form is Box or Ball or Cylinder or Cone or Capsule or Plane. | 0 to 1 | 0 |
@@ -125,6 +126,20 @@ Lets a model with bones move. The model is that of its shape. (`animation`)
 | Running | `run` | The name of the movement in the file of the model. Only if Does is To how fast it goes. | Text | Run |
 | Eyes blink | `blinks` | Every few seconds, by themselves. Only for models with shapes that close the eyes, such as eyeBlinkLeft. | On or off | On |
 | More movements | `more` | Files with movements: clips that were made in the editor, and models that were made for somebody else. People can do the movements of all other people, however tall they are and whatever their joints are called. | A list |  |
+
+## Hair, tail, cape
+
+Lets parts of a model swing that hang on it, by themselves. It needs the part "Animation" and joints for what swings. (`swings`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Joints | `joints` | Where it begins, such as Tail1. All that hangs on it swings too. Several names have commas between them. If it is empty, everything swings that is called hair, tail, ear, cape, skirt and the like. | Text |  |
+| Firm | `firm` | How much it holds its form: 0 is a chain, and 1 is a stiff ear. | 0 to 1 | 0.4 |
+| Calm | `calm` | How soon it comes to rest. | 0 to 1 | 0.45 |
+| Heavy | `heavy` | How much it hangs down. 1 is as on earth. | 0 to 4 | 1 |
+| Air | `air` | How much air and wind take it along. | 0 to 10 | 1 |
+| Bends | `bends` | How far all joints together may bend away from the movement. | 1 to 175 ° | 80 |
+| Others | `more` | What swings in another way, such as a cape beside hair. | A list |  |
 
 ## Sound
 

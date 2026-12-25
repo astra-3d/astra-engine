@@ -3,7 +3,7 @@ title: "Plan"
 description: "A graph that fits to the movements of a model."
 kind: "struct"
 package: "ae-gem-animation"
-source: "gems/animation/shared/src/graph.rs"
+source: "gems/animation/shared/src/plan.rs"
 generated: true
 ---
 

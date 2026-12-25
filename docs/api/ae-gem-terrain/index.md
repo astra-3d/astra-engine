@@ -35,14 +35,18 @@ servers and clients read the same ones.
 | [`Land`](land.md) | Land in a folder. |
 | [`LandBrush`](landbrush.md) | Where and how much something is changed. |
 | [`LandFile`](landfile.md) | Shows land from a folder. |
+| [`Only`](only.md) | Ground that a brush is bound to, for [`LandBrush::only`](landbrush.md#only). |
 | [`Page`](page.md) | The land of one page. |
 | [`PageId`](pageid.md) | Names a page. |
+| [`Press`](press.md) | How a [`Stamp`](stamp.md) is put on land. |
 | [`Relief`](relief.md) | The heights of the pages that are loaded. |
 | [`Scale`](scale.md) | What the numbers in pages mean. |
 | [`Sculptor`](sculptor.md) | Changes [`Land`](land.md), stroke by stroke, and takes strokes back. |
 | [`ShownLand`](shownland.md) | The land that is there now, for whoever draws it or makes it solid. |
 | [`SolidLandGem`](solidlandgem.md) | Makes land solid around everything with a [`Body`](../ae-gem-physics/body.md), for servers and clients. |
 | [`SolidPage`](solidpage.md) | On the entities with the [`Collider`](../ae-gem-physics/collider.md)s of land, so that a game knows what was hit. |
+| [`Stamp`](stamp.md) | A form of the ground in a square, from land or from a picture, for [`Sculptor::stamp`](sculptor.md#stamp). |
+| [`Way`](way.md) | A road, a path or the bed of a river, for [`Sculptor::way`](sculptor.md#way). |
 
 ## Enums
 

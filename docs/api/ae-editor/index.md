@@ -1039,6 +1039,14 @@ const RIGHT: Icon = _;
 
 An arrow to the right.
 
+### ROAD
+
+```rust
+const ROAD: Icon = _;
+```
+
+A road that goes to the horizon.
+
 ### SAVE
 
 ```rust
@@ -1118,6 +1126,14 @@ const STAIRS: Icon = _;
 ```
 
 Stairs.
+
+### STAMP
+
+```rust
+const STAMP: Icon = _;
+```
+
+A stamp.
 
 ### STEP
 

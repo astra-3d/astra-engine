@@ -35,6 +35,12 @@ Which movements it shows.
 
 2 is twice as fast.
 
+### mirrored
+
+`bool`
+
+Left and right change places, so that a blow with the right hand is one with the left.
+
 ### once
 
 `bool`

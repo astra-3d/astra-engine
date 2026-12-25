@@ -26,6 +26,7 @@ Land in a folder.
 | [`is_unsaved`](#is_unsaved) | Whether something has changed that is not in the files yet. |
 | [`save`](#save) | Writes what has changed into the files. |
 | [`open`](#open) | Opens land that was [cooked](index.md#cook) into this folder. |
+| [`bounds`](#bounds) | The smallest rectangle with all sectors. |
 | [`folder`](#folder) | The folder with its files. |
 | [`is_same`](#is_same) | Whether another one is a copy of this, so that both have the same changes. |
 | [`sectors`](#sectors) | How many sectors there are, of a bit more than a square kilometre each. |
@@ -138,6 +139,16 @@ If there is none, or if its index is damaged or of another version.
 - `folder`: `impl Into<PathBuf>`
 
 **Returns** `Result<Self>`
+
+### bounds
+
+```rust
+fn bounds(&self) -> Option<Area>
+```
+
+The smallest rectangle with all sectors. None if there are none.
+
+**Returns** [`Option<Area>`](area.md)
 
 ### folder
 

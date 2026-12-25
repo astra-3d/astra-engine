@@ -31,6 +31,12 @@ let blow = Act::once("Attack").speed(1.3).fade(0.08);
 | [`fade`](#fade) | How many seconds it takes to go over to it. |
 | [`only`](#only) | Only a joint of the skeleton and all below it, such as an arm that strikes while the legs walk on. |
 | [`travels`](#travels) | The shape stays where it is, and [`Animated::animation_travel`](animated.md#animation_travel) says how far the movement goes. |
+| [`mirrored`](#mirrored) | Left and right change places: a blow with the right hand is one with the left. |
+| [`starts_at`](#starts_at) | Leaves out the beginning of the movement, up to this part of it, from 0 to 1. |
+| [`ends_at`](#ends_at) | Leaves out its end, from this part of it on. |
+| [`then`](#then) | Does another movement afterwards, with the same part of the body: at the end, or after one that is done again and again with [`next_animation`](animated.md#next_animation). |
+| [`arrives`](#arrives) | Lets the body be at a place in the world when so much of the movement is done, from 0 to 1, such as the edge that it climbs, or in front of somebody whom it strikes. |
+| [`facing`](#facing) | Lets it look in a direction when it [arrives](act.md#arrives). |
 
 ### new
 
@@ -111,6 +117,104 @@ fn travels(self) -> Self
 
 The shape stays where it is, and [`Animated::animation_travel`](animated.md#animation_travel) says how far the movement
 goes. That is for movements that go away from their object, such as some rolls and blows.
+
+**Returns** `Self`
+
+### mirrored
+
+```rust
+fn mirrored(self) -> Self
+```
+
+Left and right change places: a blow with the right hand is one with the left.
+
+**Returns** `Self`
+
+### starts_at
+
+```rust
+fn starts_at(self, part: f32) -> Self
+```
+
+Leaves out the beginning of the movement, up to this part of it, from 0 to 1.
+
+**Parameters**
+
+- `part`: `f32`
+
+**Returns** `Self`
+
+### ends_at
+
+```rust
+fn ends_at(self, part: f32) -> Self
+```
+
+Leaves out its end, from this part of it on. A movement that is done again and again
+repeats what is between [`starts_at`](act.md#starts_at) and this, such as a bow that is
+held drawn.
+
+**Parameters**
+
+- `part`: `f32`
+
+**Returns** `Self`
+
+### then
+
+```rust
+fn then(self, next: Act) -> Self
+```
+
+Does another movement afterwards, with the same part of the body: at the end, or after one
+that is done again and again with [`next_animation`](animated.md#next_animation). It has its own
+speed and fade.
+
+```rust
+use ae_gem_animation::Act;
+
+// Draws a bow, holds it, and shoots with `me.next_animation()`.
+let shot = Act::once("Bow").ends_at(0.4)
+    .then(Act::new("Bow").starts_at(0.4).ends_at(0.5))
+    .then(Act::once("Bow").starts_at(0.5));
+```
+
+**Parameters**
+
+- `next`: [`Act`](act.md)
+
+**Returns** `Self`
+
+### arrives
+
+```rust
+fn arrives(self, place: Position, by: f32) -> Self
+```
+
+Lets the body be at a place in the world when so much of the movement is done, from 0 to
+1, such as the edge that it climbs, or in front of somebody whom it strikes.
+[`Animated::animation_travel`](animated.md#animation_travel) says how far to go in each tick, as with
+[`travels`](act.md#travels), but longer or shorter steps so that it fits.
+
+**Parameters**
+
+- `place`: [`Position`](../ae-world/position.md)
+- `by`: `f32`
+
+**Returns** `Self`
+
+### facing
+
+```rust
+fn facing(self, direction: Vec3) -> Self
+```
+
+Lets it look in a direction when it [arrives](act.md#arrives).
+[`Animated::animation_turn`](animated.md#animation_turn) says how far to turn in each tick.
+
+**Parameters**
+
+- `direction`: `Vec3`
 
 **Returns** `Self`
 

@@ -50,6 +50,12 @@ The name of the moment.
 
 Whose movement it was.
 
+### is_over
+
+`bool`
+
+It has ended. Only moments that go on for a while do.
+
 ## Traits
 
 `Clone`, `Debug`, `Eq`, `PartialEq`

@@ -54,6 +54,26 @@ Ends by itself. Otherwise it goes on until [`Figure::stop`](figure.md#stop).
 
 How far the root goes is told by [`Figure::travel`](figure.md#travel), and the shape stays.
 
+### mirrored
+
+`bool`
+
+Left and right change places.
+
+### section
+
+`[f32; 2]`
+
+Which part of the movement is done, from 0 to 1: from where to where. One that is done
+again and again repeats only that.
+
+### aim
+
+[`Option<Aim>`](aim.md)
+
+Where the body has to be at some part of the movement. [`Figure::travel`](figure.md#travel) then says how
+far it goes in each tick to be there in time.
+
 ## Traits
 
-`Clone`, `Copy`, `Debug`, `PartialEq`
+`Clone`, `Copy`, `Debug`, `Default`, `PartialEq`
