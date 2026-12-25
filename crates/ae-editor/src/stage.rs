@@ -14,8 +14,8 @@ use astra_engine_client::render::{
     self, Grounds, Hidden, Kinds, Picture, RegolithStats, SceneGem, Screen, Shows, Unfinished, wgpu,
 };
 use astra_engine_client::scene::{
-    Child, FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem,
-    Shown, Value, linear,
+    Child, FromScene, Meshes, Object, ObjectId, Opened, PartKinds, Patterns, SUN, SceneFile,
+    SceneFileGem, Shown, Value, linear,
 };
 use astra_engine_client::script::{Controls, Notes, Saves, Sketch, SketchLine};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -413,13 +413,15 @@ impl Stage {
         }
     }
 
-    pub fn play(&mut self) -> Result<(), String> {
+    /// Starts the game. `path` is that of the scene in the project, or empty.
+    pub fn play(&mut self, path: String) -> Result<(), String> {
         let mut engine = Engine::new(&self.make, &self.scene, &self.folder)?;
         // A game has the background that it has in its own window.
         engine.app.insert_resource(Backdrop([0.01, 0.012, 0.016]));
         // Playing in the editor must not touch what the finished game has saved.
         let saves = self.folder.join(".astra/save.json");
         engine.app.insert_resource(Saves::at(saves));
+        engine.app.insert_resource(Opened(path));
         engine.app.init_resource::<Sketch>();
         engine.app.init_resource::<Notes>();
         guard(|| engine.app.run_ticks(0))?.map_err(|e| e.to_string())?;

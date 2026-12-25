@@ -30,6 +30,7 @@ The key under which each of [`list`](settings.md#list) has its value.
 
 | Name | What it does |
 |---|---|
+| [`of`](#of) | One value with what it can be, under the key [`ITEM`](settings.md#item). |
 | [`holds`](#holds) | What a property holds. |
 | [`value`](#value) | What something is set to, or its default. |
 | [`list`](#list) | The items of a list. |
@@ -43,6 +44,21 @@ The key under which each of [`list`](settings.md#list) has its value.
 | [`text`](#text) | A text or the path of a file. |
 | [`object`](#object) | Another object of the scene. |
 | [`is_used`](#is_used) | Whether a property is of use with the other settings. |
+
+### of
+
+```rust
+fn of(item: &'static [Property; 1], value: &'a Value) -> Self
+```
+
+One value with what it can be, under the key [`ITEM`](settings.md#item).
+
+**Parameters**
+
+- `item`: [`&'static [Property; 1]`](property.md)
+- `value`: [`&'a Value`](value.md)
+
+**Returns** `Self`
 
 ### holds
 

@@ -734,6 +734,13 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Proposed | Pages of land that nobody knows more about are not written, but made from coarser ones | A source with 30 m needs no files at 2 m. Edges depend only on what both pages have, so they meet (`gems/terrain/shared/tests/finer.rs`): 16 km² take less than 0.4 MB, and 34 MB if all pages were written in full |
 | 2026-12-25 | Proposed | `flate2` and `tiff` in `ae-gem-terrain` | Pages are packed without loss, and elevation data of the real world comes as GeoTIFF, which is too large a format to read by ourselves. `png` brings `flate2` along already |
 | 2026-12-25 | Required | Paint is not a mode above the scene any more | The user asked for it. Its button is beside the part "Paint" in the inspector |
+| 2026-12-25 | Proposed | Scripts have steps over time, written as `async` blocks (`me.steps`) | It replaces "timers and messages in place of coroutines". There is still no async runtime and no unsafe code: a block never holds the script, it hands over a closure and gets the answer. Blocks that wait cost nothing |
+| 2026-12-25 | Proposed | Scenes are read ahead in other threads, and a kind of part says with `PartKind::read_ahead` what it needs | The world takes in what was read for at most 3 ms in a tick or frame |
+| 2026-12-25 | Proposed | Saved games hold only what is different from the scene, and gems add their own with `App::keep_in_games` | A scene that is changed later reaches old games, and they stay small. A saved game may only open scenes of its own project, as players pass such files on |
+| 2026-12-25 | Proposed | Objects that stay when a scene opens are one of each name, and tags are a part with an index by word | A game that keeps its hero runs into two of them when it comes back to the first scene |
+| 2026-12-25 | Proposed | Data assets are files of objects with a script of settings; curves, gradients and ranges are lists and groups | The editor makes, opens and chooses them already, and `Holds` needs no new kinds |
+| 2026-12-25 | Proposed | A script that fails stops the game, unless the game says `Failing::Rests` | While a game is made a mistake should be seen; a player should not lose an evening to it |
+| 2026-12-25 | Proposed | `glam` in `ae-world` has its feature `serde`, and `serde` in `ae-script` has `derive` | A script can save a `Vec3`. Both were in the tree already |
 
 ## Open items
 

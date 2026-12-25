@@ -887,7 +887,17 @@ impl Document {
     }
     /// Starts the game with the scripts that this program has.
     pub fn start(self) {
-        let started = self.stage(Stage::play);
+        let folder = self.files.get_untracked().folder.clone();
+        let path = self.file.get_untracked().and_then(|file| {
+            let parts = file.strip_prefix(&folder).ok()?.iter();
+            Some(
+                parts
+                    .map(|p| p.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            )
+        });
+        let started = self.stage(|stage| stage.play(path.unwrap_or_default()));
         match started {
             Ok(()) => {
                 self.running.set(Running::Yes);

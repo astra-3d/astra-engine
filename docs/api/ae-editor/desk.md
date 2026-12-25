@@ -26,7 +26,7 @@ drawn again when it changes.
 | [`is_on`](#is_on) | Whether this panel is a [`mode`](panel.md#mode) that is on. |
 | [`hold_while_on`](#hold_while_on) | Gives the pointer something whenever the mode of this panel is on. |
 | [`add`](#add) | Adds an object in the middle of the scene and selects it. |
-| [`step_back`](#step_back) | Moves the eye of the scene so far away from the place that it looks at, in metres. |
+| [`look_at`](#look_at) | Lets the eye of the scene look at a place, from so many metres away. |
 | [`holds`](#holds) | Whether the pointer has what this panel gave it. |
 | [`in_scene`](#in_scene) | Asks or changes something in the scene as the editor shows it, with the entity of an object. |
 | [`set`](#set) | Changes a setting of an object in the scene, which gets the part if it has none. |
@@ -98,16 +98,17 @@ Adds an object in the middle of the scene and selects it. That is a step to undo
 
 **Returns** [`Option<ObjectId>`](../ae-scene/objectid.md)
 
-### step_back
+### look_at
 
 ```rust
-fn step_back(self, distance: f32)
+fn look_at(self, place: Vec3, distance: f32)
 ```
 
-Moves the eye of the scene so far away from the place that it looks at, in metres.
+Lets the eye of the scene look at a place, from so many metres away.
 
 **Parameters**
 
+- `place`: `Vec3`
 - `distance`: `f32`
 
 ### holds

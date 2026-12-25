@@ -1,7 +1,7 @@
 //! Saved games: the whole game as it is, to go on with it another time.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
@@ -284,6 +284,11 @@ pub(crate) fn load(world: &mut World, name: &str) {
         let file = if head.scene.is_empty() {
             shown.source().clone()
         } else {
+            // Players pass saved games on, and none of them may open files of somebody else.
+            let mut parts = Path::new(&head.scene).components();
+            if !parts.all(|part| matches!(part, Component::Normal(_))) {
+                return Err(io::Error::other("its scene is not in the game"));
+            }
             let file = SceneFile::read(shown.folder().join(&head.scene));
             file.map_err(|error| io::Error::other(error.to_string()))?
         };

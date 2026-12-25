@@ -39,15 +39,21 @@ first. It can change only itself. Everything else waits for [`later`](one.md#lat
 | [`nearest`](#nearest) | The nearest object with another kind of script, up to a distance. |
 | [`each_near`](#each_near) | Looks at each of the same crowd that is up to 20 m away, with the way to it. |
 | [`random`](#random) | Any number from 0 up to, but not, 1. |
+| [`dice`](#dice) | Chance with more functions, as [`Me::dice`](me.md#dice). |
 | [`get`](#get) | A component as it was before this tick. |
 | [`get_of`](#get_of) | A component of another object as it was before this tick. |
 | [`resource`](#resource) | Something that there is only once in the world. |
 | [`peek`](#peek) | The whole world as it was before this tick, for everything that is not here. |
 | [`put`](#put) | Gives it a component, or another value of one that it has. |
 | [`later`](#later) | Does something that reaches further, such as sending a message, after all of the crowd have run. |
+| [`has_tag`](#has_tag) | Whether another object has a word in its part **Tags**. |
+| [`nearest_tagged`](#nearest_tagged) | The nearest other object with a word, up to a distance. |
 | [`note`](#note) | Says something about this object, as [`Me::note`](me.md#note) does. |
 | [`draw_line`](#draw_line) | Draws a line that the editor shows, as [`Me::draw_line`](me.md#draw_line) does. |
 | [`draw_ball`](#draw_ball) | Draws a ball of lines, as [`Me::draw_ball`](me.md#draw_ball) does. |
+| [`draw_box`](#draw_box) | Draws the edges of a box with a middle, a turn and a size. |
+| [`draw_arrow`](#draw_arrow) | Draws an arrow, such as for a speed. |
+| [`draw_path`](#draw_path) | Draws lines from each place to the next, such as for a way. |
 
 ### entity
 
@@ -247,6 +253,16 @@ Any number from 0 up to, but not, 1.
 
 **Returns** `f32`
 
+### dice
+
+```rust
+fn dice(&mut self) -> &mut Dice
+```
+
+Chance with more functions, as [`Me::dice`](me.md#dice).
+
+**Returns** [`&mut Dice`](dice.md)
+
 ### get
 
 ```rust
@@ -317,6 +333,36 @@ have run. This happens one after the other, so it is for what is rare.
 
 - `act`: [`impl FnOnce(&mut Me<'_>) + Send + 'static`](me.md)
 
+### has_tag
+
+```rust
+fn has_tag(&self, other: Entity, tag: &str) -> bool
+```
+
+Whether another object has a word in its part **Tags**.
+
+**Parameters**
+
+- `other`: `Entity`
+- `tag`: `&str`
+
+**Returns** `bool`
+
+### nearest_tagged
+
+```rust
+fn nearest_tagged(&self, tag: &str, reach: f32) -> Option<Entity>
+```
+
+The nearest other object with a word, up to a distance.
+
+**Parameters**
+
+- `tag`: `&str`
+- `reach`: `f32`
+
+**Returns** `Option<Entity>`
+
 ### note
 
 ```rust
@@ -357,5 +403,50 @@ Draws a ball of lines, as [`Me::draw_ball`](me.md#draw_ball) does.
 
 - `middle`: `Vec3`
 - `radius`: `f32`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+
+### draw_box
+
+```rust
+fn draw_box(&self, middle: Vec3, turn: Quat, size: Vec3, color: Hue, seconds: f32)
+```
+
+Draws the edges of a box with a middle, a turn and a size.
+
+**Parameters**
+
+- `middle`: `Vec3`
+- `turn`: `Quat`
+- `size`: `Vec3`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+
+### draw_arrow
+
+```rust
+fn draw_arrow(&self, from: Vec3, to: Vec3, color: Hue, seconds: f32)
+```
+
+Draws an arrow, such as for a speed.
+
+**Parameters**
+
+- `from`: `Vec3`
+- `to`: `Vec3`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+
+### draw_path
+
+```rust
+fn draw_path(&self, places: &[Vec3], color: Hue, seconds: f32)
+```
+
+Draws lines from each place to the next, such as for a way.
+
+**Parameters**
+
+- `places`: `&[Vec3]`
 - `color`: [`Hue`](hue.md)
 - `seconds`: `f32`

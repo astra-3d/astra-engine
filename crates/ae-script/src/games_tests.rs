@@ -328,3 +328,32 @@ fn what_is_kept_and_what_was_added_is_in_a_saved_game() {
     assert_eq!(count(&mut app, "Hero"), 1);
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_saved_game_cannot_open_a_scene_of_somebody_else() {
+    let folder = folder("outside");
+    write_project(&folder);
+    let mut app = app(&folder.join("inside"), Saves::nowhere());
+    std::fs::create_dir_all(folder.join("inside")).unwrap();
+    std::fs::copy(
+        folder.join("camp.ascene"),
+        folder.join("inside/camp.ascene"),
+    )
+    .unwrap();
+    let any = app.world_mut().spawn_empty().id();
+    for (scene, is_open) in [
+        ("camp.ascene".to_owned(), true),
+        ("../camp.ascene".to_owned(), false),
+        (folder.join("camp.ascene").display().to_string(), false),
+    ] {
+        app.world_mut().insert_resource(ae_scene::Opened(scene));
+        Me::of(app.world_mut(), any).save_game("a", "");
+        app.run_ticks(1).unwrap();
+        app.world_mut().insert_resource(ae_scene::Opened::default());
+        Me::of(app.world_mut(), any).load_game("a");
+        app.run_ticks(1).unwrap();
+        let opened = !Me::of(app.world_mut(), any).scene().is_empty();
+        assert_eq!(opened, is_open);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
