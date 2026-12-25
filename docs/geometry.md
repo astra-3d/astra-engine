@@ -1,6 +1,6 @@
 # Geometry without levels
 
-The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants, and both are streamed. What is hidden is left out. It casts shadows. What is below about tiny triangles is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
+The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants, and both are streamed. What is hidden is left out. It casts shadows. A path of its own for tiny triangles was measured and [not built](#tiny-triangles). The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
 
 ## Why not levels
 
@@ -160,7 +160,7 @@ An experiment on the CPU of an Apple M4, 2026-12-24, with models of Poly Haven (
 | 1,024 | | 6.48 | 5.43 | 77.7 million | 1.26 million | 0.72 pixels |
 | 10,000 | | 10.37 | 5.02 | 713.6 million | 1.20 million | 1.42 pixels |
 
-Triangles in files are those of rocks in the view. With 1,024 and more, there is not enough room for half a pixel, so more is allowed. That bounds the time and the memory, which is 200 MB then. Tiny triangles and hidden rocks are what costs most, and stage 2 is about both.
+Triangles in files are those of rocks in the view. With 1,024 and more, there is not enough room for half a pixel, so more is allowed. That bounds the time and the memory, which is 200 MB then. Tiny triangles and hidden rocks are what costs most.
 
 **Jumps.** The camera goes away from a rock in 130 small steps, past the place where a level changes. The difference to all triangles changes by at most 1.5 of 255 from one picture to the next, the same all the time. With levels it is 0.6 most of the time and 5.7 at one moment. `tests/regolith.rs` checks it. The steady part is higher than with levels, because corners are always on their way: the light on them is a little off.
 
@@ -242,10 +242,24 @@ Everything is there 0.4 s after the camera has stopped, and no picture changes m
 
 **The light.** Pulling corners together only by distance made bumps vanish from the light long before they vanished from the outline. So how much the direction of the surface turns counts as an error as well.
 
+### Tiny triangles
+
+`cargo bench -p ae-render --bench tiny` on an Apple M4, 2026-12-25, 2560 × 1440. Both ways find the nearest triangle for each pixel, and find the same one. The compute way only uses numbers of 32 bits, which all graphics cards have. Milliseconds:
+
+| Triangles | Legs | Card | Compute | Its first round alone |
+|---|---|---|---|---|
+| 1 million | 1 pixel | 1.13 | 1.62 | 1.13 |
+| 4 million | 0.7 pixels | 2.89 | 3.88 | 2.24 |
+| 4 million | 1 pixel | 3.33 | 4.27 | 2.42 |
+| 4 million | 2 pixels | 4.11 | 5.45 | 3.09 |
+| 4 million | 4 pixels | 4.19 | 8.46 | 5.01 |
+
+So the graphics card draws them itself. Cards of other brands may differ and were not measured. A forest needs 11 ms for 5.5 million triangles, which is far more than finding the nearest ones takes here. The rest is work for corners and for pixels that are drawn over, so shading once per pixel may save more.
+
 ## Stages
 
 1. **Rocks and buildings.** Built. Getting models ready and keeping that on the disk, the tree of cells and the walk on the GPU, drawn by the graphics card. View modes and statistics.
-2. **Tiny triangles.** The compute shader for them, shading once per pixel, and leaving out what is hidden.
+2. **Hidden things and shadows.** Built. A compute shader for tiny triangles does not pay off on the Apple M4, see [below](#tiny-triangles). Shading once per pixel is still open.
 3. **Trees.** Built: leaves and twigs that join, leaves with holes, wind, and forests of 100,000 trees. Left: trunks far away, wind on far plants, and a smaller file.
 4. **Worlds larger than memory.** Built: streaming. Left: compressed cells, and land made in pieces that fit.
 5. **Everything else.** Characters, shadows, and materials from the material graph.
