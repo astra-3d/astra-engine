@@ -52,9 +52,11 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 | [`Compiled`](compiled.md) | What a graph becomes. |
 | [`End`](end.md) | One end of a [`Link`](link.md): a node, and the key of its input or output. |
 | [`Form`](form.md) | How a node looks from outside. |
+| [`Glow`](glow.md) | Bright things have a soft glow, as in a camera, while something with this is in the world. |
 | [`Graph`](graph.md) | What a material is made of: nodes, and links between them. |
 | [`Group`](group.md) | Nodes in a frame with a name. |
 | [`Input`](input.md) | Something that goes into a node. |
+| [`Layer`](layer.md) | Something that a brush can put on a thing or on land, as a material calls it. |
 | [`Library`](library.md) | Files that graphs use: other graphs, and WGSL. |
 | [`Link`](link.md) | Brings what a node gives to an input of another one. |
 | [`Look`](look.md) | A material that is another one with other values. |
@@ -80,6 +82,7 @@ Nothing here is sent. Materials are only looks, and a server does not know them.
 | [`Corner`](corner.md) | How a node works where corners are moved. |
 | [`Holds`](holds.md) | What goes through a port. |
 | [`Preset`](preset.md) | What a [`Parameter`](parameter.md) is. |
+| [`Quality`](quality.md) | How much the materials of a game may cost. |
 | [`Role`](role.md) | What a node is to the compiler. |
 | [`Unlinked`](unlinked.md) | What an input has without a link. |
 | [`Value`](value.md) | A value in a file. |
@@ -145,6 +148,14 @@ is different now.
 **Returns** `bool`
 
 ## Constants
+
+### GLOW
+
+```rust
+const GLOW: &str = "glow";
+```
+
+The key of the part of a scene that lets bright things glow.
 
 ### MATERIAL
 

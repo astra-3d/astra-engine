@@ -5,7 +5,7 @@ use std::path::Path;
 use ae_gem_terrain_client::{Area, Land, LandBrush, Scale, Sculptor, TerrainGem, Tool};
 use ae_gem_vegetation_client::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{Picture, SceneGem};
+use astra_engine_client::render::{Picture, SceneGem, Unfinished};
 
 const SIZE: [u32; 2] = [640, 400];
 
@@ -74,7 +74,8 @@ impl Meadow {
         for _ in 0..2000 {
             Picture::take(&mut self.app, SIZE);
             let world = self.app.world();
-            if world.resource::<Vegetation>().is_settled() {
+            // The land has to be there too, or plants stand on ground that is not seen yet.
+            if world.resource::<Unfinished>().is_empty() {
                 // The renderer learns from a picture how much room it needs.
                 for _ in 0..3 {
                     Picture::take(&mut self.app, SIZE);
@@ -89,6 +90,13 @@ impl Meadow {
     fn count(&self) -> usize {
         self.app.world().resource::<Vegetation>().count()
     }
+}
+
+/// How many numbers of pixels are not the same, and by how much at most.
+fn differs(a: &Picture, b: &Picture) -> (usize, u8) {
+    let pairs = a.pixels.iter().flatten().zip(b.pixels.iter().flatten());
+    let far = pairs.map(|(a, b)| a.abs_diff(*b)).filter(|far| *far > 0);
+    far.fold((0, 0), |(count, most), far| (count + 1, most.max(far)))
 }
 
 fn change(a: &Picture, b: &Picture) -> f32 {
@@ -134,7 +142,7 @@ fn plants_come_follow_the_ground_and_go() {
     assert!(change(&raised, &bare) > 1.0);
     gardener.step(true);
     let again = meadow.draw();
-    assert_eq!(change(&raised, &again), 0.0);
+    assert_eq!(differs(&raised, &again), (0, 0));
 
     // Values of a kind reach all plants, also when their cells get another size.
     let larger = PlantKind {
@@ -152,10 +160,10 @@ fn plants_come_follow_the_ground_and_go() {
     meadow.garden.set_kinds(vec![own]);
     let back = meadow.draw();
     assert_eq!(meadow.count(), count);
-    assert_eq!(change(&again, &back), 0.0);
+    assert_eq!(differs(&again, &back), (0, 0));
     meadow.garden.set_kinds(vec![]);
     let none = meadow.draw();
-    assert_eq!(change(&bare, &none), 0.0);
+    assert_eq!(differs(&bare, &none), (0, 0));
 }
 
 #[test]

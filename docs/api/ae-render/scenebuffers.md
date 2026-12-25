@@ -48,7 +48,7 @@ The vertices, and for each instance its slot and material.
 ### new
 
 ```rust
-fn new(gpu: &Gpu, shade: &SunShade) -> Self
+fn new(gpu: &Gpu, shade: &SunShade, around: &Surroundings) -> Self
 ```
 
 Empty buffers and the pipelines that fill them.
@@ -57,6 +57,7 @@ Empty buffers and the pipelines that fill them.
 
 - `gpu`: [`&Gpu`](gpu.md)
 - `shade`: [`&SunShade`](sunshade.md)
+- `around`: [`&Surroundings`](surroundings.md)
 
 **Returns** `Self`
 
