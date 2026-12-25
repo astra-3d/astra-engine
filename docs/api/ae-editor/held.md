@@ -44,12 +44,35 @@ The pointer is pressed there, or goes on.
 
 | Name | What it does |
 |---|---|
+| [`core`](#core) | The part of its radius in which it has all its strength. |
+| [`trail`](#trail) | Where a stroke has gone that is only done when it ends, such as a road, and how far to each side it reaches, in metres. |
 | [`rest`](#rest) | The pointer is released, so the stroke is over. |
 | [`is_for_ground`](#is_for_ground) | It only touches ground that is not a mesh, such as land, and goes through things on it. |
 | [`stays`](#stays) | A stroke stays on the object where it began, and goes through others. |
 | [`goes_on`](#goes_on) | It goes on touching the place under the pointer while that is pressed and rests, as spray does. |
 | [`resize`](#resize) | The keys `[` and `]` make it smaller and larger. |
 | [`step`](#step) | Takes its last work back, or does it again. |
+
+### core
+
+```rust
+fn core(&self) -> f32
+```
+
+The part of its radius in which it has all its strength. 0 and 1 show no line for it.
+
+**Returns** `f32`
+
+### trail
+
+```rust
+fn trail(&self) -> Option<(Vec<Vec3>, f32)>
+```
+
+Where a stroke has gone that is only done when it ends, such as a road, and how far to
+each side it reaches, in metres.
+
+**Returns** `Option<(Vec<Vec3>, f32)>`
 
 ### rest
 

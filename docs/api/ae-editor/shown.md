@@ -48,6 +48,7 @@ Panels that are in front.
 Controls and entries of menus that are clicked one after the other, by their names.
 `type:light` types something instead, `wait:10` draws as many pictures, and
 `drag:Lamp:40,-10` drags something by as many pixels to the right and down.
+`hold:Lamp:40,-10` does the same and does not let go.
 
 ### ticks
 

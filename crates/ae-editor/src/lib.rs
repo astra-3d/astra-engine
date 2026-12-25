@@ -274,6 +274,7 @@ pub struct Shown {
     /// Controls and entries of menus that are clicked one after the other, by their names.
     /// `type:light` types something instead, `wait:10` draws as many pictures, and
     /// `drag:Lamp:40,-10` drags something by as many pixels to the right and down.
+    /// `hold:Lamp:40,-10` does the same and does not let go.
     pub clicks: Vec<String>,
     /// How many ticks the game has run, if it is played.
     pub ticks: Option<u32>,
@@ -364,7 +365,9 @@ fn click(ui: &mut Ui, clicks: &[String], draw: &mut dyn FnMut(&mut Ui) -> Done) 
             draw(ui)?;
             continue;
         }
-        let dragged = name.strip_prefix("drag:").and_then(|n| n.rsplit_once(':'));
+        let held = name.strip_prefix("hold:");
+        let dragged = name.strip_prefix("drag:").or(held);
+        let dragged = dragged.and_then(|n| n.rsplit_once(':'));
         let (name, by) = dragged.unwrap_or((name, ""));
         let tree = ui.access_tree();
         let found = tree
@@ -387,7 +390,9 @@ fn click(ui: &mut Ui, clicks: &[String], draw: &mut dyn FnMut(&mut Ui) -> Done) 
                 draw(ui)?;
             }
         }
-        ui.handle_input(press(false));
+        if held.is_none() {
+            ui.handle_input(press(false));
+        }
         draw(ui)?;
         draw(ui)?;
     }

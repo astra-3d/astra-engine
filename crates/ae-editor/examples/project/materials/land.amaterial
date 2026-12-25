@@ -8,10 +8,14 @@
         300.0
       ],
       "values": {
+        "eighth": "Water",
         "fifth": "Forest",
         "first": "Grass",
         "fourth": "Snow",
-        "second": "Rock"
+        "second": "Rock",
+        "seventh": "Roads",
+        "sixth": "Built",
+        "third": "Sand"
       }
     },
     {
@@ -186,7 +190,7 @@
       "id": 9,
       "kind": "multiply",
       "at": [
-        920.0,
+        1840.0,
         -200.0
       ]
     },
@@ -194,7 +198,7 @@
       "id": 33,
       "kind": "mix",
       "at": [
-        1150.0,
+        2070.0,
         -100.0
       ]
     },
@@ -221,7 +225,7 @@
       "id": 34,
       "kind": "mix",
       "at": [
-        690.0,
+        1610.0,
         200.0
       ],
       "values": {
@@ -233,9 +237,116 @@
       "id": 18,
       "kind": "surface",
       "at": [
-        1380.0,
+        2300.0,
         0.0
       ]
+    },
+    {
+      "id": 40,
+      "kind": "own-color",
+      "at": [
+        690.0,
+        -560.0
+      ],
+      "values": {
+        "name": "Sand",
+        "value": [
+          0.46,
+          0.36,
+          0.21
+        ]
+      }
+    },
+    {
+      "id": 50,
+      "kind": "mix",
+      "at": [
+        920.0,
+        -400.0
+      ]
+    },
+    {
+      "id": 41,
+      "kind": "own-color",
+      "at": [
+        920.0,
+        -560.0
+      ],
+      "values": {
+        "name": "Built",
+        "value": [
+          0.27,
+          0.26,
+          0.25
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "kind": "mix",
+      "at": [
+        1150.0,
+        -400.0
+      ]
+    },
+    {
+      "id": 42,
+      "kind": "own-color",
+      "at": [
+        1150.0,
+        -560.0
+      ],
+      "values": {
+        "name": "Roads",
+        "value": [
+          0.055,
+          0.055,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "kind": "mix",
+      "at": [
+        1380.0,
+        -400.0
+      ]
+    },
+    {
+      "id": 43,
+      "kind": "own-color",
+      "at": [
+        1380.0,
+        -560.0
+      ],
+      "values": {
+        "name": "Water",
+        "value": [
+          0.02,
+          0.075,
+          0.11
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "kind": "mix",
+      "at": [
+        1610.0,
+        -400.0
+      ]
+    },
+    {
+      "id": 60,
+      "kind": "mix",
+      "at": [
+        1840.0,
+        200.0
+      ],
+      "values": {
+        "b": 0.15
+      }
     }
   ],
   "links": [
@@ -391,7 +502,7 @@
     },
     {
       "from": [
-        32,
+        53,
         "out"
       ],
       "to": [
@@ -491,12 +602,152 @@
     },
     {
       "from": [
-        34,
+        60,
         "out"
       ],
       "to": [
         18,
         "roughness"
+      ]
+    },
+    {
+      "from": [
+        32,
+        "out"
+      ],
+      "to": [
+        50,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        40,
+        "out"
+      ],
+      "to": [
+        50,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "third"
+      ],
+      "to": [
+        50,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        50,
+        "out"
+      ],
+      "to": [
+        51,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        41,
+        "out"
+      ],
+      "to": [
+        51,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "sixth"
+      ],
+      "to": [
+        51,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        51,
+        "out"
+      ],
+      "to": [
+        52,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        42,
+        "out"
+      ],
+      "to": [
+        52,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "seventh"
+      ],
+      "to": [
+        52,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        52,
+        "out"
+      ],
+      "to": [
+        53,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        43,
+        "out"
+      ],
+      "to": [
+        53,
+        "b"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "eighth"
+      ],
+      "to": [
+        53,
+        "part"
+      ]
+    },
+    {
+      "from": [
+        34,
+        "out"
+      ],
+      "to": [
+        60,
+        "a"
+      ]
+    },
+    {
+      "from": [
+        1,
+        "eighth"
+      ],
+      "to": [
+        60,
+        "part"
       ]
     }
   ],
@@ -511,7 +762,7 @@
         420.0,
         56.0
       ],
-      "text": "Grass and forest, then rock over it, then snow"
+      "text": "Grass and forest, then rock, sand, built ground, roads and water over it, then snow"
     }
   ]
 }

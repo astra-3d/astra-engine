@@ -25,13 +25,13 @@ use ae_editor::kit::{self, icons};
 use ae_editor::{Desk, Held, Panel, Touch, Writer};
 use ae_gem_terrain::{
     Area, Falloff, Flattens, LAND, LAYERS, Land, LandBrush, Only, PageId, Picture, Press, Scale,
-    Sculptor, ShownLand, Stamp, Way,
+    Sculptor, ShownLand, Stamp,
 };
 use astra_engine_client::prelude::{Position, Sector, Vec3};
 use astra_engine_client::scene::{Part, Value};
 
 use bring::Bring;
-use tools::{Kind, TOOLS, switch};
+use tools::{Course, Kind, TOOLS, switch};
 
 /// The smallest and largest brush, in metres.
 const SIZES: [f64; 2] = [2.0, 2000.0];
@@ -53,6 +53,9 @@ const COLORS: [u32; LAYERS.len()] = [
 pub fn panel() -> Panel {
     Panel::new("Terrain", icons::MOUNTAINS, body).mode()
 }
+
+/// A road that is shorter than this, in metres, was a click.
+const SHORTEST: f32 = 5.0;
 
 /// What goes on.
 #[derive(Default)]
@@ -85,10 +88,8 @@ struct Values {
     height: Signal<f64>,
     steep: Signal<f64>,
     drops: Signal<f64>,
-    /// Of roads: how steep in percent, how deep, and the layer after "None".
-    climb: Signal<f64>,
-    depth: Signal<f64>,
-    paints: Signal<usize>,
+    /// Of roads and of rivers.
+    courses: [Course; 2],
     /// Of stamps: how high, how far turned in degrees, and whether the next click takes one.
     press: Signal<f64>,
     turn: Signal<f64>,
@@ -118,9 +119,10 @@ impl Values {
             height: signal(10.0),
             steep: signal(35.0),
             drops: signal(4.0),
-            climb: signal(10.0),
-            depth: signal(0.0),
-            paints: signal(0),
+            courses: [
+                Course::new(8.0, 10.0, 0.0, "roads"),
+                Course::new(12.0, 5.0, 3.0, "water"),
+            ],
             press: signal(20.0),
             turn: signal(0.0),
             is_mirrored: signal(false),
@@ -149,19 +151,6 @@ impl Values {
                 slope: self.slope.map(|v| v.get_untracked() as f32),
                 height: self.heights.map(|v| v.get_untracked() as f32),
             }),
-        }
-    }
-
-    /// The ring of the brush is as wide as a road with the ground that bends to it.
-    fn way(self) -> Way {
-        let brush = self.brush();
-        let side = brush.radius * brush.soft;
-        Way {
-            width: ((brush.radius - side) * 2.0).max(1.0),
-            side,
-            steepest: self.climb.get_untracked() as f32 / 100.0,
-            depth: self.depth.get_untracked() as f32,
-            layer: self.paints.get_untracked().checked_sub(1),
         }
     }
 
@@ -225,6 +214,11 @@ impl Shaper {
     }
 }
 
+/// A place as the editor counts it, from the middle of the first sector.
+fn from_origin(at: Position) -> Vec3 {
+    at - Position::new(Sector::ORIGIN, Vec3::ZERO)
+}
+
 /// The object with the land of the scene. It is followed.
 fn land_of(desk: Desk) -> Option<astra_engine_client::scene::ObjectId> {
     desk.find(
@@ -234,12 +228,42 @@ fn land_of(desk: Desk) -> Option<astra_engine_client::scene::ObjectId> {
 
 impl Held for Shaper {
     fn mark(&self) -> (f32, Color) {
+        if let Some(course) = self.values.kind.get().course(self.values) {
+            return (course.reach()[0], kit::EDGE);
+        }
         let color = match self.values.kind.get() {
             Kind::Paint => kit::hex(COLORS[self.values.layer.get()]),
             Kind::Erase | Kind::Dig | Kind::Fill => Color::WHITE,
             _ => kit::EDGE,
         };
         (self.values.radius.get() as f32, color)
+    }
+
+    fn core(&self) -> f32 {
+        if let Some(course) = self.values.kind.get().course(self.values) {
+            let [all, own] = course.reach();
+            return own / all.max(1e-3);
+        }
+        1.0 - self.values.soft.get() as f32 / 100.0
+    }
+
+    fn trail(&self) -> Option<(Vec<Vec3>, f32)> {
+        let strokes = self.strokes.borrow();
+        let kind = self.values.kind.get_untracked();
+        if kind == Kind::Ramp {
+            let ends = [strokes.first?.0, strokes.last?];
+            let half = self.values.radius.get_untracked() as f32;
+            return Some((ends.map(from_origin).into(), half));
+        }
+        let half = kind.course(self.values)?.way().width / 2.0;
+        // A long one is drawn with fewer points.
+        let step = strokes.way.len().div_ceil(500).max(1);
+        let last = strokes.way.last().into_iter();
+        let places = strokes.way.iter().step_by(step).chain(last);
+        let mut places: Vec<Vec3> = places.copied().map(from_origin).collect();
+        // The last one may be there twice, and then the line would have no direction there.
+        places.dedup();
+        Some((places, half))
     }
 
     fn touch(&self, touch: Touch) {
@@ -286,7 +310,7 @@ impl Held for Shaper {
                     return stamp.map_or(Ok(()), |stamp| sculptor.stamp(at, &brush, stamp, press));
                 }
             }
-            if kind == Kind::Way {
+            if kind.course(values).is_some() {
                 strokes.way.push(at);
             }
             strokes.last = Some(at);
@@ -326,9 +350,17 @@ impl Held for Shaper {
                 (Kind::Ramp, Some(((from, _), to))) => {
                     sculptor.ramp(from, to, brush.radius * 2.0, brush.soft)
                 }
-                (Kind::Way, Some(_)) => sculptor.way(&strokes.way, &values.way()),
+                (_, Some(_)) => kind.course(values).map_or(Ok(()), |course| {
+                    let far = |pair: &[Position]| (pair[1] - pair[0]).length();
+                    if strokes.way.windows(2).map(far).sum::<f32>() < SHORTEST {
+                        self.desk.tell("Hold the button and draw a longer line");
+                        return Ok(());
+                    }
+                    sculptor.way(&strokes.way, &course.way())
+                }),
                 _ => Ok(()),
             };
+            strokes.way.clear();
             if let Err(error) = done {
                 self.desk
                     .tell(format!("The land could not be read: {error}"));
@@ -341,6 +373,9 @@ impl Held for Shaper {
     }
 
     fn resize(&self, times: f32) {
+        if let Some(course) = self.values.kind.get_untracked().course(self.values) {
+            return course.resize(times);
+        }
         let [low, high] = SIZES;
         let size = self.values.radius.get_untracked() * f64::from(times);
         self.values.radius.set(size.clamp(low, high));
@@ -541,7 +576,7 @@ fn shape(shaper: &Rc<Shaper>, kind: Kind, bring: Bring) -> Element {
     });
     let mut rows = vec![kit::title(kind.name(), [undo, redo, out])];
     rows.extend(bring.running());
-    for some in TOOLS.chunks(8) {
+    for some in TOOLS.chunks(6) {
         let all = some.iter().map(|kind| {
             let is_on = move || (kind.icon(), values.kind.get() == *kind);
             let tool = kit::changing(is_on, kind.name(), move |_| values.kind.set(*kind));
@@ -553,24 +588,14 @@ fn shape(shaper: &Rc<Shaper>, kind: Kind, bring: Bring) -> Element {
         rows.push(source(shaper));
     }
     rows.extend(kind.rows(values));
-    rows.push(kit::title("Brush", []));
-    let [low, high] = SIZES;
-    rows.push(kit::row(
-        "Radius  ·  [ ]",
-        vec![(1.0, number("Radius", values.radius, low, high, " m"))],
-    ));
-    if !matches!(kind, Kind::Way | Kind::Ramp | Kind::Dig | Kind::Fill) {
-        rows.push(slider("Strength", values.strength));
+    if kind.course(values).is_none() && kind != Kind::Cut {
+        rows.extend(brush_rows(values, kind));
     }
-    rows.push(slider("Softness", values.soft));
-    let falloffs = ["Smooth", "Straight", "Round", "Sharp"];
-    rows.push(kit::row(
-        "Edge",
-        vec![(1.0, kit::choice("Edge", &falloffs, values.falloff))],
-    ));
-    rows.push(switch("Square", values.is_square));
     // A road goes where it is drawn, whatever the ground is like.
-    if !matches!(kind, Kind::Way | Kind::Ramp | Kind::Dig | Kind::Fill) {
+    if !matches!(
+        kind,
+        Kind::Road | Kind::River | Kind::Ramp | Kind::Dig | Kind::Fill | Kind::Cut
+    ) {
         rows.push(kit::title("Only some ground", []));
         rows.push(switch("On", values.is_bound));
         let two = |name, a, b| kit::row(name, vec![(1.0, a), (1.0, b)]);
@@ -603,6 +628,27 @@ fn shape(shaper: &Rc<Shaper>, kind: Kind, bring: Bring) -> Element {
     });
     rows.push(kit::row("", sides.into()));
     Flex::column().with(rows)
+}
+
+/// How large the brush is, and how it works.
+fn brush_rows(values: Values, kind: Kind) -> Vec<Element> {
+    let mut rows = vec![kit::title("Brush", [])];
+    let [low, high] = SIZES;
+    rows.push(kit::row(
+        "Radius  ·  [ ]",
+        vec![(1.0, number("Radius", values.radius, low, high, " m"))],
+    ));
+    if !matches!(kind, Kind::Ramp | Kind::Dig | Kind::Fill) {
+        rows.push(slider("Strength", values.strength));
+    }
+    rows.push(slider("Softness", values.soft));
+    let falloffs = ["Smooth", "Straight", "Round", "Sharp"];
+    rows.push(kit::row(
+        "Edge",
+        vec![(1.0, kit::choice("Edge", &falloffs, values.falloff))],
+    ));
+    rows.push(switch("Square", values.is_square));
+    rows
 }
 
 /// Where a stamp comes from: from land, or from a picture.

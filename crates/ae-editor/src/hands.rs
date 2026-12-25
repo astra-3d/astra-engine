@@ -536,6 +536,17 @@ fn rest(document: Document) {
         held.rest();
     }
 }
+/// The line that goes beside another one, as seen from above.
+fn beside(places: &[Vec3], far: f32) -> Vec<Vec3> {
+    let at = |i: usize| {
+        let (before, after) = (i.saturating_sub(1), (i + 1).min(places.len() - 1));
+        let way = (places[after] - places[before])
+            .with_y(0.)
+            .normalize_or_zero();
+        places[i] + Vec3::new(-way.z, 0., way.x) * far
+    };
+    (0..places.len()).map(at).collect()
+}
 fn dot(cx: &mut PaintCx<'_>, p: Point, radius: f32, color: Color) {
     let dot = Rect::from_xywh(p.x - radius, p.y - radius, 2. * radius, 2. * radius);
     cx.list().fill_rounded_rect(dot, radius, color);
@@ -583,14 +594,36 @@ impl Widget for Hands {
         let held = self.document.sight.held.get();
         if let Some((_, held)) = &held {
             let (radius, color) = held.mark();
-            if let Some(spot) = &self.spot {
-                let ring = spot.ring(self.document, radius);
-                for pair in ring.windows(2) {
-                    if let (Some(a), Some(b)) = (lens.at(pair[0]), lens.at(pair[1])) {
-                        // Seen on snow and on coal.
-                        cx.list().line(a, b, 3.5, Color::BLACK.fade(0.35));
-                        cx.list().line(a, b, 1.8, color);
+            if let Some((places, half)) = held.trail() {
+                for side in [-half, 0., half] {
+                    let strength = if side == 0. { 0.5 } else { 1. };
+                    for pair in beside(&places, side).windows(2) {
+                        if let (Some(a), Some(b)) = (lens.at(pair[0]), lens.at(pair[1])) {
+                            cx.list().line(a, b, 4., Color::BLACK.fade(0.35 * strength));
+                            cx.list().line(a, b, 2., Color::WHITE.fade(strength));
+                        }
                     }
+                }
+            }
+            if let Some(spot) = &self.spot {
+                for line in spot.lines(self.document, lens, radius, held.core()) {
+                    for pair in line.places.windows(2) {
+                        let [(a, sees_a), (b, sees_b)] = [pair[0], pair[1]];
+                        let (Some(a), Some(b)) = (lens.at(a), lens.at(b)) else {
+                            continue;
+                        };
+                        // What is behind a hill is only a hint.
+                        let seen = if sees_a && sees_b { 1.0 } else { 0.2 };
+                        let strength = line.strength * seen;
+                        // Seen on snow and on coal.
+                        cx.list()
+                            .line(a, b, 3.5, Color::BLACK.fade(0.35 * strength));
+                        cx.list().line(a, b, 1.8, color.fade(strength));
+                    }
+                }
+                if let Some(middle) = lens.at(spot.place) {
+                    dot(cx, middle, 4.5, Color::BLACK.fade(0.5));
+                    dot(cx, middle, 3., color);
                 }
             }
         } else if let Some(thing) = Thing::selected(self.document) {

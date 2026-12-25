@@ -1223,6 +1223,14 @@ const WARNING: Icon = _;
 
 A triangle with a mark.
 
+### WATER
+
+```rust
+const WATER: Icon = _;
+```
+
+Rivers and lakes.
+
 ### WAVES
 
 ```rust

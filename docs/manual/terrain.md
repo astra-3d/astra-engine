@@ -45,11 +45,14 @@ If the project has a file `land.amaterial`, the land gets that [material](materi
 | Back to level ground | Undoes all shaping under the brush |
 | Make a hole, close holes | For caves and cellars. Bodies fall through |
 | Paint a layer | Grass, rock, sand and the others |
-| Road or river | Draw where it goes. It goes up and down evenly, through hills and over valleys |
+| Road | Hold the button, draw where it goes, and let go. It goes up and down evenly, through hills and over valleys |
+| River bed | The same with a depth. It has no water by itself |
 | Stamp | Puts a piece of land, or a picture in grey, on the ground. With Shift it is pressed in |
 | Take a square away | Removes a square kilometre, with everything on it. Undo brings it back |
 
-**A road** is as wide as the hard part of the brush, and the ground beside it bends to it within the soft part. **Steepest** says how much it climbs at most. With a **Depth** it is the bed of a river. **Paint** gives it a layer.
+**Roads and river beds** have a **Width**, and **Slopes** beside them in which the ground bends to meet them. **Steepest** says how much they climb at most, and **Paint** gives them a layer. White lines show where one will go while you draw.
+
+The dot of a brush is where the pointer touches the ground. The outer line is its edge, and it has all its strength inside of the inner one. What is behind a hill is faint.
 
 **A stamp** is taken with the first click, or from a picture with the folder button. Every other click puts it down, as large as the brush. **Height** says how high it gets.
 

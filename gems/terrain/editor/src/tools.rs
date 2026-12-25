@@ -1,10 +1,10 @@
 //! The tools, and what can be set for each.
 
-use ae_editor::astra::reactive::Signal;
+use ae_editor::astra::reactive::{Signal, signal};
 use ae_editor::astra::ui::Element;
 use ae_editor::astra::widgets::Toggle;
 use ae_editor::kit::{self, Icon, icons};
-use ae_gem_terrain::{LAYERS, Tool};
+use ae_gem_terrain::{LAYERS, Tool, Way};
 
 use crate::{COLORS, Values, number};
 
@@ -22,13 +22,14 @@ pub(crate) enum Kind {
     Dig,
     Fill,
     Paint,
-    Way,
+    Road,
+    River,
     Stamp,
     Cut,
 }
 
 /// All of them, as they stand in the panel.
-pub(crate) const TOOLS: [Kind; 15] = [
+pub(crate) const TOOLS: [Kind; 16] = [
     Kind::Raise,
     Kind::Smooth,
     Kind::Flatten,
@@ -41,7 +42,8 @@ pub(crate) const TOOLS: [Kind; 15] = [
     Kind::Dig,
     Kind::Fill,
     Kind::Paint,
-    Kind::Way,
+    Kind::Road,
+    Kind::River,
     Kind::Stamp,
     Kind::Cut,
 ];
@@ -61,7 +63,8 @@ impl Kind {
             Self::Dig => "Make a hole",
             Self::Fill => "Close holes",
             Self::Paint => "Paint a layer",
-            Self::Way => "Road or river",
+            Self::Road => "Road",
+            Self::River => "River bed",
             Self::Stamp => "Stamp  ·  ⇧ presses in",
             Self::Cut => "Take a square away",
         }
@@ -81,7 +84,8 @@ impl Kind {
             Self::Dig => icons::SHOVEL,
             Self::Fill => icons::HOLE,
             Self::Paint => icons::BRUSH,
-            Self::Way => icons::ROAD,
+            Self::Road => icons::ROAD,
+            Self::River => icons::WATER,
             Self::Stamp => icons::STAMP,
             Self::Cut => icons::TRASH,
         }
@@ -91,8 +95,23 @@ impl Kind {
     pub fn sprays(self) -> bool {
         !matches!(
             self,
-            Self::Ramp | Self::Dig | Self::Fill | Self::Way | Self::Stamp | Self::Cut
+            Self::Ramp
+                | Self::Dig
+                | Self::Fill
+                | Self::Road
+                | Self::River
+                | Self::Stamp
+                | Self::Cut
         )
+    }
+
+    /// The values of a road or a river, for the tools that lay one.
+    pub fn course(self, values: Values) -> Option<Course> {
+        match self {
+            Self::Road => Some(values.courses[0]),
+            Self::River => Some(values.courses[1]),
+            _ => None,
+        }
     }
 
     /// What one touch does. `height` is that of the ground where the stroke began.
@@ -108,7 +127,7 @@ impl Kind {
                 to: height,
                 which: values.flattens(),
             },
-            Self::Ramp | Self::Way | Self::Stamp | Self::Cut => return None,
+            Self::Ramp | Self::Road | Self::River | Self::Stamp | Self::Cut => return None,
             Self::Steps => Tool::Steps(values.step.get_untracked() as f32),
             Self::Noise => {
                 let up = values.height.get_untracked() as f32 * 0.1;
@@ -150,19 +169,12 @@ impl Kind {
             }
             Self::Slide => one("Steepest", number("Steepest", values.steep, 1.0, 80.0, "°")),
             Self::Rain => one("Drops", number("Drops", values.drops, 1.0, 20.0, "")),
-            Self::Way => {
-                let layers: Vec<&str> = std::iter::once("None").chain(LAYERS).collect();
-                let mut rows = one(
-                    "Steepest",
-                    number("Steepest", values.climb, 0.0, 100.0, " %"),
-                );
-                rows.extend(one(
-                    "Depth",
-                    number("Depth", values.depth, 0.0, 200.0, " m"),
-                ));
-                rows.extend(one("Paint", kit::choice("Paint", &layers, values.paints)));
-                rows
+            Self::Ramp => {
+                let says = "Press at one end, and let go at the other";
+                vec![kit::head(move || (says.to_owned(), kit::LABEL), [])]
             }
+            Self::Road => values.courses[0].rows(false),
+            Self::River => values.courses[1].rows(true),
             Self::Stamp => {
                 let mut rows = one(
                     "Height",
@@ -188,6 +200,72 @@ impl Kind {
             }
             _ => vec![],
         }
+    }
+}
+
+/// What a road or a river is like.
+#[derive(Clone, Copy)]
+pub(crate) struct Course {
+    wide: Signal<f64>,
+    side: Signal<f64>,
+    /// How steep, in percent.
+    climb: Signal<f64>,
+    depth: Signal<f64>,
+    /// The layer, after "None".
+    paints: Signal<usize>,
+}
+
+impl Course {
+    /// One with a width, a depth, and a layer that is painted.
+    pub fn new(wide: f64, climb: f64, depth: f64, layer: &str) -> Self {
+        let layer = LAYERS.iter().position(|name| *name == layer);
+        Self {
+            wide: signal(wide),
+            side: signal(8.0),
+            climb: signal(climb),
+            depth: signal(depth),
+            paints: signal(layer.map_or(0, |i| i + 1)),
+        }
+    }
+
+    /// From its middle to where the ground stays as it is, and to its own edge. It is followed.
+    pub fn reach(self) -> [f32; 2] {
+        let half = self.wide.get() as f32 / 2.0;
+        [half + self.side.get() as f32, half]
+    }
+
+    /// Makes it narrower or wider.
+    pub fn resize(self, times: f32) {
+        let wide = self.wide.get_untracked() * f64::from(times);
+        self.wide.set(wide.clamp(1.0, 500.0));
+    }
+
+    pub fn way(self) -> Way {
+        Way {
+            width: self.wide.get_untracked() as f32,
+            side: self.side.get_untracked() as f32,
+            steepest: self.climb.get_untracked() as f32 / 100.0,
+            depth: self.depth.get_untracked() as f32,
+            layer: self.paints.get_untracked().checked_sub(1),
+        }
+    }
+
+    fn rows(self, is_river: bool) -> Vec<Element> {
+        let layers: Vec<&str> = std::iter::once("None").chain(LAYERS).collect();
+        let says = "Hold the button and draw, then let go";
+        let one = |name, field| kit::row(name, vec![(1.0, field)]);
+        let metres = |name, value, low| number(name, value, low, 500.0, " m");
+        let mut rows = vec![
+            kit::head(move || (says.to_owned(), kit::LABEL), []),
+            one("Width  ·  [ ]", metres("Width", self.wide, 1.0)),
+            one("Slopes", metres("Slopes", self.side, 0.0)),
+            one("Steepest", number("Steepest", self.climb, 0.0, 100.0, " %")),
+        ];
+        if is_river {
+            rows.push(one("Depth", metres("Depth", self.depth, 0.0)));
+        }
+        rows.push(one("Paint", kit::choice("Paint", &layers, self.paints)));
+        rows
     }
 }
 

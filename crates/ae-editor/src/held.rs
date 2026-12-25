@@ -15,6 +15,15 @@ use std::rc::Rc;
 pub trait Held {
     /// How large it is, in metres, and the colour of the ring that shows that. It is followed.
     fn mark(&self) -> (f32, Color);
+    /// The part of its radius in which it has all its strength. 0 and 1 show no line for it.
+    fn core(&self) -> f32 {
+        0.0
+    }
+    /// Where a stroke has gone that is only done when it ends, such as a road, and how far to
+    /// each side it reaches, in metres.
+    fn trail(&self) -> Option<(Vec<Vec3>, f32)> {
+        None
+    }
     /// The pointer is pressed there, or goes on.
     fn touch(&self, touch: Touch);
     /// The pointer is released, so the stroke is over.
@@ -206,29 +215,61 @@ impl Spot {
         })
     }
 
-    /// A ring around it.
-    pub fn ring(&self, document: Document, radius: f32) -> Vec<Vec3> {
+    /// What shows a brush there: the line at its edge, the one inside of which it has all its
+    /// strength, and two through its middle, which show the ground that it lies on.
+    pub fn lines(&self, document: Document, lens: Lens, radius: f32, core: f32) -> Vec<Line> {
         const PIECES: u8 = 48;
+        const ACROSS: u8 = 32;
         let side = self.up.any_orthonormal_vector();
         let other = self.up.cross(side);
-        if self.is_ground {
-            return document.stage(|stage| {
-                let at = |i: u8| {
+        let from = lens.eye.position();
+        document.stage(|stage| {
+            // From a place on a circle of 1 m to one of the scene, and whether it is seen.
+            let at = |[x, y]: [f32; 2]| {
+                if !self.is_ground {
+                    // A little above, so that it does not look as if it cuts the surface.
+                    let way = self.up * 0.02 + side * x + other * y;
+                    return (self.place + way * radius, true);
+                }
+                let at = self.place + Vec3::new(x, 0.0, y) * radius;
+                let height = stage.ground(at).unwrap_or(at.y);
+                let at = at.with_y(height + radius * 0.01);
+                let far = from.distance(at);
+                let hit = stage.cast_ground(from, (at - from) / far.max(1e-6));
+                let is_seen = hit.is_none_or(|(_, hit)| hit > far * 0.995 - radius * 0.02);
+                (at, is_seen)
+            };
+            let ring = |wide: f32| {
+                (0..=PIECES).map(move |i| {
                     let turn = f32::from(i) / f32::from(PIECES) * std::f32::consts::TAU;
-                    let at = self.place + Vec3::new(turn.cos(), 0.0, turn.sin()) * radius;
-                    let height = stage.ground(at).unwrap_or(at.y);
-                    at.with_y(height + radius * 0.01)
-                };
-                (0..=PIECES).map(at).collect()
-            });
-        }
-        let at = |i: u8| {
-            let turn = f32::from(i) / f32::from(PIECES) * std::f32::consts::TAU;
-            // A little above, so that it does not look as if it cuts the ground.
-            self.place + self.up * radius * 0.02 + (side * turn.cos() + other * turn.sin()) * radius
-        };
-        (0..=PIECES).map(at).collect()
+                    [turn.cos() * wide, turn.sin() * wide]
+                })
+            };
+            let across = (0..=ACROSS).map(|i| f32::from(i) / f32::from(ACROSS) * 2.0 - 1.0);
+            let mut places = vec![(1.0, ring(1.0).collect::<Vec<_>>())];
+            if (0.05..0.95).contains(&core) {
+                places.push((0.55, ring(core).collect()));
+            }
+            if self.is_ground {
+                places.push((0.35, across.clone().map(|v| [v, 0.0]).collect()));
+                places.push((0.35, across.map(|v| [0.0, v]).collect()));
+            }
+            let mut at = at;
+            let line = |(strength, line): (f32, Vec<[f32; 2]>)| Line {
+                strength,
+                places: line.into_iter().map(&mut at).collect(),
+            };
+            places.into_iter().map(line).collect()
+        })
     }
+}
+
+/// A line of the mark of a brush.
+pub struct Line {
+    /// How well it is seen, from 0 to 1.
+    pub strength: f32,
+    /// Where it goes, and whether nothing is in front of it there.
+    pub places: Vec<(Vec3, bool)>,
 }
 
 /// A stroke that goes on.

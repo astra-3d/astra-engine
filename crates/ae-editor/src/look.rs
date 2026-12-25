@@ -322,6 +322,8 @@ pub const SHOVEL: Icon = duotone("\u{e9e6}", "\u{e9e7}");
 pub const HOLE: Icon = duotone("\u{e602}", "\u{e603}");
 /// A road that goes to the horizon.
 pub const ROAD: Icon = duotone("\u{e838}", "\u{e839}");
+/// Rivers and lakes.
+pub const WATER: Icon = duotone("\u{e210}", "\u{e211}");
 /// A stamp.
 pub const STAMP: Icon = duotone("\u{ea48}", "\u{ea49}");
 /// A small plant.

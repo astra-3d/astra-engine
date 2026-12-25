@@ -132,9 +132,20 @@ fn heights_come_from_a_picture() {
 
 #[test]
 fn roads_and_stamps_come_from_strokes() {
-    test(&["Road or river", STROKE], |land| {
-        // Level ground stays level, and a road without paint changes nothing.
+    let painted = |land: &Land, layer: &str| {
+        let own = LAYERS.iter().position(|l| *l == layer).unwrap();
+        let pages = middle(land);
+        let all = pages.iter().flat_map(|p| &p.weights[own / 4]);
+        all.map(|w| w[own % 4]).max().unwrap()
+    };
+    test(&["Road", STROKE], |land| {
+        // Level ground stays level, but one sees the road.
         assert_eq!(relief(land), 0.0);
+        assert!(painted(land, "roads") > 200);
+    });
+    test(&["River bed", STROKE], |land| {
+        assert!((relief(land) - 3.0).abs() < 0.3, "{}", relief(land));
+        assert!(painted(land, "water") > 200);
     });
     if Gpu::for_test().is_none() {
         return;
