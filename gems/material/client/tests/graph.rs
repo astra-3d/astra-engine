@@ -410,3 +410,12 @@ fn extras_are_only_there_if_used() {
     graph.set(1, "decal", text("yes"));
     assert!(compile(&graph).unwrap().decal);
 }
+
+#[test]
+fn coordinates_can_be_split() {
+    let mut graph = graph();
+    let [uv, split] = ["uv", "split"].map(|kind| graph.add(kind));
+    graph.link((uv, "out"), (split, "a"));
+    graph.link((split, "y"), (1, "roughness"));
+    compile(&graph).unwrap();
+}

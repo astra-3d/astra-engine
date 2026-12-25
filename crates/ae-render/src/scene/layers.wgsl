@@ -49,9 +49,11 @@ fn layered(at: Pixel, looks: Surface) -> Layered {
     if HAS_STRETCH {
         l.stretch = clamp(looks.stretch, 0.0, 0.95);
         let along = looks.scratches - l.normal * dot(looks.scratches, l.normal);
-        // Without a direction there is nothing to stretch.
-        l.stretch *= smoothstep(0.0, 0.01, dot(along, along));
-        l.along = length_one(along);
+        // Without a direction there is nothing to stretch, but the shine still needs one.
+        let far = dot(along, along);
+        l.stretch *= smoothstep(0.0, 0.01, far);
+        let side = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(l.normal.y) > 0.7);
+        l.along = length_one(select(cross(side, l.normal), along, far > 1e-6));
     }
     if HAS_INSIDE {
         l.inside = clamp(looks.inside, vec3f(), vec3f(1.0)) * (1.0 - l.metallic);

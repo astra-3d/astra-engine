@@ -1,0 +1,68 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "surface",
+      "at": [
+        600.0,
+        0.0
+      ],
+      "values": {
+        "metallic": 0.75,
+        "coat": 1.0,
+        "coat_roughness": 0.04,
+        "mirrors": "yes"
+      }
+    },
+    {
+      "id": 2,
+      "kind": "own-color",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "name": "Colour",
+        "value": [
+          0.45,
+          0.01,
+          0.015
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "kind": "own-number",
+      "at": [
+        0.0,
+        140.0
+      ],
+      "values": {
+        "name": "Roughness",
+        "value": 0.42
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        2,
+        "out"
+      ],
+      "to": [
+        1,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        1,
+        "roughness"
+      ]
+    }
+  ]
+}

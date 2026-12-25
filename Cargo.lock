@@ -334,6 +334,7 @@ dependencies = [
 name = "ae-gem-material-client"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-atmosphere-client",
  "astra-engine-client",
  "miniz_oxide 0.8.9",
  "png",

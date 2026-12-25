@@ -40,6 +40,14 @@ It is not a language for the rules of a game. Those stay in Rust.
 - Order in a frame: solid, then with holes, then land, water, sky and clouds, then see-through, then sparks.
 - **See-through surfaces need no order.** The GPU draws all of a kind at once, so nothing could sort them, and sorting whole objects would jump where they cross. Instead, they are drawn three times. First: how near the nearest one is in each pixel, and how far the farthest. Second: how much light they take away, summed up at four depths between those two, and how they colour, bend and blur what is behind them. Third: their own light, less by what the sum says is in front of them. Sums and products do not depend on an order. Two surfaces are exact, and more of them if they are not close to each other within the same quarter. The idea to add up lost light in slices goes back to the opacity shadow maps of Kim and Neumann (2001); what is ours is to use it from the eye, between the ends of each pixel, and to take a surface's own share out of the sum.
 
+**Mirrors** (`surroundings.rs`). The atmosphere draws the sky into one square picture, which has the whole sphere in it, with smaller versions for rough surfaces. It is only made again when the sky changes. Each surface takes from it what its shine would, by curves that we fitted to the sum over all directions, so it needs no table. This is plain arithmetic and gives the same picture on every GPU.
+
+**What is near** (`march.wgsl`) is followed through the finished picture, for kinds that ask for it. They are drawn a second time at the same depth, and add the difference between what the ray meets and the sky that was there. A ray counts only where it goes from before a thing to behind it, and the place is worked out between the pixels. Where it passes behind an edge, it fades to the sky, as nobody knows how thick a thing is.
+
+**Decals** are the far sides of boxes, drawn after everything solid, with the place taken from the depth. All of a kind are one indirect call.
+
+**Steady shine.** Where the normal bends much within a pixel, a surface is made as much rougher. Without that, rims and bumps far away sparkle in motion.
+
 ## Stages
 
 Each one ends with something to try in the editor, a benchmark, and a look at it in motion.

@@ -261,3 +261,17 @@ fn bright_things_glow_only_if_asked() {
     let [on, near, far] = seen(0.2);
     assert!(on > 200 && near > far + 10 && far > 2, "{on} {near} {far}");
 }
+
+#[test]
+fn scratches_without_a_direction_are_like_none() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    let stretch = Extras {
+        stretch: true,
+        ..NONE
+    };
+    let lines = "out.color = vec3f(0.5); out.metallic = 1.0; out.roughness = 0.5;
+        out.stretch = 0.9; out.scratches = at.normal;";
+    let side = Vec3::new(1.0, 0.0, 1.0);
+    let [without, with] = [NONE, stretch].map(|extras| plate(&gpu, side, lines, extras));
+    assert!(with[0].abs_diff(without[0]) < 3, "{with:?} {without:?}");
+}

@@ -149,7 +149,11 @@ pub(crate) fn add_pass(gpu: &Gpu, graph: &mut RenderGraph) {
             return cover(cx.encoder, &passes.direct, &group, &targets, timing);
         };
         // The time of the pass is from the beginning of the first to the end of the second.
-        let first = timing.clone().map(|t| wgpu::RenderPassTimestampWrites {
+        // With a glow, it has begun already.
+        let has_begun =
+            |t: &wgpu::RenderPassTimestampWrites<'_>| t.beginning_of_pass_write_index.is_none();
+        let first = timing.clone().filter(|t| !has_begun(t));
+        let first = first.map(|t| wgpu::RenderPassTimestampWrites {
             end_of_pass_write_index: None,
             ..t
         });

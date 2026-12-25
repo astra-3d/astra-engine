@@ -7,7 +7,7 @@ fn mirrored(in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(0
     if BOTH_SIDES && !is_front {
         at.normal = -at.normal;
     }
-    let looks = surface(at);
+    let looks = calmed(surface(at));
     if HOLES && looks.opacity < 0.5 {
         discard;
     }

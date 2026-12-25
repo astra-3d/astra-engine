@@ -688,6 +688,13 @@ impl<'a> Writer<'a> {
                 (Holds::Wide(1), Holds::Wide(_)) => {
                     Ok(widened(made.code.clone(), made.holds, holds))
                 }
+                // Coordinates lie on a plane of a room, so nodes such as "Split" take them too.
+                (Holds::Wide(2), Holds::Wide(3))
+                    if input.holds == Holds::Wide(3)
+                        && node_kind(&node.kind).is_some_and(|k| k.role == Role::Plain) =>
+                {
+                    Ok(format!("vec3f({}, 0.0)", made.code))
+                }
                 (Holds::Wide(a), Holds::Wide(b)) => Err(Mistake::at(
                     node.id,
                     format!("\"{}\" needs {b} numbers and gets {a}", name(node, input)),

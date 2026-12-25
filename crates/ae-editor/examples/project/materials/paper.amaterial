@@ -1,0 +1,71 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "surface",
+      "at": [
+        600.0,
+        0.0
+      ],
+      "values": {
+        "roughness": 0.8,
+        "thin": 1.0,
+        "both-sides": "yes"
+      }
+    },
+    {
+      "id": 2,
+      "kind": "own-color",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "values": {
+        "name": "Colour",
+        "value": [
+          0.8,
+          0.72,
+          0.55
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "kind": "own-color",
+      "at": [
+        0.0,
+        140.0
+      ],
+      "values": {
+        "name": "Light inside",
+        "value": [
+          0.85,
+          0.6,
+          0.3
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        2,
+        "out"
+      ],
+      "to": [
+        1,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "out"
+      ],
+      "to": [
+        1,
+        "inside"
+      ]
+    }
+  ]
+}

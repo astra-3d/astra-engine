@@ -393,13 +393,34 @@ fn around_and_top(at: Pixel, looks: Surface, top: ptr<function, Mirrored>) -> ve
     return mix(color * view.ambient, light, smooth_);
 }
 
+// Rough enough for how much the surface bends within a pixel. Otherwise single pixels at the rim of
+// smooth things, and on bumps far away, sparkle while something moves.
+fn calmed(looks: Surface) -> Surface {
+    var out = looks;
+    let normal = length_one(looks.normal);
+    let x = dpdx(normal);
+    let y = dpdy(normal);
+    let bend = min(0.25 * (dot(x, x) + dot(y, y)), 0.1);
+    let more = select(0.0, bend, bend > 1e-5);
+    out.roughness = calm(looks.roughness, more);
+    if HAS_COAT {
+        out.coat_roughness = calm(looks.coat_roughness, more);
+    }
+    return out;
+}
+
+fn calm(roughness: f32, more: f32) -> f32 {
+    let a = roughness * roughness;
+    return select(roughness, sqrt(sqrt(min(a * a + more, 1.0))), more > 0.0);
+}
+
 @fragment
 fn fragment(in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(0) vec4f {
     var at = pixel(in);
     if BOTH_SIDES && !is_front {
         at.normal = -at.normal;
     }
-    let looks = surface(at);
+    let looks = calmed(surface(at));
     if HOLES && looks.opacity < 0.5 {
         discard;
     }
