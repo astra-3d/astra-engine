@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use ae_gem_animation::{
-    AnimationGem, Animator, Figure, Graph, GraphError, Motions, Play, Spot, seconds,
+    Aim, AnimationGem, Animator, Figure, Graph, GraphError, Motions, Play, Spot, seconds,
 };
 use astra_engine::prelude::*;
 
@@ -696,4 +696,143 @@ fn the_fighter_of_the_example_strikes_three_times() {
     assert_eq!(stage.figure().state(0), Some("Air/Land"));
     stage.play(0.6);
     assert_eq!(stage.figure().state(0), Some("Go"));
+}
+
+#[test]
+fn a_blow_bends_the_body_and_it_comes_back() {
+    let mut own = Stage::new(WALKER);
+    let mut hit = Stage::new(WALKER);
+    own.play(0.5);
+    hit.play(0.5);
+    assert!(!hit.figure().hit("tail", Vec3::X));
+    // From the front, which is to its back.
+    assert!(hit.figure().hit("head", Vec3::Z * 8.0));
+    let head = |stage: &mut Stage| {
+        let mut pose = Vec::new();
+        stage.figure().pose(&mut pose);
+        let at = |name: &str| pose[motions().joint(name).unwrap()].translation;
+        [at("head"), at("left foot")]
+    };
+    let (mut most, mut steps) = (0.0_f32, 0.0_f32);
+    let mut last = head(&mut hit)[0];
+    for _ in 0..60 {
+        own.play(1.0 / 60.0);
+        hit.play(1.0 / 60.0);
+        let ([a, foot], [b, still]) = (head(&mut hit), head(&mut own));
+        most = most.max((a - b).z);
+        steps = steps.max(a.distance(last));
+        last = a;
+        assert!(foot.distance(still) < 1e-4, "the feet stay");
+    }
+    assert!((0.03..0.5).contains(&most), "{most}");
+    // It is quick, but it does not jump.
+    assert!(steps < 0.12, "{steps}");
+    own.play(1.0);
+    hit.play(1.0);
+    let end = head(&mut hit)[0].distance(head(&mut own)[0]);
+    assert!(end < 0.005, "{end}");
+    // The place alone says which part it is: something at the left hand.
+    let mut pose = Vec::new();
+    hit.figure().pose(&mut pose);
+    let hand = pose[motions().joint("left hand").unwrap()].translation;
+    let place = Position::new(Sector::default(), hand);
+    hit.figure().hit_at(place, Vec3::NEG_Z * 8.0);
+    hit.play(0.05);
+    own.play(0.05);
+    let names = |joint: &str| motions().joint(joint).unwrap();
+    let (a, b) = (hit.pose(), own.pose());
+    let bent = |joint: usize| a[joint].rotation.angle_between(b[joint].rotation);
+    assert!(bent(names("left forearm")) > 0.02);
+    assert!(bent(names("right forearm")) < 1e-3);
+}
+
+#[test]
+fn a_movement_is_done_in_sections_one_after_the_other() {
+    let mut stage = Stage::new(WALKER);
+    let find = |name: &str| motions().find(name).unwrap();
+    let (draw, shoot) = (find("Sword_Attack"), find("Punch_Cross"));
+    let part = |motion, section, is_once| Play {
+        motion,
+        joint: "upper body",
+        fade: 0.1,
+        is_once,
+        section,
+        ..Play::default()
+    };
+    assert!(!stage.figure().play_then(part(draw, [0.0, 1.0], true)));
+    assert!(stage.figure().play(part(draw, [0.1, 0.3], true)));
+    assert!(stage.figure().play_then(part(draw, [0.3, 0.4], false)));
+    assert!(stage.figure().play_then(part(shoot, [0.2, 1.0], true)));
+    let legs = Play {
+        joint: "left leg",
+        ..part(shoot, [0.0, 1.0], true)
+    };
+    assert!(!stage.figure().play_then(legs), "that is another part");
+    stage.play(1.0 / 60.0);
+    let now = stage.figure().motion().unwrap();
+    assert!(now.0 == draw && now.1 > 0.1 && now.1 < 0.15, "{now:?}");
+    // It holds as long as it is told to.
+    for _ in 0..180 {
+        stage.play(1.0 / 60.0);
+        let (motion, part) = stage.figure().motion().unwrap();
+        assert!(motion == draw && (0.1..=0.4).contains(&part), "{part}");
+    }
+    let (_, held) = stage.figure().motion().unwrap();
+    assert!(held >= 0.3);
+    stage.figure().go_on();
+    stage.play(1.0 / 60.0);
+    let now = stage.figure().motion().unwrap();
+    assert!(now.0 == shoot && now.1 >= 0.2, "{now:?}");
+    stage.play(2.0);
+    assert_ne!(stage.figure().motion().unwrap().0, shoot);
+}
+
+#[test]
+fn a_roll_arrives_where_it_should() {
+    let motion = motions().find("Roll_RM").unwrap();
+    for (goal, facing) in [
+        (Vec3::new(1.5, 0.3, -2.0), Vec3::X),
+        (Vec3::new(0.2, 0.0, -6.0), Vec3::NEG_Z),
+        (Vec3::new(0.0, 0.0, -0.5), Vec3::Z),
+    ] {
+        let mut stage = Stage::new(WALKER);
+        let aim = Aim {
+            place: Position::new(Sector::default(), goal),
+            facing: Some(facing),
+            by: 0.7,
+        };
+        let play = Play {
+            motion,
+            is_once: true,
+            aim: Some(aim),
+            ..Play::default()
+        };
+        assert!(stage.figure().play(play));
+        let mut last = Vec3::ZERO;
+        let mut most = 0.0_f32;
+        let place = |stage: &Stage| *stage.app.world().get::<Transform>(stage.who).unwrap();
+        for _ in 0..200 {
+            stage.play(1.0 / 60.0);
+            let (way, turn) = (stage.figure().travel(), stage.figure().turned());
+            let part = stage.figure().motion().unwrap().1;
+            let mut now = place(&stage);
+            now.translation += now.rotation * way;
+            now.rotation *= Quat::from_rotation_y(turn);
+            most = most.max(now.translation.distance(last));
+            last = now.translation;
+            stage.app.world_mut().entity_mut(stage.who).insert(now);
+            if part >= 0.7 {
+                break;
+            }
+        }
+        let end = place(&stage);
+        assert!(
+            end.translation.distance(goal) < 0.02,
+            "{} {goal}",
+            end.translation
+        );
+        assert!((end.rotation * Vec3::NEG_Z).dot(facing) > 0.999);
+        // No sudden step in between.
+        assert!(most < 0.25, "{most}");
+    }
 }

@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": 1,
+      "name": "Sun",
+      "place": {
+        "position": [
+          -6,
+          9,
+          4
+        ],
+        "rotation": [
+          -46,
+          -40,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "sun",
+          "settings": {
+            "strength": 1.1,
+            "color": [
+              1,
+              0.93,
+              0.82
+            ],
+            "sky": [
+              0.45,
+              0.52,
+              0.62
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Ground",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          300,
+          1,
+          300
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Plane",
+            "color": [
+              0.4,
+              0.42,
+              0.4
+            ],
+            "roughness": 0.95
+          }
+        },
+        {
+          "kind": "collider"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Camera",
+      "place": {
+        "position": [
+          0,
+          1.6,
+          4.2
+        ],
+        "rotation": [
+          -16,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "camera"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Fox",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          30,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/fox.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Gallop"
+          }
+        },
+        {
+          "kind": "swings"
+        },
+        {
+          "kind": "Stroller",
+          "settings": {
+            "around": 5.0,
+            "talks": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Foxes",
+      "place": {
+        "position": [
+          0,
+          0,
+          -3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": [
+        {
+          "kind": "Horde",
+          "settings": {
+            "count": 40,
+            "of": "Fox",
+            "room": 1.6
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Knight with a cape",
+      "place": {
+        "position": [
+          -1.6,
+          0,
+          0.6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Model",
+            "model": "models/knight.glb"
+          }
+        },
+        {
+          "kind": "animation",
+          "settings": {
+            "run": "Running_A",
+            "walk": "Walking_A"
+          }
+        },
+        {
+          "kind": "swings",
+          "settings": {
+            "joints": "Knight_Cape",
+            "firm": 0.15
+          }
+        },
+        {
+          "kind": "Stroller",
+          "settings": {
+            "around": 3.0,
+            "talks": false
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -534,7 +534,7 @@ impl Open {
         if let Some(Some(live)) = live
             && (is_alone || !is_game)
         {
-            self.live.set_if_changed(live);
+            self.set_live(live);
         }
     }
 
@@ -565,7 +565,7 @@ impl Open {
             live.flatten()
         });
         if let Some(live) = live {
-            self.live.set_if_changed(live);
+            self.set_live(live);
         }
     }
 
@@ -599,6 +599,18 @@ impl Open {
             Some(world.get_mut::<Figure>(entity)?.set(GOES, 1.0))
         });
         self.watch_preview(&preview);
+    }
+
+    /// Takes over what runs. The timeline has the movement of the layer that is shown, if it does
+    /// something.
+    fn set_live(self, mut live: Live) {
+        let layer = self.place.get_untracked().layer;
+        let own = live.mixes.get(layer).and_then(|all| {
+            let most = all.iter().max_by(|a, b| a.2.total_cmp(&b.2))?;
+            Some((most.0.clone(), most.1))
+        });
+        live.motion = own.or(live.motion);
+        self.live.set_if_changed(live);
     }
 
     /// The movement on the timeline: the one that is shown alone, or the one that is seen.

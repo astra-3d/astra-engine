@@ -1,5 +1,6 @@
 //! A character that does what a graph says, worked out on the CPU.
 
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -9,8 +10,10 @@ use astra_engine::prelude::*;
 
 use crate::choice::{Choice, Ground, Moment, foresee};
 use crate::graph::Auto;
+use crate::hit::Hits;
 use crate::plan::{Check, Mix, Number, Plan, ReadyLayer, ReadyState, Shares, is_within};
 use crate::plant::Plants;
+use crate::sway::{Breeze, Swinging, Swings};
 use crate::touch::{Around, Touches};
 use crate::{Animator, Goal, Graph, GraphError, Motions, Spot, seconds};
 
@@ -209,6 +212,10 @@ struct Over {
     fade: f32,
     is_ending: bool,
     part: f32,
+    section: [f32; 2],
+    aim: Option<Aim>,
+    /// What it does afterwards, one after the other. They have an empty `shown`.
+    then: VecDeque<Over>,
     shown: Shown,
 }
 
@@ -230,6 +237,23 @@ pub struct Play<'a> {
     pub travels: bool,
     /// Left and right change places.
     pub mirrored: bool,
+    /// Which part of the movement is done, from 0 to 1: from where to where. One that is done
+    /// again and again repeats only that.
+    pub section: [f32; 2],
+    /// Where the body has to be at some part of the movement. [`Figure::travel`] then says how
+    /// far it goes in each tick to be there in time.
+    pub aim: Option<Aim>,
+}
+
+/// Where a movement has to bring the body, such as the edge of a wall that it climbs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aim {
+    /// The place in the world.
+    pub place: Position,
+    /// Where it looks when it is there. None if that does not matter.
+    pub facing: Option<Vec3>,
+    /// How much of the movement is done by then, from 0 to 1.
+    pub by: f32,
 }
 
 impl Default for Play<'_> {
@@ -242,6 +266,8 @@ impl Default for Play<'_> {
             is_once: false,
             travels: false,
             mirrored: false,
+            section: [0.0, 1.0],
+            aim: None,
         }
     }
 }
@@ -289,6 +315,10 @@ pub struct Figure {
     /// How it wants to go, in the world.
     wish: Option<Vec3>,
     plants: Plants,
+    hits: Hits,
+    /// Blows of this tick: the joint or the place, and the speed.
+    blows: Vec<(Option<usize>, Option<Position>, Vec3)>,
+    swinging: Option<Swinging>,
 }
 
 /// The pose of somebody who falls, or gets up from the ground.
@@ -345,6 +375,9 @@ impl Figure {
             velocity: Vec3::ZERO,
             wish: None,
             plants: Plants::default(),
+            hits: Hits::default(),
+            blows: Vec::new(),
+            swinging: None,
             plan,
         }
     }
@@ -367,6 +400,9 @@ impl Figure {
             && self.overs.is_empty()
             && self.touches.is_empty()
             && self.lying.is_none()
+            && self.swinging.is_none()
+            && self.hits.is_empty()
+            && self.blows.is_empty()
     }
 
     /// Sets a value of the graph. False if there is none with this name.
@@ -493,6 +529,8 @@ impl Figure {
         self.before = old.before;
         self.touches = old.touches;
         self.lying = old.lying;
+        self.swinging = old.swinging;
+        self.hits = old.hits;
         self.is_watched = old.is_watched;
     }
 
@@ -520,41 +558,86 @@ impl Figure {
     /// Does a movement over everything else, or over a part of the body. Another one for the
     /// same part ends. False if there is no such movement or joint.
     pub fn play(&mut self, play: Play<'_>) -> bool {
-        let motions = &self.plan.motions;
-        let joints = if play.joint.is_empty() {
-            Some(0..motions.joints.len())
-        } else {
-            motions.below(play.joint)
-        };
-        let Some(joints) = joints.filter(|_| play.motion < motions.all.len()) else {
+        let Some(mut over) = self.over_of(play) else {
             return false;
         };
-        let speed = if play.speed.is_finite() {
-            play.speed
-        } else {
-            1.0
+        let same = self.overs.iter().position(|o| o.joints == over.joints);
+        over.shown = same.map(|i| self.overs.remove(i).shown).unwrap_or_default();
+        over.shown.go_over(over.fade);
+        self.overs.push(over);
+        true
+    }
+
+    /// Does a movement after the one that was [played](Self::play) last, on the same part of the
+    /// body: when that ends, or with [`go_on`](Self::go_on) if it is one that repeats. False if
+    /// there is none, or if this one is for another part.
+    pub fn play_then(&mut self, play: Play<'_>) -> bool {
+        let Some(next) = self.over_of(play) else {
+            return false;
         };
-        let fade = if play.fade.is_finite() {
-            play.fade.max(0.0)
+        let Some(last) = self.overs.iter_mut().rev().find(|o| !o.is_ending) else {
+            return false;
+        };
+        let fits = last.joints == next.joints && last.then.len() < 64;
+        if fits {
+            last.then.push_back(next);
+        }
+        fits
+    }
+
+    /// Goes on to what comes [after](Self::play_then) the movement that was played last. If
+    /// nothing does, it ends.
+    pub fn go_on(&mut self) {
+        if let Some(last) = self.overs.iter_mut().rev().find(|o| !o.is_ending) {
+            last.go_on();
+        }
+    }
+
+    /// None if there is no such movement or joint.
+    fn over_of(&self, play: Play<'_>) -> Option<Over> {
+        let motions = &self.plan.motions;
+        let joints = if play.joint.is_empty() {
+            0..motions.joints.len()
+        } else {
+            motions.below(play.joint)?
+        };
+        if play.motion >= motions.all.len() {
+            return None;
+        }
+        let or = |value: f32, other: f32| if value.is_finite() { value } else { other };
+        let [from, until] = play.section;
+        let from = or(from, 0.0).clamp(0.0, 0.999);
+        let section = [from, or(until, 1.0).clamp(from + 0.001, 1.0)];
+        let speed = or(play.speed, 1.0);
+        let fade = or(play.fade, 0.0).max(0.0);
+        // It has to be there before it goes back to something else.
+        let long = motions.all[play.motion].length.max(1e-3);
+        let back = if play.is_once {
+            fade.max(BACK) * speed.abs() / long
         } else {
             0.0
         };
-        let same = self.overs.iter().position(|o| o.joints == joints);
-        let mut shown = same.map(|i| self.overs.remove(i).shown).unwrap_or_default();
-        shown.go_over(fade);
-        self.overs.push(Over {
+        let aim = play.aim.map(|aim| Aim {
+            by: or(aim.by, 1.0)
+                .min(section[1] - back - 0.01)
+                .max(from + 0.01),
+            ..aim
+        });
+        Some(Over {
             motion: play.motion,
             joints,
             speed,
             is_once: play.is_once,
-            travels: play.travels,
+            travels: play.travels || play.aim.is_some(),
             mirrored: play.mirrored,
             fade,
             is_ending: false,
-            part: if speed < 0.0 { 1.0 } else { 0.0 },
-            shown,
-        });
-        true
+            part: section[usize::from(speed < 0.0)],
+            section,
+            aim,
+            then: VecDeque::new(),
+            shown: Shown::default(),
+        })
     }
 
     /// Lets the movement that was [played](Self::play) last be so many seconds after its beginning,
@@ -606,12 +689,55 @@ impl Figure {
 
     /// Reaches for something with a hand, or lets go with None. `hand` is the name of its joint,
     /// such as `right hand`. What is too far away is only pointed at. False without such a hand.
+    /// A foot can do the same: `left foot`.
     pub fn reach(&mut self, hand: &str, goal: Option<Goal>) -> bool {
+        self.reach_turned(hand, goal, None)
+    }
+
+    /// Like [`reach`](Self::reach). The hand is also turned with the thing, as `turn` says how
+    /// it is turned as seen from there. For a place that is in the world.
+    pub fn reach_turned(&mut self, hand: &str, goal: Option<Goal>, turn: Option<Quat>) -> bool {
         let motions = &self.plan.motions;
         let joint = motions.joint(hand);
-        let mut arms = motions.build.arms.iter();
-        let arm = arms.position(|a| a.is_some_and(|a| Some(a.end) == joint));
-        arm.is_some_and(|arm| self.touches.reach(motions, arm, goal))
+        let mut limbs = motions.build.arms.iter().chain(&motions.build.legs);
+        let limb = limbs.position(|a| a.is_some_and(|a| Some(a.end) == joint));
+        limb.is_some_and(|limb| self.touches.reach(limb, goal, turn))
+    }
+
+    /// Lets hair, tails, capes and the like swing by themselves, or nothing with None. How many
+    /// joints do is told.
+    pub(crate) fn set_swings(&mut self, swings: Option<Arc<Swings>>) -> usize {
+        self.swinging = swings.map(Swinging::new);
+        self.swings()
+    }
+
+    /// Gives way to a blow and comes back by itself, over whatever it does. The joint is by its
+    /// name, and what it hangs on gives way too. `kick` is a speed in the world in m/s: 3 is a push,
+    /// and 10 is a hard blow. False if there is no such joint.
+    pub fn hit(&mut self, joint: &str, kick: Vec3) -> bool {
+        let joint = self.plan.motions.joint(joint);
+        if joint.is_some() {
+            self.blows.push((joint, None, kick));
+        }
+        joint.is_some()
+    }
+
+    /// Like [`hit`](Self::hit), at a place in the world, such as where a bullet comes in. The part of the
+    /// body that is nearest gives way.
+    pub fn hit_at(&mut self, place: Position, kick: Vec3) {
+        self.blows.push((None, Some(place), kick));
+    }
+
+    /// How many joints [swing](crate::Sway) by themselves.
+    pub fn swings(&self) -> usize {
+        self.swinging.iter().map(|s| s.joints().count()).sum()
+    }
+
+    /// Lets joints swing by themselves, such as hair, tails and capes: all that the settings name,
+    /// and nothing any more without settings. How many there are is told.
+    pub fn sway(&mut self, all: &[crate::Sway]) -> usize {
+        let swings = Swings::new(&self.plan.motions, all, |_| {});
+        self.set_swings(swings.map(Arc::new))
     }
 
     /// How fast it goes, in metres per second in the world.
@@ -642,8 +768,18 @@ impl Figure {
         lying.pose.clear();
         lying.pose.extend_from_slice(pose);
         lying.up = up.map(|seconds| [seconds; 2]);
-        self.poses[1].clear();
-        self.poses[1].extend_from_slice(pose);
+        // What swings goes on from where it is.
+        let swinging = self.swinging.iter().flat_map(Swinging::joints);
+        let shown = &mut self.poses[1];
+        self.room.clear();
+        self.room
+            .extend(swinging.filter_map(|j| shown.get(j).copied()));
+        shown.clear();
+        shown.extend_from_slice(pose);
+        let swinging = self.swinging.iter().flat_map(Swinging::joints);
+        for (joint, spot) in swinging.zip(&self.room) {
+            shown[joint].rotation = spot.rotation;
+        }
     }
 
     /// Shows a pose and nothing else, each spot seen from the joint above, until
@@ -765,6 +901,14 @@ impl Figure {
     fn step(&mut self, animator: &Animator, now: f64, around: &Around<'_>, walk: Option<Vec3>) {
         let tick = around.tick;
         self.look(tick, (around.here, &around.transform));
+        for (joint, place, kick) in self.blows.drain(..) {
+            // Nobody sees how the others give way.
+            if self.is_watched {
+                let kick = around.transform.rotation.inverse() * kick;
+                let kick = kick / around.transform.scale.y.abs().max(1e-3);
+                self.hits.hit(joint, place.map(|p| around.inside(p)), kick);
+            }
+        }
         let size = around.transform.scale.y.abs().max(1e-3);
         let wish = self.wish.or(walk).map(|wish| {
             let own = around.transform.rotation.inverse() * wish / size;
@@ -793,7 +937,7 @@ impl Figure {
         }
         self.fired = 0;
         for over in &mut self.overs {
-            over.step(&plan, tick, &mut told);
+            over.step(&plan, tick, around, &mut told);
         }
         self.travel = told.travel;
         let over = (self.open & !told.open) | (told.shut & !told.open);
@@ -998,6 +1142,7 @@ impl Figure {
             // Physics decides, or did a moment ago.
             Some(lying) if lying.up.is_none() => self.poses[1].copy_from_slice(&lying.pose),
             lying => {
+                self.hits.apply(motions, &mut self.poses[1], tick);
                 self.touches.apply(motions, &mut self.poses[1], around);
                 if let Some(Lying {
                     pose,
@@ -1024,6 +1169,16 @@ impl Figure {
                         *lying = None;
                     }
                 }
+            }
+        }
+        if let Some(swinging) = &mut self.swinging {
+            if self.is_stale {
+                swinging.rest();
+            }
+            let is_limp = self.lying.as_ref().is_some_and(|l| l.up.is_none());
+            // A tool that shows a pose wants to see that one.
+            if !(is_limp && self.is_stale) {
+                swinging.apply(motions, &mut self.poses[1], &mut self.room, around, is_limp);
             }
         }
         if std::mem::take(&mut self.is_stale) {
@@ -1462,25 +1617,68 @@ impl Over {
         }
     }
 
-    fn step(&mut self, plan: &Plan, tick: f32, told: &mut Told<'_>) {
-        let length = plan.motions.all[self.motion].length.max(1e-3);
-        let from = self.part;
-        let to = from + self.speed * tick / length;
-        let (to, rounds) = if self.is_once {
-            (to.clamp(0.0, 1.0), 0.0)
-        } else {
-            (to.rem_euclid(1.0), to.div_euclid(1.0))
+    fn go_on(&mut self) {
+        let Some(mut next) = self.then.pop_front() else {
+            self.end();
+            return;
         };
-        self.part = to;
+        next.then = std::mem::take(&mut self.then);
+        next.shown = std::mem::take(&mut self.shown);
+        next.shown.go_over(next.fade);
+        *self = next;
+    }
+
+    /// Goes from one part of the movement to another one, without an end in between.
+    fn go(&self, plan: &Plan, [from, to]: [f32; 2], rounds: f32, told: &mut Told<'_>) {
         if self.travels {
             let travel = travelled(plan, self.motion, from, to, rounds, self.mirrored);
             told.go(travel, 1.0);
         }
         told.hear(plan, self.motion, from, to + rounds - from);
-        let left = if self.speed < 0.0 { to } else { 1.0 - to };
+    }
+
+    fn step(&mut self, plan: &Plan, tick: f32, around: &Around<'_>, told: &mut Told<'_>) {
+        let length = plan.motions.all[self.motion].length.max(1e-3);
+        let from = self.part;
+        let to = from + self.speed * tick / length;
+        let [first, last] = self.section;
+        let is_whole = first <= 0.0 && last >= 1.0;
+        let before = (told.travel.way, told.travel.turn);
+        if self.is_once {
+            self.part = to.clamp(first, last);
+            self.go(plan, [from, self.part], 0.0, told);
+        } else if is_whole {
+            self.part = to.rem_euclid(1.0);
+            self.go(plan, [from, self.part], to.div_euclid(1.0), told);
+        } else if to > last || to < first {
+            // To one end of the section, and on from the other one.
+            let (end, start) = if to > last {
+                (last, first)
+            } else {
+                (first, last)
+            };
+            self.part = first + (to - first).rem_euclid(last - first);
+            self.go(plan, [from, end], 0.0, told);
+            self.go(plan, [start, self.part], 0.0, told);
+        } else {
+            self.part = to;
+            self.go(plan, [from, to], 0.0, told);
+        }
+        if !self.is_ending {
+            self.arrive(plan, from, before, around, told);
+        }
+        let left = if self.speed < 0.0 {
+            self.part - first
+        } else {
+            last - self.part
+        };
         // It begins to go back before the end, so that nobody freezes there.
-        if self.is_once && left * length <= self.fade.max(BACK) * self.speed.abs() {
-            self.end();
+        let fade = self
+            .then
+            .front()
+            .map_or(self.fade.max(BACK), |next| next.fade);
+        if self.is_once && !self.is_ending && left * length <= fade * self.speed.abs() {
+            self.go_on();
         }
         let weight = if self.is_ending { 0.0 } else { 1.0 };
         // The pose is that of one movement from its first tick on. Only its weight goes over,
@@ -1488,6 +1686,48 @@ impl Over {
         self.shown.step(weight, tick);
         if self.is_ending {
             self.shown.share = 1.0;
+        }
+    }
+
+    /// Changes how far it goes in this tick, so that it is at its aim in time. What its own way
+    /// is too long or too short is spread evenly over the time that is left.
+    fn arrive(
+        &mut self,
+        plan: &Plan,
+        from: f32,
+        (way, turn): (Vec3, f32),
+        around: &Around<'_>,
+        told: &mut Told<'_>,
+    ) {
+        let Some(aim) = self.aim.filter(|_| self.speed > 0.0) else {
+            return;
+        };
+        let left = aim.by - from;
+        if left <= 0.0 {
+            self.aim = None;
+            return;
+        }
+        let part = ((self.part - from) / left).clamp(0.0, 1.0);
+        let own = travelled(plan, self.motion, from, aim.by, 0.0, self.mirrored);
+        let need = around.inside(aim.place);
+        if need.is_finite() {
+            told.travel.way += (need - own.way) * part;
+        }
+        if part >= 1.0 {
+            // Exactly, whatever has been rounded.
+            told.travel.way = way + need;
+        }
+        if let Some(ahead) = aim.facing.map(|f| around.transform.rotation.inverse() * f)
+            && ahead.with_y(0.0).length_squared() > 1e-9
+        {
+            let need = f32::atan2(-ahead.x, -ahead.z);
+            let (pi, whole) = (std::f32::consts::PI, std::f32::consts::TAU);
+            let more = (need - own.turn + pi).rem_euclid(whole) - pi;
+            told.travel.turn = if part >= 1.0 {
+                turn + need
+            } else {
+                told.travel.turn + more * part
+            };
         }
     }
 }
@@ -1510,6 +1750,7 @@ pub(crate) fn step(
     physics: Option<Res<Physics>>,
     places: Query<(&Sector, &Transform)>,
     walks: Query<&Walk>,
+    breeze: Option<Res<Breeze>>,
     mut all: Query<Moving<'_>>,
 ) {
     let (now, tick) = (seconds(&time), time.delta.as_secs_f32());
@@ -1529,10 +1770,13 @@ pub(crate) fn step(
         &Transform,
         Option<&ChildOf>,
     )| {
+        let here = Position::new(*sector, transform.translation);
+        let wind = breeze.as_ref().map_or(Vec3::ZERO, |b| b.at(here, now));
         let around = Around {
             physics,
             place: &place,
-            here: Position::new(*sector, transform.translation),
+            here,
+            wind,
             transform: *transform,
             tick,
             turn: time.tick + u64::from(entity.index_u32()),

@@ -9,6 +9,7 @@ use astra_engine::prelude::*;
 use gltf::animation::Interpolation;
 use gltf::animation::util::ReadOutputs;
 
+use crate::flesh::{Flesh, flesh};
 use crate::mirror::Mirror;
 use crate::motion::{Motion, size, stand};
 use crate::{Build, Curve};
@@ -87,6 +88,8 @@ pub struct Motions {
     pub(crate) drawn: Vec<Spot>,
     pub(crate) size: f32,
     pub(crate) mirror: Mirror,
+    /// What hangs on each joint. Empty if there is no file.
+    pub(crate) flesh: Vec<Flesh>,
 }
 
 /// Why movements could not be read.
@@ -318,7 +321,9 @@ impl Motions {
             drawn: Vec::new(),
             size: 0.0,
             mirror: Mirror::default(),
+            flesh: Vec::new(),
         };
+        motions.flesh = flesh(&document, &buffers, &motions.joints, &places);
         motions.size = size(&motions.joints);
         motions.build = Build::of(&motions);
         motions.drawn = drawn(&document, &buffers, &motions.joints, &places);

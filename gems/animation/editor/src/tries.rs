@@ -2,8 +2,7 @@
 
 use ae_editor::astra::reactive::{Signal, effect, signal, untrack};
 use ae_editor::astra::ui::Element;
-use ae_editor::astra::widgets::{Dynamic, Flex, Slider, Toggle};
-use ae_editor::kit::{self, icons};
+use ae_editor::astra::widgets::{Button, Dynamic, Flex, Slider, Toggle};
 
 use crate::edit::{self, Use};
 use crate::fields::row;
@@ -55,8 +54,8 @@ fn value(open: Open, name: &str, of: Use) -> Element {
     match of {
         Use::Fired => {
             let fire = name.to_owned();
-            let button = kit::button(icons::PLAY, "Fire it", move |_| open.fire(&fire));
-            row(name, vec![(-26.0, button)])
+            let button = Button::new(format!("Fire {name}"), move || open.fire(&fire));
+            row(name, vec![(1.0, button.into())])
         }
         Use::Switch => {
             let on = signal(now != 0.0);

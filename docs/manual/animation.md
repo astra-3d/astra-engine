@@ -127,6 +127,35 @@ fn strike(me: &mut Me) {
 
 This needs no graph. Several parts of the body can do something of their own, and a new movement for the same part goes over softly from the old one.
 
+## Parts of a movement, one after the other
+
+A movement of the file can be cut into pieces. `starts_at` and `ends_at` say from where to where, from 0 to 1, and `then` says what comes next:
+
+```rust
+use ae_gem_animation_client::{Act, Animated};
+use astra_engine_client::prelude::*;
+
+script! {
+    /// Lifts the sword while the button is held, and strikes when it is let go.
+    pub struct Swordsman {}
+}
+
+impl Script for Swordsman {
+    fn update(&mut self, me: &mut Me) {
+        if me.button_pressed(MouseButton::Left) {
+            let lifts = Act::once("Sword_Attack").ends_at(0.25);
+            // It repeats this small piece until it is told to go on.
+            let holds = Act::new("Sword_Attack").starts_at(0.25).ends_at(0.3);
+            let strikes = Act::once("Sword_Attack").starts_at(0.3).speed(1.3);
+            me.animate(lifts.only("upper body").then(holds).then(strikes));
+        }
+        if me.button_released(MouseButton::Left) {
+            me.next_animation();
+        }
+    }
+}
+```
+
 ## Movements that go somewhere
 
 Some rolls and blows go away from their object in the file. With `travels` the shape stays with its object, and the script lets the object go as far as the movement does. So walls still stop it.
@@ -157,6 +186,37 @@ impl Script for Roller {
 If the body also turns round in the movement, `me.animation_turn()` says by how much in this tick, in radians. Turn the object by it.
 
 A character of the physics gem takes a speed: `me.go(me.animation_travel() / me.delta())`.
+
+**Arriving.** A movement that climbs a wall was made for one height, and one that strikes for one distance. `arrives` says where the body has to be, and when. The steps become longer or shorter, so that it is there in time:
+
+```rust
+use ae_gem_animation_client::{Act, Animated};
+use astra_engine_client::prelude::*;
+
+/// Jumps at somebody, so that the blow lands in front of them.
+fn attack(me: &mut Me, enemy: Entity) {
+    let Some(there) = me.position_of(enemy) else {
+        return;
+    };
+    let way = (there - me.position()).with_y(0.0);
+    // One metre in front of them.
+    let before = me.place() + (way - way.normalize_or_zero());
+    // The sword comes down when 0.4 of the movement is done.
+    me.animate(Act::once("Sword_Attack_RM").arrives(before, 0.4).facing(way));
+}
+```
+
+The script goes by `animation_travel` and `animation_turn` as above. Without a way of its own in the file, a movement can do it as well.
+
+## Hair, tails and capes
+
+Give a model the part "Hair, tail, cape" beside its `Animation`, and what hangs on it swings by itself: it stays behind when the body turns, flies when it runs, hangs down, and does not go through the body. `scenes/foxes.ascene` of the example project has foxes with tails and ears, and a knight with a cape.
+
+- **Joints** can stay empty if the names in the file say what they are, such as `Tail1`, `hair_front` or `Cape.L`. Otherwise write the first joint of each, with commas between them. What swings needs joints of its own; a cape with one joint is a stiff board that swings, and one with a few chains of joints flows.
+- **Firm** says how much it holds its form, **Calm** how soon it comes to rest, **Heavy** how much it hangs down, **Air** how much wind takes it along, and **Bends** how far it may go at most.
+- **Others** has the same settings for other joints, so a cape can be heavier than hair.
+
+As long as a character stands as in its file, everything hangs as it was drawn, so nothing has to be made for this. Movements that move a tail are still seen, and the swinging comes on top. The wind is one for everybody: `me.world().insert_resource(Breeze { way: Vec3::X * 6.0, gusts: 0.5 })`.
 
 ## The world
 
@@ -205,6 +265,10 @@ impl Script for Porter {
 ```
 
 Joints have their name in the file, and for people also a plain one that is the same for every model: `hips`, `upper body`, `chest`, `neck`, `head`, and with `left` or `right` in front `shoulder`, `arm`, `forearm`, `hand`, `leg`, `shin`, `foot` and `toes`. `only` takes them too. Skeletons of Blender, Mixamo, Unreal and VRM are known.
+
+**Hit.** `me.flinch("head", kick)` lets a part of the body give way to a blow and come back, while it goes on with whatever it does. The kick is a speed in m/s: 3 is a push, 10 is a hard blow. `me.flinch_at(place, kick)` finds the part by itself, such as where a ray has hit. It needs no movement in the file, works for animals too, and thousands can do it at once. For somebody who is thrown over there is `me.fall`.
+
+**Hands and feet at things.** `reach` can take a foot too, such as on a pedal. `me.reach_turned("left hand", rifle, turn)` also turns the hand with the thing.
 
 **In the hand.** Put the sword inside of the character in the scene, move it to the hand while the character stands as in its file, and give it the part `Held`. Scripts take things with `me.hold(sword, "right hand")` and let them go with `me.put_down(sword)`.
 
@@ -351,4 +415,4 @@ The graphics card works out the bones, and only of those who can be seen. Copies
 
 ## Limits
 
-Only people can fall and get up, not animals. Feet need colliders that do not move freely; they do not stand on a crate that falls. [The plan](../animation.md) says what comes next. In the editor a character stands as in its file until the game runs.
+Only people can fall and get up, not animals. Feet of animals are not put on uneven ground either. A cape swings by its joints; there is no cloth without joints, such as a flag made of a mesh alone. What swings does not notice walls and other characters, only the body itself and the ground. Feet need colliders that do not move freely; they do not stand on a crate that falls. [The plan](../animation.md) says what comes next. In the editor a character stands as in its file until the game runs.
