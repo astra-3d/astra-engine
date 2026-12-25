@@ -27,14 +27,15 @@ fn middle(times: &mut [f64]) -> f64 {
     times.get(times.len() / 2).copied().unwrap_or(0.0)
 }
 
-fn app(gpu: &Gpu, model: &Model, detail: Detail) -> (App, MeshInstance, Vec3, f32) {
+/// The model is moved in, as one of millions of triangles should not be in memory twice.
+fn app(gpu: &Gpu, model: Model, detail: Detail) -> (App, MeshInstance, Vec3, f32) {
     let mut app = App::new();
     app.add_gem(SceneGem);
     app.insert_resource(WaitsForKinds);
     Picture::set_up(&mut app, gpu);
     let mut scene = app.world_mut().resource_mut::<Scene>();
     let before = Instant::now();
-    let mesh = scene.add_model(model.clone().with_detail(detail));
+    let mesh = scene.add_model(model.with_detail(detail));
     let mesh = mesh.expect("it can be drawn");
     println!(
         "{detail:?} is ready after {:.1} s",
@@ -59,41 +60,50 @@ fn covers(picture: &Picture) -> (f64, f64) {
     (count, sum / f64::max(count, 1.0))
 }
 
-fn one(gpu: &Gpu, model: &Model, pictures: Option<&str>) {
-    let mut apps = [Detail::Regolith, Detail::Full].map(|detail| {
-        let (mut app, mesh, center, radius) = app(gpu, model, detail);
-        app.world_mut().spawn((mesh, Transform::at(-center)));
-        app.world_mut()
-            .spawn((Camera::default(), Transform::IDENTITY));
-        (app, radius)
+const FAR: [f32; 10] = [1.2, 2.0, 3.0, 4.0, 6.0, 10.0, 20.0, 40.0, 80.0, 160.0];
+
+fn alone(gpu: &Gpu, model: Model, detail: Detail) -> (App, f32) {
+    let (mut app, mesh, center, radius) = app(gpu, model, detail);
+    let world = app.world_mut();
+    world.spawn((mesh, Transform::at(-center)));
+    world.spawn((Camera::default(), Transform::IDENTITY));
+    (app, radius)
+}
+
+fn go(app: &mut App, far: f32, radius: f32) {
+    let eye = Vec3::new(0.3, 0.15, 1.0).normalize() * far * radius;
+    look_from(app, Transform::at(eye).looking_at(Vec3::ZERO));
+}
+
+/// One scene after the other, so that only one of them is in memory.
+fn one(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
+    let small = SIZE.map(|side| side / 2);
+    let (mut app, radius) = alone(gpu, read(), Detail::Regolith);
+    let all_ours = FAR.map(|far| {
+        go(&mut app, far, radius);
+        for _ in 0..8 {
+            Picture::take(&mut app, small);
+        }
+        let picture = Picture::take(&mut app, small);
+        (picture, *app.world().resource::<RegolithStats>())
     });
-    let radius = apps[0].1;
+    drop(app);
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the GPU is done");
+
+    let (mut app, _) = alone(gpu, read(), Detail::Full);
     println!("  radii   metres    pixels   covers  bright   sees   triangles   off by");
-    for far in [1.2, 2.0, 3.0, 4.0, 6.0, 10.0, 20.0, 40.0, 80.0, 160.0] {
-        let eye = Vec3::new(0.3, 0.15, 1.0).normalize() * far * radius;
-        let place = Transform::at(eye).looking_at(Vec3::ZERO);
-        let small = SIZE.map(|side| side / 2);
-        let [ours, fine, same] = [0, 1, 2].map(|i| {
-            let app = &mut apps[i.min(1)].0;
-            look_from(app, place);
-            let size = if i == 1 {
-                small.map(|side| side * 4)
-            } else {
-                small
-            };
-            for _ in 0..if i == 0 { 8 } else { 0 } {
-                Picture::take(app, size);
-            }
-            Picture::take(app, size)
-        });
-        let [a, b] = [&ours, &fine].map(covers).map(|c| c.0);
-        let bright = [&ours, &fine].map(covers).map(|c| c.1);
-        let stats = *apps[0].0.world().resource::<RegolithStats>();
+    for (far, (ours, stats)) in FAR.into_iter().zip(all_ours) {
+        go(&mut app, far, radius);
+        let fine = Picture::take(&mut app, small.map(|side| side * 4));
+        let same = Picture::take(&mut app, small);
+        let [(a, light), (b, wanted)] = [&ours, &fine].map(covers);
         println!(
             "  {far:>5} {:>8.1} {a:>9} {:>7.2} {:>7.2} {:>6.2} {:>11} {:>8.2}",
             far * radius,
             a * 16.0 / b,
-            bright[0] / bright[1],
+            light / wanted,
             covers(&same).0 * 16.0 / b,
             stats.triangles,
             stats.pixels,
@@ -132,7 +142,7 @@ fn smaller(picture: &Picture) -> Picture {
     }
 }
 
-fn forests(gpu: &Gpu, model: &Model, pictures: Option<&str>) {
+fn forests(gpu: &Gpu, read: &dyn Fn() -> Model, pictures: Option<&str>) {
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -151,7 +161,7 @@ fn forests(gpu: &Gpu, model: &Model, pictures: Option<&str>) {
     let view = texture.create_view(&Default::default());
     println!("  plants  from         find    draw     cpu");
     for side in [10_u16, 32, 100, 316] {
-        let (mut app, mesh, _, radius) = app(gpu, model, Detail::Regolith);
+        let (mut app, mesh, _, radius) = app(gpu, read(), Detail::Regolith);
         let mut scene = app.world_mut().resource_mut::<Scene>();
         let ground = scene.add_material(Material {
             base_color: [0.12, 0.10, 0.06, 1.0],
@@ -273,13 +283,16 @@ fn main() {
     let file = std::env::var("AE_BENCH_MODEL").unwrap_or_else(|_| fern.into());
     let kept = std::env::temp_dir().join("ae-plants.mesh");
     let kept = std::env::var_os("AE_BENCH_KEPT").map_or(kept, Into::into);
-    let model = Model::read(file).expect("the model").kept_in(kept);
+    let read = || {
+        let model = Model::read(&file).expect("the model");
+        model.kept_in(kept.clone())
+    };
     let pictures = std::env::var("AE_BENCH_PICTURES").ok();
     let what = std::env::var("AE_BENCH_ONLY").unwrap_or_default();
     if what != "forests" {
-        one(&gpu, &model, pictures.as_deref());
+        one(&gpu, &read, pictures.as_deref());
     }
     if what != "one" {
-        forests(&gpu, &model, pictures.as_deref());
+        forests(&gpu, &read, pictures.as_deref());
     }
 }

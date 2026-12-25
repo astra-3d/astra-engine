@@ -514,7 +514,9 @@ impl Map {
     fn add(&mut self, corners: [Vec3; 3], is_there: impl Fn([f32; 3]) -> bool) {
         for (i, map) in self
             .is_there
-            .chunks_exact_mut(MAP_SIDE * MAP_SIDE)
+            .as_chunks_mut::<{ MAP_SIDE * MAP_SIDE }>()
+            .0
+            .iter_mut()
             .enumerate()
         {
             // Most are seen from the side, and some from above.
