@@ -25,6 +25,7 @@ the model is then a single instance.
 | [`read`](#read) | Reads a `.gltf` or `.glb` file, and the files it names. |
 | [`with_detail`](#with_detail) | Chooses the versions with fewer triangles that it is drawn with. |
 | [`kept_in`](#kept_in) | Keeps what [`Detail::Regolith`](detail.md#regolith) has made ready in this file, and takes it from there the next time. |
+| [`ready`](#ready) | Does all that takes long in [`Scene::add_model`](scene.md#add_model), such as the versions with fewer triangles and smaller textures. |
 | [`own_levels`](#own_levels) | How many versions with fewer triangles came with the file. |
 | [`rig`](#rig) | The bones, if something in the file can move. |
 | [`mesh`](#mesh) | The shape. |
@@ -76,6 +77,18 @@ next time. It is written again if the model has changed.
 **Parameters**
 
 - `file`: `impl Into<PathBuf>`
+
+**Returns** `Self`
+
+### ready
+
+```rust
+fn ready(self) -> Self
+```
+
+Does all that takes long in [`Scene::add_model`](scene.md#add_model), such as the versions with fewer triangles
+and smaller textures. This may be in any thread, so that a game does not stop for it. Comes
+after [`with_detail`](model.md#with_detail) and [`kept_in`](model.md#kept_in).
 
 **Returns** `Self`
 

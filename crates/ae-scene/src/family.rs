@@ -101,7 +101,7 @@ impl Child {
 pub struct Follow;
 
 /// A place as a matrix, seen from the middle of a sector.
-fn matrix((sector, transform): At, from: Sector) -> Affine3A {
+pub(crate) fn matrix((sector, transform): At, from: Sector) -> Affine3A {
     let mut matrix = transform.matrix();
     matrix.translation += ae_world::glam::Vec3A::from(sector.way_from(from));
     matrix
@@ -260,12 +260,32 @@ pub fn put_in(world: &mut World, entity: Entity, parent: Option<Entity>) -> bool
 pub fn despawn(world: &mut World, entity: Entity) {
     let kinds = world.get_resource::<PartKinds>().cloned();
     for entity in with_inside(world, entity).into_iter().rev() {
+        let added = world.get_entity_mut(entity).ok();
+        let added = added.and_then(|mut e| e.take::<Added>());
+        for part in added.into_iter().flat_map(|a| a.0) {
+            // It can be gone already, or be kept on its own.
+            if world.get_entity(part).is_ok() && !is_kept(world, part) {
+                despawn(world, part);
+            }
+        }
         crate::shown::strip(world, kinds.as_ref(), entity);
         // What its parts did at the end may have taken it away already.
         if world.get_entity(entity).is_ok() {
             world.despawn(entity);
         }
     }
+}
+
+/// Puts a new object without any parts into the world. It goes with the scene that is
+/// [shown](crate::show), and parts can be [added](crate::add_part) to it.
+pub fn create(world: &mut World, name: &str, at: (Sector, Transform)) -> Entity {
+    let shown = world.get_resource::<Shown>();
+    let order = shown.map_or(0, |s| s.file.objects().len() as u32);
+    let name = ae_ecs::name::Name::new(name.to_owned());
+    let entity = world.spawn((name, Order(order), at)).id();
+    // No object of a scene has this number, so nothing is taken for this one.
+    Copied::add(world, vec![(ObjectId(0), entity)], false);
+    entity
 }
 
 /// Puts another one of an object of the scene into the world, with everything inside of it.
@@ -308,48 +328,192 @@ fn make(
 ) -> Option<Entity> {
     let branches = branches(file, object);
     let (_, _, first) = *branches.first()?;
-    let kinds = world
-        .get_resource::<PartKinds>()
-        .cloned()
-        .unwrap_or_default();
     let (from, into) = match at {
         Some(at) => (at.0, matrix(at, at.0)),
         None => (Sector::ORIGIN, first),
     };
     // Scenes are around the middle of the world, and its new place can be far away.
     let way = into * first.inverse();
-    let mut made: Vec<(ObjectId, Entity)> = Vec::new();
-    for (nth, (id, depth, matrix)) in branches.into_iter().enumerate() {
-        let object = file.get(id)?;
-        let world_matrix = if made.is_empty() { into } else { way * matrix };
-        if !world_matrix.is_finite() {
+    let mut new = Vec::with_capacity(branches.len());
+    for (nth, (id, depth, world)) in branches.into_iter().enumerate() {
+        new.push(New {
+            object: file.get(id)?,
+            depth,
+            world: if nth == 0 { into } else { way * world },
+            local: file.get(id)?.place.matrix(),
+        });
+    }
+    let made = put(world, folder, new, (from, order), is_closed, &[]);
+    made.first().copied()
+}
+
+/// An object that comes into the world.
+struct New<'a> {
+    object: &'a crate::Object,
+    depth: usize,
+    /// Seen from the middle of a sector.
+    world: Affine3A,
+    /// Within its parent.
+    local: Affine3A,
+}
+
+/// Puts objects into the world that belong together, parents before their children.
+fn put(
+    world: &mut World,
+    folder: &std::path::Path,
+    new: Vec<New<'_>>,
+    (from, order): (Sector, u32),
+    is_closed: bool,
+    without: &[&str],
+) -> Vec<Entity> {
+    let kinds = world
+        .get_resource::<PartKinds>()
+        .cloned()
+        .unwrap_or_default();
+    let mut all: Vec<(ObjectId, Entity)> = Vec::with_capacity(new.len());
+    // The last one at each depth, which the next one deeper is inside of.
+    let mut above: Vec<Option<Entity>> = Vec::new();
+    for (nth, new) in new.into_iter().enumerate() {
+        above.truncate(new.depth);
+        if !new.world.is_finite() {
+            above.push(None);
             continue;
         }
+        let object = new.object;
         let name = ae_ecs::name::Name::new(object.name.clone());
         let order = Order(order + nth as u32);
-        let entity = world.spawn((name, order, place(world_matrix, from))).id();
-        let parent = made.iter().find(|(p, _)| Some(*p) == object.parent);
-        if let Some(&(parent, above)) = parent {
-            let local = file.in_world(parent).inverse() * matrix;
+        let entity = world.spawn((name, order, place(new.world, from))).id();
+        if let Some(&Some(parent)) = above.last() {
             world
                 .entity_mut(entity)
-                .insert(Child::of(above, depth, local));
+                .insert(Child::of(parent, new.depth, new.local));
         }
-        let parts = object.parts.iter().filter(|p| !p.off).cloned().collect();
+        above.push(Some(entity));
+        let parts = (object.parts.iter())
+            .filter(|p| !p.off && !without.contains(&&*p.kind))
+            .cloned()
+            .collect();
         crate::shown::dress(world, &kinds, entity, parts, &object.name, folder);
-        made.push((id, entity));
+        all.push((object.id, entity));
     }
-    let first = made.first().map(|(_, entity)| *entity);
-    let all: Arc<[_]> = made.into();
-    for (_, entity) in &*all {
-        if let Ok(mut entity) = world.get_entity_mut(*entity) {
-            entity.insert(Copied {
-                all: Arc::clone(&all),
-                is_closed,
-            });
+    let made = all.iter().map(|(_, entity)| *entity).collect();
+    Copied::add(world, all, is_closed);
+    made
+}
+
+impl Copied {
+    /// Lets entities know that they belong together, and which object each of them is.
+    pub(crate) fn add(world: &mut World, mut all: Vec<(ObjectId, Entity)>, is_closed: bool) {
+        // By number, for those that look for each other.
+        all.sort_unstable();
+        let all: Arc<[_]> = all.into();
+        for (_, entity) in &*all {
+            if let Ok(mut entity) = world.get_entity_mut(*entity) {
+                entity.insert(Self {
+                    all: Arc::clone(&all),
+                    is_closed,
+                });
+            }
         }
     }
-    first
+
+    /// The same for all that were made together.
+    pub(crate) fn number(&self) -> usize {
+        Arc::as_ptr(&self.all).cast::<u8>().addr()
+    }
+
+    /// All that were made together, also those that are gone.
+    pub(crate) fn all(&self) -> &[(ObjectId, Entity)] {
+        &self.all
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.is_closed
+    }
+}
+
+fn number(all: &[(ObjectId, Entity)], id: ObjectId) -> Option<Entity> {
+    let at = all.binary_search_by_key(&id, |(id, _)| *id).ok()?;
+    Some(all[at].1)
+}
+
+/// On the entity that stands for a scene that was [added](add_scene): all that came with it.
+/// They go when it is [despawned](despawn).
+#[derive(Component, Clone, Debug, Default)]
+pub struct Added(pub Vec<Entity>);
+
+/// Puts a whole scene into the world, beside what is there, with its middle at a place. What it
+/// gives stands for all of it, and takes it away again when it is [despawned](despawn). Its
+/// cameras and suns are left out, as the world has its own.
+pub fn add_scene(world: &mut World, name: &str, file: &SceneFile, at: Position) -> Entity {
+    let shown = world.get_resource_or_init::<Shown>();
+    let (folder, order) = (shown.folder.clone(), shown.file.objects().len() as u32);
+    let mut patterns = world.get_resource_or_init::<crate::Patterns>();
+    let (file, _) = crate::pattern::filled(&mut patterns, file, &folder);
+    let into = Affine3A::from_translation(at.local);
+    let tree = file.tree();
+    let new = tree.iter().filter(|b| b.is_on).map(|b| New {
+        object: b.object,
+        depth: b.depth,
+        world: into * b.world,
+        local: b.object.place.matrix(),
+    });
+    let new = new.collect();
+    let without = [crate::SUN, crate::CAMERA];
+    let made = put(world, &folder, new, (at.sector, order), true, &without);
+    let whole = create(world, name, (at.sector, Transform::at(at.local)));
+    world.entity_mut(whole).insert(Added(made));
+    whole
+}
+
+/// On an entity that stays when another scene is [opened](crate::open), with everything inside
+/// of it.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Kept;
+
+/// Lets an entity stay when another scene is [opened](crate::open), with everything inside of it.
+/// It is taken out of what it was inside of. False if something else with the same name is kept
+/// already: then this one is too many, as when its first scene is opened again.
+pub fn keep(world: &mut World, entity: Entity) -> bool {
+    use ae_ecs::name::Name;
+    let name = world.get::<Name>(entity).cloned();
+    let mut kept = world.query_filtered::<(Entity, Option<&Name>), With<Kept>>();
+    if (kept.iter(world)).any(|(other, own)| other != entity && own == name.as_ref()) {
+        return false;
+    }
+    if world.get::<Child>(entity).is_some() {
+        put_in(world, entity, None);
+    }
+    if world.get_entity(entity).is_err() {
+        return false;
+    }
+    world.entity_mut(entity).insert(Kept);
+    // They go on finding each other when the scene is gone from which they are.
+    let mut all: Vec<(ObjectId, Entity)> = Vec::new();
+    for inside in with_inside(world, entity) {
+        if world.get::<Copied>(inside).is_none()
+            && let Some(id) = world.get::<crate::FromScene>(inside)
+        {
+            all.push((id.0, inside));
+        }
+    }
+    Copied::add(world, all, false);
+    true
+}
+
+/// Lets a kept entity forget the scene that goes, as the numbers of the next one mean other
+/// objects.
+pub(crate) fn part_from_scene(world: &mut World, entity: Entity) {
+    let mut entity = world.entity_mut(entity);
+    entity.remove::<crate::FromScene>();
+    if let Some(mut copied) = entity.get_mut::<Copied>() {
+        copied.is_closed = true;
+    }
+}
+
+pub(crate) fn is_kept(world: &World, entity: Entity) -> bool {
+    let above = |e: &Entity| world.get::<Child>(*e).map(|c| c.parent);
+    std::iter::successors(Some(entity), above).any(|e| world.get::<Kept>(e).is_some())
 }
 
 /// Where an object is in the list of the editor.
@@ -369,18 +533,16 @@ fn shown_order(world: &World, file: &SceneFile, object: ObjectId) -> u32 {
 }
 
 /// On everything that was [spawned](spawn) together: which object each entity is.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(crate) struct Copied {
     all: Arc<[(ObjectId, Entity)]>,
     is_closed: bool,
 }
 
 fn find(copied: Option<&Copied>, shown: Option<&Shown>, id: ObjectId) -> Option<Entity> {
-    let of_copy = copied.and_then(|c| c.all.iter().find(|(o, _)| *o == id));
+    let of_copy = copied.and_then(|c| number(&c.all, id));
     let is_closed = copied.is_some_and(|c| c.is_closed);
-    of_copy
-        .map(|(_, entity)| *entity)
-        .or_else(|| shown.filter(|_| !is_closed)?.entity(id))
+    of_copy.or_else(|| shown.filter(|_| !is_closed)?.entity(id))
 }
 
 /// Which entity an object is, for something `from` the same scene. Things that were

@@ -361,9 +361,14 @@ So regions cost a little more, and are worth it when one thread is not enough. A
 
 `gems/terrain/shared` has the files, the import and questions about heights; `gems/terrain/client` loads and draws.
 
-- **Pages.** Land is cut into pages of 128 × 128 quads at eight levels. Level 0 has quads of 2 m, a page of level 2 is as large as a sector, and one of level 7 is 32 km wide. A page has 100 KB: heights as `u16`, normals, and the weights of eight ground layers. The land has one scale for its heights, with steps between 1/64 m and 1 m.
+- **Pages.** Land is cut into pages of 128 × 128 quads at eight levels. Level 0 has quads of 2 m, a page of level 2 is as large as a sector, and one of level 7 is 32 km wide. In the memory a page has 100 KB: heights as `u16`, normals, and the weights of eight ground layers. The land has one scale for its heights, with steps between 1/64 m and 1 m.
 - **Cooking.** `cook` turns any `Source` into files. Coarse pages take every second height, and averages of normals and weights that look into the neighbours, so equal places have equal values in all pages.
-- **Import.** `Export` reads the node Export World of Astra Terrain, set to Godot. Its tiles do not match sectors, so it is resampled. Objects, bridges and houses are not read.
+- **Files.** `land.index` has the scale and rows of sectors. Pages lie together in blocks of 21, each packed by itself: heights as the difference to a plane through their neighbours, normals to the slope of the heights, weights to the pixel before (`pack.rs`). A checksum finds damage.
+- **Finer pages** (`finer.rs`). A page that is not on the disk is made from the coarser one: its heights where both have one, a curve between them, and some roughness on steep ground. What lies on an edge depends only on that edge, so neighbours meet. A page whose parent is changed by a brush is written first, or it would change along.
+- **Pictures** (`import.rs`, `raster.rs`). `Import` is a `Source` for PNG, raw numbers and TIFF. Pieces of files are read once and at most about 192 MB of them stay in the memory, or one piece if it is larger: a PNG is read as a whole. `cook` writes no level that is finer than the source.
+- **In a scene** (`part.rs`). The part "Land" names an index. `ShownLand` is what is shown now, for the picture and the physics, and tells both which sectors a brush has changed.
+- **The mode** (`gems/terrain/editor`). A thread writes strokes, so the brush does not wait for the disk.
+- **Import from Astra Terrain.** `Export` reads the node Export World of Astra Terrain, set to Godot. Its tiles do not match sectors, so it is resampled. Objects, bridges and houses are not read.
 - **Solid land** (`solid.rs`, feature `physics`). `SolidLandGem` gives pages of level 0 a `Shape::Ground` while a body is near: 16 m around it, and as far ahead as it gets in a second. A thread reads them. If a body is about to touch land that is not there yet, the tick reads it itself, so nothing falls through. Pages that nobody needed for ten seconds go away; bodies that sleep are asked too, once in a second. Finding the land below 10,000 moving bodies takes 0.35 ms.
 - **Selection.** The CPU lists quarters of pages by distance. Level `l` is used up to 640 × 2^l m, and near that limit its shape turns into that of the next level, and so do its light and colours, which are read from both pages there. Distances use one height of the camera over the ground for the whole picture, so steep land cannot break the order of levels. Skirts hide what is left while pages load.
 - **Ridges.** Where a ridge crosses the grid, triangles on the near side have a corner on the far one, and would get its light as a line of dashes. Where the light of a pixel faces the eye much less than its triangle, the land is read up to one height nearer. This costs about 0.1 ms at 2560 × 1440.
@@ -379,6 +384,30 @@ So regions cost a little more, and are worth it when one thread is not enough. A
 | Zoom | 0.65 ms | 1.41 ms | 3.30 ms | 5.26 ms |
 
 No pixel without ground in 1,261 pictures. The first frame takes 26 ms, because the driver finishes its shaders then; it is not in the table. The files had just been written, so they came from memory and not from the disk. The run draws land alone, without a window.
+
+## Vegetation
+
+`gems/vegetation/shared` has the files, the rules and the brushes, `gems/vegetation/client` draws, and `gems/vegetation/editor` is the mode.
+
+- **Two sources.** Plants that somebody painted are in files. Those that grow by rules are in none: a cell and a kind always give the same ones. The brush can take some of these away, which only sets a mark.
+- **Files.** `kinds.aplants` has the kinds as JSON. Painted plants lie in beds of 32 m, one packed file for each sector. A plant on land knows no height, so it follows the land; one on an object keeps its height and the way of the surface.
+- **Cells.** They are 32 to 256 m long, the longer the further a kind is seen. Two threads find the plants of the cells around the camera, near ones first, and read the models. The renderer gets a whole cell at once (`Scene::add_many`), and no plant is an entity.
+- **Edges.** A kind shrinks towards its reach and is gone there. Cells come 12 m before that and go 48 m behind it, so nobody sees one come or go, and a camera that moves to and fro loads nothing again.
+- **The brush** asks for every plant what lies below it, land or an object. A stroke is one step to undo, and a thread writes it.
+- **Solid plants** (`solid.rs`, feature `physics`). `SolidPlantsGem` puts cylinders on the trunks in the cells of 32 m around bodies, as `SolidLandGem` does with land: a thread finds them a second ahead, and a body that is close to missing ones waits for them.
+- **Not there yet:** wind.
+
+`cargo bench -p ae-gem-vegetation-client --bench meadow` drives through ferns and boulders with 20 m/s for 10 s, at 2560 × 1440. On the M4, one run, until the GPU is done:
+
+| Plants around the camera | Median | 99 % below | Longest |
+|---|---|---|---|
+| None | 4.8 ms | 5.8 ms | 14.5 ms |
+| 51,104 | 7.0 ms | 9.7 ms | 13.5 ms |
+| 511,225 | 18.5 ms | 21.8 ms | 23.2 ms |
+
+`cargo bench -p ae-gem-vegetation --bench grow`: one core of the M4 grows 13.8 million plants in a second. A touch of a brush of 20 m takes 1.0 ms on land.
+
+`cargo bench -p ae-gem-vegetation --features physics --bench forest`: with 5,000 characters that run outwards, a tick takes 5.3 ms without trees and 6.0 ms among 11,075 solid ones (M4, median of 300).
 
 ## Sky and haze
 
@@ -716,6 +745,8 @@ They do share it: the window asks Astra for the GPU features of the engine (`Gpu
 - **Scripts that rest.** `Live` knows whether a script rests, and the systems for updates pass over it. Everything else still calls it. `set_running` is a wish like `turn_off`, so nothing changes under a script that runs. `turn_off` removes the script.
 - **Lines in a scene that is edited.** `sketch_still` clears `Sketch` and calls `on_sketch` of all scripts, also of those that never started. The editor does it when it paints the scene, so a scene that stands still costs nothing. The function has `&self` and `&Me`, so it cannot change what is edited. `Sketch::selected` says what is selected.
 - **Timers** (`timer.rs`) are in one heap by tick, so waiting is free. They belong to one script, not only to its entity: each has a number, and one that was turned off and on is another. 10,000 that ring ten times in a second take 0.9 ms in a tick.
+- **Steps** (`steps.rs`). A block is polled only when its wait is over, so 10,000 that sleep cost nothing. `until` keeps the question and does not poll the block until it is true. On an M4 on 2026-12-25, 10,000 steps that act ten times in a second take 2.1 ms in a tick (timers: 0.9 ms), and 10,000 that ask in every tick 0.7 ms.
+- **Saved games** (`ae-scene/session.rs`, `ae-script/games.rs`). When no script runs, every object is compared with the scene and what differs goes into a `Session`; another thread makes the text and writes it. The first line of a file is only what a list shows. On an M4 on 2026-12-25 (`cargo bench -p ae-script --bench games`): 10,000 changed objects among 20,000 stop the game for 6.9 ms to save and 39 ms to load, 1,000 among 51,000 for 13 ms and 80 ms.
 - **Messages** (`message.rs`) wait until all scripts have run. Answers come the next time, so two that answer each other cannot stop the game. 10,000 in a tick take 1.0 ms.
 - **Settings that look after themselves** (`edit.rs`). `PartKind::looked_after` holds a function for changes in the editor, and every script has one. After each change `Document` finds the parts that differ, and `PartKinds::look_after` gives back what else to set. That goes into the same step of the history. It runs once and not again for its own changes, so two scripts cannot go on forever. Undo and redo do not call it. A script that panics there is reported, and the change stays without it.
 - **Parts while playing.** `ae_scene::set` changes a setting as the editor does, through the same function that builds the part. The scene file stays as it is.

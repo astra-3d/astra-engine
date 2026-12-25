@@ -11,11 +11,11 @@ use astra_engine_client::ecs::system::SystemState;
 use astra_engine_client::math::Affine3A;
 use astra_engine_client::prelude::*;
 use astra_engine_client::render::{
-    self, Hidden, Kinds, Picture, RegolithStats, SceneGem, Screen, Shows, wgpu,
+    self, Grounds, Hidden, Kinds, Picture, RegolithStats, SceneGem, Screen, Shows, Unfinished, wgpu,
 };
 use astra_engine_client::scene::{
-    Child, FromScene, Meshes, Object, ObjectId, PartKinds, Patterns, SUN, SceneFile, SceneFileGem,
-    Shown, Value, linear,
+    Child, FromScene, Meshes, Object, ObjectId, Opened, PartKinds, Patterns, SUN, SceneFile,
+    SceneFileGem, Shown, Value, linear,
 };
 use astra_engine_client::script::{Controls, Notes, Saves, Sketch, SketchLine};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -413,13 +413,15 @@ impl Stage {
         }
     }
 
-    pub fn play(&mut self) -> Result<(), String> {
+    /// Starts the game. `path` is that of the scene in the project, or empty.
+    pub fn play(&mut self, path: String) -> Result<(), String> {
         let mut engine = Engine::new(&self.make, &self.scene, &self.folder)?;
         // A game has the background that it has in its own window.
         engine.app.insert_resource(Backdrop([0.01, 0.012, 0.016]));
         // Playing in the editor must not touch what the finished game has saved.
         let saves = self.folder.join(".astra/save.json");
         engine.app.insert_resource(Saves::at(saves));
+        engine.app.insert_resource(Opened(path));
         engine.app.init_resource::<Sketch>();
         engine.app.init_resource::<Notes>();
         guard(|| engine.app.run_ticks(0))?.map_err(|e| e.to_string())?;
@@ -600,6 +602,10 @@ impl Stage {
         };
         play.advance(elapsed)
     }
+    /// The world of the scene that is edited.
+    pub fn edited(&mut self) -> &mut World {
+        self.edit.app.world_mut()
+    }
     /// The world of the game that runs.
     pub fn playing(&mut self) -> Option<&mut World> {
         Some(self.play.as_mut()?.app.world_mut())
@@ -635,6 +641,8 @@ impl Stage {
         let world = self.edit.app.world();
         let kinds = world.get_resource::<Kinds>().zip(world.get_resource());
         let waits = kinds.is_some_and(|(kinds, scene)| !kinds.is_ready(scene));
+        let loads = world.get_resource::<Unfinished>();
+        let waits = waits || loads.is_some_and(|loads| !loads.is_empty());
         let goes_on = self.last.is_some() && (is_rough || waits) && self.again < FINER;
         self.again += u32::from(goes_on);
         goes_on
@@ -775,11 +783,29 @@ impl Stage {
         self.edit.gpu.as_ref()?;
         let mut picker = SystemState::<Picker>::new(world);
         let from = Position::new(Sector::ORIGIN, from);
-        let hit = picker.get(world).ok()?.cast(from, way, 1e6)?;
+        let mesh = picker.get(world).ok()?.cast(from, way, 1e6);
+        let ground = Grounds::cast(world, from, way, 1e6);
+        let both = mesh.into_iter().chain(ground);
+        let hit = both.min_by(|a, b| a.distance.total_cmp(&b.distance))?;
         let id = world.get::<FromScene>(hit.entity)?.0;
         // What comes from the file of an object is selected as that object.
         let id = world.resource::<Shown>().origin(id);
         Some((id, hit.distance))
+    }
+    /// The same for ground that is not a mesh, through everything else.
+    pub fn cast_ground(&mut self, from: Vec3, way: Vec3) -> Option<(ObjectId, f32)> {
+        let world = self.edit.app.world();
+        let from = Position::new(Sector::ORIGIN, from);
+        let hit = Grounds::cast(world, from, way, 1e6)?;
+        let id = world.get::<FromScene>(hit.entity)?.0;
+        Some((world.resource::<Shown>().origin(id), hit.distance))
+    }
+    /// How high ground that is not a mesh is at a place.
+    pub fn ground(&self, at: Vec3) -> Option<f32> {
+        const ABOVE: f32 = 2e4;
+        let from = Position::new(Sector::ORIGIN, at + Vec3::Y * ABOVE);
+        let hit = Grounds::cast(self.edit.app.world(), from, Vec3::NEG_Y, ABOVE * 2.0)?;
+        Some(at.y + ABOVE - hit.distance)
     }
     /// Two corners around these objects with everything inside of them, or around all.
     pub fn bounds(&self, ids: Option<&[ObjectId]>) -> [Vec3; 2] {

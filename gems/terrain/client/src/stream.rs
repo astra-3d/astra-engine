@@ -2,9 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ae_gem_terrain::{LEVELS, Land, Page, PageId, Relief};
+use ae_gem_terrain::{LEVELS, Land, Page, PageId, Relief, Scale, ShownLand};
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{View, wgpu};
+use astra_engine_client::render::{Unfinished, View, wgpu};
 
 use crate::load::Loader;
 use crate::select::{Eye, Loaded, wanted};
@@ -16,11 +16,18 @@ const SLOTS: u32 = 1024;
 const PER_FRAME: usize = 8;
 
 /// The state of the land around the camera.
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Terrain {
+    opened: Option<Opened>,
+    /// It stays when another land comes.
+    pool: Option<Pool>,
+}
+
+struct Opened {
     land: Land,
+    /// The changes that are shown.
+    version: u64,
     loader: Loader,
-    pub(crate) pool: Pool,
     /// Level ground, for where there is no land.
     empty: Loaded,
     pages: HashMap<PageId, Entry>,
@@ -39,46 +46,65 @@ struct Entry {
 }
 
 impl Terrain {
-    pub(crate) fn new(gpu: &Gpu, land: &Land) -> Self {
+    /// Whether everything that the camera needs is loaded. A game can wait for this behind a
+    /// loading screen, after a jump to another place.
+    pub fn is_settled(&self) -> bool {
+        self.opened.as_ref().is_none_or(|land| land.missing == 0)
+    }
+
+    /// How many pages are loaded now.
+    pub fn loaded_pages(&self) -> usize {
+        self.opened.as_ref().map_or(0, |land| land.pages.len())
+    }
+
+    /// How many pages have been loaded since the land was opened.
+    pub fn received_pages(&self) -> u64 {
+        self.opened.as_ref().map_or(0, |land| land.received)
+    }
+
+    /// The pages on the GPU, if there is land.
+    pub(crate) fn shown_pool(&self) -> Option<&Pool> {
+        self.opened.as_ref().and(self.pool.as_ref())
+    }
+
+    pub(crate) fn scale(&self) -> Scale {
+        let land = self.opened.as_ref().map(|opened| opened.land.scale());
+        land.unwrap_or(Scale::for_range(0.0, 1.0))
+    }
+
+    pub(crate) fn page(&self, id: PageId) -> Option<Loaded> {
+        self.opened.as_ref()?.page(id)
+    }
+
+    /// Goes over to another land, or to none.
+    fn open(&mut self, gpu: &Gpu, land: Option<&Land>) {
+        self.opened = None;
+        let Some(land) = land else { return };
         let slots = SLOTS.min(gpu.device.limits().max_texture_array_layers);
-        let pool = Pool::new(gpu, slots);
+        let pool = self.pool.get_or_insert_with(|| Pool::new(gpu, slots));
         let scale = land.scale();
         pool.write(gpu, 0, &Page::flat(scale.number(scale.empty)));
-        Self {
+        self.opened = Some(Opened {
             empty: Loaded {
                 slot: 0,
                 range: [scale.empty; 2],
             },
+            version: land.version(),
             land: land.clone(),
             loader: Loader::new(land),
-            pool,
             pages: HashMap::new(),
-            free: (1..slots).rev().collect(),
+            free: (1..pool.slots).rev().collect(),
             failed: HashSet::new(),
             wanted: Vec::new(),
             frame: 0,
             missing: usize::MAX,
             received: 0,
-        }
+        });
     }
+}
 
-    /// Whether everything that the camera needs is loaded. A game can wait for this behind a
-    /// loading screen, after a jump to another place.
-    pub fn is_settled(&self) -> bool {
-        self.missing == 0
-    }
-
-    /// How many pages are loaded now.
-    pub fn loaded_pages(&self) -> usize {
-        self.pages.len()
-    }
-
-    /// How many pages have been loaded since the start.
-    pub fn received_pages(&self) -> u64 {
-        self.received
-    }
-
-    pub(crate) fn page(&self, id: PageId) -> Option<Loaded> {
+impl Opened {
+    fn page(&self, id: PageId) -> Option<Loaded> {
         if id.level + 1 == LEVELS && !self.land.contains(id) {
             return Some(self.empty);
         }
@@ -95,6 +121,23 @@ impl Terrain {
         relief.remove(id);
         self.pages.remove(&id).map(|entry| entry.page.slot)
     }
+
+    /// Shows what was changed with brushes.
+    fn refresh(&mut self, pool: &Pool, relief: &mut Relief, gpu: &Gpu) {
+        let version = self.land.version();
+        if version == self.version {
+            return;
+        }
+        let scale = self.land.scale();
+        for (id, page) in self.land.changes_since(self.version) {
+            if let Some(entry) = self.pages.get_mut(&id) {
+                pool.write(gpu, entry.page.slot, &page);
+                relief.insert(id, &page);
+                entry.page.range = page.range.map(|number| scale.metres(number));
+            }
+        }
+        self.version = version;
+    }
 }
 
 /// From where the land is seen in this view.
@@ -108,24 +151,40 @@ pub fn eye(view: &View, relief: &Relief, empty: f32) -> Eye {
 }
 
 pub fn stream(world: &mut World) {
+    let gpu = world.resource::<Gpu>().clone();
+    world.resource_scope(|world, mut terrain: Mut<Terrain>| {
+        let shown = world.resource::<ShownLand>();
+        if shown.is_other(terrain.opened.as_ref().map(|opened| &opened.land)) {
+            terrain.open(&gpu, shown.land.as_ref());
+            let scale = terrain.scale();
+            world.insert_resource(Relief::new(scale));
+        }
+    });
     // The size of the picture has no part in what is loaded.
     let Some(view) = View::of_frame(world, [1, 1]) else {
         return;
     };
-    let gpu = world.resource::<Gpu>().clone();
     world.resource_scope(|world, mut terrain: Mut<Terrain>| {
-        let mut relief = world.resource_mut::<Relief>();
-        update(&mut terrain, &mut relief, &gpu, &view);
+        let Terrain { opened, pool } = &mut *terrain;
+        if let (Some(opened), Some(pool)) = (opened, pool) {
+            let mut relief = world.resource_mut::<Relief>();
+            opened.refresh(pool, &mut relief, &gpu);
+            update(opened, pool, &mut relief, &gpu, &view);
+        }
+        let is_unfinished = !terrain.is_settled();
+        world
+            .resource_mut::<Unfinished>()
+            .set("terrain", is_unfinished);
     });
 }
 
-fn update(terrain: &mut Terrain, relief: &mut Relief, gpu: &Gpu, view: &View) {
+fn update(terrain: &mut Opened, pool: &Pool, relief: &mut Relief, gpu: &Gpu, view: &View) {
     let scale = terrain.land.scale();
     terrain.frame += 1;
     let mut list = std::mem::take(&mut terrain.wanted);
     wanted(eye(view, relief, scale.empty), &terrain.land, &mut list);
     // Should there be more than fit, the least important ones are left out.
-    let extra = list.len().saturating_sub(terrain.pool.slots as usize - 1);
+    let extra = list.len().saturating_sub(pool.slots as usize - 1);
     list.drain(..extra);
     for id in &list {
         if let Some(entry) = terrain.pages.get_mut(id) {
@@ -149,8 +208,11 @@ fn update(terrain: &mut Terrain, relief: &mut Relief, gpu: &Gpu, view: &View) {
         let Some(slot) = terrain.slot(relief) else {
             continue;
         };
-        terrain.pool.write(gpu, slot, &page);
-        relief.insert(id, &page);
+        // It may have been read just before it was changed.
+        let changed = terrain.land.changed(id);
+        let page = changed.as_deref().unwrap_or(&page);
+        pool.write(gpu, slot, page);
+        relief.insert(id, page);
         terrain.received += 1;
         let range = page.range.map(|number| scale.metres(number));
         let entry = Entry {

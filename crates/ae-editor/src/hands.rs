@@ -61,6 +61,7 @@ pub fn hands(document: Document) -> Element {
     });
     let hands = Hands {
         document,
+        rested: 0.,
         drag: None,
         over: None,
         spot: None,
@@ -165,8 +166,12 @@ enum Go {
     Along,
     Around,
 }
+/// So many seconds after a touch, a brush that sprays touches again.
+const AGAIN: f32 = 0.04;
 struct Hands {
     document: Document,
+    /// Seconds since a brush that sprays has touched something.
+    rested: f32,
     drag: Option<Drag>,
     /// The handle under the pointer. The one in the middle is 3.
     over: Option<usize>,
@@ -215,6 +220,11 @@ fn is_over(object: &Object) -> bool {
     place.is_some_and(|p| p.settings.contains_key("on"))
 }
 impl Hands {
+    /// Whether a stroke goes on that touches also while the pointer rests.
+    fn sprays(&self) -> bool {
+        let held = self.document.sight.held.get_untracked();
+        matches!(self.drag, Some(Drag::Stroke(_))) && held.is_some_and(|(_, held)| held.goes_on())
+    }
     fn lens(&self, area: Rect) -> Lens {
         Lens {
             eye: self.document.sight.eye.get(),
@@ -574,7 +584,7 @@ impl Widget for Hands {
         if let Some((_, held)) = &held {
             let (radius, color) = held.mark();
             if let Some(spot) = &self.spot {
-                let ring = spot.ring(radius);
+                let ring = spot.ring(self.document, radius);
                 for pair in ring.windows(2) {
                     if let (Some(a), Some(b)) = (lens.at(pair[0]), lens.at(pair[1])) {
                         // Seen on snow and on coal.
@@ -681,6 +691,10 @@ impl Widget for Hands {
                     let lens = untrack(|| self.lens(r));
                     let stroke = untrack(|| Stroke::begin(document, lens, p, held.shift));
                     self.drag = stroke.map(Drag::Stroke);
+                    (self.rested, self.time) = (0., None);
+                    if self.sprays() {
+                        cx.request_animation();
+                    }
                     cx.request_paint();
                     return Propagation::Stop;
                 }
@@ -806,11 +820,24 @@ impl Widget for Hands {
             }
             Event::AnimationFrame { elapsed } => {
                 let before = self.time.replace(*elapsed);
+                let time = before.map_or(0., |b| elapsed.saturating_sub(b).as_secs_f32());
+                if self.sprays() {
+                    self.rested += time;
+                    if self.rested >= AGAIN {
+                        self.rested = 0.;
+                        let lens = untrack(|| self.lens(r));
+                        if let Some(Drag::Stroke(stroke)) = &mut self.drag {
+                            untrack(|| stroke.again(document, lens, held.shift));
+                        }
+                        cx.request_paint();
+                    }
+                    cx.request_animation();
+                    return Propagation::Stop;
+                }
                 if self.flying.is_empty() {
                     self.time = None;
                     return Propagation::Stop;
                 }
-                let time = before.map_or(0., |b| elapsed.saturating_sub(b).as_secs_f32());
                 let axis = |plus, minus| {
                     let on = |key| f32::from(u8::from(self.flying.contains(&key)));
                     on(plus) - on(minus)

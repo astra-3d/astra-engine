@@ -28,4 +28,4 @@ Nothing, until something is chosen.
 
 ## Traits
 
-`Clone`, `Copy`, `Debug`, `Default`, `Eq`, `Field`, `PartialEq`
+`Clone`, `Copy`, `Debug`, `Default`, `Deserialize`, `Eq`, `Field`, `PartialEq`, `Serialize`

@@ -99,4 +99,4 @@ such as a hit. The last one counts. Nothing happens if it is in there already.
 
 ## Traits
 
-`Clone`, `Copy`, `Debug`, `Default`
+`Clone`, `Copy`, `Debug`, `Default`, `Deserialize`, `Serialize`

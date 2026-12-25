@@ -196,6 +196,7 @@ Gems are native code with the full rights of the program. They are not sandboxed
 | `diagnostics` | Logs tick times and time per gem | M0 |
 | `strategic-camera` | A camera that looks down on the world: pan, drag, turn, zoom towards the pointer | M2 |
 | `terrain` | Height-field terrain, material layers from masks, holes, import from Astra Terrain | M2 |
+| `vegetation` | Plants and rocks by the million, painted or grown by rules, and their mode in the editor | started before M5 |
 | `net` | QUIC transport, sessions, channels, protocol versions | M3 |
 | `replication` | Entity replication, areas of interest, interpolation, prediction | M3 |
 | `status` | A page with health and metrics of a server | M3 |
@@ -730,6 +731,28 @@ The sample project in M7 is a small neutral demonstration. It is not a real game
 | 2026-12-25 | Required | Work in the scene is done in modes, and graphs open in screens of their own, as in Unreal | The user found the panels confusing. Brushes are only seen while their mode is on (`Panel::mode`), and a file has a tab beside the scene (`Panel::own_screen`) |
 | 2026-12-25 | Required | Terrain gets a mode of its own, import from common files, tiles, and sizes up to that of a planet | The user asked for it. The stages are in `docs/terrain.md` |
 | 2026-12-25 | Proposed | Land without files is level, and changes lie over the files until they are saved | 512 × 512 km are made in 51 ms and take 4.6 MB with one hill (`gems/terrain/shared/tests/sculpt.rs`). A touch of a brush of 100 m takes 0.4 to 1.3 ms, and one of 1 km 11 to 131 ms (`cargo bench -p ae-gem-terrain --bench sculpt`, Apple M4) |
+| 2026-12-25 | Required | Everything that we start may use 4 GB of memory together | The user had to restart the computer. Heavy commands go through one queue that measures and ends them at 3.2 GB |
+| 2026-12-25 | Proposed | Pages of land that nobody knows more about are not written, but made from coarser ones | A source with 30 m needs no files at 2 m. Edges depend only on what both pages have, so they meet (`gems/terrain/shared/tests/finer.rs`): 16 km² take less than 0.4 MB, and 34 MB if all pages were written in full |
+| 2026-12-25 | Proposed | `flate2` and `tiff` in `ae-gem-terrain` | Pages are packed without loss, and elevation data of the real world comes as GeoTIFF, which is too large a format to read by ourselves. `png` brings `flate2` along already |
+| 2026-12-25 | Required | Paint is not a mode above the scene any more | The user asked for it. Its button is beside the part "Paint" in the inspector |
+| 2026-12-25 | Proposed | Scripts have steps over time, written as `async` blocks (`me.steps`) | It replaces "timers and messages in place of coroutines". There is still no async runtime and no unsafe code: a block never holds the script, it hands over a closure and gets the answer. Blocks that wait cost nothing |
+| 2026-12-25 | Proposed | Scenes are read ahead in other threads, and a kind of part says with `PartKind::read_ahead` what it needs | The world takes in what was read for at most 3 ms in a tick or frame |
+| 2026-12-25 | Proposed | Saved games hold only what is different from the scene, and gems add their own with `App::keep_in_games` | A scene that is changed later reaches old games, and they stay small. A saved game may only open scenes of its own project, as players pass such files on |
+| 2026-12-25 | Proposed | Objects that stay when a scene opens are one of each name, and tags are a part with an index by word | A game that keeps its hero runs into two of them when it comes back to the first scene |
+| 2026-12-25 | Proposed | Data assets are files of objects with a script of settings; curves, gradients and ranges are lists and groups | The editor makes, opens and chooses them already, and `Holds` needs no new kinds |
+| 2026-12-25 | Proposed | A script that fails stops the game, unless the game says `Failing::Rests` | While a game is made a mistake should be seen; a player should not lose an evening to it |
+| 2026-12-25 | Proposed | `glam` in `ae-world` has its feature `serde`, and `serde` in `ae-script` has `derive` | A script can save a `Vec3`. Both were in the tree already |
+| 2026-12-25 | Required | The modes of the editor are Select, Terrain and Vegetation | The user asked for it. Vegetation should do what Foliage of Unreal does |
+| 2026-12-25 | Proposed | Plants are no entities, and those that grow by rules are in no file | Half a million around the camera cost the CPU 0.2 ms in a frame (`gems/vegetation/client/benches/meadow.rs`, M4). A country of grass takes no room |
+| 2026-12-25 | Proposed | Every painted plant stands on what lies below it, and a stroke is not bound to one object | A stroke that begins on a rock should go on over the grass |
+| 2026-12-25 | Proposed | One kind of file for behaviours, `.abehaviour`, with states, choosing by scores and lists of tasks | A designer learns one thing and not three. Behaviours in code stay |
+| 2026-12-25 | Proposed | Behaviours run on all cores, see the world as it was before, and what they change comes afterwards in the order of the entities | The same input gives the same result |
+| 2026-12-25 | Proposed | Things that fly are free bodies that find their way without a map made before | The air is too large to store. They share trips, tasks and scripts with walkers |
+| 2026-12-25 | Proposed | Navigation sorts requests and divides its work by a fixed number, not by that of the cores | Games differed from run to run before |
+| 2026-12-25 | Proposed | `serde` and `serde_json` in `ae-gem-ai`, and `ae-gem-animation` with its feature `animation` | Behaviours are files, and their tasks start movements. All were in the workspace already |
+| 2026-12-25 | Proposed | Leaves far away are loose triangles that join in pairs and keep their area, in steps that are made in advance and shared by all plants of a kind | A crown that is pulled into itself vanishes. How much a step covers is checked on the CPU, as leaves hide each other |
+| 2026-12-25 | Proposed | `BLEND` in a model without any opacity is solid, and one that is nearly all or nothing gets holes | Many files of plants say `BLEND` for leaves that are not clear at all |
+| 2026-12-25 | Proposed | A triangle of ground is not there if two of its corners are in a hole | It is closest to the hole that is drawn, and needs no triangles of its own |
 
 ## Open items
 

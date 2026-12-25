@@ -19,7 +19,12 @@ mod cook;
 mod edits;
 mod export;
 mod files;
+mod finer;
+mod import;
+mod pack;
 mod page;
+mod part;
+mod raster;
 mod relief;
 mod sculpt;
 #[cfg(feature = "physics")]
@@ -28,7 +33,9 @@ mod solid;
 pub use cook::{Area, Ground, Source, cook};
 pub use export::Export;
 pub use files::{Land, Scale};
+pub use import::{Import, ImportGround, Picture};
 pub use page::{LAYERS, LEVELS, PAGE_QUADS, Page, PageId, SPACING, WEIGHT_QUADS};
+pub use part::{LAND, LandFile, ShownLand, add_land_part, follow_land};
 pub use relief::Relief;
 pub use sculpt::{Falloff, Flattens, LandBrush, Sculptor, Tool};
 #[cfg(feature = "physics")]

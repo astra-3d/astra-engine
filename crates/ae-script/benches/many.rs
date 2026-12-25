@@ -11,7 +11,7 @@ use ae_app::{App, Update};
 use ae_ecs::name::Name;
 use ae_ecs::prelude::*;
 use ae_scene::{Part, Place, SceneFile, SceneFileGem, show};
-use ae_script::{AddScript, Me, One, Script, Touching, script};
+use ae_script::{AddScript, Me, One, Script, Steps, Touching, script};
 use ae_world::glam::{Quat, Vec3};
 
 struct Nudge(f32);
@@ -100,6 +100,47 @@ impl Script for Rings {
 }
 
 script! {
+    /// Does the same ten times in a second, with steps.
+    struct Steps10 {
+        sum: f32,
+    }
+}
+impl Script for Steps10 {
+    fn start(&mut self, me: &mut Me) {
+        let first = me.random();
+        me.steps(move |it: Steps<Self>| async move {
+            it.wait(first * 0.1).await;
+            loop {
+                it.wait(0.1).await;
+                it.act(|own, _| own.sum += 1.0).await;
+            }
+        });
+    }
+}
+
+script! {
+    /// Asks in each tick whether it can go on.
+    struct Until {
+        ready: bool,
+    }
+}
+impl Script for Until {
+    fn start(&mut self, me: &mut Me) {
+        me.steps(|it: Steps<Self>| async move { it.until(|own, _| own.ready).await });
+    }
+}
+
+script! {
+    /// Has steps that wait for a time that is far away.
+    struct Sleeps {}
+}
+impl Script for Sleeps {
+    fn start(&mut self, me: &mut Me) {
+        me.steps(|it: Steps<Self>| async move { it.wait(1e6).await });
+    }
+}
+
+script! {
     /// Hears something in each tick.
     struct Hears {
         sum: f32,
@@ -128,9 +169,15 @@ impl Script for Stays {
 }
 
 fn main() {
+    // One of them with `cargo bench -p ae-script --bench many -- Moves`.
+    let only: Vec<String> = std::env::args().skip(1).collect();
     for kind in [
-        "Idle", "Waits", "Rings", "Moves", "Crowd", "Swarm", "Hears", "Stays",
+        "Idle", "Waits", "Rings", "Moves", "Crowd", "Swarm", "Hears", "Stays", "Sleeps", "Steps10",
+        "Until",
     ] {
+        if only.iter().any(|o| !o.starts_with('-')) && !only.iter().any(|o| o == kind) {
+            continue;
+        }
         for count in [1_000_u16, 10_000, 50_000] {
             let mut app = App::new();
             app.add_gem(SceneFileGem::default());
@@ -141,7 +188,10 @@ fn main() {
                 .add_script::<Crowd>()
                 .add_script::<Swarm>()
                 .add_script::<Hears>()
-                .add_script::<Stays>();
+                .add_script::<Stays>()
+                .add_script::<Sleeps>()
+                .add_script::<Steps10>()
+                .add_script::<Until>();
             app.run_ticks(0).unwrap();
             let mut file = SceneFile::default();
             for i in 0..count {
@@ -177,7 +227,7 @@ fn main() {
                 app.run_ticks(1).unwrap();
             });
             let frame = median(&mut app, |app| app.world_mut().run_schedule(Update));
-            println!("{count:>6} {kind:<5} tick {tick:.3} ms, frame {frame:.3} ms");
+            println!("{count:>6} {kind:<7} tick {tick:.3} ms, frame {frame:.3} ms");
         }
     }
 }

@@ -3,6 +3,7 @@
 use astra_engine::prelude::*;
 use astra_engine::script::{Notes, note, sketch};
 
+use crate::fly::Flight;
 use crate::goal::Found;
 use crate::tile::{LINK, NONE};
 use crate::{Destination, Going, How, Paths, Trip, Way};
@@ -23,6 +24,9 @@ impl Paths {
             *world.get::<Sector>(who)?,
             world.get::<Transform>(who)?.translation,
         );
+        if let Some(flight) = world.get::<Flight>(who) {
+            return Some(flight.route(at));
+        }
         let (size, goal) = (way.walk.size?, way.walk.goal?);
         let feet = at + Vec3::Y * -way.walk.leg;
         let mut route = vec![feet];

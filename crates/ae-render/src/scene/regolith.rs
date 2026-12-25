@@ -17,6 +17,8 @@ use bytemuck::{Pod, Zeroable};
 use super::SCENE_WGSL;
 use super::buffers::{Growing, entry};
 use super::cells::{CellRecord, Cells, CornerRecord};
+use super::grains::Grains;
+use super::loose::{self, Loose};
 use crate::{Gpu, SHADE_WGSL, wgsl};
 
 /// The name of the pass that chooses the cells of Regolith meshes and puts their corners in
@@ -59,6 +61,8 @@ pub struct RegolithStats {
     /// Triangles that were left for the graphics card, after those without a pixel were taken
     /// out.
     pub triangles: u32,
+    /// How many of them are grains: leaves, twigs and whole plants far away.
+    pub grains: u32,
     /// Corners that were put in place.
     pub corners: u32,
     /// How many pixels a surface may be off. It is more than usual if too much is in the view.
@@ -76,6 +80,8 @@ pub struct RegolithStats {
 #[derive(Clone, Debug)]
 struct Part {
     cells: Range<usize>,
+    /// The finest cells of what is loose.
+    grains: Range<usize>,
     materials: Range<usize>,
 }
 
@@ -86,14 +92,16 @@ pub(super) struct RegolithMeshes {
     words: Vec<u32>,
     cells: Vec<CellRecord>,
     materials: Vec<u32>,
+    grains: Grains,
     of: HashMap<u32, Part>,
     depth: u32,
     is_new: bool,
 }
 
 impl RegolithMeshes {
-    /// Returns the place of the cell with the whole mesh.
-    pub fn add(&mut self, mesh: u32, ready: Cells, materials: Range<usize>) -> u32 {
+    /// Returns the place of the cell with the whole mesh and 1, or 0 if there is none, and the same
+    /// for the rungs of what is loose.
+    pub fn add(&mut self, mesh: u32, ready: Cells, materials: Range<usize>) -> [u32; 2] {
         let corner = self.corners.len() as u32;
         let first = self.cells.len();
         let mut cells = ready.cells;
@@ -115,9 +123,26 @@ impl RegolithMeshes {
         self.corners.extend(corners);
         self.depth = self.depth.max(ready.depth);
         let cells = first..self.cells.len();
-        self.of.insert(mesh, Part { cells, materials });
+        let has_grains = !ready.grains.words.is_empty();
+        let before = self.grains.finest.len();
+        let head = if has_grains {
+            self.grains.append(ready.grains) + 1
+        } else {
+            0
+        };
+        let root = if cells.is_empty() {
+            0
+        } else {
+            cells.end as u32
+        };
+        let part = Part {
+            cells,
+            grains: before..self.grains.finest.len(),
+            materials,
+        };
+        self.of.insert(mesh, part);
         self.is_new = true;
-        self.cells.len() as u32 - 1
+        [root, head]
     }
 
     /// Keeps the materials of the parts of a mesh. Returns where they begin.
@@ -156,41 +181,37 @@ impl RegolithMeshes {
         first
     }
 
-    /// The triangles that a ray may meet, or none for a mesh of another kind.
-    pub fn triangles(
-        &self,
-        mesh: u32,
-        start: Vec3,
-        ray: Vec3,
-    ) -> Option<impl Iterator<Item = [u32; 3]>> {
-        let cells = self.cells[self.of.get(&mesh)?.cells.clone()].iter();
-        let way = ray.normalize_or_zero();
-        let near = cells.filter(move |cell| {
-            let middle = Vec3::from(cell.seen_middle) - start;
-            let beside = middle.length_squared() - middle.dot(way).powi(2);
-            cell.child_count == 0 && beside <= cell.seen_radius.powi(2) * 1.001
+    /// The triangles of the finest cells whose balls this is true for, or none for a mesh of
+    /// another kind.
+    fn finest(&self, mesh: u32, is_near: impl Fn(Vec3, f32) -> bool) -> Option<Vec<[Vec3; 3]>> {
+        let part = self.of.get(&mesh)?;
+        let cells = self.cells[part.cells.clone()].iter();
+        let near = cells.filter(|cell| {
+            cell.child_count == 0 && is_near(cell.seen_middle.into(), cell.seen_radius)
         });
-        Some(near.flat_map(|cell| cell.triangles(&self.words)))
+        let position = |i: u32| Vec3::from(self.corners[i as usize].position);
+        let solid = near.flat_map(|cell| cell.triangles(&self.words));
+        let mut all: Vec<_> = solid.map(|t| t.map(position)).collect();
+        all.extend(self.grains.near(part.grains.clone(), is_near));
+        Some(all)
+    }
+
+    /// The triangles that a ray may meet, or none for a mesh of another kind.
+    pub fn triangles(&self, mesh: u32, start: Vec3, ray: Vec3) -> Option<Vec<[Vec3; 3]>> {
+        let way = ray.normalize_or_zero();
+        self.finest(mesh, |middle, radius| {
+            let middle = middle - start;
+            let beside = middle.length_squared() - middle.dot(way).powi(2);
+            beside <= radius.powi(2) * 1.001
+        })
     }
 
     /// The triangles of the finest cells that reach into a sphere, or none for a mesh of another
     /// kind.
-    pub fn triangles_near(
-        &self,
-        mesh: u32,
-        middle: Vec3,
-        radius: f32,
-    ) -> Option<impl Iterator<Item = [u32; 3]>> {
-        let cells = self.cells[self.of.get(&mesh)?.cells.clone()].iter();
-        let near = cells.filter(move |cell| {
-            let far = Vec3::from(cell.seen_middle).distance(middle);
-            cell.child_count == 0 && far <= (cell.seen_radius + radius) * 1.001
-        });
-        Some(near.flat_map(|cell| cell.triangles(&self.words)))
-    }
-
-    pub fn position(&self, corner: u32) -> Vec3 {
-        self.corners[corner as usize].position.into()
+    pub fn triangles_near(&self, mesh: u32, middle: Vec3, radius: f32) -> Option<Vec<[Vec3; 3]>> {
+        self.finest(mesh, |at, size| {
+            at.distance(middle) <= (size + radius) * 1.001
+        })
     }
 }
 
@@ -206,7 +227,8 @@ struct Counts {
     instances: u32,
     tested: u32,
     listed: u32,
-    whole: u32,
+    /// The lower and the higher half.
+    whole: [u32; 2],
     strain: f32,
     is_short: u32,
     wanted_cells: u32,
@@ -214,6 +236,8 @@ struct Counts {
     wanted_listed: u32,
     wanted_open: u32,
 }
+
+const COUNTS: u64 = size_of::<Counts>() as u64;
 
 /// How often the GPU chooses cells in a frame if there is no room for them, each time coarser.
 const ATTEMPTS: usize = 4;
@@ -309,6 +333,7 @@ struct Reader {
     /// How much surfaces were off, and what there was room for.
     strain: f32,
     room: Room,
+    loose: loose::Room,
     state: Arc<AtomicU8>,
 }
 
@@ -353,6 +378,7 @@ struct Sorted {
 pub(super) struct Regolith {
     /// Whether some materials are seen from both sides or move corners.
     pub is_special: bool,
+    loose: Loose,
     corners: Growing,
     words: Growing,
     cells: Growing,
@@ -411,7 +437,7 @@ impl Regolith {
         let write = wgpu::BufferBindingType::Storage { read_only: false };
         let layouts = [
             bound(&[
-                uniform, read, read, read, read, uniform, write, write, write,
+                uniform, read, read, read, read, uniform, write, write, write, read,
             ]),
             bound(&[read, read, read, write, write]),
             bound(&[write]),
@@ -419,7 +445,13 @@ impl Regolith {
         ];
         let module = gpu.shader(
             REGOLITH_PASS,
-            &[SCENE_WGSL, SHADE_WGSL, wgsl!("regolith.wgsl")],
+            &[
+                SCENE_WGSL,
+                SHADE_WGSL,
+                wgsl!("plant.wgsl"),
+                wgsl!("colors.wgsl"),
+                wgsl!("regolith.wgsl"),
+            ],
         );
         let pipeline = |name: &str, used: [bool; 3]| {
             let last = used.iter().rposition(|u| *u).map_or(0, |i| i + 1);
@@ -489,9 +521,10 @@ impl Regolith {
             .write_buffer(&no_counts, 0, bytemuck::bytes_of(&nothing));
         Self {
             is_special: false,
-            corners: Growing::new(gpu, "regolith corners", storage),
-            words: Growing::new(gpu, "regolith words", storage),
-            cells: Growing::new(gpu, "regolith cells", storage),
+            loose: Loose::new(gpu),
+            corners: Growing::new(gpu, "regolith corners", storage | Usage::COPY_SRC),
+            words: Growing::new(gpu, "regolith words", storage | Usage::COPY_SRC),
+            cells: Growing::new(gpu, "regolith cells", storage | Usage::COPY_SRC),
             materials: Growing::new(gpu, "regolith materials", storage),
             settings: buffer(
                 "regolith settings",
@@ -516,25 +549,31 @@ impl Regolith {
         }
     }
 
-    /// Sends the meshes if there are new ones. Returns whether something has to be bound again.
-    pub fn fill(&mut self, gpu: &Gpu, meshes: &mut RegolithMeshes, sent: &mut u64) {
+    /// Sends the meshes if there are new ones. Returns whether the vertex shader has to get another
+    /// buffer with rungs.
+    pub fn fill(&mut self, gpu: &Gpu, meshes: &mut RegolithMeshes, sent: &mut u64) -> bool {
         if !std::mem::take(&mut meshes.is_new) {
-            return;
+            return false;
         }
         let new = [
             self.corners
-                .fill(gpu, "regolith corners", &meshes.corners, sent),
-            self.words.fill(gpu, "regolith words", &meshes.words, sent),
-            self.cells.fill(gpu, "regolith cells", &meshes.cells, sent),
+                .extend(gpu, "regolith corners", &meshes.corners, sent),
+            self.words
+                .extend(gpu, "regolith words", &meshes.words, sent),
+            self.cells
+                .extend(gpu, "regolith cells", &meshes.cells, sent),
         ];
         if new.contains(&true) {
             self.work = None;
         }
-        // Three steps down the tree in each.
-        self.rounds = meshes.depth.div_ceil(3);
+        // Three steps down the tree in each. One is there also if everything is loose.
+        self.rounds = meshes.depth.div_ceil(3).max(1);
+        let is_new = self.loose.fill(gpu, &meshes.grains, sent);
         self.stats.mesh_bytes = (size_of_val(&*meshes.corners)
             + size_of_val(&*meshes.words)
-            + size_of_val(&*meshes.cells)) as u64;
+            + size_of_val(&*meshes.cells)) as u64
+            + self.loose.bytes()[0];
+        is_new
     }
 
     /// Sends the materials of the parts of all meshes, with their kinds in the highest 8 bits.
@@ -562,6 +601,12 @@ impl Regolith {
             return;
         }
         self.read(gpu);
+        let [view, instances, meshes, sectors] = scene;
+        let with_materials = [view, instances, meshes, sectors, &self.materials.buffer];
+        let is_new = is_new
+            | self
+                .loose
+                .update(gpu, with_materials, is_new || self.work.is_none(), kinds.0);
         let is_other = std::mem::replace(&mut self.kinds, kinds) != kinds;
         if self.work.is_none() || is_new || is_other {
             self.make(gpu, scene);
@@ -570,18 +615,21 @@ impl Regolith {
         let free = |r: &Reader| r.state.load(Ordering::Acquire) == FREE;
         self.reader = self.readers.iter().position(free);
         if self.reader.is_none() && self.readers.len() < 4 {
-            let size = size_of::<Counts>() as u64;
+            let size = COUNTS + size_of::<loose::Counts>() as u64;
             let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ;
             self.reader = Some(self.readers.len());
             self.readers.push(Reader {
                 buffer: buffer(gpu, "regolith counts for the CPU", size, usage),
                 strain: 1.0,
                 room: self.room,
+                loose: self.loose.room(),
                 state: Arc::default(),
             });
         }
         if let Some(i) = self.reader {
-            (self.readers[i].strain, self.readers[i].room) = (self.strain, self.room);
+            let reader = &mut self.readers[i];
+            (reader.strain, reader.room) = (self.strain, self.room);
+            reader.loose = self.loose.room();
         }
     }
 
@@ -603,33 +651,38 @@ impl Regolith {
         for reader in &self.readers {
             if reader.state.load(Ordering::Acquire) == READY {
                 if let Ok(bytes) = reader.buffer.slice(..).get_mapped_range() {
-                    let counts = bytemuck::pod_read_unaligned::<Counts>(&bytes);
-                    last = Some((counts, reader.strain, reader.room));
+                    let (counts, grains) = bytes.split_at(COUNTS as usize);
+                    let counts = bytemuck::pod_read_unaligned::<Counts>(counts);
+                    let grains = bytemuck::pod_read_unaligned::<loose::Counts>(grains);
+                    let had = (reader.room, reader.loose);
+                    last = Some((counts, grains, reader.strain, had));
                 }
                 reader.buffer.unmap();
                 reader.state.store(FREE, Ordering::Release);
             }
         }
-        let Some((counts, strain, had)) = last else {
+        let Some((counts, grains, strain, had)) = last else {
             return;
         };
         let before = self.stats;
         self.stats = RegolithStats {
-            instances: counts.instances,
-            whole: u64::from(counts.whole),
+            instances: counts.instances + grains.instances,
+            whole: (u64::from(counts.whole[0]) | u64::from(counts.whole[1]) << 32) + grains.whole(),
             tested: counts.tested,
-            cells: counts.cells,
-            listed: counts.listed,
-            triangles: counts.indices / 3,
+            cells: counts.cells + grains.cells,
+            listed: counts.listed + grains.triangles,
+            triangles: counts.indices / 3 + grains.triangles,
+            grains: grains.triangles,
             corners: counts.corners,
-            pixels: PIXELS * strain * counts.strain,
+            pixels: PIXELS * strain * counts.strain.max(grains.strain),
             ..self.stats
         };
         let room = self.room.fit(&counts);
         // What the most room would have been good for, as far as one can tell from that frame.
-        let load = Room::load(&counts);
+        let load = Room::load(&counts).max(grains.load());
         let target = (strain * (load / FULL).powf(0.7)).clamp(1.0, 256.0);
-        let is_short = counts.strain > 1.0 && had == Room::MOST;
+        let is_short = counts.strain > 1.0 && had.0 == Room::MOST
+            || grains.strain > 1.0 && had.1 == loose::Room::MOST;
         let next = if is_short {
             // It goes on where the GPU had to go.
             self.strain.max(target)
@@ -638,7 +691,8 @@ impl Regolith {
             target.clamp(self.strain / 1.05, self.strain * 1.05)
         };
         let is_still = |a: f32, b: f32| (a / b - 1.0).abs() < 0.005;
-        if is_still(next, self.strain) && room == self.room && self.stats == before {
+        let has_more = self.loose.adapt(&grains);
+        if is_still(next, self.strain) && room == self.room && !has_more && self.stats == before {
             self.stats.is_settled = self.calm >= LATE;
         } else {
             self.stats.is_settled = false;
@@ -707,6 +761,7 @@ impl Regolith {
                     &self.counts,
                     &open,
                     &chosen,
+                    self.loose.counts(),
                 ],
             ),
             group(
@@ -746,6 +801,7 @@ impl Regolith {
         if let Some(sorted) = &sorted {
             self.stats.frame_bytes += sorted.indices.size();
         }
+        self.stats.frame_bytes += self.loose.bytes()[1];
         self.work = Some(Work {
             open,
             chosen,
@@ -782,10 +838,19 @@ impl Regolith {
         gpu.queue
             .write_buffer(&self.settings, 0, bytemuck::bytes_of(&settings));
         encoder.copy_buffer_to_buffer(&self.no_counts, 0, &self.counts, 0, None);
+        let has_loose = self.loose.is_used();
+        if has_loose {
+            self.loose
+                .begin(gpu, encoder, settings.allowance, settings.shows);
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some(REGOLITH_PASS),
             timestamp_writes: timing,
         });
+        if has_loose {
+            // First, as it decides what is drawn as a whole.
+            self.loose.find(&mut pass, instances);
+        }
         let [scene, corners, dispatch, draw] = &work.groups;
         let all = &self.pipelines;
         pass.set_bind_group(0, scene, &[]);
@@ -833,6 +898,9 @@ impl Regolith {
         drop(pass);
         if let Some(reader) = self.reader.map(|i| &self.readers[i]) {
             encoder.copy_buffer_to_buffer(&self.counts, 0, &reader.buffer, 0, None);
+            let size = size_of::<loose::Counts>() as u64;
+            let from = self.loose.counts();
+            encoder.copy_buffer_to_buffer(from, 0, &reader.buffer, COUNTS, Some(size));
             reader.state.store(WRITTEN, Ordering::Release);
         }
     }
@@ -875,6 +943,11 @@ impl Regolith {
             pass.set_pipeline(pipeline);
             pass.draw_indexed_indirect(&sorted.draws, kind as u64 * 20);
         }
+    }
+
+    /// What is loose, for the vertex shader and its draws.
+    pub fn loose(&self) -> &Loose {
+        &self.loose
     }
 
     pub fn stats(&self) -> RegolithStats {

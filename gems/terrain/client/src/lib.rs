@@ -22,23 +22,26 @@
 //!
 //! Nothing here replicates or persists.
 
+/// The code in the manual has to work.
+#[cfg(doctest)]
+#[doc = include_str!("../../../../docs/manual/terrain.md")]
+mod manual {}
+
 mod draw;
 mod load;
 mod select;
 mod stream;
 
-use std::sync::Mutex;
-
 pub use ae_gem_terrain::*;
 use astra_engine_client::prelude::*;
-use astra_engine_client::render::{LocalLights, MaterialId, RenderSet, SceneStartup, SunShade};
+use astra_engine_client::render::{Grounds, Hit, MaterialId, RenderSet, SceneStartup, Unfinished};
 pub use stream::Terrain;
 
 /// Draws land around the camera.
 #[derive(Clone, Debug)]
 pub struct TerrainGem {
-    /// The land.
-    pub land: Land,
+    /// The land. Without one, it is that of the scene, from its part [`LAND`].
+    pub land: Option<Land>,
     /// The colour of each of the [`LAYERS`]: linear red, green and blue.
     pub colors: [[f32; 3]; LAYERS.len()],
 }
@@ -47,7 +50,17 @@ impl TerrainGem {
     /// Land in natural colours.
     pub fn new(land: Land) -> Self {
         Self {
-            land,
+            land: Some(land),
+            ..Self::default()
+        }
+    }
+}
+
+impl Default for TerrainGem {
+    /// The land of the scene, in natural colours.
+    fn default() -> Self {
+        Self {
+            land: None,
             colors: [
                 [0.12, 0.17, 0.05],
                 [0.20, 0.18, 0.16],
@@ -91,25 +104,65 @@ impl Gem for TerrainGem {
     }
 
     fn build(&self, app: &mut App) {
-        app.insert_resource(Relief::new(self.land.scale()))
+        add_land_part(app);
+        if let Some(land) = &self.land {
+            app.insert_resource(ShownLand {
+                land: Some(land.clone()),
+                entity: None,
+            });
+        }
+        let mut grounds = Grounds::default();
+        if let Some(before) = app.world_mut().remove_resource::<Grounds>() {
+            grounds = before;
+        }
+        grounds.add(cast);
+        app.insert_resource(grounds)
+            .init_resource::<Unfinished>()
+            .insert_resource(Relief::new(Scale::for_range(0.0, 1.0)))
             .insert_resource(Settings(self.clone()))
             .init_resource::<WetGround>()
             .init_resource::<LandMaterial>()
             .add_systems(RenderStartup, start.after(SceneStartup))
+            .add_systems(Render, follow_land.before(RenderSet::Prepare))
             .add_systems(Render, stream::stream.in_set(RenderSet::Prepare));
+        #[cfg(feature = "material")]
+        app.add_systems(Render, dress.after(follow_land).before(RenderSet::Prepare));
     }
 }
 
-fn start(
-    mut commands: Commands,
-    settings: Res<Settings>,
-    gpu: Res<Gpu>,
-    shade: Res<SunShade>,
-    lights: Res<LocalLights>,
-    mut graph: ResMut<RenderGraph>,
+/// Where a ray meets the land, for the pointer.
+fn cast(world: &World, from: Position, direction: Vec3, reach: f32) -> Option<Hit> {
+    let entity = world.resource::<ShownLand>().entity?;
+    let place = world.resource::<Relief>().cast(from, direction, reach)?;
+    let distance = (place - from).length();
+    Some(Hit { entity, distance })
+}
+
+/// Gives the land the material that its part names.
+#[cfg(feature = "material")]
+fn dress(
+    shown: Res<ShownLand>,
+    files: Query<Ref<LandFile>>,
+    scene: Option<Res<astra_engine_client::scene::Shown>>,
+    materials: Option<ResMut<ae_gem_material_client::Materials>>,
+    drawn: Option<ResMut<Scene>>,
+    mut material: ResMut<LandMaterial>,
 ) {
-    let terrain = Terrain::new(&gpu, &settings.0.land);
-    let drawing = draw::Drawing::new(&gpu, &shade, &lights, &terrain.pool, &settings.0);
-    draw::add_pass(&mut graph, Mutex::new(drawing));
-    commands.insert_resource(terrain);
+    let file = shown.entity.and_then(|entity| files.get(entity).ok());
+    let (Some(file), Some(mut materials), Some(mut drawn)) = (file, materials, drawn) else {
+        return;
+    };
+    if !shown.is_changed() && !file.is_changed() {
+        return;
+    }
+    if let Some(scene) = scene {
+        materials.open(scene.folder());
+    }
+    let is_plain = file.material.is_empty();
+    material.0 = (!is_plain).then(|| materials.shared(&mut drawn, &file.material));
+}
+
+fn start(mut commands: Commands, mut graph: ResMut<RenderGraph>) {
+    draw::add_pass(&mut graph);
+    commands.insert_resource(Terrain::default());
 }

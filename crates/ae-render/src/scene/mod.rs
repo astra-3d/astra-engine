@@ -7,8 +7,11 @@ mod buffers;
 mod cells;
 mod detail;
 mod draw;
+mod grains;
 mod kinds;
+mod loose;
 mod model;
+mod others;
 mod pick;
 mod pose;
 mod regolith;
@@ -40,6 +43,7 @@ pub use draw::{
 };
 pub use kinds::{Extras, KIND_WGSL, Kind, KindId, Kinds, MAX_KINDS, SURFACE_WGSL};
 pub use model::{Model, ModelError};
+pub use others::{CastGround, Grounds, Unfinished};
 pub use pick::{Hit, Picker};
 pub use pose::{Bone, Posed, Rig, Skin};
 pub use regolith::{REGOLITH_PASS, RegolithStats, Shows};
@@ -110,6 +114,30 @@ impl Mesh {
         mesh.primitives.push(Primitive { indices, material });
         mesh
     }
+
+    /// Whether it can be drawn, if there are so many materials.
+    fn check(&self, materials: usize) -> Result<(), MeshError> {
+        if self.primitives.is_empty() {
+            return Err(MeshError::Empty);
+        }
+        for primitive in &self.primitives {
+            if !primitive.indices.len().is_multiple_of(3) {
+                return Err(MeshError::IncompleteTriangle);
+            }
+            let count = self.vertices.len();
+            if primitive.indices.iter().any(|&i| i as usize >= count) {
+                return Err(MeshError::IndexOutOfRange);
+            }
+            if primitive.material.0 as usize >= materials {
+                return Err(MeshError::UnknownMaterial);
+            }
+        }
+        let mut places = self.vertices.iter().map(|v| Vec3::from(v.position));
+        if !places.all(Vec3::is_finite) {
+            return Err(MeshError::NotFinite);
+        }
+        Ok(())
+    }
 }
 
 /// How a surface looks.
@@ -132,6 +160,17 @@ pub struct Material {
     /// What gives it its look. A kind of its own gets the other fields only as long as its shader
     /// is not ready; it has the values of [`Scene::set_words`].
     pub kind: KindId,
+}
+
+impl Material {
+    fn has_texture(&self) -> bool {
+        let textures = [
+            self.base_color_texture,
+            self.roughness_metallic_texture,
+            self.normal_texture,
+        ];
+        textures.iter().any(Option::is_some)
+    }
 }
 
 impl Default for Material {
@@ -174,6 +213,12 @@ impl TextureId {
         self.0
     }
 }
+
+/// Instances that were added together, see [`Scene::add_many`]. It cannot be copied, as it is used
+/// up when they are removed.
+#[derive(Debug, PartialEq, Eq, Hash)]
+#[must_use = "without it they cannot be removed again"]
+pub struct ManyId(u32);
 
 /// An instance of a [`Scene`]. It is reused after the instance is removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -232,6 +277,8 @@ struct InstanceRecord {
 impl InstanceRecord {
     /// The slot holds an instance.
     const LIVE: u32 = 1;
+    /// It is one of very many that nobody asks for one by one.
+    const MANY: u32 = 2;
 }
 
 /// A mesh as the shaders read it.
@@ -249,6 +296,18 @@ struct MeshRecord {
     cells: u32,
     /// How far each of them is from the mesh, in metres.
     errors: [f32; detail::LEVELS],
+    /// Where its rungs are and 1, or 0 for one without loose parts, see `grains.rs`.
+    grains: u32,
+    /// The band from which on it is drawn as a whole, and the one that its pieces end with.
+    bands: [f32; 2],
+    /// It gets smaller on the way to this distance and is gone there. 0 for one that stays.
+    reach: f32,
+}
+
+impl MeshRecord {
+    fn is_regolith(&self) -> bool {
+        self.cells > 0 || self.grains > 0
+    }
 }
 
 /// A material as the shaders read it.
@@ -366,6 +425,8 @@ struct Bucket {
 #[derive(Debug, Default)]
 struct Changes {
     geometry: bool,
+    /// What is known of a mesh, but not its corners.
+    meshes: bool,
     /// The draws need another order: there are more, or a material has another kind.
     order: bool,
     materials: Part,
@@ -406,7 +467,7 @@ pub struct Scene {
     lost_words: usize,
     kinds: Vec<KindOf>,
     /// Taken out when they are sent, since they are large.
-    new_images: Vec<Image>,
+    new_images: Vec<texture::Sizes>,
     texture_count: u32,
     meshes: Vec<MeshRecord>,
     buckets: Vec<Bucket>,
@@ -415,6 +476,9 @@ pub struct Scene {
     counts: Vec<u32>,
     instances: Vec<InstanceRecord>,
     free: Vec<u32>,
+    /// The slots of those that were added together, by the [`ManyId`].
+    many: Vec<Vec<u32>>,
+    free_many: Vec<u32>,
     sectors: Sectors,
     changes: Changes,
 }
@@ -430,7 +494,8 @@ struct Sectors {
 }
 
 impl Sectors {
-    fn enter(&mut self, sector: Sector) -> u32 {
+    /// For so many instances. At least one.
+    fn enter(&mut self, sector: Sector, count: u32) -> u32 {
         let place = *self.places.entry(sector).or_insert_with(|| {
             self.free.pop().unwrap_or_else(|| {
                 self.list.push(sector);
@@ -439,14 +504,14 @@ impl Sectors {
             })
         });
         self.list[place as usize] = sector;
-        self.counts[place as usize] += 1;
+        self.counts[place as usize] += count;
         place
     }
 
-    fn leave(&mut self, place: u32) {
-        let count = &mut self.counts[place as usize];
-        *count -= 1;
-        if *count == 0 {
+    fn leave(&mut self, place: u32, count: u32) {
+        let left = &mut self.counts[place as usize];
+        *left -= count;
+        if *left == 0 {
             self.places.remove(&self.list[place as usize]);
             self.free.push(place);
         }
@@ -470,7 +535,7 @@ impl Default for Scene {
                 kind: Kind::plain(),
                 version: 0,
             }],
-            new_images: vec![Image::WHITE],
+            new_images: vec![Image::WHITE.into()],
             texture_count: 1,
             meshes: Vec::new(),
             buckets: Vec::new(),
@@ -478,6 +543,8 @@ impl Default for Scene {
             counts: Vec::new(),
             instances: Vec::new(),
             free: Vec::new(),
+            many: Vec::new(),
+            free_many: Vec::new(),
             sectors: Sectors::default(),
             changes: Changes {
                 materials: Part(0..1),
@@ -496,10 +563,15 @@ impl Scene {
     /// Refuses an image of the wrong size, and more images than there is room for.
     pub fn add_texture(&mut self, image: Image) -> Result<TextureId, ImageError> {
         image.check()?;
+        self.add_sizes(image.into())
+    }
+
+    /// For a sound image, whose smaller versions may be there already.
+    fn add_sizes(&mut self, sizes: texture::Sizes) -> Result<TextureId, ImageError> {
         if self.texture_count == MAX_TEXTURES {
             return Err(ImageError::TooMany);
         }
-        self.new_images.push(image);
+        self.new_images.push(sizes);
         self.texture_count += 1;
         Ok(TextureId(self.texture_count - 1))
     }
@@ -679,7 +751,7 @@ impl Scene {
         let of = |part: usize| materials.get(part).map_or(last, |m| m.0);
         let id = self.meshes.len() as u32;
         let mut record = self.meshes[mesh.0 as usize];
-        if record.cells > 0 {
+        if record.is_regolith() {
             record.first_bucket = self.regolith.share(id, mesh.0, of);
         } else {
             let first = record.first_bucket as usize;
@@ -708,7 +780,7 @@ impl Scene {
     /// The materials of the primitives of a mesh, as [`dress`](Self::dress) takes them.
     pub fn materials(&self, mesh: MeshId) -> Vec<MaterialId> {
         let record = &self.meshes[mesh.0 as usize];
-        if record.cells > 0 {
+        if record.is_regolith() {
             let all = self.regolith.materials_of(mesh.0).iter();
             return all.map(|m| MaterialId(*m)).collect();
         }
@@ -727,57 +799,27 @@ impl Scene {
     ///
     /// Refuses a mesh that the GPU could not draw.
     pub fn add_mesh(&mut self, mesh: &Mesh) -> Result<MeshId, MeshError> {
-        let levels = self.fewer(mesh, &[]);
+        self.check(mesh)?;
+        let levels = detail::levels(&mesh.vertices, &[], &self.parts(mesh));
         self.add_skinned(mesh, &[], &levels)
-    }
-
-    /// Versions of a mesh with fewer triangles. None for one that is not sound, which
-    /// `add_mesh` refuses.
-    fn fewer(&self, mesh: &Mesh, skins: &[Skin]) -> Vec<Level> {
-        if self.check(mesh).is_err() {
-            return Vec::new();
-        }
-        detail::levels(&mesh.vertices, skins, &self.parts(mesh))
     }
 
     fn parts<'a>(&self, mesh: &'a Mesh) -> Vec<detail::Part<'a>> {
         let parts = mesh.primitives.iter().map(|primitive| {
             let material = &self.materials[primitive.material.0 as usize];
-            let textures = (
-                material.base_color_texture,
-                material.roughness_metallic_texture,
-                material.normal_texture,
-            );
             detail::Part {
                 indices: &primitive.indices,
                 // Any kind may look at the coordinates.
-                has_texture: textures != (None, None, None) || material.kind != KindId::default(),
+                has_texture: material.has_texture() || material.kind != KindId::default(),
+                both_sides: self.kinds[material.kind.0 as usize].kind.both_sides,
+                opacity: None,
             }
         });
         parts.collect()
     }
 
     fn check(&self, mesh: &Mesh) -> Result<(), MeshError> {
-        if mesh.primitives.is_empty() {
-            return Err(MeshError::Empty);
-        }
-        for primitive in &mesh.primitives {
-            if !primitive.indices.len().is_multiple_of(3) {
-                return Err(MeshError::IncompleteTriangle);
-            }
-            let count = mesh.vertices.len();
-            if primitive.indices.iter().any(|&i| i as usize >= count) {
-                return Err(MeshError::IndexOutOfRange);
-            }
-            if primitive.material.0 as usize >= self.materials.len() {
-                return Err(MeshError::UnknownMaterial);
-            }
-        }
-        let places = || mesh.vertices.iter().map(|v| Vec3::from(v.position));
-        if !places().all(Vec3::is_finite) {
-            return Err(MeshError::NotFinite);
-        }
-        Ok(())
+        mesh.check(self.materials.len())
     }
 
     /// `levels` have a list for each primitive of the mesh. A primitive without triangles is
@@ -818,6 +860,9 @@ impl Scene {
             levels: levels.len() as u32,
             cells: 0,
             errors,
+            grains: 0,
+            bands: [0.0; 2],
+            reach: 0.0,
         });
         let own = mesh.primitives.iter().map(|p| &p.indices);
         let fewer = levels.iter().flat_map(|level| &level.indices);
@@ -838,12 +883,12 @@ impl Scene {
         Ok(MeshId(id))
     }
 
-    /// Adds a mesh that is drawn without levels, see [`Detail::Regolith`].
+    /// Adds a sound mesh that is drawn without levels, see [`Detail::Regolith`].
     fn add_cells(&mut self, mesh: &Mesh, cells: Cells) -> Result<MeshId, MeshError> {
-        self.check(mesh)?;
-        if cells.cells.is_empty() {
+        if cells.cells.is_empty() && cells.grains.words.is_empty() {
             return Err(MeshError::Empty);
         }
+        let bands = cells.grains.bands();
         let places = || mesh.vertices.iter().map(|v| Vec3::from(v.position));
         let low = places().fold(Vec3::INFINITY, Vec3::min);
         let high = places().fold(Vec3::NEG_INFINITY, Vec3::max);
@@ -854,7 +899,7 @@ impl Scene {
         let materials = mesh.primitives.iter().map(|p| p.material.0);
         let materials = self.regolith.add_materials(materials);
         let first_bucket = materials.start as u32;
-        let root = self.regolith.add(id, cells, materials);
+        let [cells, grains] = self.regolith.add(id, cells, materials);
         self.meshes.push(MeshRecord {
             center: center.into(),
             radius,
@@ -862,8 +907,11 @@ impl Scene {
             first_bucket,
             bucket_count: 0,
             levels: count as u32,
-            cells: root + 1,
+            cells,
             errors: [0.0; detail::LEVELS],
+            grains,
+            bands,
+            reach: 0.0,
         });
         self.counts.push(0);
         self.changes.geometry = true;
@@ -932,6 +980,18 @@ impl Scene {
         self.changes.geometry = true;
     }
 
+    /// Lets everything with this mesh get smaller on the way to a distance in metres, and be gone
+    /// there, so that it can be added and removed behind it without anybody seeing it. It begins
+    /// at four fifths of the way. None for a mesh that is drawn at any distance.
+    pub fn set_reach(&mut self, mesh: MeshId, reach: Option<f32>) {
+        let mesh = &mut self.meshes[mesh.0 as usize];
+        let reach = reach.map_or(0.0, |reach| reach.max(1e-3));
+        if mesh.reach != reach {
+            mesh.reach = reach;
+            self.changes.meshes = true;
+        }
+    }
+
     /// Lets an instance have the bones at a place, as [`Posed`] says, or none.
     pub fn set_pose(&mut self, id: InstanceId, pose: Option<Posed>) {
         let mut record = self.instances[id.0 as usize];
@@ -943,14 +1003,10 @@ impl Scene {
     ///
     /// Matrices that mirror are not supported yet: such an instance shows its back.
     pub fn add_instance(&mut self, mesh: MeshId, sector: Sector, matrix: Affine3A) -> InstanceId {
-        let slot = self.free.pop().unwrap_or_else(|| {
-            self.instances.push(InstanceRecord::default());
-            self.changes.is_listed.push(false);
-            self.instances.len() as u32 - 1
-        });
+        let slot = self.free_slot();
         self.counts[mesh.0 as usize] += 1;
         self.changes.counts = true;
-        let sector = self.sectors.enter(sector);
+        let sector = self.sectors.enter(sector, 1);
         self.write(
             slot,
             InstanceRecord {
@@ -969,8 +1025,8 @@ impl Scene {
         let mut record = self.instances[id.0 as usize];
         record.rows = rows(matrix);
         if self.sectors.list[record.sector as usize] != sector {
-            self.sectors.leave(record.sector);
-            record.sector = self.sectors.enter(sector);
+            self.sectors.leave(record.sector, 1);
+            record.sector = self.sectors.enter(sector, 1);
         }
         self.write(id.0, record);
     }
@@ -984,10 +1040,82 @@ impl Scene {
         let record = self.instances[id.0 as usize];
         assert_eq!(record.flags, InstanceRecord::LIVE, "removed twice");
         self.counts[record.mesh as usize] -= 1;
-        self.sectors.leave(record.sector);
+        self.sectors.leave(record.sector, 1);
         self.changes.counts = true;
         self.free.push(id.0);
         self.write(id.0, InstanceRecord::default());
+    }
+
+    fn free_slot(&mut self) -> u32 {
+        self.free.pop().unwrap_or_else(|| {
+            self.instances.push(InstanceRecord::default());
+            self.changes.is_listed.push(false);
+            self.instances.len() as u32 - 1
+        })
+    }
+
+    /// Places very many things that stay where they are and are nobody's entity, such as the
+    /// plants of a page of land. The matrices are relative to the middle of the sector, and may
+    /// not mirror. Rays of [`cast`](Self::cast) and [`Picker`] go through them.
+    ///
+    /// ```
+    /// # use ae_render::{Material, Mesh, Scene};
+    /// # use ae_world::{Sector, glam::{Affine3A, Vec3}};
+    /// # let mut scene = Scene::default();
+    /// # let grass = Mesh::cuboid(Vec3::ONE, scene.add_material(Material::default()));
+    /// # let grass = scene.add_mesh(&grass).unwrap();
+    /// // It is gone at 80 m, so a page can come and go behind that without a jump.
+    /// scene.set_reach(grass, Some(80.0));
+    /// let places = (0..1000).map(|i| Vec3::new(i as f32, 0.0, 0.0));
+    /// let all: Vec<_> = places.map(|p| (grass, Affine3A::from_translation(p))).collect();
+    /// let page = scene.add_many(Sector::ORIGIN, &all);
+    /// scene.remove_many(page);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If a mesh is from another scene.
+    pub fn add_many(&mut self, sector: Sector, all: &[(MeshId, Affine3A)]) -> ManyId {
+        let mut slots = Vec::with_capacity(all.len());
+        if !all.is_empty() {
+            let place = self.sectors.enter(sector, all.len() as u32);
+            self.changes.counts = true;
+            for (mesh, matrix) in all {
+                self.counts[mesh.0 as usize] += 1;
+                let slot = self.free_slot();
+                let record = InstanceRecord {
+                    rows: rows(*matrix),
+                    mesh: mesh.0,
+                    sector: place,
+                    flags: InstanceRecord::LIVE | InstanceRecord::MANY,
+                    pose: 0,
+                };
+                self.write(slot, record);
+                slots.push(slot);
+            }
+        }
+        let id = self.free_many.pop().unwrap_or_else(|| {
+            self.many.push(Vec::new());
+            self.many.len() as u32 - 1
+        });
+        self.many[id as usize] = slots;
+        ManyId(id)
+    }
+
+    /// Removes all that were added together.
+    pub fn remove_many(&mut self, id: ManyId) {
+        let slots = std::mem::take(&mut self.many[id.0 as usize]);
+        if let Some(first) = slots.first() {
+            let place = self.instances[*first as usize].sector;
+            self.sectors.leave(place, slots.len() as u32);
+            self.changes.counts = true;
+        }
+        for &slot in &slots {
+            self.counts[self.instances[slot as usize].mesh as usize] -= 1;
+            self.write(slot, InstanceRecord::default());
+        }
+        self.free.extend(slots.iter().rev());
+        self.free_many.push(id.0);
     }
 
     /// How many instances there are.
@@ -1077,6 +1205,40 @@ mod tests {
         );
         assert_eq!((scene.instance_count(), scene.counts[0]), (2, 2));
         assert_eq!(scene.changes.instances, [0, 1]);
+    }
+
+    #[test]
+    fn many_come_and_go_together() {
+        let mut scene = Scene::default();
+        let [one, two] = [0, 1].map(|_| scene.add_mesh(&triangle()).unwrap());
+        let alone = scene.add_instance(one, Sector::ORIGIN, Affine3A::IDENTITY);
+        let page = |count: u16| -> Vec<_> {
+            let place = |i| Affine3A::from_translation(Vec3::X * f32::from(i));
+            let mesh = |i| if i % 3 == 0 { two } else { one };
+            (0..count).map(|i| (mesh(i), place(i))).collect()
+        };
+        let sector = Sector { x: 3, z: -4 };
+        let first = scene.add_many(Sector::ORIGIN, &page(300));
+        let second = scene.add_many(sector, &page(30));
+        let none = scene.add_many(sector, &[]);
+        assert_eq!(scene.instance_count(), 331);
+        assert_eq!(scene.counts, [1 + 200 + 20, 100 + 10]);
+        scene.remove_many(second);
+        assert_eq!(scene.sectors.places.len(), 1, "nobody is there any more");
+        // Its places are used again, and nothing grows.
+        let second = scene.add_many(sector, &page(30));
+        assert_eq!(scene.instances.len(), 331);
+        for id in [first, none, second] {
+            scene.remove_many(id);
+        }
+        assert_eq!(
+            (scene.instance_count(), &scene.counts[..]),
+            (1, &[1, 0][..])
+        );
+        assert_eq!(scene.sectors.counts[0], 1);
+        scene.remove_instance(alone);
+        assert_eq!(scene.instance_count(), 0);
+        assert_eq!(scene.many.len(), 3);
     }
 
     #[test]

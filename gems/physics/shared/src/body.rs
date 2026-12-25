@@ -180,6 +180,8 @@ pub struct Heights {
     /// middle of them. The first and the last corner of a square are joined by the edge
     /// between its two triangles.
     pub heights: Vec<f32>,
+    /// The numbers of heights in the middle of a hole. A triangle with two of them is not there.
+    pub holes: Vec<usize>,
 }
 
 /// The triangles of a [`Shape::Mesh`].

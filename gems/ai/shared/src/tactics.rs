@@ -7,7 +7,7 @@ use astra_engine::prelude::*;
 use crate::danger::Dangers;
 use crate::plans::Does;
 use crate::sense::{Memory, Senses};
-use crate::squad::{Attack, Formation, Rank, Ring, Squad, Squads};
+use crate::squad::{Attack, Formation, ROOM, Rank, Ring, Squad, Squads};
 
 /// How far it looks for a place, in metres.
 const REACH: f32 = 14.0;
@@ -17,8 +17,6 @@ const CLOSE: f32 = 6.0;
 const TESTS: usize = 96;
 /// How often it tests whether its place is still good, in seconds.
 const RETHINK: f32 = 0.6;
-/// This much room is between two of a squad behind cover, in metres.
-const ROOM: f32 = 1.6;
 /// From its middle to a shoulder, with a little more, in metres.
 const SHOULDER: f32 = 0.45;
 /// How high the eyes of an enemy are above their middle, in metres.
@@ -155,12 +153,12 @@ fn way_to(me: &impl Fights, place: Position) -> Option<Going> {
 }
 
 /// How high its middle and its eyes are above the ground.
-fn heights(me: &impl Fights) -> (f32, f32) {
-    let world = me.see();
+pub(crate) fn heights(world: &World, who: Entity) -> (f32, f32) {
     let physics = world.get_resource::<Physics>();
-    let low = physics.and_then(|p| p.bounds(me.who()));
-    let middle = low.map_or(0.9, |[low, _]| (me.at() - low).y);
-    let eyes = world.get::<Senses>(me.who()).map_or(0.7, |s| s.eyes);
+    let low = physics.and_then(|p| p.bounds(who));
+    let own = low.zip(real_place(world, who));
+    let middle = own.map_or(0.9, |([low, _], own)| (own - low).y);
+    let eyes = world.get::<Senses>(who).map_or(0.7, |s| s.eyes);
     (middle, middle + eyes)
 }
 
@@ -174,7 +172,7 @@ fn crouched(me: &impl Fights) -> Option<f32> {
 }
 
 /// Whether nothing still is between two places.
-fn is_clear(physics: &Physics, from: Position, to: Position) -> bool {
+pub(crate) fn is_clear(physics: &Physics, from: Position, to: Position) -> bool {
     let look = Look {
         only_still: true,
         ..Look::default()
@@ -188,7 +186,7 @@ fn is_good(me: &impl Fights, why: Why, place: Position, enemy: Position) -> bool
     let Some(physics) = me.see().get_resource::<Physics>() else {
         return false;
     };
-    let (middle, eyes) = heights(me);
+    let (middle, eyes) = heights(me.see(), me.who());
     let up = |y: f32| place + Vec3::Y * y;
     // From shoulder to shoulder, as nobody stands exactly at a place.
     let side = (place - enemy).cross(Vec3::Y).normalize_or_zero() * SHOULDER;
@@ -232,7 +230,7 @@ fn is_low(me: &impl Fights, place: Position, enemy: Position) -> bool {
     let Some(physics) = me.see().get_resource::<Physics>() else {
         return false;
     };
-    let (_, eyes) = heights(me);
+    let (_, eyes) = heights(me.see(), me.who());
     let side = (place - enemy).cross(Vec3::Y).normalize_or_zero() * SHOULDER;
     let head = place + Vec3::Y * eyes;
     let from = enemy + Vec3::Y * EYES;
@@ -242,15 +240,13 @@ fn is_low(me: &impl Fights, place: Position, enemy: Position) -> bool {
 }
 
 /// Where the others of its squad are or go.
-fn taken(me: &impl Fights) -> Vec<Position> {
-    let world = me.see();
-    let (Some(squad), Some(squads)) =
-        (world.get::<Squad>(me.who()), world.get_resource::<Squads>())
-    else {
+pub(crate) fn taken(world: &World, who: Entity) -> Vec<Position> {
+    let squad = world.get::<Squad>(who).zip(real_place(world, who));
+    let (Some((squad, own)), Some(squads)) = (squad, world.get_resource::<Squads>()) else {
         return vec![];
     };
-    let others = squads.members(squad).iter().filter(|m| m.0 != me.who());
-    let near = others.filter(|(_, at)| (*at - me.at()).length() < REACH * 2.0);
+    let others = squads.members(squad).iter().filter(|m| m.0 != who);
+    let near = others.filter(|(_, at)| (*at - own).length() < REACH * 2.0);
     near.map(|(who, at)| match world.get::<Trip>(*who).map(|t| t.to) {
         Some(Destination::Place(place)) => place,
         _ => *at,
@@ -261,7 +257,7 @@ fn taken(me: &impl Fights) -> Vec<Position> {
 /// The best place around for something, first near by and then further away. An empty answer means that there is none, and nothing
 /// that the ground is not known yet.
 fn find(me: &impl Fights, why: Why, enemy: Position, range: [f32; 2]) -> Option<Option<Position>> {
-    let taken = taken(me);
+    let taken = taken(me.see(), me.who());
     // To look twice as far takes four times as long, and is seldom needed.
     for reach in [CLOSE, REACH] {
         let found = find_within(me, why, enemy, range, reach, &taken)?;
@@ -482,7 +478,7 @@ fn surround(me: &mut impl Fights, who: Entity, radius: f32, speed: f32) -> Does 
         goal
     };
     // Its feet are below its middle, and so are those of the other one.
-    let (middle, _) = heights(me);
+    let (middle, _) = heights(me.see(), me.who());
     let does = go_along(me, place + goal * radius + Vec3::Y * -middle, speed);
     if does == Does::Failed {
         // A wall is there. It is still better to be near.
@@ -525,7 +521,7 @@ fn follow(me: &mut impl Fights, who: Entity, formation: Formation, gap: f32, spe
     let ahead = ahead.with_y(0.0).normalize_or(Vec3::NEG_Z);
     let right = ahead.cross(Vec3::Y);
     let seat = formation.place(seat, rank.of, gap);
-    let (middle, _) = heights(me);
+    let (middle, _) = heights(me.see(), me.who());
     let goal = place + (right * seat.x - ahead * seat.z - Vec3::Y * middle);
     // Whoever stays behind runs a little.
     let behind = (goal - me.at()).with_y(0.0).length();
@@ -579,7 +575,7 @@ fn search(me: &mut impl Fights, middle: Position, radius: f32, speed: f32) -> Do
         let Some(all) = me.around(REACH) else {
             return Does::Busy;
         };
-        let taken = taken(me);
+        let taken = taken(me.see(), me.who());
         let is_new = |place: Position| {
             let seen = search.seen.iter().flatten();
             let far = |other: &Position| (*other - place).with_y(0.0).length() > 3.0;
@@ -588,7 +584,7 @@ fn search(me: &mut impl Fights, middle: Position, radius: f32, speed: f32) -> Do
         let mut good: Vec<Nearby> = all.into_iter().filter(|n| n.walk > 2.0).collect();
         good.retain(|n| is_new(n.place));
         // What it can see from here needs no visit, so it looks behind things first.
-        let eyes = heights(me).1;
+        let eyes = heights(me.see(), me.who()).1;
         let physics = me.see().get_resource::<Physics>();
         let from = me.at() + Vec3::Y * 0.7;
         let step = (good.len() / TESTS).max(1);

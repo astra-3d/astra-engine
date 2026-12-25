@@ -59,6 +59,18 @@ Several values with names.
 
 - `group`: [`BTreeMap<String, Value>`](value.md). By their keys
 
+## Functions
+
+### is_finite
+
+```rust
+fn is_finite(&self) -> bool
+```
+
+Whether all numbers in it are ordinary ones, which files can hold.
+
+**Returns** `bool`
+
 ## Traits
 
 `Clone`, `Debug`, `Deserialize`, `From`, `PartialEq`, `Serialize`

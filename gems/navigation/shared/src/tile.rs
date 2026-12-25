@@ -45,7 +45,7 @@ pub(crate) const WAYS: [[i32; 2]; 8] = [
 ];
 
 /// For whom a tile is. Everybody with the same size shares it. Lengths are in centimetres.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Size {
     pub radius: u16,
     pub height: u16,
@@ -125,7 +125,7 @@ impl Size {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct TileId {
     pub size: Size,
     pub x: i32,
@@ -336,11 +336,19 @@ impl Maker<'_> {
             if rise > slope * far + 0.05 {
                 return false;
             }
-            // A slope has its middle in the middle, and a ledge has not.
-            let Some((ground, _)) = self.floor(middle + Vec3::Y * rise, rise * 2.0) else {
-                return false;
-            };
-            if (ground - middle.y).abs() > step * 0.7 {
+            // A slope and stairs rise bit by bit, and a ledge does so at once.
+            let mut last = a.at.y;
+            for part in [0.25, 0.5, 0.75] {
+                let place = a.at.lerp(b.at, part);
+                let Some((ground, _)) = self.floor(place + Vec3::Y * rise, rise * 2.0) else {
+                    return false;
+                };
+                if (ground - last).abs() > step + 0.02 {
+                    return false;
+                }
+                last = ground;
+            }
+            if (b.at.y - last).abs() > step + 0.02 {
                 return false;
             }
         }

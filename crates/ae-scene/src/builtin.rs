@@ -6,7 +6,7 @@ use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_look::{Camera, PointLight, SpotLight};
 
-use crate::{AddPart, Form, Holds, PartKind, Property, Settings, linear};
+use crate::{AddPart, Form, Holds, PartKind, Property, Settings, Tagged, Tags, linear};
 
 /// The key of the part that has a shape.
 pub const SHAPE: &str = "shape";
@@ -16,6 +16,8 @@ pub const LIGHT: &str = "light";
 pub const SUN: &str = "sun";
 /// The key of the part that takes the picture.
 pub const CAMERA: &str = "camera";
+/// The key of the part with words by which others find it.
+pub const TAGS: &str = "tags";
 
 const BUILT: &[&str] = &["Box", "Ball", "Cylinder", "Cone", "Capsule", "Plane"];
 
@@ -38,8 +40,8 @@ const SHAPE_PROPERTIES: &[Property] = &[
         "LOD",
         "What is drawn when it is small in the picture. Automatic takes the LODs in the file, and \
          if it has none, the engine makes them. Regolith has no LODs: triangles become fewer one \
-         by one, so that nobody sees a change. It is for rocks, buildings and other solid things \
-         with very many triangles, not for leaves or for models with bones. Off always draws all \
+         by one, so that nobody sees a change. It is for rocks, buildings, trees and other things \
+         with very many triangles, not for models with bones. Off always draws all \
          triangles.",
         Holds::Choice(&[
             "Automatic",
@@ -176,6 +178,16 @@ const CAMERA_PROPERTIES: &[Property] = &[
     ),
 ];
 
+const TAGS_PROPERTIES: &[Property] = &[Property::new(
+    "tags",
+    "Tags",
+    "Words such as \"enemy\" or \"can burn\". Scripts find everything with a word.",
+    Holds::List {
+        of: &[Property::new(Settings::ITEM, "", "", Holds::Text(""))],
+        default: &[],
+    },
+)];
+
 /// Part of a scene that is its sun. It shines along the negative z axis, as a camera looks.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SunPart {
@@ -269,5 +281,13 @@ pub(crate) fn add(app: &mut App) {
             fov_y: set.number("view").to_radians(),
             near: set.number("near"),
         },
+    ));
+    app.init_resource::<Tagged>();
+    app.add_part(PartKind::new(
+        TAGS,
+        "Tags",
+        "Words by which others find it.",
+        TAGS_PROPERTIES,
+        |set| Tags::new(set.list("tags").map(|t| t.text(Settings::ITEM).to_owned())),
     ));
 }

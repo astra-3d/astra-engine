@@ -300,6 +300,34 @@ pub const SEARCH: Icon = outline("\u{e30d}"); // magnifying-glass
 pub const CROSS: Icon = outline("\u{e4f7}"); // x
 pub const SUN: Icon = duotone("\u{e472}", "\u{e473}");
 pub const MOVE_ICON: Icon = duotone("\u{e0a4}", "\u{e0a5}"); // arrows-out-cardinal
+/// Mountains, for land.
+pub const MOUNTAINS: Icon = duotone("\u{e7ae}", "\u{e7af}");
+/// Waves, for something that gets even.
+pub const WAVES: Icon = duotone("\u{e6de}", "\u{e6df}");
+/// Two level lines, for even ground.
+pub const LEVEL_GROUND: Icon = duotone("\u{e21c}", "\u{e21d}");
+/// A triangle, for a way that goes up.
+pub const RAMP: Icon = duotone("\u{e142}", "\u{e143}");
+/// Stairs.
+pub const STAIRS: Icon = duotone("\u{e8ec}", "\u{e8ed}");
+/// A line without order.
+pub const NOISE: Icon = duotone("\u{e802}", "\u{e803}");
+/// An arrow that goes down.
+pub const SLIDE: Icon = duotone("\u{e4ac}", "\u{e4ad}");
+/// A cloud with rain.
+pub const RAIN: Icon = duotone("\u{e1b4}", "\u{e1b5}");
+/// A shovel.
+pub const SHOVEL: Icon = duotone("\u{e9e6}", "\u{e9e7}");
+/// A circle of dashes, for a hole.
+pub const HOLE: Icon = duotone("\u{e602}", "\u{e603}");
+/// A small plant.
+pub const PLANT: Icon = duotone("\u{ebae}", "\u{ebaf}");
+/// A tree with a round crown.
+pub const TREE_ICON: Icon = duotone("\u{e6da}", "\u{e6db}");
+/// A leaf.
+pub const LEAF: Icon = duotone("\u{e2da}", "\u{e2db}");
+/// Two arrows that go around, for one in place of another.
+pub const SWAP: Icon = duotone("\u{e83c}", "\u{e83d}");
 pub const VIEWS: Icon = duotone("\u{e18c}", "\u{e18d}"); // circle-half
 pub const STATISTICS: Icon = duotone("\u{e150}", "\u{e151}"); // chart-bar
 pub const TRIANGLES: Icon = duotone("\u{e4b0}", "\u{e4b1}"); // triangle
@@ -354,6 +382,8 @@ pub fn part(key: &str) -> (Icon, Color) {
         "camera" => (CAMERA, hex(0x4DB2FF)),
         "film" => (SCENE, hex(0x4DB2FF)),
         "effect" => (EFFECT, hex(0xFF9466)),
+        "land" => (MOUNTAINS, hex(0x9BC46A)),
+        "plants" => (PLANT, hex(0x9BC46A)),
         "material" => (PALETTE, hex(0xF2A65A)),
         "paint" => (BRUSH, hex(0xF2A65A)),
         "body" => (WEIGHT, hex(0xFF9466)),

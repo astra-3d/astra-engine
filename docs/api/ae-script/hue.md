@@ -50,4 +50,4 @@ The colour in linear light.
 
 ## Traits
 
-`Clone`, `Copy`, `Debug`, `Default`, `Field`, `From`, `PartialEq`
+`Clone`, `Copy`, `Debug`, `Default`, `Deserialize`, `Field`, `From`, `PartialEq`, `Serialize`

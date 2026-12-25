@@ -9,8 +9,10 @@ use std::time::SystemTime;
 use ae_core::log;
 use ae_ecs::entity::EntityHashMap;
 use ae_ecs::prelude::*;
-use ae_render::{Detail, Material, MaterialId, Mesh, MeshId, MeshInstance, Model, Scene};
-use ae_scene::{Form, Settings, linear};
+use ae_render::{
+    Detail, Material, MaterialId, Mesh, MeshId, MeshInstance, Model, ModelError, Scene,
+};
+use ae_scene::{Ahead, Arrive, Form, Settings, linear};
 use ae_world::glam::Vec3;
 
 use crate::shapes;
@@ -75,6 +77,11 @@ impl Meshes {
             .map(|((path, ..), _)| path.as_path())
     }
 
+    #[cfg(test)]
+    pub(crate) fn has(&self, file: &Path) -> bool {
+        self.models.keys().any(|(path, ..)| path == file)
+    }
+
     fn dress(
         &mut self,
         scene: &mut Scene,
@@ -113,25 +120,77 @@ impl Meshes {
         name: &str,
         detail: Detail,
     ) -> Option<(MeshId, Arc<Mesh>)> {
-        let path = folder.join(name);
-        let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        let source = (path, changed, detail);
+        let source = source(folder, name, detail);
         if let Some(known) = self.models.get(&source) {
             return known.clone();
         }
-        let read = Model::read(&source.0).and_then(|model| {
-            let shape = Arc::new(model.mesh().clone());
-            // Regolith ones take a while to get ready, so this is done once.
-            let kept = name.replace(['/', '\\', ':'], "__") + ".mesh";
-            let model = model.kept_in(folder.join(".astra/meshes").join(kept));
-            Ok((scene.add_model(model.with_detail(detail))?, shape))
-        });
+        let read = read(folder, name, detail);
+        self.add(scene, source, read)
+    }
+
+    fn add(
+        &mut self,
+        scene: &mut Scene,
+        source: Source,
+        read: Result<Read, ModelError>,
+    ) -> Option<(MeshId, Arc<Mesh>)> {
+        let read = read.and_then(|(model, shape)| Ok((scene.add_model(model)?, shape)));
         let read = read
             .inspect_err(|error| log::error!(file = %source.0.display(), "{error}"))
             .ok();
         self.models.insert(source, read.clone());
         read
     }
+}
+
+type Read = (Model, Arc<Mesh>);
+
+fn source(folder: &Path, name: &str, detail: Detail) -> Source {
+    let path = folder.join(name);
+    let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    (path, changed, detail)
+}
+
+fn read(folder: &Path, name: &str, detail: Detail) -> Result<Read, ModelError> {
+    let model = Model::read(folder.join(name))?;
+    let shape = Arc::new(model.mesh().clone());
+    // Regolith ones take a while to get ready, so this is done once.
+    let kept = name.replace(['/', '\\', ':'], "__") + ".mesh";
+    let model = model.kept_in(folder.join(".astra/meshes").join(kept));
+    // All that takes long is done here, and not while the picture waits.
+    Ok((model.with_detail(detail).ready(), shape))
+}
+
+/// Reads the file of a model in another thread, for scenes that are read ahead.
+pub(crate) fn needs(world: &World, set: &Settings<'_>, folder: &Path) -> Option<Ahead> {
+    if !Form::read(set, folder)?.is_model() || !world.contains_resource::<Scene>() {
+        return None;
+    }
+    let (name, detail) = (set.text("model").to_owned(), detail(set.choice("lod")));
+    let source = source(folder, &name, detail);
+    let known = world.get_resource::<Meshes>();
+    if known.is_some_and(|m| m.models.contains_key(&source)) {
+        return None;
+    }
+    let key = format!("model {name} {detail:?}");
+    let folder = folder.to_owned();
+    let read = move || -> Arrive {
+        let read = read(&folder, &name, detail);
+        Box::new(move |world| {
+            world.init_resource::<Meshes>();
+            world.resource_scope(|world, mut meshes: Mut<Meshes>| {
+                if let Some(mut scene) = world.get_resource_mut::<Scene>()
+                    && !meshes.models.contains_key(&source)
+                {
+                    meshes.add(&mut scene, source, read);
+                }
+            });
+        })
+    };
+    Some(Ahead {
+        key,
+        read: Box::new(read),
+    })
 }
 
 /// Gives an entity the shape that a part describes.

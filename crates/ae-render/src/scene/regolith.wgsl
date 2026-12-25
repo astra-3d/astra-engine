@@ -1,17 +1,6 @@
 // Finds the cells of Regolith meshes to draw, puts their corners in place and lists the
-// triangles that are seen. Needs `scene.wgsl`. `cells.rs` has the same layouts.
-
-struct Mesh {
-    center: vec3f,
-    radius: f32,
-    // Where the materials of its parts begin, for one with cells.
-    first_bucket: u32,
-    bucket_count: u32,
-    levels: u32,
-    // The cell with the whole mesh and 1, or 0 for a mesh without cells.
-    cells: u32,
-    errors: vec4f,
-}
+// triangles that are seen. Needs `scene.wgsl` and
+// `plant.wgsl`. `cells.rs` has the same layouts.
 
 struct Corner {
     position: vec3f,
@@ -57,6 +46,7 @@ struct Counts {
     tested: atomic<u32>,
     listed: atomic<u32>,
     whole: atomic<u32>,
+    whole_high: atomic<u32>,
     // How much more than asked for is allowed, because there was no room.
     strain: f32,
     // Whether a list of open cells was too short.
@@ -106,6 +96,8 @@ const SHOWS_MOVING: u32 = 4u;
 // An instance and a cell. The second half is for the other rounds.
 @group(0) @binding(7) var<storage, read_write> open: array<vec2u>;
 @group(0) @binding(8) var<storage, read_write> chosen: array<vec2u>;
+// What `grains.wgsl` has counted. The fifth is how much more is allowed for things with loose parts.
+@group(0) @binding(9) var<storage, read> loose: array<u32>;
 @group(1) @binding(0) var<storage, read> corners: array<Corner>;
 @group(1) @binding(1) var<storage, read> words: array<u32>;
 // Materials, with their kinds in the highest 8 bits and what is special about them below.
@@ -114,48 +106,22 @@ const SHOWS_MOVING: u32 = 4u;
 @group(1) @binding(4) var<storage, read_write> indices: array<u32>;
 @group(2) @binding(0) var<storage, read_write> arguments: array<u32>;
 
-// How an instance is seen from the camera, in the measures of its mesh.
-struct Eye {
-    at: vec3f,
-    // What is allowed at a distance of one metre.
-    allowance: f32,
-}
-
 fn eye_of(instance: Instance) -> Eye {
-    let x = instance.row_x.xyz;
-    let y = instance.row_y.xyz;
-    let z = instance.row_z.xyz;
-    // The inverse of the matrix with these rows.
-    let a = cross(y, z);
-    let b = cross(z, x);
-    let c = cross(x, y);
-    let whole = dot(x, a);
-    let way = -place(instance, sectors[instance.sector], vec3f(), view.camera);
-    let at = (a * way.x + b * way.y + c * way.z) / whole;
-    // Something that is squeezed in one direction may be seen from there.
-    let long = vec3f(
-        length(vec3f(x.x, y.x, z.x)),
-        length(vec3f(x.y, y.y, z.y)),
-        length(vec3f(x.z, y.z, z.z)),
-    );
-    let least = min(long.x, min(long.y, long.z));
-    let most = max(long.x, max(long.y, long.z));
-    return Eye(at, settings.allowance * counts.strain * least / max(most, 1e-30));
+    let mesh = meshes[instance.mesh];
+    let strain = select(counts.strain, bitcast<f32>(loose[4]), mesh.grains != 0u);
+    return eye_on(instance, mesh, sectors[instance.sector], view.camera, settings.allowance * strain);
 }
 
 fn is_seen(instance: Instance, middle: vec3f, radius: f32) -> bool {
-    let center = place(instance, sectors[instance.sector], middle, view.camera);
-    let m = transpose(mat3x3f(instance.row_x.xyz, instance.row_y.xyz, instance.row_z.xyz));
-    let s = transpose(m) * m;
-    let sums = abs(s[0]) + abs(s[1]) + abs(s[2]);
-    let reach = radius * sqrt(max(sums.x, max(sums.y, sums.z))) + view.reach;
-    for (var i = 0u; i < 5u; i++) {
-        let plane = view.planes[i];
-        if dot(plane.xyz, center) + plane.w < -reach {
-            return false;
-        }
+    return is_in(view, instance, sectors[instance.sector], middle, radius);
+}
+
+// How much of a step is done.
+fn share_of(eye: Eye, allowed: f32, error: f32) -> f32 {
+    if eye.is_banded {
+        return clamp(log2(max(allowed / error, 1e-9)) * 2.0 + 1.0, 0.0, 1.0);
     }
-    return true;
+    return clamp(allowed / error * 2.0 - 1.0, 0.0, 1.0);
 }
 
 @compute @workgroup_size(64)
@@ -172,8 +138,19 @@ fn begin(@builtin(global_invocation_id) id: vec3u) {
     if mesh.cells == 0u || !is_seen(instance, mesh.center, mesh.radius) {
         return;
     }
+    if still(instance, mesh, sectors[instance.sector], view.camera) == 0.0 {
+        return;
+    }
+    if mesh.grains != 0u && eye_of(instance).is_far {
+        // `grains.wgsl` draws all of it.
+        return;
+    }
     atomicAdd(&counts.instances, 1u);
-    atomicAdd(&counts.whole, mesh.levels);
+    let whole = atomicAdd(&counts.whole, mesh.levels);
+    if whole + mesh.levels < whole {
+        // Forests have more in their files than fits into 32 bits.
+        atomicAdd(&counts.whole_high, 1u);
+    }
     let at = atomicAdd(&counts.open[0], 1u);
     if at < settings.open_room {
         open[at] = vec2u(slot, mesh.cells - 1u);
@@ -230,7 +207,7 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
         if !is_seen(instance, cell.seen_middle, cell.seen_radius) {
             continue;
         }
-        let allowed = eye.allowance * (distance(eye.at, cell.middle) - cell.radius);
+        let allowed = allowed_at(eye, max(distance(eye.at, cell.middle) - cell.radius, 0.0));
         // A little less, so that rounding never lets a step be missing.
         if cell.child_count > 0u && !(allowed > cell.error * 1.001) {
             for (var k = 0u; k < cell.child_count; k++) {
@@ -281,6 +258,7 @@ fn again() {
     atomicStore(&counts.tested, 0u);
     atomicStore(&counts.instances, 0u);
     atomicStore(&counts.whole, 0u);
+    atomicStore(&counts.whole_high, 0u);
 }
 
 const ROW: u32 = 256u;
@@ -293,17 +271,6 @@ fn begin_placing() {
     arguments[0] = min(count, ROW);
     arguments[1] = (count + ROW - 1u) / ROW;
     arguments[2] = 1u;
-}
-
-// Colours that are easy to tell apart.
-fn color_of(number: u32) -> vec3f {
-    var n = number * 747796405u + 2891336453u;
-    n = ((n >> ((n >> 28u) + 4u)) ^ n) * 277803737u;
-    n = (n >> 22u) ^ n;
-    let hue = f32(n & 0xffffu) / 65536.0 * 6.0;
-    let light = 0.55 + 0.45 * f32(n >> 24u) / 255.0;
-    let color = clamp(abs((vec3f(hue, hue + 4.0, hue + 2.0) % 6.0) - 3.0) - 1.0, vec3f(), vec3f(1.0));
-    return mix(vec3f(1.0), color, 0.75) * light;
 }
 
 fn pack_normal(n: vec3f) -> u32 {
@@ -339,6 +306,7 @@ fn put(
     let cell = cells[what.y];
     let eye = eye_of(instance);
     let sector = sectors[instance.sector];
+    let size = still(instance, meshes[instance.mesh], sector, view.camera);
     // Triangles need corners of their own to have a colour of their own.
     let is_apart = settings.shows == SHOWS_TRIANGLES;
     if me == 0u {
@@ -372,8 +340,7 @@ fn put(
         var moving = 0.0;
         // They are never more than a few, so this only ends what a damaged file has begun.
         for (var step = 0u; step < 1000u; step += 1u) {
-            let allowed = eye.allowance * distance(eye.at, corner.position);
-            let share = clamp(allowed / corner.error * 2.0 - 1.0, 0.0, 1.0);
+            let share = share_of(eye, allowed_at(eye, distance(eye.at, corner.position)), corner.error);
             let stays = rest * (1.0 - share);
             at += corner.position * stays;
             normal += corner.normal * stays;
@@ -386,7 +353,7 @@ fn put(
             corner = corners[corner.parent];
         }
         var out: Placed;
-        out.place = place(instance, sector, at, view.camera);
+        out.place = place(instance, sector, at * size, view.camera);
         out.normal = pack_normal(normalize(normal * turn));
         out.uv = uv;
         out.material = cell_materials[materials + (word >> 27u)] & MATERIAL;
@@ -398,14 +365,7 @@ fn put(
                 out.thing = pack4x8unorm(vec4f(color_of(what.y), 1.0));
             }
             case SHOWS_DETAIL: {
-                // From red for the finest to blue for the coarsest.
-                let error = cell.error / max(meshes[instance.mesh].radius, 1e-30);
-                let part = clamp((log2(max(error, 1e-6)) + 15.0) / 12.0, 0.0, 1.0);
-                let color = clamp(
-                    1.5 - abs(4.0 * part - vec3f(0.5, 1.75, 3.25)) * vec3f(0.9),
-                    vec3f(0.08),
-                    vec3f(1.0),
-                );
+                let color = detail_color(cell.error / max(meshes[instance.mesh].radius, 1e-30));
                 out.thing = pack4x8unorm(vec4f(color, 1.0));
             }
             case SHOWS_MOVING: {

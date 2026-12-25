@@ -19,9 +19,9 @@ Draws land around the camera.
 
 ### land
 
-[`Land`](../ae-gem-terrain/land.md)
+[`Option<Land>`](../ae-gem-terrain/land.md)
 
-The land.
+The land. Without one, it is that of the scene, from its part `LAND`.
 
 ### colors
 
@@ -47,4 +47,4 @@ Land in natural colours.
 
 ## Traits
 
-`Clone`, `Debug`, `Gem`
+`Clone`, `Debug`, `Default`, `Gem`

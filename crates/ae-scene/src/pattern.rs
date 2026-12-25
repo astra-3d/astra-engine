@@ -40,6 +40,13 @@ impl Patterns {
         self.read.clear();
     }
 
+    /// Takes over what was read elsewhere and is not known here.
+    pub(crate) fn learn(&mut self, other: Self) {
+        for (key, file) in other.read {
+            self.read.entry(key).or_insert(file);
+        }
+    }
+
     /// A pattern, with those that are inside of it filled in. It has one object that is not
     /// inside of another one. Nothing if the file cannot be used, which the console explains.
     pub fn get(&mut self, folder: &Path, path: &str) -> Option<Arc<SceneFile>> {

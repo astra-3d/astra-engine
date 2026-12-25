@@ -78,7 +78,8 @@ impl From<&str> for Value {
 }
 
 impl Value {
-    pub(crate) fn is_finite(&self) -> bool {
+    /// Whether all numbers in it are ordinary ones, which files can hold.
+    pub fn is_finite(&self) -> bool {
         match self {
             Self::Number(v) => v.is_finite(),
             Self::Vector(v) => v.iter().all(|v| v.is_finite()),

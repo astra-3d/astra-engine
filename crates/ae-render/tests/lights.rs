@@ -287,6 +287,87 @@ fn compare(app: &App, gpu: &Gpu, points: &[[Vec4; 2]]) -> (f32, usize, f32) {
     (worst, lit, listed / points.len() as f32)
 }
 
+/// How bright a surface is that is seen from where the sun shines, or from very close to there.
+const FROM_THE_SUN: Wgsl = Wgsl {
+    name: "from the sun",
+    source: "
+@group(0) @binding(0) var<storage, read_write> found: array<vec4f>;
+
+@compute @workgroup_size(64)
+fn look(@builtin(global_invocation_id) id: vec3u) {
+    let turn = f32(id.x) * 2.399963;
+    let up = 0.02 + 0.98 * (f32(id.x) + 0.5) / f32(arrayLength(&found));
+    let side = sqrt(1.0 - up * up);
+    let sun = normalize(vec3f(side * cos(turn), up, side * sin(turn)));
+    let near = vec3f(f32(id.x % 3u), f32(id.x / 3u % 3u), f32(id.x / 9u % 3u)) - 1.0;
+    let eye = normalize(sun * 1100.0 + near * 1e-4);
+    let light = reflect_sun(vec3f(0.0, 1.0, 0.0), eye, sun, vec3f(0.5), 1.0, 0.0);
+    // The base of the power, for the message.
+    found[id.x] = vec4f(light, 1.0 - dot(eye, normalize(sun + eye)));
+}",
+};
+
+#[test]
+fn the_sun_behind_the_camera_leaves_no_black_pixel() {
+    let Some(gpu) = Gpu::for_test() else { return };
+    const COUNT: u32 = 1 << 16;
+    let module = gpu.shader("from the sun", &[LIGHT_WGSL, FROM_THE_SUN]);
+    let pipeline = gpu
+        .device
+        .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some("look"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+    use wgpu::BufferUsages as Usage;
+    let buffer = |usage| {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(COUNT) * 16,
+            usage,
+            mapped_at_creation: false,
+        })
+    };
+    let output = buffer(Usage::STORAGE | Usage::COPY_SRC);
+    let copy = buffer(Usage::MAP_READ | Usage::COPY_DST);
+    let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: output.as_entire_binding(),
+        }],
+    });
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let mut pass = encoder.begin_compute_pass(&Default::default());
+    pass.set_pipeline(&pipeline);
+    pass.set_bind_group(0, &group, &[]);
+    pass.dispatch_workgroups(COUNT.div_ceil(64), 1, 1);
+    drop(pass);
+    encoder.copy_buffer_to_buffer(&output, 0, &copy, 0, None);
+    gpu.queue.submit([encoder.finish()]);
+    let bytes = gpu.read(&copy);
+    let values = bytes.as_chunks::<4>().0.iter();
+    let values: Vec<f32> = values.map(|b| f32::from_ne_bytes(*b)).collect();
+    let mut below = 0;
+    for (i, [r, g, b, base]) in values.as_chunks::<4>().0.iter().enumerate() {
+        below += u32::from(*base < 0.0);
+        let up = 0.02 + 0.98 * (i as f32 + 0.5) / COUNT as f32;
+        // Dull light, and a little shine that is at most 0.04 divided by 4 times the height.
+        for light in [r, g, b] {
+            assert!(
+                *light > 0.47 * up && *light < 0.5 * up + 0.05,
+                "{i}: {light} at {up}"
+            );
+        }
+    }
+    println!("rounded below 0 at {below} of {COUNT}");
+    assert!(below > 0, "this does not test what it should");
+}
+
 /// Fills a box around a place with lamps.
 fn scatter(app: &mut App, sector: Sector, half: Vec3, count: u32, ranges: [f32; 2]) {
     let mut dice = Dice(count);

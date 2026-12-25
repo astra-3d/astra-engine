@@ -13,6 +13,7 @@ use bytemuck::{Pod, Zeroable};
 
 use super::Vertex;
 use super::detail::{self, Part, Steps};
+use super::grains::{self, Grains};
 
 /// How many triangles a cell has at most.
 pub(super) const CELL_TRIANGLES: usize = 128;
@@ -69,10 +70,13 @@ pub(super) struct Cells {
     pub cells: Vec<CellRecord>,
     /// How many cells there are from the whole mesh to the smallest ones.
     pub depth: u32,
+    /// What is thin, if there is enough of it. The cells have only the rest then, which may be
+    /// nothing.
+    pub grains: Grains,
 }
 
 /// Goes up when meshes are made ready in another way, so that older files are made again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 7;
 
 /// What stands at the beginning of a file with a mesh that is ready.
 #[repr(C)]
@@ -88,6 +92,9 @@ struct Header {
     words: u32,
     cells: u32,
     depth: u32,
+    /// Of what is thin: words, addresses and the finest cells.
+    grains: [u32; 3],
+    padding: u32,
 }
 
 /// A number for some bytes that is the same on every computer. It finds damage and changes, and
@@ -124,7 +131,11 @@ impl Cells {
     /// Gets a mesh ready. This takes about 5 seconds for a million triangles.
     pub fn new(vertices: &[Vertex], parts: &[Part<'_>]) -> Self {
         debug_assert!(parts.len() <= PARTS);
-        let steps = detail::steps(vertices, parts);
+        let mut steps = detail::steps(vertices, parts);
+        let places = vertices.iter().map(|v| (Vec3::from(v.position), 0.0));
+        let whole = ball(places);
+        let divided = grains::divide(vertices, parts, &mut steps, whole);
+        let (is_loose, grains) = divided.map_or_else(Default::default, |d| (d.is_loose, d.grains));
         let corners = vertices.iter().enumerate().map(|(i, v)| CornerRecord {
             position: v.position,
             parent: steps.parents[i],
@@ -135,19 +146,29 @@ impl Cells {
         });
         let mut all = Self {
             corners: corners.collect(),
+            grains,
             ..Self::default()
         };
         let mut triangles = Vec::with_capacity(steps.ends.len());
-        let mut ends = steps.ends.iter();
+        let mut ends = (0..).zip(&steps.ends);
         for (part, of) in (0..).zip(parts) {
-            for (&corners, &end) in of.indices.as_chunks::<3>().0.iter().zip(&mut ends) {
-                if end > 0.0 {
+            for (&corners, (i, &end)) in of.indices.as_chunks::<3>().0.iter().zip(&mut ends) {
+                if end > 0.0 && !is_loose.get(i).is_some_and(|l: &bool| *l) {
                     triangles.push((corners, part, end));
                 }
             }
         }
+        if triangles.is_empty() && !all.grains.words.is_empty() {
+            // Nothing asks for the corners then.
+            all.corners = Vec::new();
+            return all;
+        }
+        if triangles.len() < is_loose.len() {
+            all.keep(&mut triangles, &mut steps);
+        }
         // Neighbours in space are neighbours in the list.
-        let at = |i: u32| Vec3::from(vertices[i as usize].position);
+        let places: Vec<Vec3> = all.corners.iter().map(|c| c.position.into()).collect();
+        let at = |i: u32| places[i as usize];
         let (low, high) = triangles
             .iter()
             .flat_map(|t| t.0)
@@ -193,18 +214,48 @@ impl Cells {
         }
     }
 
+    /// Leaves out the corners that these triangles never come to.
+    fn keep(&mut self, triangles: &mut [([u32; 3], u32, f32)], steps: &mut Steps) {
+        let mut place = vec![u32::MAX; self.corners.len()];
+        let mut used = Vec::new();
+        for corner in triangles.iter().flat_map(|t| t.0) {
+            let mut now = corner;
+            while place[now as usize] == u32::MAX {
+                place[now as usize] = used.len() as u32;
+                used.push(now);
+                now = steps.parents[now as usize];
+            }
+        }
+        for corner in triangles.iter_mut().flat_map(|t| &mut t.0) {
+            *corner = place[*corner as usize];
+        }
+        let corners = used.iter().map(|i| {
+            let corner = self.corners[*i as usize];
+            let parent = place[corner.parent as usize];
+            CornerRecord { parent, ..corner }
+        });
+        self.corners = corners.collect();
+        steps.parents = self.corners.iter().map(|c| c.parent).collect();
+        steps.errors = self.corners.iter().map(|c| c.error).collect();
+    }
+
     /// The mesh from a file, or a new one that is kept there for the next time. A file that is
     /// damaged, or that was made from something else, is written again.
     pub fn kept(file: &Path, vertices: &[Vertex], parts: &[Part<'_>]) -> Self {
         let mut source = sum(0, bytemuck::cast_slice(vertices));
         for part in parts {
             source = sum(source, bytemuck::cast_slice(part.indices));
-            source = sum(source, &[u8::from(part.has_texture)]);
+            source = sum(
+                source,
+                &[u8::from(part.has_texture), u8::from(part.both_sides)],
+            );
+            if let Some((image, cut)) = part.opacity {
+                source = sum(source, &cut.to_le_bytes());
+                source = sum(source, bytemuck::cast_slice(&image.size));
+                source = sum(source, image.pixels.as_flattened());
+            }
         }
-        if let Some(ready) = std::fs::read(file)
-            .ok()
-            .and_then(|b| Self::from_bytes(&b, source))
-        {
+        if let Some(ready) = Self::read(file, source) {
             return ready;
         }
         let ready = Self::new(vertices, parts);
@@ -222,47 +273,70 @@ impl Cells {
         // Whoever reads at the same time finds the old one or the new one, never a part.
         let mut half = file.as_os_str().to_owned();
         half.push(format!(".{}", std::process::id()));
-        std::fs::write(&half, self.to_bytes(source))?;
+        self.write_to(std::fs::File::create(&half)?, source)?;
         std::fs::rename(&half, file).inspect_err(|_| _ = std::fs::remove_file(&half))
     }
 
-    fn to_bytes(&self, source: u64) -> Vec<u8> {
-        let mut bytes = vec![0; size_of::<Header>()];
-        bytes.extend_from_slice(bytemuck::cast_slice(&self.corners));
-        bytes.extend_from_slice(bytemuck::cast_slice(&self.words));
-        bytes.extend_from_slice(bytemuck::cast_slice(&self.cells));
-        let (first, rest) = bytes.split_at_mut(size_of::<Header>());
-        first.copy_from_slice(bytemuck::bytes_of(&Header {
+    fn write_to(&self, mut to: impl std::io::Write, source: u64) -> std::io::Result<()> {
+        let grains = &self.grains;
+        let lists: [&[u8]; 6] = [
+            bytemuck::cast_slice(&self.corners),
+            bytemuck::cast_slice(&self.words),
+            bytemuck::cast_slice(&self.cells),
+            bytemuck::cast_slice(&grains.words),
+            bytemuck::cast_slice(&grains.addresses),
+            bytemuck::cast_slice(&grains.finest),
+        ];
+        to.write_all(bytemuck::bytes_of(&Header {
             name: *b"AEGM",
             version: VERSION,
             source,
-            sum: sum(0, rest),
+            sum: lists.iter().fold(0, |all, list| sum(all, list)),
             corners: self.corners.len() as u32,
             words: self.words.len() as u32,
             cells: self.cells.len() as u32,
             depth: self.depth,
-        }));
-        bytes
+            grains: [&grains.words, &grains.addresses, &grains.finest].map(|l| l.len() as u32),
+            padding: 0,
+        }))?;
+        lists.iter().try_for_each(|list| to.write_all(list))
     }
 
-    fn from_bytes(bytes: &[u8], source: u64) -> Option<Self> {
-        let (header, rest) = bytes.split_at_checked(size_of::<Header>())?;
-        let header: Header = bytemuck::pod_read_unaligned(header);
+    /// Reads what [`write`](Self::write) wrote, one list after the other, so that nothing is in
+    /// memory twice.
+    fn read(file: &Path, source: u64) -> Option<Self> {
+        let left = std::fs::metadata(file).ok()?.len();
+        Self::read_from(std::fs::File::open(file).ok()?, left, source)
+    }
+
+    fn read_from(mut from: impl std::io::Read, size: u64, source: u64) -> Option<Self> {
+        let mut header = Header::zeroed();
+        from.read_exact(bytemuck::bytes_of_mut(&mut header)).ok()?;
         let is_ours = header.name == *b"AEGM" && header.version == VERSION;
-        if !is_ours || header.source != source || header.sum != sum(0, rest) {
+        let counts = [header.corners, header.words, header.cells];
+        let sizes = [size_of::<CornerRecord>(), 4, size_of::<CellRecord>()];
+        let of_lists: u64 = (counts.iter().zip(sizes))
+            .map(|(n, size)| u64::from(*n) * size as u64)
+            .sum();
+        let of_grains: u64 = header.grains.iter().map(|n| u64::from(*n) * 4).sum();
+        // Before room is made for anything that a damaged file asks for.
+        let whole = size_of::<Header>() as u64 + of_lists + of_grains;
+        if !is_ours || header.source != source || whole != size {
             return None;
         }
-        let (corners, rest) = take(rest, header.corners)?;
-        let (words, rest) = take(rest, header.words)?;
-        let (cells, rest) = take(rest, header.cells)?;
-        let depth = header.depth;
-        let all = Self {
-            corners,
-            words,
-            cells,
-            depth,
+        let mut all = 0;
+        let ready = Self {
+            corners: take(&mut from, header.corners, &mut all)?,
+            words: take(&mut from, header.words, &mut all)?,
+            cells: take(&mut from, header.cells, &mut all)?,
+            depth: header.depth,
+            grains: Grains {
+                words: take(&mut from, header.grains[0], &mut all)?,
+                addresses: take(&mut from, header.grains[1], &mut all)?,
+                finest: take(&mut from, header.grains[2], &mut all)?,
+            },
         };
-        (rest.is_empty() && all.is_sound()).then_some(all)
+        (all == header.sum && ready.is_sound()).then_some(ready)
     }
 
     /// Whether everything points at something that is there.
@@ -291,6 +365,7 @@ impl Cells {
         self.depth <= 32
             && self.corners.iter().all(|c| c.parent < corners)
             && self.cells.iter().enumerate().all(cell_is_sound)
+            && self.grains.is_sound(PARTS as u32)
     }
 
     fn add(
@@ -306,19 +381,28 @@ impl Cells {
         let mut arrived: HashMap<u32, u32> = HashMap::new();
         let mut passed = Vec::new();
         for corner in triangles.iter().flat_map(|t| t.0) {
-            arrived.entry(corner).or_insert_with(|| {
-                let mut now = corner;
-                while steps.errors[now as usize] <= error {
-                    passed.push((at(now), 0.0));
-                    now = steps.parents[now as usize];
+            // Many have the same way, so each step of it is looked at once.
+            let first = passed.len();
+            let mut now = corner;
+            let end = loop {
+                if let Some(end) = arrived.get(&now) {
+                    break *end;
                 }
-                now
-            });
+                if steps.errors[now as usize] > error || steps.parents[now as usize] == now {
+                    arrived.insert(now, now);
+                    break now;
+                }
+                passed.push(now);
+                now = steps.parents[now as usize];
+            };
+            for corner in &passed[first..] {
+                arrived.insert(*corner, end);
+            }
         }
         let (middle, radius) = if passed.is_empty() {
             (at(triangles[0].0[0]), 0.0)
         } else {
-            ball(passed.iter().copied())
+            ball(passed.iter().map(|i| (at(*i), 0.0)))
         };
 
         let words = self.words.len() as u32;
@@ -383,11 +467,13 @@ impl CellRecord {
     }
 }
 
-/// So many values from the beginning of some bytes, and the rest.
-fn take<T: Pod>(bytes: &[u8], count: u32) -> Option<(Vec<T>, &[u8])> {
-    let size = (count as usize).checked_mul(size_of::<T>())?;
-    let (own, rest) = bytes.split_at_checked(size)?;
-    Some((bytemuck::pod_collect_to_vec(own), rest))
+/// So many values from a file, and adds them to the number for all.
+fn take<T: Pod>(from: &mut impl std::io::Read, count: u32, all: &mut u64) -> Option<Vec<T>> {
+    let mut list = vec![T::zeroed(); count as usize];
+    let bytes = bytemuck::cast_slice_mut(&mut list);
+    from.read_exact(bytes).ok()?;
+    *all = sum(*all, bytes);
+    Some(list)
 }
 
 /// The error at which few enough triangles are left for one cell.
@@ -459,6 +545,8 @@ mod tests {
         let parts = parts.each_ref().map(|indices| Part {
             indices,
             has_texture: true,
+            both_sides: false,
+            opacity: None,
         });
         Cells::new(&vertices, &parts)
     }
@@ -578,6 +666,8 @@ mod tests {
         let parts = parts.each_ref().map(|indices| Part {
             indices,
             has_texture: true,
+            both_sides: false,
+            opacity: None,
         });
         let new = Cells::new(&vertices, &parts);
         let kept = || Cells::kept(&file, &vertices, &parts);
@@ -609,12 +699,17 @@ mod tests {
         assert_ne!(std::fs::read(&file).unwrap(), whole);
 
         // Somebody has made one that points outside.
+        let back = |cells: &Cells| {
+            let mut bytes = Vec::new();
+            cells.write_to(&mut bytes, 7).unwrap();
+            Cells::read_from(&*bytes, bytes.len() as u64, 7)
+        };
         let mut wrong = new.clone();
         wrong.corners[3].parent = u32::MAX;
-        assert_eq!(Cells::from_bytes(&wrong.to_bytes(7), 7), None);
+        assert_eq!(back(&wrong), None);
         let mut wrong = new.clone();
         wrong.cells[0].words = u32::MAX;
-        assert_eq!(Cells::from_bytes(&wrong.to_bytes(7), 7), None);
-        assert_eq!(Cells::from_bytes(&new.to_bytes(7), 7), Some(new));
+        assert_eq!(back(&wrong), None);
+        assert_eq!(back(&new), Some(new));
     }
 }

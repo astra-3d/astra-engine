@@ -14,6 +14,8 @@ impl Scene {
     /// The first instance that a ray meets, and how far away in metres that is. Like in the
     /// picture, triangles are only there from their front.
     ///
+    /// Those of [`add_many`](Self::add_many) are not there for it.
+    ///
     /// This looks at every instance, which is meant for a few rays per frame.
     pub fn cast(&self, from: Position, direction: Vec3, reach: f32) -> Option<(InstanceId, f32)> {
         let direction = direction.try_normalize()?;
@@ -23,7 +25,7 @@ impl Scene {
         // Where the ray enters the spheres around them.
         let mut near: Vec<(f32, u32)> = Vec::new();
         for (slot, instance) in (0..).zip(&self.instances) {
-            if instance.flags & InstanceRecord::LIVE == 0 {
+            if instance.flags != InstanceRecord::LIVE {
                 continue;
             }
             let mesh = &self.meshes[instance.mesh as usize];
@@ -100,7 +102,7 @@ impl Scene {
             .regolith
             .triangles_near(mesh, middle / scale, radius / least)
         {
-            let all = all.map(|t| t.map(|i| self.regolith.position(i) * scale));
+            let all = all.into_iter().map(|t| t.map(|p| p * scale));
             return all.filter(is_near).collect();
         }
         let mesh = &self.meshes[mesh as usize];
@@ -116,8 +118,8 @@ impl Scene {
     /// The nearest triangle of a mesh that a ray meets.
     fn meet(&self, mesh: u32, start: Vec3, ray: Vec3, reach: f32) -> Option<f32> {
         if let Some(triangles) = self.regolith.triangles(mesh, start, ray) {
-            let places = triangles.map(|t| t.map(|i| self.regolith.position(i)));
-            return places
+            return triangles
+                .into_iter()
                 .filter_map(|t| meet(t, start, ray, reach))
                 .min_by(f32::total_cmp);
         }

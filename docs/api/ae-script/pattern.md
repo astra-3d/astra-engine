@@ -34,4 +34,4 @@ None, until one is chosen.
 
 ## Traits
 
-`Clone`, `Debug`, `Default`, `Eq`, `Field`, `PartialEq`
+`Clone`, `Debug`, `Default`, `Deserialize`, `Eq`, `Field`, `PartialEq`, `Serialize`

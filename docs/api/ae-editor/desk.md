@@ -25,6 +25,9 @@ drawn again when it changes.
 | [`hold`](#hold) | Gives the pointer something to do in the scene, or takes it away again. |
 | [`is_on`](#is_on) | Whether this panel is a [`mode`](panel.md#mode) that is on. |
 | [`hold_while_on`](#hold_while_on) | Gives the pointer something whenever the mode of this panel is on. |
+| [`add`](#add) | Adds an object in the middle of the scene and selects it. |
+| [`look_at`](#look_at) | Lets the eye of the scene look at a place, from so many metres away. |
+| [`below`](#below) | What lies below a place: the object, the place on it, and where its surface looks. |
 | [`holds`](#holds) | Whether the pointer has what this panel gave it. |
 | [`in_scene`](#in_scene) | Asks or changes something in the scene as the editor shows it, with the entity of an object. |
 | [`set`](#set) | Changes a setting of an object in the scene, which gets the part if it has none. |
@@ -44,6 +47,7 @@ drawn again when it changes.
 | [`is_playing`](#is_playing) | Whether a game runs or waits. |
 | [`frames`](#frames) | Goes up with each frame of the game. |
 | [`playing`](#playing) | Asks or changes something in the game that runs, with the entity that an object of the scene has become. |
+| [`edited`](#edited) | Asks something in the world of the scene that is edited, such as what the gems and scripts of the project have added to it. |
 | [`game`](#game) | The same for everything in the game that runs. |
 
 ### hold
@@ -80,6 +84,51 @@ Gives the pointer something whenever the mode of this panel is on.
 **Parameters**
 
 - `held`: `Rc<dyn Held>`
+
+### add
+
+```rust
+fn add(self, name: &str, parts: Vec<Part>) -> Option<ObjectId>
+```
+
+Adds an object in the middle of the scene and selects it. That is a step to undo.
+
+**Parameters**
+
+- `name`: `&str`
+- `parts`: [`Vec<Part>`](../ae-scene/part.md)
+
+**Returns** [`Option<ObjectId>`](../ae-scene/objectid.md)
+
+### look_at
+
+```rust
+fn look_at(self, place: Vec3, distance: f32)
+```
+
+Lets the eye of the scene look at a place, from so many metres away.
+
+**Parameters**
+
+- `place`: `Vec3`
+- `distance`: `f32`
+
+### below
+
+```rust
+fn below(self, from: Vec3, land: Option<ObjectId>) -> Option<(ObjectId, Vec3, Vec3)>
+```
+
+What lies below a place: the object, the place on it, and where its surface looks. Things
+that are not objects of the scene, such as plants, are gone through. Of `land`, only the
+place is looked for, and it says that it looks up.
+
+**Parameters**
+
+- `from`: `Vec3`
+- `land`: [`Option<ObjectId>`](../ae-scene/objectid.md)
+
+**Returns** [`Option<(ObjectId, Vec3, Vec3)>`](../ae-scene/objectid.md)
 
 ### holds
 
@@ -339,6 +388,22 @@ inside.
 - `ask`: `impl FnOnce(&mut World, Entity) -> R`
 
 **Returns** `Option<R>`
+
+### edited
+
+```rust
+fn edited<R>(self, ask: impl FnOnce(&mut World) -> R) -> R
+```
+
+Asks something in the world of the scene that is edited, such as what the gems and scripts
+of the project have added to it. It is there without a game too. No signal may be set
+inside.
+
+**Parameters**
+
+- `ask`: `impl FnOnce(&mut World) -> R`
+
+**Returns** `R`
 
 ### game
 

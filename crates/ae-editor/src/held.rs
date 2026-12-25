@@ -3,6 +3,7 @@
 use crate::document::Document;
 use crate::lens::Lens;
 use crate::panel::Desk;
+use crate::stage::Stage;
 use astra::reactive::{batch, effect, untrack};
 use astra::{Color, Point};
 use astra_engine_client::prelude::{Entity, Vec3, World};
@@ -14,10 +15,23 @@ use std::rc::Rc;
 pub trait Held {
     /// How large it is, in metres, and the colour of the ring that shows that. It is followed.
     fn mark(&self) -> (f32, Color);
-    /// The pointer is pressed there, or goes on. A stroke stays on the object where it began.
+    /// The pointer is pressed there, or goes on.
     fn touch(&self, touch: Touch);
     /// The pointer is released, so the stroke is over.
     fn rest(&self) {}
+    /// It only touches ground that is not a mesh, such as land, and goes through things on it.
+    fn is_for_ground(&self) -> bool {
+        false
+    }
+    /// A stroke stays on the object where it began, and goes through others.
+    fn stays(&self) -> bool {
+        true
+    }
+    /// It goes on touching the place under the pointer while that is pressed and rests, as spray
+    /// does. It is asked about 25 times in a second.
+    fn goes_on(&self) -> bool {
+        false
+    }
     /// The keys `[` and `]` make it smaller and larger.
     fn resize(&self, _times: f32) {}
     /// Takes its last work back, or does it again. If there is none, the scene goes a step back.
@@ -69,6 +83,42 @@ impl Desk {
         });
     }
 
+    /// Adds an object in the middle of the scene and selects it. That is a step to undo.
+    pub fn add(self, name: &str, parts: Vec<Part>) -> Option<ObjectId> {
+        self.document.add(name, parts, None, Some(Vec3::ZERO));
+        self.document.selected().last().copied()
+    }
+
+    /// Lets the eye of the scene look at a place, from so many metres away.
+    pub fn look_at(self, place: Vec3, distance: f32) {
+        self.document.sight.eye.update(|eye| {
+            eye.target = place;
+            eye.distance = distance;
+        });
+    }
+
+    /// What lies below a place: the object, the place on it, and where its surface looks. Things
+    /// that are not objects of the scene, such as plants, are gone through. Of `land`, only the
+    /// place is looked for, and it says that it looks up.
+    pub fn below(self, from: Vec3, land: Option<ObjectId>) -> Option<(ObjectId, Vec3, Vec3)> {
+        const BESIDE: f32 = 0.05;
+        self.document.stage(|stage| {
+            let mut at = |x: f32, z: f32| {
+                let from = from + Vec3::new(x, 0.0, z);
+                let (object, far) = stage.cast(from, Vec3::NEG_Y)?;
+                Some((object, from - Vec3::Y * far))
+            };
+            let (object, place) = at(0.0, 0.0)?;
+            if land == Some(object) {
+                return Some((object, place, Vec3::Y));
+            }
+            let mut beside = |x, z| at(x, z).filter(|b| b.0 == object).map(|b| b.1 - place);
+            let ways = beside(0.0, BESIDE).zip(beside(BESIDE, 0.0));
+            let up = ways.map(|(a, b)| a.cross(b).normalize_or(Vec3::Y));
+            Some((object, place, up.unwrap_or(Vec3::Y)))
+        })
+    }
+
     /// Whether the pointer has what this panel gave it. It is followed.
     pub fn holds(self) -> bool {
         let held = self.document.sight.held;
@@ -113,15 +163,27 @@ pub struct Spot {
     pub object: ObjectId,
     pub place: Vec3,
     pub up: Vec3,
+    /// It is on ground that is not a mesh, so a ring lies on that.
+    is_ground: bool,
+}
+
+/// How what is held looks for the place that it touches.
+fn aim_of(held: &dyn Held) -> fn(&mut Stage, Vec3, Vec3) -> Option<(ObjectId, f32)> {
+    if held.is_for_ground() {
+        Stage::cast_ground
+    } else {
+        Stage::cast
+    }
 }
 
 impl Spot {
     pub fn find(document: Document, lens: Lens, p: Point) -> Option<Self> {
+        let aim = aim_of(&*document.sight.held.get_untracked()?.1);
         let from = lens.eye.position();
         document.stage(|stage| {
             let mut at = |x: f32, y: f32| {
                 let way = lens.ray(Point::new(p.x + x, p.y + y));
-                let (object, far) = stage.cast(from, way)?;
+                let (object, far) = aim(stage, from, way)?;
                 Some((object, from + way * far))
             };
             let (object, place) = at(0., 0.)?;
@@ -132,15 +194,34 @@ impl Spot {
                 .map(|(a, b)| a.cross(b).normalize_or_zero());
             let to_eye = (from - place).normalize_or_zero();
             let up = up.filter(|up| up.dot(to_eye) > 0.05).unwrap_or(to_eye);
-            Some(Self { object, place, up })
+            let ground = stage.ground(place);
+            let is_ground =
+                ground.is_some_and(|y| (y - place.y).abs() < 0.1 + from.distance(place) * 0.01);
+            Some(Self {
+                object,
+                place,
+                up,
+                is_ground,
+            })
         })
     }
 
     /// A ring around it.
-    pub fn ring(&self, radius: f32) -> Vec<Vec3> {
+    pub fn ring(&self, document: Document, radius: f32) -> Vec<Vec3> {
         const PIECES: u8 = 48;
         let side = self.up.any_orthonormal_vector();
         let other = self.up.cross(side);
+        if self.is_ground {
+            return document.stage(|stage| {
+                let at = |i: u8| {
+                    let turn = f32::from(i) / f32::from(PIECES) * std::f32::consts::TAU;
+                    let at = self.place + Vec3::new(turn.cos(), 0.0, turn.sin()) * radius;
+                    let height = stage.ground(at).unwrap_or(at.y);
+                    at.with_y(height + radius * 0.01)
+                };
+                (0..=PIECES).map(at).collect()
+            });
+        }
         let at = |i: u8| {
             let turn = f32::from(i) / f32::from(PIECES) * std::f32::consts::TAU;
             // A little above, so that it does not look as if it cuts the ground.
@@ -176,21 +257,45 @@ impl Stroke {
         })
     }
 
+    /// Touches what is under the pointer once more.
+    pub fn again(&mut self, document: Document, lens: Lens, is_opposite: bool) {
+        let Some((_, held)) = document.sight.held.get_untracked() else {
+            return;
+        };
+        let aim = aim_of(&*held);
+        let (from, way) = (lens.eye.position(), lens.ray(self.last));
+        let hit = document.stage(|stage| aim(stage, from, way));
+        let Some((object, far)) = hit.filter(|(id, _)| !held.stays() || *id == self.object) else {
+            return;
+        };
+        self.object = object;
+        self.place = from + way * far;
+        let touch = Touch {
+            object: self.object,
+            place: self.place,
+            is_first: false,
+            is_opposite,
+        };
+        batch(|| held.touch(touch));
+    }
+
     /// Goes on to another place, and touches everything on the way there.
     pub fn go(&mut self, document: Document, lens: Lens, p: Point, is_opposite: bool) {
         const MOST: f32 = 48.;
         let Some((_, held)) = document.sight.held.get_untracked() else {
             return;
         };
+        let aim = aim_of(&*held);
         let from = lens.eye.position();
+        let own = self.object;
         let place = |at: Point| {
             let way = lens.ray(at);
-            let hit = document.stage(|stage| stage.cast(from, way));
-            hit.filter(|(id, _)| *id == self.object)
-                .map(|(_, far)| from + way * far)
+            let hit = document.stage(|stage| aim(stage, from, way));
+            hit.filter(|(id, _)| !held.stays() || *id == own)
+                .map(|(id, far)| (id, from + way * far))
         };
         let gap = held.mark().0 * 0.25;
-        let far = place(p).map(|to| to.distance(self.place));
+        let far = place(p).map(|(_, to)| to.distance(self.place));
         if far.is_some_and(|far| far < gap) {
             return;
         }
@@ -200,10 +305,10 @@ impl Stroke {
         batch(|| {
             for i in 1..=steps as u8 {
                 let at = start + (p - start) * (f32::from(i) / steps);
-                if let Some(place) = place(at) {
-                    self.place = place;
+                if let Some((object, place)) = place(at) {
+                    (self.object, self.place) = (object, place);
                     held.touch(Touch {
-                        object: self.object,
+                        object,
                         place,
                         is_first: false,
                         is_opposite,

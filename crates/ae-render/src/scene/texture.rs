@@ -184,17 +184,55 @@ fn cover(image: &mut Image, part: f32) {
     }
 }
 
-/// Creates a texture with all smaller versions. Returns it and the number of bytes sent.
-pub(super) fn upload(gpu: &Gpu, mut image: Image) -> (wgpu::TextureView, u64) {
-    if image == Image::WHITE {
-        image.pixels.push([255; 4]);
+/// A picture, and once it is made ready all smaller versions of it.
+#[derive(Clone, Debug)]
+pub(super) struct Sizes(Vec<Image>);
+
+impl From<Image> for Sizes {
+    fn from(image: Image) -> Self {
+        Self(vec![image])
     }
-    let [width, height] = image.size;
-    let levels = width.max(height).ilog2() + 1;
+}
+
+impl Sizes {
+    pub fn full(&self) -> &Image {
+        &self.0[0]
+    }
+
+    /// Makes the smaller versions, down to a single pixel. This takes a while for large pictures,
+    /// and nothing if they are there.
+    pub fn make(&mut self) {
+        let full = &mut self.0[0];
+        if *full == Image::WHITE {
+            full.pixels.push([255; 4]);
+        }
+        let [width, height] = full.size;
+        let levels = width.max(height).ilog2() as usize + 1;
+        if self.0.len() == levels {
+            return;
+        }
+        let full = &self.0[0];
+        let part = covered(full);
+        let mut last = full.half();
+        while self.0.len() < levels {
+            let next = last.half();
+            let mut shown = std::mem::replace(&mut last, next);
+            if let Some(part) = part {
+                cover(&mut shown, part);
+            }
+            self.0.push(shown);
+        }
+    }
+}
+
+/// Creates a texture with all smaller versions. Returns it and the number of bytes sent.
+pub(super) fn upload(gpu: &Gpu, mut sizes: Sizes) -> (wgpu::TextureView, u64) {
+    sizes.make();
+    let image = sizes.full();
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("material"),
         size: extent(image.size),
-        mip_level_count: levels,
+        mip_level_count: sizes.0.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: match image.kind {
@@ -206,18 +244,8 @@ pub(super) fn upload(gpu: &Gpu, mut image: Image) -> (wgpu::TextureView, u64) {
         texture_binding_view_dimension: None,
     });
     let mut sent = 0;
-    let part = covered(&image);
-    for level in 0..levels {
-        let mut shown = None;
-        if level > 0 {
-            image = image.half();
-            shown = part.map(|part| {
-                let mut shown = image.clone();
-                cover(&mut shown, part);
-                shown
-            });
-        }
-        let bytes = shown.as_ref().unwrap_or(&image).pixels.as_flattened();
+    for (level, image) in (0..).zip(&sizes.0) {
+        let bytes = image.pixels.as_flattened();
         gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 mip_level: level,

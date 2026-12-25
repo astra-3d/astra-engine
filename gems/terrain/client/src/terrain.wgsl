@@ -123,6 +123,12 @@ fn ground_at(in: VertexOut, nearer: vec2f) -> Ground {
     return here;
 }
 
+// Whether there is a hole. No way out of the ground is like this in both numbers.
+fn is_hole(in: VertexOut) -> bool {
+    let nearest = textureLoad(normals, vec2i(round(in.texel)), in.slot, 0).xy;
+    return max(nearest.x, nearest.y) < -0.996;
+}
+
 fn normal_of(slope: vec2f) -> vec3f {
     return normalize(vec3f(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y));
 }
@@ -222,6 +228,7 @@ fn shine(near: vec3f, to_eye: vec3f, normal: vec3f, dry: vec3f, dull: f32, metal
 
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4f {
+    if is_hole(in) { discard; }
     let to_eye = normalize(-in.place);
     let found = find(in, to_eye);
     var normal = found.normal;

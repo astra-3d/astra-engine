@@ -1,0 +1,145 @@
+{
+  "values": [
+    {
+      "name": "stolen",
+      "whose": "world"
+    },
+    {
+      "name": "caught",
+      "whose": "world"
+    },
+    {
+      "name": "lamp",
+      "holds": "target"
+    }
+  ],
+  "states": [
+    {
+      "name": "Goes on",
+      "does": [
+        {
+          "do": "change a part",
+          "key": "color",
+          "vector": [
+            1.0,
+            0.9,
+            0.7
+          ],
+          "is": "Three numbers"
+        }
+      ],
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Thief wins",
+      "does": [
+        {
+          "do": "change a part",
+          "key": "color",
+          "vector": [
+            1.0,
+            0.15,
+            0.1
+          ],
+          "is": "Three numbers"
+        },
+        {
+          "do": "wait",
+          "seconds": 4.0
+        }
+      ],
+      "at": [
+        360,
+        -70
+      ]
+    },
+    {
+      "name": "Guards win",
+      "does": [
+        {
+          "do": "change a part",
+          "key": "color",
+          "vector": [
+            0.2,
+            1.0,
+            0.3
+          ],
+          "is": "Three numbers"
+        },
+        {
+          "do": "wait",
+          "seconds": 4.0
+        }
+      ],
+      "at": [
+        360,
+        70
+      ]
+    },
+    {
+      "name": "Begins again",
+      "does": [
+        {
+          "do": "set",
+          "value": "stolen",
+          "to": 0.0
+        },
+        {
+          "do": "set",
+          "value": "caught",
+          "to": 0.0
+        }
+      ],
+      "at": [
+        720,
+        0
+      ]
+    }
+  ],
+  "ways": [
+    {
+      "from": [
+        "Goes on"
+      ],
+      "to": "Thief wins",
+      "when": [
+        {
+          "above": [
+            "stolen",
+            1.5
+          ]
+        }
+      ]
+    },
+    {
+      "from": [
+        "Goes on"
+      ],
+      "to": "Guards win",
+      "when": [
+        {
+          "above": [
+            "caught",
+            1.5
+          ]
+        }
+      ]
+    },
+    {
+      "from": [
+        "Thief wins",
+        "Guards win"
+      ],
+      "to": "Begins again"
+    },
+    {
+      "from": [
+        "Begins again"
+      ],
+      "to": "Goes on"
+    }
+  ]
+}

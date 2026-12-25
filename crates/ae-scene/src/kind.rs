@@ -9,7 +9,7 @@ use ae_app::App;
 use ae_ecs::prelude::*;
 use ae_world::glam::Vec3;
 
-use crate::{Object, ObjectId, Part, Value};
+use crate::{Ahead, Object, ObjectId, Part, Value};
 
 /// What a property holds, with its default.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +139,7 @@ impl Property {
 type Build = dyn Fn(&mut World, Entity, &Settings<'_>, &Path) + Send + Sync;
 type Edit = dyn Fn(&mut Draft) + Send + Sync;
 type Outline = dyn Fn(&World, Entity) -> Vec<Vec<Vec3>> + Send + Sync;
+type Needs = dyn Fn(&World, &Settings<'_>, &Path) -> Option<Ahead> + Send + Sync;
 type Remove = dyn Fn(&mut World, Entity) + Send + Sync;
 
 /// A kind of part: what it is called, what it can be set to and what it becomes.
@@ -160,6 +161,7 @@ pub struct PartKind {
     build: Arc<Build>,
     remove: Arc<Remove>,
     edit: Option<Arc<Edit>>,
+    needs: Option<Arc<Needs>>,
 }
 
 impl fmt::Debug for PartKind {
@@ -228,6 +230,7 @@ impl PartKind {
             build: Arc::new(build),
             remove: Arc::new(remove),
             edit: None,
+            needs: None,
         }
     }
 
@@ -242,6 +245,17 @@ impl PartKind {
     #[must_use]
     pub fn looked_after(mut self, edit: impl Fn(&mut Draft) + Send + Sync + 'static) -> Self {
         self.edit = Some(Arc::new(edit));
+        self
+    }
+
+    /// Says what has to be read before it can be built, such as a file, so that scenes can be
+    /// [read ahead](crate::load) in another thread. Nothing if it is there already.
+    #[must_use]
+    pub fn read_ahead(
+        mut self,
+        needs: impl Fn(&World, &Settings<'_>, &Path) -> Option<Ahead> + Send + Sync + 'static,
+    ) -> Self {
+        self.needs = Some(Arc::new(needs));
         self
     }
 
@@ -288,6 +302,10 @@ impl PartKind {
         (self.build)(world, entity, &self.read(part), folder);
     }
 
+    pub(crate) fn needs(&self, world: &World, part: &Part, folder: &Path) -> Option<Ahead> {
+        self.needs.as_ref()?(world, &self.read(part), folder)
+    }
+
     pub(crate) fn remove(&self, world: &mut World, entity: Entity) {
         (self.remove)(world, entity);
     }
@@ -313,6 +331,14 @@ static NOTHING: BTreeMap<String, Value> = BTreeMap::new();
 impl<'a> Settings<'a> {
     /// The key under which each of [`list`](Self::list) has its value.
     pub const ITEM: &'static str = "item";
+
+    /// One value with what it can be, under the key [`ITEM`](Self::ITEM).
+    pub fn of(item: &'static [Property; 1], value: &'a Value) -> Self {
+        Self {
+            properties: item,
+            values: Values::One(value),
+        }
+    }
 
     fn set_to(&self, key: &str) -> Option<&'a Value> {
         match self.values {

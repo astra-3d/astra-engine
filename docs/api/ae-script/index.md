@@ -75,7 +75,14 @@ patching has to be started again.
 | [`Collision`](collision.md) | What an object has met. |
 | [`Control`](control.md) | Something that the player can do, and what it is done with. |
 | [`Controls`](controls.md) | The controls of the game, and those that the player has chosen instead. |
+| [`Crowd`](crowd.md) | Runs something of a gem for many objects at the same time, as [`Script::crowd_update`](script.md#crowd_update) does for scripts. |
+| [`Curve`](curve.md) | A number that depends on another one, set by points in the editor: how hard a hit is after so many metres, or how much experience the next level needs. |
+| [`CurvePoint`](curvepoint.md) | A point of a curve. |
+| [`Dice`](dice.md) | Where chance comes from. |
 | [`Edited`](edited.md) | The object whose script is set up in the editor, for [`Script::on_edit`](script.md#on_edit). |
+| [`GameSaved`](gamesaved.md) | Said to everybody when a game was saved, with its name. |
+| [`Gradient`](gradient.md) | Colours that turn into each other, from 0 to 1: for the sky of a day, or a bar that gets red. |
+| [`GradientPoint`](gradientpoint.md) | A colour of a gradient. |
 | [`Hue`](hue.md) | A colour that is chosen in the editor: red, green and blue from 0 to 1, as people write them. |
 | [`Late`](late.md) | The part of [`Update`](../ae-app/update.md) for scripts that need to see where everything is in this frame, such as cameras. |
 | [`Me`](me.md) | The object that a script is on, and through it the whole world. |
@@ -86,13 +93,17 @@ patching has to be started again.
 | [`Pattern`](pattern.md) | An object with a file of its own, which is chosen in the editor, for [`Me::spawn_pattern`](me.md#spawn_pattern). |
 | [`Pointed`](pointed.md) | What is under the pointer: the nearest thing with a collider. |
 | [`Reactions`](reactions.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which scripts are told about [`Meetings`](meetings.md). |
+| [`SavedGame`](savedgame.md) | A game that was saved, for a list to choose from. |
 | [`Saves`](saves.md) | What [`Me::save`](me.md#save) has kept, and the file in which it is. |
+| [`SceneOpened`](sceneopened.md) | Said to everybody when another scene was opened, or the same one from its beginning, for [`Me::listen`](me.md#listen). |
 | [`ScenePath`](scenepath.md) | A scene of the project, which is chosen in the editor, for [`Me::open_scene`](me.md#open_scene). |
 | [`Scripts`](scripts.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) and [`Update`](../ae-app/update.md) in which scripts run. |
 | [`Signals`](signals.md) | What the player has done in this frame, and with which entity. |
 | [`Sketch`](sketch.md) | The lines that scripts have drawn. |
 | [`SketchLine`](sketchline.md) | A line in the world. |
+| [`Spring`](spring.md) | A value that follows another one softly, wherever that goes: a camera behind its hero, a bar that shows health, a door that swings. |
 | [`States`](states.md) | Which state it is in. |
+| [`Steps`](steps.md) | The way from the steps of a script to the script, for [`Me::steps`](me.md#steps). |
 | [`Target`](target.md) | Another object of the scene, which is chosen in the editor. |
 | [`Timer`](timer.md) | Something that a script does later. |
 | [`Touching`](touching.md) | Everything that touches now. |
@@ -102,6 +113,8 @@ patching has to be started again.
 
 | Name | What it is |
 |---|---|
+| [`Ease`](ease.md) | How something goes from its beginning to its end. |
+| [`Failing`](failing.md) | What happens when a script fails, which is when it panics: with an `unwrap` of nothing, or a place in a list that there is not. |
 | [`Meeting`](meeting.md) | Something that scripts on an object are told. |
 | [`Press`](press.md) | Something that a player can press or push. |
 | [`Signal`](signal.md) | What the player has done with something of the interface of a game. |
@@ -112,9 +125,10 @@ patching has to be started again.
 | Name | What it is |
 |---|---|
 | [`AddScript`](addscript.md) | Adds scripts to an application. |
-| [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec3`, [`Hue`](hue.md), [`Target`](target.md), [`Pattern`](pattern.md), [`ScenePath`](scenepath.md), [`ModelPath`](modelpath.md), those that [`choices!`](index.md#choices) and [`group!`](index.md#group) declare, and a `Vec` of any of them. |
+| [`Field`](field.md) | A type that a field in the editor can have: `f32`, `i32`, `u32`, `bool`, `String`, `Vec2`, `Vec3`, [`Hue`](hue.md), [`Curve`](curve.md), [`Gradient`](gradient.md), ranges as in `1.0..=3.0`, [`Target`](target.md), [`Pattern`](pattern.md), [`ScenePath`](scenepath.md), [`ModelPath`](modelpath.md), those that [`choices!`](index.md#choices) and [`group!`](index.md#group) declare, and a `Vec` of any of them. |
 | [`Fields`](fields.md) | What [`script!`](index.md#script) knows about a script. |
 | [`Script`](script.md) | What an object does. |
+| [`Springy`](springy.md) | What a [`Spring`](spring.md) can move: `f32`, `Vec2` and `Vec3`. |
 | [`State`](state.md) | The states of a machine. |
 | [`Stateful`](stateful.md) | A script with states, such as a guard who patrols, fights or flees. |
 | [`StatefulOne`](statefulone.md) | The same as [`Stateful`](stateful.md) for scripts that run as a crowd, in [`crowd_update`](script.md#crowd_update). |
@@ -188,8 +202,9 @@ Declares a script and what can be set in the editor.
 
 Fields with a value are shown there, with their comment as the help. The value is the
 default. `#[range(..)]` and `#[unit("..")]` may stand between the comment and the name, in
-this order. Fields without a value belong to the script alone and begin empty. See
-[`Field`](field.md) for the types that can be shown.
+this order. Fields without a value belong to the script alone and begin empty. With `#[saved]`
+they are in [saved games](me.md#save_game), where those with a value always are. See [`Field`](field.md)
+for the types that can be shown.
 
 The name of the type is what scenes remember, so renaming it takes it off its objects.
 
@@ -264,6 +279,23 @@ application that runs does it by itself.
 
 - `world`: `&mut World`
 
+### noise
+
+```rust
+fn noise(place: Vec3, seed: u64) -> f32
+```
+
+A number from -1 to 1 for every place, which changes softly from one to the next: for hills,
+flames, clouds and a camera that shakes. The same place and seed always give the same. Something
+changes about once in each metre, so `noise(place * 0.1, 0)` has hills of ten metres.
+
+**Parameters**
+
+- `place`: `Vec3`
+- `seed`: `u64`
+
+**Returns** `f32`
+
 ### note
 
 ```rust
@@ -292,6 +324,22 @@ From the camera through the pointer, as [`Me::pointer_ray`](me.md#pointer_ray) g
 - `world`: `&mut World`
 
 **Returns** [`Option<(Position, Vec3)>`](../ae-world/position.md)
+
+### pulse
+
+```rust
+fn pulse(seconds: f64, rounds: f32) -> f32
+```
+
+A value that comes and goes between 0 and 1, `rounds` times in each second, as in `pulse(me.time(), 0.5)`: for something
+that glows or floats.
+
+**Parameters**
+
+- `seconds`: `f64`
+- `rounds`: `f32`
+
+**Returns** `f32`
 
 ### sketch
 
@@ -343,3 +391,18 @@ run the next time. Nothing happens without scripts.
 - `world`: `&mut World`
 - `to`: `Option<Entity>`
 - `message`: `M`
+
+### turn_between
+
+```rust
+fn turn_between(from: f32, to: f32) -> f32
+```
+
+The shortest way from one angle to another in degrees, from -180 to 180.
+
+**Parameters**
+
+- `from`: `f32`
+- `to`: `f32`
+
+**Returns** `f32`

@@ -1,6 +1,6 @@
 # Geometry without levels
 
-The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. [Stage 1](#stages) is built: solid things such as rocks and buildings. What is below about leaves, tiny triangles, streaming and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
+The system is called **Regolith**, after the layer of loose rock and dust on the Moon: solid from far away, and grains close by. Of the [stages](#stages), solid things such as rocks and buildings are built, and so are plants. What is below about tiny triangles, streaming and shadows is still a plan. The goal is an open world of film assets, with trees of 200,000 triangles and scanned rocks, in which nobody ever sees a change of detail. It is to rival Nanite and is not a copy of it: papers and patents are the sources, code of other engines is not.
 
 ## Why not levels
 
@@ -45,9 +45,19 @@ With different allowances, a step can be made although one it relied on was not,
 
 ### Leaves
 
-A crown cannot be pulled together like a rock: it is thousands of separate leaves. Pulled into itself, each one is gone at the same distance, and the tree is bare. So the last step of a leaf leads to another leaf close by on the same branch. It slides into it, and that one grows by its area, so that the crown covers as much as before. This is the same step as for any other corner, with a growth beside the error. Leaving leaves out and letting others grow is from Cook and others (2007); that they slide into each other is our addition. Thin twigs need the same.
+A crown cannot be pulled together like a rock: it is thousands of separate leaves. Pulled into itself, each one is gone at the same distance, and the tree is bare. So thin things become loose triangles, called *grains* (`grains.rs`).
 
-When even the leaves that are left are below a pixel, a tree becomes a cloud of coloured points that know which way their leaves faced: the last leaves are these points. They hang on the same bones as the branches, so that forests sway far away too.
+- **Two become one.** When grains are too small for what is allowed, two that are close to each other join. The new one has the area of both, so the crown covers as much as before.
+- **They slide.** What is allowed is divided into bands, each larger by √2 than the one before. For each band there is a *rung*, a list of grains with the places of their corners now and in the next band. The vertex shader mixes the two, so nothing is swapped.
+- **Close by**, a plant is divided into pieces, and each has a band of its own. From 4 radii away on, the whole plant has one. Thick parts such as a trunk are drawn with cells as long as they are near.
+- **Leaves cut out of a texture** first become smaller triangles without holes, which cover as much as what was there. Twigs that are closed tubes count once, not with both sides.
+- **The size is checked.** While a model is made ready, each rung is drawn on the CPU from five sides and compared with all triangles. If it covers too much or too little, its grains shrink or grow.
+
+Leaving leaves out and letting others grow is from Cook and others (2007). That they join in pairs and slide into each other is our addition.
+
+Most plants of a forest have the same rungs, and an instance only says which one it needs. Nothing is placed for each plant in each frame. A material that moves corners, such as wind, moves grains as well.
+
+A forest has no entities. `Scene::add_many` takes one page of plants in one call, `Scene::remove_many` takes it away, and `Scene::set_reach` lets a kind of plant shrink away before the distance at which its pages go. `Model::ready` does the slow part in another thread.
 
 ### Drawing
 
@@ -122,18 +132,55 @@ Triangles in files are those of rocks in the view. With 1,024 and more, there is
 
 **Jumps.** The camera goes away from a rock in 130 small steps, past the place where a level changes. The difference to all triangles changes by at most 1.5 of 255 from one picture to the next, the same all the time. With levels it is 0.6 most of the time and 5.7 at one moment. `tests/regolith.rs` checks it. The steady part is higher than with levels, because corners are always on their way: the light on them is a little off.
 
+### Plants
+
+`cargo bench -p ae-render --bench plants` on an Apple M4, 2026-12-25, at 2560 × 1440, milliseconds on the GPU. *Find* chooses what is drawn. The jacaranda of Poly Haven (CC0) has 3.86 million triangles, the fern 2,380. There are no shadows in these scenes.
+
+| Plants | From | Find | Draw | Triangles in files | Drawn | Off by |
+|---|---|---|---|---|---|---|
+| 100 jacarandas | the ground | 0.79 | 12.75 | 178 million | 5.34 million | 1.07 pixels |
+| 100 jacarandas | a hill | 0.24 | 9.66 | 352 million | 5.10 million | 0.89 pixels |
+| 1,024 jacarandas | the ground | 0.91 | 12.15 | 1,399 million | 5.79 million | 1.18 pixels |
+| 1,024 jacarandas | a hill | 0.24 | 10.00 | 2,933 million | 5.10 million | 0.90 pixels |
+| 10,000 jacarandas | the ground | 0.79 | 12.44 | 12,499 million | 5.54 million | 1.23 pixels |
+| 10,000 jacarandas | a hill | 0.28 | 10.74 | 26,506 million | 5.10 million | 0.86 pixels |
+| 99,856 jacarandas | the ground | 1.21 | 14.69 | 121,614 million | 6.04 million | 1.20 pixels |
+| 99,856 jacarandas | a hill | 0.78 | 13.65 | 257,942 million | 5.20 million | 0.90 pixels |
+| 10,000 ferns | the ground | 0.22 | 4.46 | 8 million | 2.45 million | 0.50 pixels |
+| 10,000 ferns | a hill | 0.18 | 6.29 | 16 million | 2.74 million | 0.50 pixels |
+| 99,856 ferns | the ground | 0.42 | 5.92 | 75 million | 3.12 million | 0.50 pixels |
+| 99,856 ferns | a hill | 0.47 | 8.41 | 159 million | 3.51 million | 0.50 pixels |
+
+Triangles in files are those of plants in the view. Half a pixel was asked for, and the jacarandas had not enough room for it: 6 million grains are drawn at most.
+
+**Motion.** While the camera goes away from a jacaranda in steps of 1%, a pixel of it changes by 26.9 of 255 at most from one picture to the next, and by 24.9 with all triangles. No step stands out. `AE_BENCH_ONLY=walk` measures it.
+
+**One jacaranda** at 1280 × 720, compared with all of its triangles in a picture with 16 times as many pixels:
+
+| Metres | Covers | Bright | Triangles |
+|---|---|---|---|
+| 16 | 1.01 | 1.06 | 2,191,757 |
+| 41 | 1.01 | 0.98 | 324,096 |
+| 81 | 1.02 | 0.99 | 215,989 |
+| 135 | 1.00 | 0.99 | 52,567 |
+| 271 | 0.98 | 1.02 | 10,833 |
+| 542 | 1.07 | 1.07 | 1,064 |
+
+At 542 m, where the tree is 40 pixels high, its trunk falls apart into single pixels. In wind, a fern at 10 m bends a fifth less than with all triangles. A field of ferns covers 1.09 times as much as it should at 30 m, and 1.41 times at 90 m, where each is one pixel.
+
+**Memory.** The jacaranda needs 456 MB on the GPU, and its file on the disk has 396 MB. Making it ready takes 22 s. Most of that is for close by, so it is the best reason for stage 4.
+
 **The light.** Pulling corners together only by distance made bumps vanish from the light long before they vanished from the outline. So how much the direction of the surface turns counts as an error as well.
 
 ## Stages
 
 1. **Rocks and buildings.** Built. Getting models ready and keeping that on the disk, the tree of cells and the walk on the GPU, drawn by the graphics card. View modes and statistics.
 2. **Tiny triangles.** The compute shader for them, shading once per pixel, and leaving out what is hidden.
-3. **Trees.** Steps for leaves and twigs, points, wind, shapes shared by many. A forest of 100,000 trees.
+3. **Trees.** Built: leaves and twigs that join, leaves with holes, wind, and forests of 100,000 trees. Left: trunks far away, wind on far plants, and a smaller file.
 4. **Worlds larger than memory.** Streaming, compressed cells, and land made in pieces that fit.
 5. **Everything else.** Characters, shadows, and materials from the material graph.
 
 ## Open questions
 
 - What should the light on a surface count for? It is a number chosen by eye and by the test pictures.
-- Do leaves that slide into each other shimmer?
 - How many triangles does pulling corners into corners need, compared with free places?

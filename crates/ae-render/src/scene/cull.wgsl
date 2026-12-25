@@ -9,6 +9,11 @@ struct Mesh {
     levels: u32,
     // How far the meshes with fewer triangles are from it, in metres.
     errors: vec4f,
+    grains: u32,
+    far_band: f32,
+    last_band: f32,
+    // It gets smaller on the way to this distance, and is gone there. 0 for one that stays.
+    reach: f32,
 }
 
 struct Draw {
@@ -28,7 +33,8 @@ const TOLERANCE: f32 = 0.4;
 // The material of each, and its draw. Draws are sorted by the kind of the material.
 @group(0) @binding(3) var<storage, read> buckets: array<vec2u>;
 @group(0) @binding(4) var<storage, read_write> draws: array<Draw>;
-// The slot and the material of each visible instance.
+// The slot and the material of each visible instance. The highest 10 bits are how much of its size
+// it has lost.
 @group(0) @binding(5) var<storage, read_write> visible: array<vec2u>;
 @group(0) @binding(6) var<storage, read> sectors: array<vec2f>;
 
@@ -64,6 +70,14 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
             return;
         }
     }
+    var lost = 0u;
+    if mesh.reach > 0.0 {
+        let far = length(place(instance, sectors[instance.sector], vec3f(), view.camera));
+        lost = u32(saturate(1.0 - (mesh.reach - far) / (mesh.reach * 0.2)) * 1023.0);
+        if lost == 1023u {
+            return;
+        }
+    }
     // The one with the fewest triangles that is wrong by less than a part of a pixel. The
     // error is a mean, and thin parts such as arms and heads are wrong by more.
     let pixel = max(length(center) - radius, 0.0) * view.detail * TOLERANCE;
@@ -76,6 +90,6 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
         let bucket = buckets[first_bucket + i];
         // Cannot overflow: each range has room for all instances of its mesh.
         let n = atomicAdd(&draws[bucket.y].instance_count, 1u);
-        visible[draws[bucket.y].first_instance + n] = vec2u(slot, bucket.x);
+        visible[draws[bucket.y].first_instance + n] = vec2u(slot, bucket.x | lost << 22u);
     }
 }

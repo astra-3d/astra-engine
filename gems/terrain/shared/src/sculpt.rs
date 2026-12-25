@@ -1,13 +1,14 @@
 //! Shaping and painting land.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Result;
 use std::sync::Arc;
 
 use astra_engine::prelude::*;
 use astra_engine::world::SECTOR_SIZE;
 
-use crate::page::{HOLE, mean, mean_normal};
+use crate::finer::REACH;
+use crate::page::{HOLE, mean, mean_normal, slope_normal};
 use crate::{LAYERS, LEVELS, Land, PAGE_QUADS, Page, PageId, SPACING, WEIGHT_QUADS};
 
 /// So many strokes can be taken back.
@@ -228,6 +229,13 @@ impl<T: Copy> Window<T> {
     }
 }
 
+/// The pages of a level with places in an area.
+fn pages_with(area: [[i64; 2]; 2], level: u8, quads: usize) -> impl Iterator<Item = PageId> {
+    let quads = quads as i64;
+    let span = move |i: usize| (area[0][i] - 1).div_euclid(quads)..=area[1][i].div_euclid(quads);
+    span(1).flat_map(move |z| span(0).map(move |x| PageId { level, x, z }))
+}
+
 /// So many values that follow each other in a page and in a window.
 struct Row {
     page: usize,
@@ -277,6 +285,9 @@ struct Work {
     land: Land,
     pages: HashMap<PageId, Option<Page>>,
     before: HashMap<PageId, Arc<Page>>,
+    /// Pages that get files although they are the same. Until now they were made from coarse ones
+    /// that are changing.
+    kept: HashSet<PageId>,
 }
 
 impl Work {
@@ -285,7 +296,26 @@ impl Work {
             land: land.clone(),
             pages: HashMap::new(),
             before: HashMap::new(),
+            kept: HashSet::new(),
         }
+    }
+
+    /// Keeps pages without a file as they are, before what they are made from changes at these
+    /// places of level 0.
+    fn keep(&mut self, [mut first, mut last]: [[i64; 2]; 2], quads: usize) -> Result<()> {
+        for level in 1..LEVELS {
+            first = first.map(|v| (v - 1).div_euclid(2));
+            last = last.map(|v| (v + 1).div_euclid(2) + 1);
+            let reach = REACH * 2;
+            let area = [first.map(|v| v * 2 - reach), last.map(|v| v * 2 + reach)];
+            for id in pages_with(area, level - 1, quads) {
+                if !self.kept.contains(&id) && self.land.contains(id) && !self.land.has_file(id)? {
+                    self.load(id)?;
+                    self.kept.insert(id);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn load(&mut self, id: PageId) -> Result<Option<&mut Page>> {
@@ -597,6 +627,7 @@ impl Sculptor {
             at(0, 0).expect("asked only where there is one")
         })?;
         work.climb(0, around, 1, mean_normal)?;
+        work.keep(around, PAGE_QUADS)?;
 
         let mut fine = Vec::new();
         for (id, rows) in new.pages(0, PAGE_QUADS) {
@@ -670,6 +701,7 @@ impl Sculptor {
             work.scatter(0, i, half)?;
             work.climb::<[u8; 4]>(i, area, 1, mean)?;
         }
+        work.keep(area, WEIGHT_QUADS)?;
         let mut fine = Vec::new();
         for (id, rows) in all.pages(0, WEIGHT_QUADS) {
             if let Some(Some(page)) = work.pages.get(&id) {
@@ -725,13 +757,17 @@ impl Sculptor {
         }
         work.scatter(0, 0, &normals)?;
         work.climb(0, area, 1, mean_normal)?;
+        work.keep(area, PAGE_QUADS)?;
         self.publish(work);
         Ok(())
     }
 
     fn publish(&mut self, work: Work) {
         let Work {
-            mut pages, before, ..
+            mut pages,
+            before,
+            kept,
+            ..
         } = work;
         let mut new = Vec::new();
         for (id, old) in before {
@@ -739,7 +775,7 @@ impl Sculptor {
                 continue;
             };
             page.find_range();
-            if page == *old {
+            if page == *old && !kept.contains(&id) {
                 continue;
             }
             let page = Arc::new(page);
@@ -963,7 +999,8 @@ fn normal(heights: &Window<f32>, x: i64, z: i64) -> Option<[i8; 2]> {
     let here = heights.get(x, z)?;
     let at = |dx: i64, dz: i64| heights.get(x + dx, z + dz).unwrap_or(here);
     let slope = |low: f32, high: f32| (low - high) / (2.0 * SPACING);
-    let up = Vec3::new(slope(at(-1, 0), at(1, 0)), 1.0, slope(at(0, -1), at(0, 1)));
-    let up = up.normalize_or(Vec3::Y) * 127.0;
-    Some([up.x.round() as i8, up.z.round() as i8])
+    Some(slope_normal(
+        slope(at(-1, 0), at(1, 0)),
+        slope(at(0, -1), at(0, 1)),
+    ))
 }

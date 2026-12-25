@@ -236,6 +236,11 @@ impl One<'_> {
         self.dice.part()
     }
 
+    /// Chance with more functions, as [`Me::dice`](crate::Me::dice).
+    pub fn dice(&mut self) -> &mut Dice {
+        &mut self.dice
+    }
+
     /// A component as it was before this tick.
     pub fn get<C: Component>(&self) -> Option<&C> {
         self.seen.world.get::<C>(self.entity)
@@ -308,27 +313,155 @@ impl Seen<'_> {
     }
 }
 
-/// A script that is out of the world while it runs.
-struct Job<S> {
+/// Something that is out of the world while it runs.
+struct Job<T> {
     entity: Entity,
-    script: S,
+    what: T,
     transform: Transform,
     /// Whether it has another place now.
     moved: Option<Position>,
     is_turned: bool,
 }
 
-pub(crate) struct Lists<S> {
-    jobs: Vec<Job<S>>,
-    crowd: Vec<(Entity, Position)>,
+/// Runs something of a gem for many objects at the same time, as [`Script::crowd_update`] does
+/// for scripts. Keep it in a `Local`, so that its memory is used again.
+///
+/// Take from each object what has to change, [`add`](Self::add) it, and [`run`](Self::run).
+pub struct Crowd<T> {
+    jobs: Vec<Job<T>>,
+    places: Vec<(Entity, Position)>,
 }
 
-impl<S> Default for Lists<S> {
+impl<T> Default for Crowd<T> {
     fn default() -> Self {
         Self {
             jobs: Vec::new(),
-            crowd: Vec::new(),
+            places: Vec::new(),
         }
+    }
+}
+
+impl<T> std::fmt::Debug for Crowd<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Crowd")
+            .field("count", &self.jobs.len())
+            .finish()
+    }
+}
+
+impl<T: Send> Crowd<T> {
+    /// Adds an object with something that was taken out of the world.
+    pub fn add(&mut self, entity: Entity, sector: Sector, transform: Transform, what: T) {
+        let local = transform.translation;
+        self.places.push((entity, Position { sector, local }));
+        self.jobs.push(Job {
+            entity,
+            what,
+            transform,
+            moved: None,
+            is_turned: false,
+        });
+    }
+
+    /// Runs all that were added, and gives each back with `back`. After that comes what they
+    /// have changed about themselves, and then what they wanted to do
+    /// [later](One::later). The result does not depend on how many cores there are, but on the
+    /// order in which they were added. `name` is said if one of them fails.
+    pub fn run(
+        &mut self,
+        world: &mut World,
+        name: &str,
+        run: impl Fn(&mut T, &mut One<'_>) + Sync,
+        back: impl FnMut(&mut World, Entity, T),
+    ) {
+        self.go(world, name, run, back);
+    }
+
+    /// Says whether they do nothing at all.
+    fn go(
+        &mut self,
+        world: &mut World,
+        name: &str,
+        act: impl Fn(&mut T, &mut One<'_>) + Sync,
+        mut back: impl FnMut(&mut World, Entity, T),
+    ) -> bool {
+        let mut is_unused = false;
+        let jobs = &mut self.jobs;
+        if jobs.is_empty() {
+            return is_unused;
+        }
+        let roll = world.get_resource_or_init::<Dice>().roll();
+        let seen = Seen {
+            world,
+            delta: world
+                .get_resource::<TickTime>()
+                .map_or(0.0, |t| t.delta.as_secs_f32()),
+            crowd: &self.places,
+            squares: OnceLock::new(),
+            kinds: Mutex::default(),
+        };
+        let run = |jobs: &mut [Job<T>], first: usize| run(&seen, jobs, first, roll, &act);
+        let outs = if jobs.len() < FEW {
+            vec![run(jobs, 0)]
+        } else {
+            let pool = ComputeTaskPool::get_or_init(TaskPool::default);
+            let each = jobs
+                .len()
+                .div_ceil(pool.thread_num().max(1) * 2)
+                .clamp(FEW / 2, MANY);
+            pool.scope(|scope| {
+                for (i, some) in jobs.chunks_mut(each).enumerate() {
+                    let run = &run;
+                    scope.spawn(async move { run(some, i * each) });
+                }
+            })
+        };
+        let mut panicked = None;
+        let mut late = Vec::new();
+        let mut columns = Vec::new();
+        for (out, unused, panic) in outs {
+            is_unused |= unused;
+            columns.extend(out.columns);
+            late.extend(out.late);
+            panicked = panicked.or(panic);
+        }
+        self.places.clear();
+        for job in jobs.drain(..) {
+            back(world, job.entity, job.what);
+            if job.moved.is_none() && !job.is_turned {
+                continue;
+            }
+            let Ok(mut entity) = world.get_entity_mut(job.entity) else {
+                continue;
+            };
+            if let Some(moved) = job.moved
+                && let Some(mut sector) = entity.get_mut::<Sector>()
+            {
+                sector.set_if_neq(moved.sector);
+            }
+            if let Some(mut transform) = entity.get_mut::<Transform>() {
+                *transform = job.transform;
+            }
+            // What moves in ticks is drawn between them, or it would stutter.
+            if !entity.contains::<Smooth>() {
+                entity.insert(Smooth::default());
+            }
+        }
+        for (_, column) in columns {
+            column.write(world);
+        }
+        for (entity, act) in late {
+            if world.get_entity(entity).is_ok() {
+                act(&mut Me::new(world, entity, true));
+                settle(world);
+            }
+        }
+        if let Some((entity, panic)) = panicked {
+            let object = world.get::<Name>(entity).map_or("?", Name::as_str);
+            log::error!("{name} on \"{object}\" failed");
+            resume_unwind(panic);
+        }
+        is_unused
     }
 }
 
@@ -345,117 +478,41 @@ type Found<'s, S> = &'s mut QueryState<
 pub(crate) fn crowd_update<S: Script>(
     world: &mut World,
     found: Found<'_, S>,
-    mut lists: Local<Lists<S>>,
+    mut crowd: Local<Crowd<S>>,
     mut is_unused: Local<bool>,
 ) {
     if *is_unused {
         return;
     }
-    let Lists { jobs, crowd } = &mut *lists;
-    crowd.clear();
     for (entity, mut live, sector, transform) in found.iter_mut(world) {
         if !live.runs() {
             continue;
         }
-        let Some(script) = live.bypass_change_detection().script.take() else {
-            continue;
-        };
-        let (sector, transform) = (*sector, *transform);
-        let local = transform.translation;
-        crowd.push((entity, Position { sector, local }));
-        jobs.push(Job {
-            entity,
-            script,
-            transform,
-            moved: None,
-            is_turned: false,
-        });
+        if let Some(script) = live.bypass_change_detection().script.take() {
+            crowd.add(entity, *sector, *transform, script);
+        }
     }
-    if jobs.is_empty() {
-        return;
-    }
-    let roll = world.get_resource_or_init::<Dice>().roll();
-    let seen = Seen {
+    let name = type_name::<S>();
+    *is_unused |= crowd.go(
         world,
-        delta: world
-            .get_resource::<TickTime>()
-            .map_or(0.0, |t| t.delta.as_secs_f32()),
-        crowd,
-        squares: OnceLock::new(),
-        kinds: Mutex::default(),
-    };
-    let run = |jobs: &mut [Job<S>], first: usize| run(&seen, jobs, first, roll);
-    let outs = if jobs.len() < FEW {
-        vec![run(jobs, 0)]
-    } else {
-        let pool = ComputeTaskPool::get_or_init(TaskPool::default);
-        let each = jobs
-            .len()
-            .div_ceil(pool.thread_num().max(1) * 2)
-            .clamp(FEW / 2, MANY);
-        pool.scope(|scope| {
-            for (i, some) in jobs.chunks_mut(each).enumerate() {
-                let run = &run;
-                scope.spawn(async move { run(some, i * each) });
+        name,
+        crate::failing::crowd_update::<S>,
+        |world, entity, script| {
+            if let Some(mut live) = world.get_mut::<Live<S>>(entity) {
+                live.bypass_change_detection().script = Some(script);
             }
-        })
-    };
-    let mut panicked = None;
-    let mut late = Vec::new();
-    let mut columns = Vec::new();
-    for (out, unused, panic) in outs {
-        *is_unused |= unused;
-        columns.extend(out.columns);
-        late.extend(out.late);
-        panicked = panicked.or(panic);
-    }
-    for job in jobs.drain(..) {
-        let Ok((_, mut live, ..)) = found.get_mut(world, job.entity) else {
-            continue;
-        };
-        live.bypass_change_detection().script = Some(job.script);
-        if job.moved.is_none() && !job.is_turned {
-            continue;
-        }
-        let Ok(mut entity) = world.get_entity_mut(job.entity) else {
-            continue;
-        };
-        if let Some(moved) = job.moved
-            && let Some(mut sector) = entity.get_mut::<Sector>()
-        {
-            sector.set_if_neq(moved.sector);
-        }
-        if let Some(mut transform) = entity.get_mut::<Transform>() {
-            *transform = job.transform;
-        }
-        // What moves in ticks is drawn between them, or it would stutter.
-        if !entity.contains::<Smooth>() {
-            entity.insert(Smooth::default());
-        }
-    }
-    for (_, column) in columns {
-        column.write(world);
-    }
-    for (entity, act) in late {
-        if world.get_entity(entity).is_ok() {
-            act(&mut Me::new(world, entity, true));
-            settle(world);
-        }
-    }
-    if let Some((entity, panic)) = panicked {
-        let object = world.get::<Name>(entity).map_or("?", Name::as_str);
-        log::error!("{}::crowd_update on \"{object}\" failed", type_name::<S>());
-        resume_unwind(panic);
-    }
+        },
+    );
 }
 
 type Panic = (Entity, Box<dyn Any + Send>);
 
-fn run<S: Script>(
+fn run<T>(
     seen: &Seen<'_>,
-    jobs: &mut [Job<S>],
+    jobs: &mut [Job<T>],
     first: usize,
     roll: u64,
+    act: &impl Fn(&mut T, &mut One<'_>),
 ) -> (Out, bool, Option<Panic>) {
     let mut out = Out::default();
     let mut is_unused = false;
@@ -471,8 +528,8 @@ fn run<S: Script>(
             out: &mut out,
             is_unused: false,
         };
-        let script = &mut job.script;
-        let done = catch_unwind(AssertUnwindSafe(|| script.crowd_update(&mut one)));
+        let what = &mut job.what;
+        let done = catch_unwind(AssertUnwindSafe(|| act(what, &mut one)));
         is_unused |= one.is_unused;
         job.is_turned = one.transform.rotation != job.transform.rotation;
         job.moved = (one.place != before && one.place.local.is_finite()).then_some(one.place);

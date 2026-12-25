@@ -1,0 +1,25 @@
+[package]
+name = "ae-gem-vegetation-client"
+description = "Draws the plants of ae-gem-vegetation around the camera."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ae-gem-terrain.workspace = true
+ae-gem-vegetation.workspace = true
+astra-engine-client.workspace = true
+
+[dev-dependencies]
+ae-gem-terrain-client.workspace = true
+tempfile = "3.27.0"
+
+[[bench]]
+name = "meadow"
+harness = false

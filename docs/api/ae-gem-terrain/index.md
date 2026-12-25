@@ -30,13 +30,17 @@ servers and clients read the same ones.
 |---|---|
 | [`Area`](area.md) | A rectangle of sectors. |
 | [`Export`](export.md) | Land that Astra Terrain exported with its node Export World, set to Godot. |
+| [`Import`](import.md) | Land from a grey picture: PNG with 8 or 16 bits, RAW and R16 with 16 bits, or TIFF, also those with elevations of the real world. |
+| [`ImportGround`](importground.md) | A part of an [`Import`](import.md). |
 | [`Land`](land.md) | Land in a folder. |
 | [`LandBrush`](landbrush.md) | Where and how much something is changed. |
+| [`LandFile`](landfile.md) | Shows land from a folder. |
 | [`Page`](page.md) | The land of one page. |
 | [`PageId`](pageid.md) | Names a page. |
 | [`Relief`](relief.md) | The heights of the pages that are loaded. |
 | [`Scale`](scale.md) | What the numbers in pages mean. |
 | [`Sculptor`](sculptor.md) | Changes [`Land`](land.md), stroke by stroke, and takes strokes back. |
+| [`ShownLand`](shownland.md) | The land that is there now, for whoever draws it or makes it solid. |
 | [`SolidLandGem`](solidlandgem.md) | Makes land solid around everything with a [`Body`](../ae-gem-physics/body.md), for servers and clients. |
 | [`SolidPage`](solidpage.md) | On the entities with the [`Collider`](../ae-gem-physics/collider.md)s of land, so that a game knows what was hit. |
 
@@ -46,6 +50,7 @@ servers and clients read the same ones.
 |---|---|
 | [`Falloff`](falloff.md) | How a brush gets weaker towards its edge. |
 | [`Flattens`](flattens.md) | Which places [`Tool::Flatten`](tool.md#flatten) changes. |
+| [`Picture`](picture.md) | What is written by [`Land::export`](land.md#export). |
 | [`Tool`](tool.md) | What a touch of the brush does. |
 
 ## Traits
@@ -56,6 +61,19 @@ servers and clients read the same ones.
 | [`Source`](source.md) | Land that can be cooked. |
 
 ## Functions
+
+### add_land_part
+
+```rust
+fn add_land_part(app: &mut App)
+```
+
+Adds the part, and opens the land of a scene. The gems that draw land or make it solid do this
+themselves; it can be done twice.
+
+**Parameters**
+
+- `app`: [`&mut App`](../ae-app/app.md)
 
 ### cook
 
@@ -83,7 +101,33 @@ If the folder has something in it, or if reading the source or writing fails.
 
 **Returns** [`Result<Land>`](land.md)
 
+### follow_land
+
+```rust
+fn follow_land(
+    files: Query<'_, '_, (Entity, Ref<'_, LandFile>)>,
+    scene: Option<Res<'_, Shown>>,
+    shown: ResMut<'_, ShownLand>,
+)
+```
+
+Opens the land of the scene when it is another one.
+
+**Parameters**
+
+- `files`: [`Query<'_, '_, (Entity, Ref<'_, LandFile>)>`](landfile.md)
+- `scene`: [`Option<Res<'_, Shown>>`](../ae-scene/shown.md)
+- `shown`: [`ResMut<'_, ShownLand>`](shownland.md)
+
 ## Constants
+
+### LAND
+
+```rust
+const LAND: &str = "land";
+```
+
+The key of the part for land.
 
 ### LAYERS
 

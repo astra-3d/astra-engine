@@ -25,3 +25,7 @@ harness = false
 [[bench]]
 name = "habits"
 harness = false
+
+[[bench]]
+name = "flyers"
+harness = false

@@ -11,7 +11,7 @@ Characters that notice, remember, decide and work together.
 
 Give somebody [`Senses`](senses.md) and a [`Side`](side.md), and [`Memory`](memory.md) fills with what they see and hear of
 others. Scripts ask with [`Aware`](aware.md), or [`AwareOne`](awareone.md) in a crowd. With a `plan` they decide what
-to do. A [`Squad`](squad.md) works together, and [`Tactics`](tactics.md) finds cover and good places to stand. A
+to do, or they follow a file with states, see `mind`. A [`Squad`](squad.md) works together, and [`Tactics`](tactics.md) finds cover and good places to stand. A
 [`Director`](director.md) decides how many enemies there are, by how the players are doing.
 
 ## Network
@@ -22,12 +22,20 @@ Nothing replicates or persists. The server decides, and clients see what charact
 
 | Name | What it is |
 |---|---|
+| [`Abilities`](abilities.md) | All kinds of tasks and facts that an application has. |
 | [`AiGem`](aigem.md) | Lets characters notice each other and decide what to do. |
+| [`Asked`](asked.md) | Said to the scripts of an object whose behaviour asks them to do something, in every tick until one of them [answers](asked.md#answer) that it is over. |
+| [`Behaviour`](behaviour.md) | What somebody or something does when, as in its file, which is JSON and ends in `.abehaviour`. |
+| [`Brain`](brain.md) | Lets an object do what a [`Behaviour`](behaviour.md) says. |
 | [`Choice`](choice.md) | One of the plans of [`best`](index.md#best). |
 | [`Choice`](choice.md) | One of the plans of [`best`](index.md#best). |
 | [`Danger`](danger.md) | Makes everything around an entity dangerous. |
 | [`Director`](director.md) | Leads a game by how hard-pressed the players are, the ones with [`Stress`](stress.md). |
+| [`Entered`](entered.md) | Said to the scripts of an object whose [`Brain`](brain.md) has come into another state. |
+| [`Fact`](fact.md) | Something that every behaviour can ask by its name, such as how far away the enemy is. |
 | [`Forgotten`](forgotten.md) | Said to the scripts of somebody who has forgotten an enemy that it was sure of. |
+| [`Job`](job.md) | A task that goes on: what it is set to, and what it remembers. |
+| [`Kept`](kept.md) | What a [`Brain`](brain.md) knows, to go on with it at another time. |
 | [`Known`](known.md) | What somebody knows about another one. |
 | [`Memory`](memory.md) | What somebody with [`Senses`](senses.md) knows about others. |
 | [`Mind`](mind.md) | Where a script is in its plan. |
@@ -35,35 +43,67 @@ Nothing replicates or persists. The server decides, and clients see what charact
 | [`Noise`](noise.md) | Something that can be heard. |
 | [`Noises`](noises.md) | The noises of this tick. |
 | [`Noticed`](noticed.md) | Said to the scripts of somebody who is now sure of an enemy. |
+| [`Own`](own.md) | Something that a behaviour remembers under a name. |
+| [`Places`](places.md) | What a good place is like. |
 | [`Plan`](plan.md) | A piece of a plan, with all that belongs to it. |
 | [`Plan`](plan.md) | A piece of a plan, with all that belongs to it. |
+| [`Ready`](ready.md) | A behaviour that can be followed. |
+| [`Relations`](relations.md) | Relations of sides that hold as long as this object is in the world. |
+| [`Score`](score.md) | A part of how much a state matters: 0 where the value is `from`, and 1 where it is `to`. |
 | [`Sense`](sense.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which everybody looks around. |
 | [`Senses`](senses.md) | What somebody can see and hear. |
+| [`Setting`](setting.md) | Something that a kind of task can be set to. |
+| [`Shared`](shared.md) | What squads and the whole world know together. |
 | [`Side`](side.md) | On whose side somebody is. |
+| [`Sides`](sides.md) | What all sides are to each other. |
+| [`Spot`](spot.md) | A place at something that somebody has for itself. |
 | [`Squad`](squad.md) | A group that works together: whoever has the same name in it. |
+| [`State`](state.md) | Something that it does until a way leads to another state. |
+| [`Step`](step.md) | A way that somebody has gone. |
 | [`Stress`](stress.md) | How hard-pressed somebody is, from 0 to 1. |
+| [`Task`](task.md) | Something to do, by the name of a [`TaskKind`](taskkind.md), and what that is set to. |
+| [`TaskKind`](taskkind.md) | A kind of task, which every behaviour can use by its name. |
+| [`Think`](think.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which behaviours go on. |
 | [`Threat`](threat.md) | A [`Danger`](danger.md) at its place. |
+| [`Usable`](usable.md) | Something that others can use, each at a place of their own. |
+| [`Used`](used.md) | Said to the scripts of a thing when somebody begins to use it, and when they end. |
+| [`Way`](way.md) | A way from one state to another. |
 
 ## Enums
 
 | Name | What it is |
 |---|---|
+| [`Begins`](begins.md) | How the first of several states is chosen. |
 | [`Does`](does.md) | How a piece of a plan goes. |
 | [`Formation`](formation.md) | How a group walks behind its leader. |
+| [`Holds`](holds.md) | What a value can be. |
 | [`How`](how.md) | How somebody was noticed last. |
+| [`MindError`](minderror.md) | Why a behaviour could not be used. |
+| [`Much`](much.md) | A number, or the name of a value. |
 | [`Phase`](phase.md) | What a [`Director`](director.md) does at a moment. |
+| [`Relation`](relation.md) | What two sides are to each other. |
+| [`Set`](set.md) | What something of a task is set to. |
+| [`Takes`](takes.md) | What a [`Setting`](setting.md) takes, with what it is if nothing is set. |
+| [`Test`](test.md) | Something that has to be so. |
+| [`Thing`](thing.md) | What a value of a behaviour is at a moment. |
+| [`Whose`](whose.md) | Who shares a value. |
 
 ## Traits
 
 | Name | What it is |
 |---|---|
+| [`AddMind`](addmind.md) | Adds tasks and facts to an application. |
+| [`Asks`](asks.md) | Asking for good places, for [`Me`](../ae-script/me.md) and for [`One`](../ae-script/one.md) of a crowd. |
 | [`Aware`](aware.md) | Noticing others, for [`Me`](../ae-script/me.md). |
 | [`AwareOne`](awareone.md) | The same for [`One`](../ae-script/one.md) of a crowd. |
 | [`Directs`](directs.md) | Leading a game, for [`Me`](../ae-script/me.md). |
+| [`Minds`](minds.md) | Asking and changing the [`Brain`](brain.md) of an object, for [`Me`](../ae-script/me.md). |
+| [`MindsOne`](mindsone.md) | The part of [`Minds`](minds.md) that there is for [`One`](../ae-script/one.md) of a crowd. |
 | [`Tactics`](tactics.md) | Working together and choosing good places, for [`Me`](../ae-script/me.md). |
 | [`TacticsOne`](tacticsone.md) | The same as [`Tactics`](tactics.md), for [`One`](../ae-script/one.md) of a crowd. |
 | [`Thinks`](thinks.md) | A script that decides with a plan. |
 | [`ThinksOne`](thinksone.md) | A script that decides with a plan. |
+| [`UsesThings`](usesthings.md) | Using things in the world, for [`Me`](../ae-script/me.md). |
 
 ## Functions
 
@@ -249,6 +289,31 @@ another one only if that is clearly better, and tries the next best if one fails
 
 **Returns** [`Plan<S>`](plan.md)
 
+### change_behaviour
+
+```rust
+fn change_behaviour(
+    world: &mut World,
+    file: &str,
+    behaviour: &Behaviour,
+) -> Result<(), MindError>
+```
+
+Gives another behaviour to all who follow this file of the project, as if it had been changed.
+They go on in the states in which they are. That is how an editor shows a change at once.
+
+#### Errors
+
+If it cannot be followed. Then all go on as before.
+
+**Parameters**
+
+- `world`: `&mut World`
+- `file`: `&str`
+- `behaviour`: [`&Behaviour`](behaviour.md)
+
+**Returns** [`Result<(), MindError>`](minderror.md)
+
 ### first
 
 ```rust
@@ -278,6 +343,26 @@ tick, so what matters more comes first and interrupts what comes later.
 - `plans`: [`impl IntoIterator<Item = Plan<S>>`](plan.md)
 
 **Returns** [`Plan<S>`](plan.md)
+
+### load
+
+```rust
+fn load(folder: &Path, file: &str, can: &Abilities) -> Result<Ready, MindError>
+```
+
+Reads a behaviour with all files inside of it, and finds everything that it names.
+
+#### Errors
+
+If a file cannot be read, or names something that is not there.
+
+**Parameters**
+
+- `folder`: `&Path`
+- `file`: `&str`
+- `can`: [`&Abilities`](abilities.md)
+
+**Returns** [`Result<Ready, MindError>`](ready.md)
 
 ### opposite
 
@@ -566,6 +651,14 @@ while the pieces after it go on.
 
 ## Constants
 
+### BEHAVIOUR
+
+```rust
+const BEHAVIOUR: &str = "behaviour";
+```
+
+The key of the part that lets an object follow a behaviour.
+
 ### DANGER
 
 ```rust
@@ -574,6 +667,14 @@ const DANGER: &str = "danger";
 
 The key of the part that others run away from.
 
+### DEEPEST
+
+```rust
+const DEEPEST: usize = 6;
+```
+
+How deep states can be inside of each other.
+
 ### DIRECTOR
 
 ```rust
@@ -581,6 +682,31 @@ const DIRECTOR: &str = "director";
 ```
 
 The key of the part that decides how hard the game is.
+
+### INNER
+
+```rust
+const INNER: &[(&str, bool, &str)] = _;
+```
+
+What a behaviour knows about itself. These names are asked like those of
+[`Fact`](fact.md)s: each with whether it is a target, and what it is.
+
+### MOST_SETTINGS
+
+```rust
+const MOST_SETTINGS: usize = 10;
+```
+
+The most settings that a kind of task has.
+
+### RELATIONS
+
+```rust
+const RELATIONS: &str = "relations";
+```
+
+The key of the part that says what sides are to each other.
 
 ### SENSES
 
@@ -613,3 +739,11 @@ const STRESS: &str = "stress";
 ```
 
 The key of the part that tells a director how a player is doing.
+
+### USABLE
+
+```rust
+const USABLE: &str = "usable";
+```
+
+The key of the part that others can use.

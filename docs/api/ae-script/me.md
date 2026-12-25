@@ -32,6 +32,8 @@ Places are in metres from the middle of the world. Very far away, use
 | [`ask_for_control`](#ask_for_control) | Waits for the player to press something, which does this control from then on. |
 | [`asked_control`](#asked_control) | The control for which the player is to press something now. |
 | [`reset_controls`](#reset_controls) | Gives all controls back what the game came with. |
+| [`data`](#data) | The settings of a script in the file of an object, without making that object: what a sword costs, how strong the next monster is. |
+| [`dice`](#dice) | The chance of the whole game, with more than the functions here: `me.dice().shuffle(&mut cards)`. |
 | [`set_seed`](#set_seed) | Lets chance go the same way every time, such as for the same level again. |
 | [`random`](#random) | Any number from 0 up to, but not, 1. |
 | [`random_in`](#random_in) | Any number in a range, as in `me.random_in(0.5..=2.0)`. |
@@ -39,6 +41,26 @@ Places are in metres from the middle of the world. Very far away, use
 | [`chance`](#chance) | Whether something happens that does so in this part of all cases, from 0 to 1. |
 | [`pick`](#pick) | Any of several things. |
 | [`random_way`](#random_way) | Any direction, with a length of 1. |
+| [`has_tag`](#has_tag) | Whether it has a word in its part **Tags**, as in `me.other(hit).has_tag("enemy")`. |
+| [`tagged`](#tagged) | All objects with a word in their part **Tags**. |
+| [`nearest_tagged`](#nearest_tagged) | The nearest other object with a word, up to a distance. |
+| [`add_tag`](#add_tag) | Gives it one more word, while the game runs. |
+| [`remove_tag`](#remove_tag) | Takes a word away. |
+| [`bearer`](#bearer) | Who has a kind of script: the object itself, or the nearest one that it is inside of. |
+| [`all_inside`](#all_inside) | All objects with a kind of script inside of it, however deep, and itself if it has one. |
+| [`all_near`](#all_near) | All other objects with a kind of script up to a distance, the nearest first. |
+| [`ask`](#ask) | Lets a script of the object do something now, and gives back what that gives. |
+| [`create`](#create) | Puts a new object with nothing on it into the world. |
+| [`add`](#add) | Puts a script on the object, with its usual settings. |
+| [`add_part`](#add_part) | Gives the object a part with its usual settings, such as `"light"`, for [`set`](me.md#set). |
+| [`save_game`](#save_game) | Saves the whole game under a name, once all scripts have run: the scene, which objects are gone, where the others are, those that were made, their parts, and of each script all settings and the fields with `#[saved]`. |
+| [`load_game`](#load_game) | Goes on with a saved game, once all scripts have run. |
+| [`saved_games`](#saved_games) | All games that were saved, the newest first. |
+| [`delete_game`](#delete_game) | Deletes a saved game for good. |
+| [`new_game`](#new_game) | Begins a new game with a scene: nothing is [remembered](me.md#remembered) any more, and what was [kept](me.md#keep) goes too. |
+| [`is_resumed`](#is_resumed) | Whether the object was there already when the game was saved that goes on now. |
+| [`remember`](#remember) | Remembers a value in all scenes of this game, such as the chapter or what was said to whom. |
+| [`remembered`](#remembered) | What this game [remembers](me.md#remember) under a name. |
 | [`of`](#of) | An object as a script in a tick has it, for gems and tests that come from outside. |
 | [`entity`](#entity) | The object. |
 | [`other`](#other) | Another object, to do the same things with it. |
@@ -100,8 +122,6 @@ Places are in metres from the middle of the world. Very far away, use
 | [`position_of`](#position_of) | Where another object is, in metres from the middle of the world. |
 | [`turn_off`](#turn_off) | Takes a part away until it is [turned on](me.md#turn_on) again, once the script has done what it does now. |
 | [`turn_on`](#turn_on) | Gives back a part that was turned off, as it was set. |
-| [`open_scene`](#open_scene) | Shows another scene of the project, such as `"scenes/cave.ascene"`, once all scripts have run. |
-| [`restart_scene`](#restart_scene) | Begins the scene from its start. |
 | [`quit`](#quit) | Ends the game. |
 | [`target`](#target) | The object that was chosen in the editor for a field. |
 | [`spawn`](#spawn) | Puts another one of an object of the scene into the world, with everything inside of it, at a place. |
@@ -120,9 +140,20 @@ Places are in metres from the middle of the world. Very far away, use
 | [`send`](#send) | Says something to all scripts of an object that [listen](me.md#listen) to it. |
 | [`send_all`](#send_all) | Says something to everybody who listens to it, such as that the game is won. |
 | [`note`](#note) | Says something about this object, such as `me.note("fear", self.fear)`. |
+| [`open_scene`](#open_scene) | Shows another scene of the project, such as `"scenes/cave.ascene"`, once all scripts have run. |
+| [`restart_scene`](#restart_scene) | Begins the scene from its start. |
+| [`scene`](#scene) | The path of the scene that was opened last. |
+| [`load_scene`](#load_scene) | Reads another scene of the project with its models while the game goes on, so that [`open_scene`](me.md#open_scene) or [`add_scene`](me.md#add_scene) need not wait for the disk. |
+| [`scene_loaded`](#scene_loaded) | How much of a scene was read since [`load_scene`](me.md#load_scene), from 0 to 1, for a bar. |
+| [`add_scene`](#add_scene) | Puts another scene into this one, with its middle at a place: a house of which one goes into the rooms, or the next piece of a world. |
+| [`keep`](#keep) | Lets the object stay when another scene is opened, with everything inside of it, such as the hero with all that they carry, or music. |
 | [`is_selected`](#is_selected) | Whether it is selected in the editor, for lines that would be too many on all objects: `if me.is_selected()` in [`on_sketch`](script.md#on_sketch). |
 | [`draw_line`](#draw_line) | Draws a line that the editor shows over the running game, for so many seconds, or only now with 0. |
 | [`draw_ball`](#draw_ball) | Draws a ball of lines, as [`draw_line`](me.md#draw_line) does. |
+| [`draw_box`](#draw_box) | Draws the edges of a box with a middle, a turn and a size. |
+| [`draw_arrow`](#draw_arrow) | Draws an arrow, such as for a speed. |
+| [`draw_path`](#draw_path) | Draws lines from each place to the next, such as for a way. |
+| [`steps`](#steps) | Does one thing after the other, with time in between. |
 | [`save`](#save) | Keeps a value until the next time that the game runs: numbers, texts, lists, and types of your own that have `serde::Serialize`. |
 | [`saved`](#saved) | What was kept under a name. |
 | [`forget`](#forget) | Forgets what was kept under a name. |
@@ -260,6 +291,55 @@ fn reset_controls(&mut self)
 
 Gives all controls back what the game came with.
 
+### data
+
+```rust
+fn data<S: Script>(&mut self, of: &Pattern) -> Option<Arc<S>>
+```
+
+The settings of a script in the file of an object, without making that object: what a sword
+costs, how strong the next monster is. Nothing if none was chosen, or if the object has no
+such script.
+
+The file is read once, and all who ask get the same. It is what is set in the editor;
+nobody has called `start`.
+
+```rust
+use ae_script::{Me, Pattern, Script, script};
+
+script! {
+    /// Something to buy.
+    pub struct Item {
+        /// What it costs.
+        price: u32 = 10,
+    }
+}
+
+impl Script for Item {}
+
+fn sum(me: &mut Me, basket: &[Pattern]) -> u32 {
+    let items = basket.iter().filter_map(|item| me.data::<Item>(item));
+    items.map(|item| item.price).sum()
+}
+```
+
+**Parameters**
+
+- `of`: [`&Pattern`](pattern.md)
+
+**Returns** `Option<Arc<S>>`
+
+### dice
+
+```rust
+fn dice(&mut self) -> Mut<'_, Dice>
+```
+
+The chance of the whole game, with more than the functions here:
+`me.dice().shuffle(&mut cards)`.
+
+**Returns** [`Mut<'_, Dice>`](dice.md)
+
 ### set_seed
 
 ```rust
@@ -347,6 +427,340 @@ fn random_way(&mut self) -> Vec3
 Any direction, with a length of 1.
 
 **Returns** `Vec3`
+
+### has_tag
+
+```rust
+fn has_tag(&self, tag: &str) -> bool
+```
+
+Whether it has a word in its part **Tags**, as in `me.other(hit).has_tag("enemy")`.
+
+**Parameters**
+
+- `tag`: `&str`
+
+**Returns** `bool`
+
+### tagged
+
+```rust
+fn tagged(&self, tag: &str) -> Vec<Entity>
+```
+
+All objects with a word in their part **Tags**. It does not look at any others, so it is
+quick.
+
+**Parameters**
+
+- `tag`: `&str`
+
+**Returns** `Vec<Entity>`
+
+### nearest_tagged
+
+```rust
+fn nearest_tagged(&self, tag: &str, reach: f32) -> Option<Entity>
+```
+
+The nearest other object with a word, up to a distance.
+
+**Parameters**
+
+- `tag`: `&str`
+- `reach`: `f32`
+
+**Returns** `Option<Entity>`
+
+### add_tag
+
+```rust
+fn add_tag(&mut self, tag: &str)
+```
+
+Gives it one more word, while the game runs.
+
+**Parameters**
+
+- `tag`: `&str`
+
+### remove_tag
+
+```rust
+fn remove_tag(&mut self, tag: &str)
+```
+
+Takes a word away.
+
+**Parameters**
+
+- `tag`: `&str`
+
+### bearer
+
+```rust
+fn bearer<S: Script>(&self) -> Option<Entity>
+```
+
+Who has a kind of script: the object itself, or the nearest one that it is inside of. A
+shot meets the shield of a knight, and `me.other(shield).bearer::<Knight>()` is the
+knight.
+
+**Returns** `Option<Entity>`
+
+### all_inside
+
+```rust
+fn all_inside<S: Script>(&self) -> Vec<Entity>
+```
+
+All objects with a kind of script inside of it, however deep, and itself if it has one.
+
+**Returns** `Vec<Entity>`
+
+### all_near
+
+```rust
+fn all_near<S: Script>(&mut self, reach: f32) -> Vec<Entity>
+```
+
+All other objects with a kind of script up to a distance, the nearest first. It looks at
+all of them, as [`nearest`](me.md#nearest).
+
+**Parameters**
+
+- `reach`: `f32`
+
+**Returns** `Vec<Entity>`
+
+### ask
+
+```rust
+fn ask<S: Script, R>(&mut self, ask: impl FnOnce(&mut S, &mut Me<'_>) -> R) -> Option<R>
+```
+
+Lets a script of the object do something now, and gives back what that gives. Nothing if it
+has no such script, or if that script is in the middle of something, as the one that asks
+is.
+
+```rust
+script! {
+    /// Can be opened.
+    pub struct Lock {
+        key: String = "gold".into(),
+    }
+}
+
+impl Script for Lock {}
+
+impl Lock {
+    fn open(&mut self, me: &mut Me, key: &str) -> bool {
+        let fits = key == self.key;
+        if fits {
+            me.destroy();
+        }
+        fits
+    }
+}
+
+fn try_key(me: &mut Me, door: Entity) -> bool {
+    let mut door = me.other(door);
+    door.ask(|lock: &mut Lock, me| lock.open(me, "gold")) == Some(true)
+}
+```
+
+[`send`](me.md#send) is for those who need not know which script it is. To only look at a
+field, there is [`script`](me.md#script).
+
+**Parameters**
+
+- `ask`: [`impl FnOnce(&mut S, &mut Me<'_>) -> R`](me.md)
+
+**Returns** `Option<R>`
+
+### create
+
+```rust
+fn create(&mut self, name: &str, position: Vec3) -> Entity
+```
+
+Puts a new object with nothing on it into the world. [`add`](me.md#add) and
+[`add_part`](me.md#add_part) give it what it needs. For something with many parts, make
+it in the editor and use [`spawn_pattern`](me.md#spawn_pattern).
+
+**Parameters**
+
+- `name`: `&str`
+- `position`: `Vec3`
+
+**Returns** `Entity`
+
+### add
+
+```rust
+fn add<S: Script>(&mut self) -> bool
+```
+
+Puts a script on the object, with its usual settings. False if it has one already.
+[`script`](me.md#script) then reaches its fields, before it starts.
+
+**Returns** `bool`
+
+### add_part
+
+```rust
+fn add_part(&mut self, part: &str) -> bool
+```
+
+Gives the object a part with its usual settings, such as `"light"`, for
+[`set`](me.md#set). False if it has one already.
+
+**Parameters**
+
+- `part`: `&str`
+
+**Returns** `bool`
+
+### save_game
+
+```rust
+fn save_game(&mut self, name: &str, about: &str)
+```
+
+Saves the whole game under a name, once all scripts have run: the scene, which objects are
+gone, where the others are, those that were made, their parts, and of each script all
+settings and the fields with `#[saved]`. `about` is for the list of
+[`saved_games`](me.md#saved_games), such as "Chapter 3".
+
+```rust
+use ae_script::{Me, Script, script};
+
+script! {
+    /// Gives its gold once.
+    pub struct Chest {
+        /// How much is in it.
+        gold: u32 = 10,
+        #[saved]
+        is_open: bool,
+    }
+}
+
+impl Script for Chest {
+    fn on_mouse_click(&mut self, me: &mut Me) {
+        if !self.is_open {
+            self.is_open = true;
+            me.save_game("Slot 1", "The chest is open");
+        }
+    }
+}
+```
+
+The file is written in the background and replaced as a whole. Everybody who listens to
+[`GameSaved`](gamesaved.md) is told.
+
+**Parameters**
+
+- `name`: `&str`
+- `about`: `&str`
+
+### load_game
+
+```rust
+fn load_game(&mut self, name: &str)
+```
+
+Goes on with a saved game, once all scripts have run. All scripts begin anew, with the
+values that were saved: [`is_resumed`](me.md#is_resumed) tells their `start` about it.
+If the game cannot be used, the console explains it, and nothing else happens.
+
+**Parameters**
+
+- `name`: `&str`
+
+### saved_games
+
+```rust
+fn saved_games(&mut self) -> Vec<SavedGame>
+```
+
+All games that were saved, the newest first. It looks at the disk, so do it when a menu
+opens and not in every frame.
+
+**Returns** [`Vec<SavedGame>`](savedgame.md)
+
+### delete_game
+
+```rust
+fn delete_game(&mut self, name: &str) -> bool
+```
+
+Deletes a saved game for good. False if there is none.
+
+**Parameters**
+
+- `name`: `&str`
+
+**Returns** `bool`
+
+### new_game
+
+```rust
+fn new_game(&mut self, scene: &str)
+```
+
+Begins a new game with a scene: nothing is [remembered](me.md#remembered) any more, and
+what was [kept](me.md#keep) goes too.
+
+**Parameters**
+
+- `scene`: `&str`
+
+### is_resumed
+
+```rust
+fn is_resumed(&self) -> bool
+```
+
+Whether the object was there already when the game was saved that goes on now. Then it has
+what it needs, and its `start` must not give it once more:
+
+```rust
+if !me.is_resumed() {
+    me.spawn("Guard", me.position());
+}
+```
+
+**Returns** `bool`
+
+### remember
+
+```rust
+fn remember<T: Serialize + ?Sized>(&mut self, key: &str, value: &T)
+```
+
+Remembers a value in all scenes of this game, such as the chapter or what was said to whom.
+It is in [saved games](me.md#save_game). For what belongs to the player and not to one
+game, such as how loud it is, use [`save`](me.md#save).
+
+**Parameters**
+
+- `key`: `&str`
+- `value`: `&T`
+
+### remembered
+
+```rust
+fn remembered<T: DeserializeOwned>(&self, key: &str) -> Option<T>
+```
+
+What this game [remembers](me.md#remember) under a name. Nothing if there is none, or if
+it is something else than what is asked for.
+
+**Parameters**
+
+- `key`: `&str`
+
+**Returns** `Option<T>`
 
 ### of
 
@@ -1104,28 +1518,6 @@ one rest, use [`set_running`](me.md#set_running).
 
 - `part`: `&str`
 
-### open_scene
-
-```rust
-fn open_scene(&mut self, path: &str)
-```
-
-Shows another scene of the project, such as `"scenes/cave.ascene"`, once all scripts have
-run. Everything of this one goes, and the game has its usual speed. Resources stay, so
-keep there what the next scene needs.
-
-**Parameters**
-
-- `path`: `&str`
-
-### restart_scene
-
-```rust
-fn restart_scene(&mut self)
-```
-
-Begins the scene from its start.
-
 ### quit
 
 ```rust
@@ -1376,6 +1768,120 @@ the last of each name while the game runs and the object is selected.
 - `name`: `&str`
 - `text`: `impl Display`
 
+### open_scene
+
+```rust
+fn open_scene(&mut self, path: &str)
+```
+
+Shows another scene of the project, such as `"scenes/cave.ascene"`, once all scripts have
+run. Everything of this one goes that is not [kept](me.md#keep), and the game has its
+usual speed. If it is still being [read](me.md#load_scene), it opens when that is done.
+
+**Parameters**
+
+- `path`: `&str`
+
+### restart_scene
+
+```rust
+fn restart_scene(&mut self)
+```
+
+Begins the scene from its start.
+
+### scene
+
+```rust
+fn scene(&self) -> &str
+```
+
+The path of the scene that was opened last. Empty if it is not known, as in a test.
+
+**Returns** `&str`
+
+### load_scene
+
+```rust
+fn load_scene(&mut self, path: &str)
+```
+
+Reads another scene of the project with its models while the game goes on, so that
+[`open_scene`](me.md#open_scene) or [`add_scene`](me.md#add_scene) need not wait for the
+disk. In [steps](me.md#steps), `it.load_scene(path).await` also waits for it.
+
+**Parameters**
+
+- `path`: `&str`
+
+### scene_loaded
+
+```rust
+fn scene_loaded(&self, path: &str) -> Option<f32>
+```
+
+How much of a scene was read since [`load_scene`](me.md#load_scene), from 0 to 1, for a
+bar. Nothing if nobody has asked for it, if it was opened since then, or if it cannot be
+used.
+
+**Parameters**
+
+- `path`: `&str`
+
+**Returns** `Option<f32>`
+
+### add_scene
+
+```rust
+fn add_scene(&mut self, path: &str, position: Vec3) -> Option<Entity>
+```
+
+Puts another scene into this one, with its middle at a place: a house of which one goes
+into the rooms, or the next piece of a world. Its cameras and suns are left out.
+
+What it gives stands for all of it: `me.other(cave).destroy()` takes everything away that
+came with it. Nothing if the scene cannot be used.
+
+**Parameters**
+
+- `path`: `&str`
+- `position`: `Vec3`
+
+**Returns** `Option<Entity>`
+
+### keep
+
+```rust
+fn keep(&mut self) -> bool
+```
+
+Lets the object stay when another scene is opened, with everything inside of it, such as
+the hero with all that they carry, or music.
+
+The first scene has it again when somebody comes back there. So there is only one of each
+name: if another one is kept already, this one is destroyed, and the answer is false.
+
+```rust
+use ae_script::{Me, SceneOpened, Script, script};
+
+script! {
+    /// Counts the rooms that were seen.
+    pub struct Journey {
+        rooms: u32,
+    }
+}
+
+impl Script for Journey {
+    fn start(&mut self, me: &mut Me) {
+        if me.keep() {
+            me.listen(|own: &mut Self, _, _: &SceneOpened| own.rooms += 1);
+        }
+    }
+}
+```
+
+**Returns** `bool`
+
 ### is_selected
 
 ```rust
@@ -1417,6 +1923,104 @@ Draws a ball of lines, as [`draw_line`](me.md#draw_line) does.
 - `radius`: `f32`
 - `color`: [`Hue`](hue.md)
 - `seconds`: `f32`
+
+### draw_box
+
+```rust
+fn draw_box(&self, middle: Vec3, turn: Quat, size: Vec3, color: Hue, seconds: f32)
+```
+
+Draws the edges of a box with a middle, a turn and a size.
+
+**Parameters**
+
+- `middle`: `Vec3`
+- `turn`: `Quat`
+- `size`: `Vec3`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+
+### draw_arrow
+
+```rust
+fn draw_arrow(&self, from: Vec3, to: Vec3, color: Hue, seconds: f32)
+```
+
+Draws an arrow, such as for a speed.
+
+**Parameters**
+
+- `from`: `Vec3`
+- `to`: `Vec3`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+
+### draw_path
+
+```rust
+fn draw_path(&self, places: &[Vec3], color: Hue, seconds: f32)
+```
+
+Draws lines from each place to the next, such as for a way.
+
+**Parameters**
+
+- `places`: `&[Vec3]`
+- `color`: [`Hue`](hue.md)
+- `seconds`: `f32`
+
+### steps
+
+```rust
+fn steps<S: Script, F: Future<Output = ()> + Send + 'static>(
+    &mut self,
+    steps: impl FnOnce(Steps<S>) -> F,
+) -> Timer
+```
+
+Does one thing after the other, with time in between. The steps are ordinary Rust, with
+loops and conditions, in which every wait has an `.await` behind it. They begin once the
+script has done what it does now, and end when the script goes.
+
+```rust
+use ae_script::{Me, Script, Steps, ease, script};
+use ae_world::glam::Vec3;
+
+script! {
+    /// Opens three times, and lets everybody through.
+    pub struct Gate {
+        /// How high it goes.
+        height: f32 = 3.0,
+        closed: Vec3,
+    }
+}
+
+impl Script for Gate {
+    fn start(&mut self, me: &mut Me) {
+        self.closed = me.position();
+        me.steps(|it: Steps<Self>| async move {
+            for _ in 0..3 {
+                it.wait(2.0).await;
+                it.over(1.0, |gate, me, part| {
+                    me.set_position(gate.closed + Vec3::Y * gate.height * ease(part));
+                })
+                .await;
+                it.wait(5.0).await;
+                it.act(|gate, me| me.set_position(gate.closed)).await;
+            }
+        });
+    }
+}
+```
+
+The [`Timer`](timer.md) stops them with [`cancel`](me.md#cancel), and
+[`is_waiting`](me.md#is_waiting) says whether they still go on.
+
+**Parameters**
+
+- `steps`: [`impl FnOnce(Steps<S>) -> F`](steps.md)
+
+**Returns** [`Timer`](timer.md)
 
 ### save
 

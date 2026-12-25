@@ -39,7 +39,7 @@ fn names(desk: Desk, object: ObjectId) -> Option<Vec<String>> {
 
 /// The panel with the brush, for [`Project::panel`](ae_editor::Project::panel).
 pub fn paint() -> Panel {
-    Panel::new("Paint", icons::BRUSH, body).mode()
+    Panel::new("Paint", icons::BRUSH, body).mode_of(PAINT)
 }
 
 fn plain() -> Vec<String> {

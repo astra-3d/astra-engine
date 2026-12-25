@@ -9,7 +9,7 @@ use ae_gem_physics::{Body, Collider, Heights, Shape, Simulate, Velocity};
 use astra_engine::prelude::*;
 
 use crate::page::{HEIGHT_SIDE, SECTOR_LEVEL};
-use crate::{Land, PageId, SPACING};
+use crate::{Land, Page, PageId, SPACING, Scale, ShownLand, add_land_part, follow_land};
 
 /// Land is solid this far around a body, in metres, and further ahead of fast ones.
 const NEAR: f32 = 16.0;
@@ -33,8 +33,8 @@ const KEEP: u64 = 10 * LOOK;
 /// for far ones there is [`Relief::cast`](crate::Relief::cast).
 #[derive(Clone, Debug)]
 pub struct SolidLandGem {
-    /// The land.
-    pub land: Land,
+    /// The land. Without one, it is that of the scene, from its part [`LAND`](crate::LAND).
+    pub land: Option<Land>,
     /// How much it holds on to what slides over it.
     pub friction: f32,
 }
@@ -43,7 +43,16 @@ impl SolidLandGem {
     /// Land with ordinary friction.
     pub fn new(land: Land) -> Self {
         Self {
-            land,
+            land: Some(land),
+            ..Self::default()
+        }
+    }
+}
+
+impl Default for SolidLandGem {
+    fn default() -> Self {
+        Self {
+            land: None,
             friction: 0.7,
         }
     }
@@ -55,8 +64,16 @@ impl Gem for SolidLandGem {
     }
 
     fn build(&self, app: &mut App) {
-        app.insert_resource(Solid::new(self))
-            .add_systems(FixedUpdate, harden.before(Simulate));
+        add_land_part(app);
+        if let Some(land) = &self.land {
+            app.insert_resource(ShownLand {
+                land: Some(land.clone()),
+                entity: None,
+            });
+        }
+        app.insert_resource(Friction(self.friction))
+            .init_resource::<Solid>()
+            .add_systems(FixedUpdate, (follow_land, harden).chain().before(Simulate));
     }
 }
 
@@ -67,8 +84,15 @@ pub struct SolidPage(pub PageId);
 type Read = (PageId, Result<Arc<Heights>>);
 
 #[derive(Resource)]
-struct Solid {
+struct Friction(f32);
+
+#[derive(Resource, Default)]
+struct Solid(Option<Opened>);
+
+struct Opened {
     land: Land,
+    /// The changes that are in it.
+    version: u64,
     friction: f32,
     pages: HashMap<PageId, Entry>,
     orders: Sender<PageId>,
@@ -87,33 +111,40 @@ struct Entry {
 }
 
 fn read(land: &Land, id: PageId) -> Result<Arc<Heights>> {
-    let (page, scale) = (land.read(id)?, land.scale());
-    Ok(Arc::new(Heights {
+    Ok(solid(&land.read(id)?, land.scale()))
+}
+
+fn solid(page: &Page, scale: Scale) -> Arc<Heights> {
+    Arc::new(Heights {
         count: [HEIGHT_SIDE; 2],
         spacing: SPACING,
         heights: page.heights.iter().map(|n| scale.metres(*n)).collect(),
-    }))
+        holes: (0..page.heights.len())
+            .filter(|i| page.is_hole(*i))
+            .collect(),
+    })
 }
 
-impl Solid {
-    fn new(gem: &SolidLandGem) -> Self {
+impl Opened {
+    fn new(land: &Land, friction: f32) -> Self {
         let (orders, ordered) = channel::<PageId>();
         let (sender, ready) = channel();
-        let land = gem.land.clone();
+        let own = land.clone();
         std::thread::Builder::new()
             .name("solid land".into())
             .spawn(move || {
                 // It ends with the application, which has the other ends.
                 for id in ordered {
-                    if sender.send((id, read(&land, id))).is_err() {
+                    if sender.send((id, read(&own, id))).is_err() {
                         break;
                     }
                 }
             })
             .expect("the system can start a thread");
         Self {
-            land: gem.land.clone(),
-            friction: gem.friction,
+            version: land.version(),
+            land: land.clone(),
+            friction,
             pages: HashMap::new(),
             orders,
             ready: Mutex::new(ready),
@@ -164,8 +195,7 @@ impl Solid {
                 let sector = Sector::new(side(id.x), side(id.z));
                 let half = id.size() / 2.0;
                 let middle = id.corner_from(sector) + Vec3::new(half, 0.0, half);
-                let mut collider = Collider::new(Shape::Ground(heights));
-                collider.friction = self.friction;
+                let collider = ground(heights, self.friction);
                 let all = (SolidPage(id), collider, sector, Transform::at(middle));
                 entry.entity = Some(commands.spawn(all).id());
             }
@@ -175,6 +205,12 @@ impl Solid {
             }
         }
     }
+}
+
+fn ground(heights: Arc<Heights>, friction: f32) -> Collider {
+    let mut collider = Collider::new(Shape::Ground(heights));
+    collider.friction = friction;
+    collider
 }
 
 type Moved = (With<Body>, Changed<Transform>);
@@ -187,12 +223,38 @@ type At = (
 /// Puts solid land under everything that moves.
 fn harden(
     mut solid: ResMut<Solid>,
+    shown: Res<ShownLand>,
+    friction: Res<Friction>,
     moved: Query<At, Moved>,
     all: Query<At, With<Body>>,
     time: Res<TickTime>,
     mut commands: Commands,
 ) {
-    let solid = &mut *solid;
+    if shown.is_other(solid.0.as_ref().map(|s| &s.land)) {
+        let old = solid.0.take().map(|old| old.pages);
+        for entity in old
+            .iter()
+            .flat_map(HashMap::values)
+            .filter_map(|e| e.entity)
+        {
+            commands.entity(entity).try_despawn();
+        }
+        let land = shown.land.as_ref();
+        solid.0 = land.map(|land| Opened::new(land, friction.0));
+    }
+    let Some(solid) = &mut solid.0 else { return };
+    if solid.version != solid.land.version() {
+        let version = solid.land.version();
+        for (id, page) in solid.land.changes_since(solid.version) {
+            if let Some(entity) = solid.pages.get(&id).and_then(|entry| entry.entity) {
+                let heights = self::solid(&page, solid.land.scale());
+                commands
+                    .entity(entity)
+                    .insert(ground(heights, solid.friction));
+            }
+        }
+        solid.version = version;
+    }
     solid.tick += 1;
     let is_look = solid.tick.is_multiple_of(LOOK);
     let delta = time.delta.as_secs_f32();

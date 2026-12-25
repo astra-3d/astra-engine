@@ -40,10 +40,13 @@ Everything there is to draw.
 | [`shape_head`](#shape_head) | The two words that stand in front of the weights of a face, for a mesh with shapes that blend. |
 | [`bounds`](#bounds) | The ball that holds a mesh. |
 | [`set_bounds`](#set_bounds) | Changes the ball that holds a mesh, for one whose bones reach further than its shape. |
+| [`set_reach`](#set_reach) | Lets everything with this mesh get smaller on the way to a distance in metres, and be gone there, so that it can be added and removed behind it without anybody seeing it. |
 | [`set_pose`](#set_pose) | Lets an instance have the bones at a place, as [`Posed`](posed.md) says, or none. |
 | [`add_instance`](#add_instance) | Places a mesh in the scene. |
 | [`move_instance`](#move_instance) | Moves an instance. |
 | [`remove_instance`](#remove_instance) | Removes an instance. |
+| [`add_many`](#add_many) | Places very many things that stay where they are and are nobody's entity, such as the plants of a page of land. |
+| [`remove_many`](#remove_many) | Removes all that were added together. |
 | [`instance_count`](#instance_count) | How many instances there are. |
 | [`draw_count`](#draw_count) | How many draw calls the scene takes: one for each primitive of a mesh, no matter how many instances there are. |
 
@@ -74,6 +77,8 @@ fn cast(&self, from: Position, direction: Vec3, reach: f32) -> Option<(InstanceI
 
 The first instance that a ray meets, and how far away in metres that is. Like in the
 picture, triangles are only there from their front.
+
+Those of [`add_many`](scene.md#add_many) are not there for it.
 
 This looks at every instance, which is meant for a few rays per frame.
 
@@ -402,6 +407,21 @@ Changes the ball that holds a mesh, for one whose bones reach further than its s
 - `center`: `Vec3`
 - `radius`: `f32`
 
+### set_reach
+
+```rust
+fn set_reach(&mut self, mesh: MeshId, reach: Option<f32>)
+```
+
+Lets everything with this mesh get smaller on the way to a distance in metres, and be gone
+there, so that it can be added and removed behind it without anybody seeing it. It begins
+at four fifths of the way. None for a mesh that is drawn at any distance.
+
+**Parameters**
+
+- `mesh`: [`MeshId`](meshid.md)
+- `reach`: `Option<f32>`
+
 ### set_pose
 
 ```rust
@@ -462,6 +482,48 @@ If it was removed before.
 **Parameters**
 
 - `id`: [`InstanceId`](instanceid.md)
+
+### add_many
+
+```rust
+fn add_many(&mut self, sector: Sector, all: &[(MeshId, Affine3A)]) -> ManyId
+```
+
+Places very many things that stay where they are and are nobody's entity, such as the
+plants of a page of land. The matrices are relative to the middle of the sector, and may
+not mirror. Rays of [`cast`](scene.md#cast) and [`Picker`](picker.md) go through them.
+
+```rust
+// It is gone at 80 m, so a page can come and go behind that without a jump.
+scene.set_reach(grass, Some(80.0));
+let places = (0..1000).map(|i| Vec3::new(i as f32, 0.0, 0.0));
+let all: Vec<_> = places.map(|p| (grass, Affine3A::from_translation(p))).collect();
+let page = scene.add_many(Sector::ORIGIN, &all);
+scene.remove_many(page);
+```
+
+#### Panics
+
+If a mesh is from another scene.
+
+**Parameters**
+
+- `sector`: [`Sector`](../ae-world/sector.md)
+- `all`: [`&[(MeshId, Affine3A)]`](meshid.md)
+
+**Returns** [`ManyId`](manyid.md)
+
+### remove_many
+
+```rust
+fn remove_many(&mut self, id: ManyId)
+```
+
+Removes all that were added together.
+
+**Parameters**
+
+- `id`: [`ManyId`](manyid.md)
 
 ### instance_count
 

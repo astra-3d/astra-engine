@@ -2,29 +2,33 @@
 
 use std::any::{TypeId, type_name};
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::{Mutex, PoisonError};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ae_app::{App, FixedUpdate, GameSpeed, Leave, Resume, Suspend, Update};
 use ae_core::log;
 use ae_ecs::change_detection::Tick;
-use ae_ecs::name::Name;
+use ae_ecs::entity::EntityHashMap;
 use ae_ecs::prelude::*;
 use ae_input::Input;
 use ae_look::Smooth;
-use ae_scene::{AddPart, Follow, Part, PartKind, Regrouped, SceneFile, Shown};
+use ae_scene::{AddPart, Follow, More, Opened, Part, PartKind, Regrouped, SceneFile, Shown};
 use ae_world::{Sector, Transform};
+use serde_json::Value as Json;
 
 use crate::controls::{self, Controls};
 use crate::crowd;
 use crate::dice::Dice;
 use crate::event::{self, Events, Pointed};
+use crate::failing::{failed, silence};
 use crate::field::{List, sentence, words};
+use crate::games::{self, Games};
 use crate::message::{self, Ears, Post, deliver};
+use crate::steps;
 use crate::store::Saves;
 use crate::timer::{self, Timers};
 use crate::touch::upwards;
-use crate::{Me, Meeting, Meetings, Script, Signal, Signals};
+use crate::{Me, Meeting, Meetings, SceneOpened, Script, Signal, Signals};
 
 /// A script on an entity.
 #[derive(Component)]
@@ -67,6 +71,18 @@ type End = fn(&mut World);
 #[derive(Resource, Default)]
 struct Ends(Vec<(TypeId, [End; 3])>);
 
+/// How saved games reach the scripts of a kind.
+#[derive(Clone, Copy)]
+pub(crate) struct Keeps {
+    pub name: &'static str,
+    pub save: fn(&mut World, &mut EntityHashMap<More>),
+    pub load: fn(&mut World, Entity, &Json),
+}
+
+/// Of all kinds of scripts.
+#[derive(Resource, Default)]
+pub(crate) struct AllKeep(pub Vec<Keeps>);
+
 /// What a script has asked for that would pull the ground from under it.
 pub(crate) enum Wish {
     Destroy(Entity),
@@ -74,6 +90,8 @@ pub(crate) enum Wish {
     TurnOn(Entity, String),
     /// Lets the updates of a script rest or go on.
     Run(Entity, bool, fn(&mut World, Entity, bool)),
+    /// Begins the steps of a script.
+    Go(u64),
 }
 
 /// These come true when the script has done what it does now.
@@ -87,11 +105,15 @@ pub(crate) struct NextScene(pub Option<Next>);
 pub(crate) enum Next {
     Again,
     Other(String),
+    /// The first scene of a new game.
+    Anew(String),
+    /// A saved game.
+    Saved(String),
 }
 
 /// Parts that scripts have turned off, to turn them on again.
 #[derive(Component, Default)]
-struct Resting(Vec<Part>);
+pub(crate) struct Resting(pub Vec<Part>);
 
 /// On an object whose scripts wait, whatever they are, as in a film. Their updates rest, and they
 /// are not told: touches, messages and timers still reach them. For gems; scripts have
@@ -136,6 +158,7 @@ pub(crate) fn settle(world: &mut World) {
         match wish {
             Wish::Destroy(entity) => ae_scene::despawn(world, entity),
             Wish::Run(entity, runs, set) => set(world, entity, runs),
+            Wish::Go(steps) => steps::go(world, steps, None),
             Wish::TurnOff(entity, kind) => {
                 if let Some(part) = ae_scene::take_part(world, entity, &kind)
                     && let Ok(mut entity) = world.get_entity_mut(entity)
@@ -165,14 +188,41 @@ fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
     if world.resource::<Saves>().is_due() {
         world.resource_mut::<Saves>().write();
     }
+    games::save(world);
     let Some(next) = world.resource_mut::<NextScene>().0.take() else {
         return;
     };
-    let file = {
-        let shown = world.get_resource_or_init::<Shown>();
-        match &next {
-            Next::Again => Ok(shown.source().clone()),
-            Next::Other(path) => SceneFile::read(shown.folder().join(path)),
+    let next = match next {
+        Next::Saved(name) => {
+            games::load(world, &name);
+            return;
+        }
+        Next::Anew(path) => {
+            world.resource_mut::<Games>().values.clear();
+            ae_scene::forget_kept(world);
+            Next::Other(path)
+        }
+        next => next,
+    };
+    if let Next::Other(path) = &next
+        && ae_scene::loaded(world, path).is_some_and(|part| part < 1.0)
+    {
+        // It opens as soon as it is there.
+        world.resource_mut::<NextScene>().0 = Some(next);
+        return;
+    }
+    let file = match &next {
+        Next::Again => Ok(Arc::new(
+            world.get_resource_or_init::<Shown>().source().clone(),
+        )),
+        Next::Anew(path) | Next::Saved(path) | Next::Other(path) => {
+            match ae_scene::take_loaded(world, path) {
+                Some(file) => Ok(file),
+                None => {
+                    let shown = world.get_resource_or_init::<Shown>();
+                    SceneFile::read(shown.folder().join(path)).map(Arc::new)
+                }
+            }
         }
     };
     match file {
@@ -181,6 +231,12 @@ fn mail(world: &mut World, ears: &mut QueryState<(Entity, &'static Ears)>) {
             // What was paused with the old scene would not begin at all.
             world.insert_resource(GameSpeed::default());
             ae_scene::open(world, &file);
+            let mut opened = world.get_resource_or_init::<Opened>();
+            if let Next::Other(path) = next {
+                opened.0 = path;
+            }
+            let path = opened.0.clone();
+            message::tell(world, None, SceneOpened(path));
         }
         Err(error) => {
             let path = if let Next::Other(path) = &next {
@@ -202,6 +258,19 @@ pub(crate) fn call<S: Script>(
     what: &str,
     call: impl FnOnce(&mut S, &mut Me<'_>),
 ) -> bool {
+    let is_unused = call_only(world, entity, is_tick, what, call);
+    settle(world);
+    is_unused
+}
+
+/// The same from inside of another script, whose wishes have to wait for its end.
+pub(crate) fn call_only<S: Script>(
+    world: &mut World,
+    entity: Entity,
+    is_tick: bool,
+    what: &str,
+    call: impl FnOnce(&mut S, &mut Me<'_>),
+) -> bool {
     let live = world.get_mut::<Live<S>>(entity);
     let Some(mut script) = live.and_then(|mut l| l.script.take()) else {
         return false;
@@ -210,15 +279,14 @@ pub(crate) fn call<S: Script>(
     let done = catch_unwind(AssertUnwindSafe(|| call(&mut script, &mut me)));
     let is_unused = me.is_unused();
     if let Err(panic) = done {
-        // The message of a panic does not say on which object it was.
-        let object = world.get::<Name>(entity).map_or("?", Name::as_str);
-        log::error!("{}::{what} on \"{object}\" failed", S::NAME);
-        resume_unwind(panic);
+        failed(world, entity, &format!("{}::{what}", S::NAME), panic);
+        // It stays out of the world, so nobody finds it any more.
+        silence::<S>(world, entity);
+        return false;
     }
     if let Some(mut live) = world.get_mut::<Live<S>>(entity) {
         live.script = Some(script);
     }
-    settle(world);
     is_unused
 }
 
@@ -431,6 +499,9 @@ fn finish<S: Script>(world: &mut World, entity: Entity) {
     if started {
         call::<S>(world, entity, false, "on_destroy", S::on_destroy);
     }
+    if let Some(who) = birth::<S>(world, entity) {
+        steps::finish(world, who);
+    }
     event::unwatch::<S>(world, entity);
     message::deafen::<S>(world, entity);
     if let Ok(mut entity) = world.get_entity_mut(entity) {
@@ -479,7 +550,7 @@ fn kind<S: Script>() -> PartKind {
                     script.read(set);
                     if is_awake {
                         let what = "on_settings_changed";
-                        call::<S>(world, entity, false, what, S::on_settings_changed);
+                        call_only::<S>(world, entity, false, what, S::on_settings_changed);
                     }
                 }
                 return;
@@ -508,10 +579,17 @@ fn kind<S: Script>() -> PartKind {
 pub trait AddScript {
     /// Adds a kind of script, which scenes can use and the editor offers.
     fn add_script<S: Script>(&mut self) -> &mut Self;
+
+    /// Adds what all scripts need, without a script. Gems that use [`Me`] or
+    /// [`Crowd`](crate::Crowd) call it, as a project may have no script at all.
+    fn add_scripting(&mut self) -> &mut Self;
 }
 
 impl AddScript for App {
-    fn add_script<S: Script>(&mut self) -> &mut Self {
+    fn add_scripting(&mut self) -> &mut Self {
+        if self.world().contains_resource::<Ends>() {
+            return self;
+        }
         self.init_resource::<Input>()
             .init_resource::<Ends>()
             .init_resource::<Meetings>()
@@ -526,41 +604,47 @@ impl AddScript for App {
             .init_resource::<IsLate>()
             .init_resource::<Timers>()
             .init_resource::<Post>()
-            .init_resource::<Dice>();
+            .init_resource::<Dice>()
+            .init_resource::<Games>()
+            .init_resource::<AllKeep>();
+        let tick = (Rings, Wakes, Starts, Scripts, Mail, Follow, Reactions);
+        let frame = (Rings, Wakes, Starts, Answers, Scripts, Mail, Follow, Late);
+        crate::sketch::add(self);
+        let is_late = |late: Res<IsLate>| late.0;
+        // What late scripts have moved takes its children along in the same frame.
+        let follow = ae_scene::__follow
+            .run_if(is_late)
+            .run_if(ae_scene::__is_needed);
+        self.configure_sets(FixedUpdate, tick.chain())
+            .configure_sets(Update, frame.chain())
+            .add_systems(FixedUpdate, controls::begin.before(Rings))
+            .add_systems(Update, controls::begin.before(Rings))
+            .add_systems(Update, controls::end.after(Late))
+            .add_systems(Leave, end)
+            .add_systems(Update, event::gather.after(Starts).before(Answers))
+            .add_systems(FixedUpdate, timer::ring.in_set(Rings))
+            .add_systems(FixedUpdate, mail.in_set(Mail))
+            .add_systems(FixedUpdate, mail.after(Reactions))
+            .add_systems(Update, timer::pass.in_set(Rings))
+            .add_systems(Update, mail.in_set(Mail))
+            .add_systems(Update, follow.after(Late));
+        self
+    }
+
+    fn add_script<S: Script>(&mut self) -> &mut Self {
+        self.add_scripting();
         let id = TypeId::of::<S>();
         let mut ends = self.world_mut().resource_mut::<Ends>();
         if ends.0.iter().any(|(other, _)| *other == id) {
             log::warn!("the script {} was added twice", type_name::<S>());
             return self;
         }
-        let is_first = ends.0.is_empty();
         ends.0.push((
             id,
             [event::quit::<S>, finish_all::<S>, event::sketch_still::<S>],
         ));
-        if is_first {
-            let tick = (Rings, Wakes, Starts, Scripts, Mail, Follow, Reactions);
-            let frame = (Rings, Wakes, Starts, Answers, Scripts, Mail, Follow, Late);
-            crate::sketch::add(self);
-            let is_late = |late: Res<IsLate>| late.0;
-            // What late scripts have moved takes its children along in the same frame.
-            let follow = ae_scene::__follow
-                .run_if(is_late)
-                .run_if(ae_scene::__is_needed);
-            self.configure_sets(FixedUpdate, tick.chain())
-                .configure_sets(Update, frame.chain())
-                .add_systems(FixedUpdate, controls::begin.before(Rings))
-                .add_systems(Update, controls::begin.before(Rings))
-                .add_systems(Update, controls::end.after(Late))
-                .add_systems(Leave, end)
-                .add_systems(Update, event::gather.after(Starts).before(Answers))
-                .add_systems(FixedUpdate, timer::ring.in_set(Rings))
-                .add_systems(FixedUpdate, mail.in_set(Mail))
-                .add_systems(FixedUpdate, mail.after(Reactions))
-                .add_systems(Update, timer::pass.in_set(Rings))
-                .add_systems(Update, mail.in_set(Mail))
-                .add_systems(Update, follow.after(Late));
-        }
+        let mut keeps = self.world_mut().resource_mut::<AllKeep>();
+        keeps.0.push(games::keeps::<S>());
         self.add_part(kind::<S>())
             .add_systems(FixedUpdate, wake::<S>.in_set(Wakes))
             .add_systems(Update, wake::<S>.in_set(Wakes))

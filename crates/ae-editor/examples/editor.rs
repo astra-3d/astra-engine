@@ -19,7 +19,11 @@ use ae_gem_material_client::MaterialGem;
 use ae_gem_navigation::NavigationGem;
 use ae_gem_physics::PhysicsGem;
 use ae_gem_strategic_camera_client::StrategicCameraGem;
+use ae_gem_terrain::SolidLandGem;
+use ae_gem_terrain_client::TerrainGem;
 use ae_gem_ui_client::UiClientGem;
+use ae_gem_vegetation::SolidPlantsGem;
+use ae_gem_vegetation_client::VegetationGem;
 use ae_gem_vfx_client::{VfxGem, VfxViewGem};
 use astra_engine_client::prelude::*;
 
@@ -38,6 +42,10 @@ fn game(audio: AudioClientGem) -> App {
         .add_gem(VfxViewGem)
         .add_gem(FilmClientGem)
         .add_gem(MaterialGem)
+        .add_gem(TerrainGem::default())
+        .add_gem(SolidLandGem::default())
+        .add_gem(VegetationGem::default())
+        .add_gem(SolidPlantsGem::default())
         .add_gem(audio)
         .set_tick_rate(TickRate::new(60).expect("more than none"));
     scripts::add(&mut app);
@@ -80,9 +88,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let project = Project::new(folder, move || game(audio))
         .scripts(ae_editor::source!())
         .panel(ae_gem_animation_editor::panel())
+        .panel(ae_gem_ai_editor::panel())
         .panel(ae_gem_animation_editor::movement())
         .panel(ae_gem_film_editor::panel())
         .panel(ae_gem_material_editor::panel())
+        .panel(ae_gem_terrain_editor::panel())
+        .panel(ae_gem_vegetation_editor::panel())
         .panel(ae_gem_material_editor::paint());
     if let Some(path) = picture {
         shown.scene = scene;

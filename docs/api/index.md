@@ -32,6 +32,7 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 | Package | What it is |
 |---|---|
 | [ae-gem-ai](ae-gem-ai/index.md) | A gem for characters that notice, remember, decide and work together, on servers too. |
+| [ae-gem-ai-editor](ae-gem-ai-editor/index.md) | The panel of the editor for behaviours: states inside of states, ways, tasks, and what goes on in a game. |
 | [ae-gem-animation](ae-gem-animation/index.md) | Skeletons, movements from glTF files, and who does which of them, on servers too. |
 | [ae-gem-animation-client](ae-gem-animation-client/index.md) | Characters that move: thousands of them on the GPU, with a part for scenes and functions for scripts. |
 | [ae-gem-animation-editor](ae-gem-animation-editor/index.md) | The panel of the editor for animation graphs: states, ways, movements, moments and a preview. |
@@ -52,7 +53,11 @@ Made from the comments in the code by `ae docs`. Do not edit these pages: change
 | [ae-gem-strategic-camera-client](ae-gem-strategic-camera-client/index.md) | A gem with a camera that looks down on the world, as in strategy games. |
 | [ae-gem-terrain](ae-gem-terrain/index.md) | A gem with land made of heights: its files, its import from Astra Terrain, and questions about it. |
 | [ae-gem-terrain-client](ae-gem-terrain-client/index.md) | Draws the land of ae-gem-terrain, and loads it around the camera. |
+| [ae-gem-terrain-editor](ae-gem-terrain-editor/index.md) | The mode of the editor for land: making it, shaping it, and painting its layers. |
 | [ae-gem-ui-client](ae-gem-ui-client/index.md) | The interface of a game: texts, buttons, bars and menus, over the picture and over things. |
+| [ae-gem-vegetation](ae-gem-vegetation/index.md) | Plants, rocks and whatever else stands on land by the million: painted, or grown by rules. |
+| [ae-gem-vegetation-client](ae-gem-vegetation-client/index.md) | Draws the plants of ae-gem-vegetation around the camera. |
+| [ae-gem-vegetation-editor](ae-gem-vegetation-editor/index.md) | The mode of the editor for plants: painting them, and rules by which they grow. |
 | [ae-gem-vfx](ae-gem-vfx/index.md) | Live Astra VFX effects in Astra Engine. |
 | [ae-gem-vfx-client](ae-gem-vfx-client/index.md) | Live Astra VFX effects in Astra Engine. |
 | [ae-gem-water](ae-gem-water/index.md) | A gem with a sea: which waves the wind makes, and how high the water is at a place and a moment. |

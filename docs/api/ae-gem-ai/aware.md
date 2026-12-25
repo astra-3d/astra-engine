@@ -56,6 +56,9 @@ impl Script for Watchman {
 | [`notice`](#notice) | Notices somebody at once, such as whoever has hit it. |
 | [`give_up`](#give_up) | Forgets somebody, such as when nobody is where they were seen last. |
 | [`make_noise`](#make_noise) | Makes a noise at its place that others hear this far away, in metres. |
+| [`anger_at`](#anger_at) | How angry it is with somebody, from 0 on. |
+| [`provoke`](#provoke) | Makes it more angry with somebody, such as by the damage that they did, or less with a number below 0. |
+| [`set_relation`](#set_relation) | Changes what two sides are to each other, by their names. |
 
 ### foe
 
@@ -176,3 +179,46 @@ half as far.
 **Parameters**
 
 - `reach`: `f32`
+
+### anger_at
+
+```rust
+fn anger_at(&self, who: Entity) -> f32
+```
+
+How angry it is with somebody, from 0 on.
+
+**Parameters**
+
+- `who`: `Entity`
+
+**Returns** `f32`
+
+### provoke
+
+```rust
+fn provoke(&mut self, by: Entity, much: f32)
+```
+
+Makes it more angry with somebody, such as by the damage that they did, or less with a
+number below 0. It goes for those with whom it is angry even if others are nearer, and
+even if there is [`Peace`](relation.md#peace) between their sides. Anger halves every 10 s.
+
+**Parameters**
+
+- `by`: `Entity`
+- `much`: `f32`
+
+### set_relation
+
+```rust
+fn set_relation(&mut self, one: &str, other: &str, relation: Relation)
+```
+
+Changes what two sides are to each other, by their names.
+
+**Parameters**
+
+- `one`: `&str`
+- `other`: `&str`
+- `relation`: [`Relation`](relation.md)

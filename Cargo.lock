@@ -171,6 +171,7 @@ name = "ae-editor"
 version = "0.0.0"
 dependencies = [
  "ae-gem-ai",
+ "ae-gem-ai-editor",
  "ae-gem-animation-client",
  "ae-gem-animation-editor",
  "ae-gem-audio-client",
@@ -181,7 +182,13 @@ dependencies = [
  "ae-gem-navigation",
  "ae-gem-physics",
  "ae-gem-strategic-camera-client",
+ "ae-gem-terrain",
+ "ae-gem-terrain-client",
+ "ae-gem-terrain-editor",
  "ae-gem-ui-client",
+ "ae-gem-vegetation",
+ "ae-gem-vegetation-client",
+ "ae-gem-vegetation-editor",
  "ae-gem-vfx-client",
  "astra",
  "astra-engine",
@@ -196,10 +203,25 @@ dependencies = [
 name = "ae-gem-ai"
 version = "0.0.0"
 dependencies = [
+ "ae-gem-animation",
  "ae-gem-navigation",
  "ae-gem-physics",
  "astra-engine",
  "astra-engine-client",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ae-gem-ai-editor"
+version = "0.0.0"
+dependencies = [
+ "ae-editor",
+ "ae-gem-ai",
+ "ae-gem-navigation",
+ "ae-gem-physics",
+ "astra-engine-client",
+ "tempfile",
 ]
 
 [[package]]
@@ -397,10 +419,12 @@ dependencies = [
  "ae-gem-physics",
  "astra-engine",
  "bytemuck",
+ "flate2",
  "png",
  "serde",
  "serde_json",
  "tempfile",
+ "tiff",
 ]
 
 [[package]]
@@ -418,6 +442,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae-gem-terrain-editor"
+version = "0.0.0"
+dependencies = [
+ "ae-editor",
+ "ae-gem-terrain",
+ "ae-gem-terrain-client",
+ "astra-engine-client",
+ "tempfile",
+]
+
+[[package]]
 name = "ae-gem-ui-client"
 version = "0.0.0"
 dependencies = [
@@ -427,6 +462,44 @@ dependencies = [
  "astra-render",
  "astra-text",
  "image",
+]
+
+[[package]]
+name = "ae-gem-vegetation"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-physics",
+ "ae-gem-terrain",
+ "astra-engine",
+ "flate2",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "ae-gem-vegetation-client"
+version = "0.0.0"
+dependencies = [
+ "ae-gem-terrain",
+ "ae-gem-terrain-client",
+ "ae-gem-vegetation",
+ "astra-engine-client",
+ "tempfile",
+]
+
+[[package]]
+name = "ae-gem-vegetation-editor"
+version = "0.0.0"
+dependencies = [
+ "ae-editor",
+ "ae-gem-terrain",
+ "ae-gem-terrain-client",
+ "ae-gem-terrain-editor",
+ "ae-gem-vegetation",
+ "ae-gem-vegetation-client",
+ "astra-engine-client",
+ "tempfile",
 ]
 
 [[package]]
@@ -4241,6 +4314,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "quick-error"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
+
+[[package]]
 name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5374,6 +5453,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tiff"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63feaf3343d35b6ca4d50483f94843803b0f51634937cc2ec519fc32232bc52"
+dependencies = [
+ "flate2",
+ "half",
+ "quick-error",
+ "weezl",
+]
+
+[[package]]
 name = "time"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6014,6 +6105,12 @@ dependencies = [
  "js-sys",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "weezl"
+version = "0.1.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "wgpu"

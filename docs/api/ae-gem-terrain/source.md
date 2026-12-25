@@ -23,7 +23,7 @@ Land that can be cooked. Several threads ask at the same time.
 type Ground;
 ```
 
-What it gives for a sector.
+What it gives for a square.
 
 ### ground
 
@@ -31,8 +31,8 @@ What it gives for a sector.
 fn ground(&self, corner: [f64; 2], side: f64) -> Result<Self::Ground>
 ```
 
-Gets the land of a square, and a few metres around it. `corner` is its corner with the
-lowest x and z, and `side` the length of its sides.
+Gets the land of a square, and around it as far as [`spacing`](source.md#spacing) or a few
+metres. `corner` is its corner with the lowest x and z, and `side` the length of its sides.
 
 #### Errors
 
@@ -44,3 +44,16 @@ If it cannot be read.
 - `side`: `f64`
 
 **Returns** `Result<Self::Ground>`
+
+## What it has
+
+### spacing
+
+```rust
+fn spacing(&self) -> f32
+```
+
+How far apart the places are that it really knows, in metres. Finer land is not written, but
+made when somebody comes near.
+
+**Returns** `f32`

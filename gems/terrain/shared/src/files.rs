@@ -1,23 +1,39 @@
 //! Land on disk.
 //!
-//! A folder with `land.index`, one file for each sector with its pages of levels 0 to 2, and
-//! one for each page of the levels above. In the file of a sector a page comes before the four
-//! below it. Numbers are little-endian. All pages have the same
-//! size, so the place of a page in a file follows from its name.
+//! A folder with `land.index`, which lists the sectors in rows, and files with up to 21 pages each:
+//! one page, the four below it, and the sixteen below those. A table at the beginning says where
+//! each is. Numbers are little-endian.
+//!
+//! A page that is not in its file is made from the one above it. So a file holds no more than
+//! somebody knew about the ground, and land without any files is level.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fs::File;
-use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use astra_engine::prelude::*;
 
-use crate::page::{HEIGHT_SIDE, Page, PageId, SECTOR_LEVEL, WEIGHT_SIDE};
+use crate::finer::finer;
+use crate::pack::{Block, pack, unpack};
+use crate::page::{Page, PageId, SECTOR_LEVEL};
 
-const MAGIC: [u8; 8] = *b"AELAND\x01\0";
+const MAGIC: [u8; 8] = *b"AELAND\x02\0";
 
-const PAGE_BYTES: usize = 4 + HEIGHT_SIDE * HEIGHT_SIDE * 4 + WEIGHT_SIDE * WEIGHT_SIDE * 8;
+/// So many sectors land can have, which is as large as Europe.
+pub(crate) const MOST_SECTORS: usize = 10_000_000;
+/// So many levels are in the same files.
+const DEEP: u8 = 3;
+/// So many coarse pages are kept to make finer ones from them.
+const MEMORY: usize = 64;
+
+/// Pages that were read or made not long ago, from this version of the land.
+#[derive(Debug, Default)]
+struct Memory {
+    version: u64,
+    pages: VecDeque<(PageId, Option<Arc<Page>>)>,
+}
 
 /// What the numbers in pages mean. It is the same in the whole world, so that pages meet.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +83,7 @@ pub struct Land {
     pages: Arc<HashSet<PageId>>,
     /// What was changed since, in all copies.
     pub(crate) edits: crate::edits::Shared,
+    memory: Arc<Mutex<Memory>>,
 }
 
 impl Land {
@@ -87,15 +104,21 @@ impl Land {
             step: number(1),
             empty: number(2),
         };
-        let (sectors, []) = sectors.as_chunks::<8>() else {
+        let (rows, []) = sectors.as_chunks::<12>() else {
             return Err(bad("is cut off"));
         };
-        let sectors = sectors.iter().map(|&[a, b, c, d, e, f, g, h]| {
-            Sector::new(
-                i32::from_le_bytes([a, b, c, d]),
-                i32::from_le_bytes([e, f, g, h]),
-            )
-        });
+        let mut sectors = Vec::new();
+        for row in rows {
+            let number = |i: usize| i32::from_le_bytes(row[i..i + 4].try_into().expect("four"));
+            let (x, z, count) = (number(0), number(4), number(8));
+            // A sector less, as the last one has to have a number too.
+            let last = x.checked_add(count - 1).filter(|_| count > 0);
+            let last = last.ok_or_else(|| bad("does not make sense"))?;
+            if sectors.len() + count as usize > MOST_SECTORS {
+                return Err(bad("lists too much land"));
+            }
+            sectors.extend((x..=last).map(|x| Sector::new(x, z)));
+        }
         Ok(Self::new(folder, scale, sectors))
     }
 
@@ -116,6 +139,7 @@ impl Land {
             scale,
             pages: Arc::new(pages),
             edits: Default::default(),
+            memory: Arc::default(),
         }
     }
 
@@ -125,12 +149,30 @@ impl Land {
         let mut bytes = MAGIC.to_vec();
         bytes.extend([floor, step, empty].iter().flat_map(|v| v.to_le_bytes()));
         let mut sectors: Vec<PageId> = self.level(SECTOR_LEVEL).collect();
-        sectors.sort_unstable();
-        for page in sectors {
-            bytes.extend((page.x as i32).to_le_bytes());
-            bytes.extend((page.z as i32).to_le_bytes());
+        sectors.sort_unstable_by_key(|page| (page.z, page.x));
+        for row in sectors.chunk_by(|a, b| a.z == b.z && a.x + 1 == b.x) {
+            let numbers = [row[0].x as i32, row[0].z as i32, row.len() as i32];
+            bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
         }
         std::fs::write(self.folder.join("land.index"), bytes)
+    }
+
+    /// The folder with its files.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Whether another one is a copy of this, so that both have the same changes.
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.edits, &other.edits)
+    }
+
+    /// How many sectors there are, of a bit more than a square kilometre each.
+    pub fn sectors(&self) -> usize {
+        self.pages
+            .iter()
+            .filter(|p| p.level == SECTOR_LEVEL)
+            .count()
     }
 
     /// What the numbers in its pages mean.
@@ -163,55 +205,102 @@ impl Land {
         })
     }
 
-    /// Reads a page, as it is after all changes. This waits for the disk, so it has no place in a tick or a frame.
+    /// Reads a page, as it is after all changes. This waits for the disk, so it has no place in a
+    /// tick or a frame.
     ///
     /// # Errors
     ///
     /// If the page is not in the land, or its file is damaged.
     pub fn read(&self, page: PageId) -> Result<Page> {
-        if let Some(page) = self.edits().get(page) {
-            return Ok((**page).clone());
+        if !self.contains(page) {
+            let text = format!("there is no land in {page:?}");
+            return Err(Error::new(ErrorKind::NotFound, text));
         }
-        let (path, place) = self.place(page);
-        let mut file = match File::open(path) {
-            // Nothing has been changed there yet.
-            Err(e) if e.kind() == ErrorKind::NotFound && self.contains(page) => {
-                return Ok(self.untouched());
-            }
-            file => file?,
-        };
-        file.seek(SeekFrom::Start(place * PAGE_BYTES as u64))?;
-        let mut bytes = vec![0; PAGE_BYTES];
-        file.read_exact(&mut bytes)?;
-        Ok(decode(&bytes))
+        let known = self.known(page)?;
+        Ok(known.map_or_else(|| self.untouched(), Arc::unwrap_or_clone))
     }
 
-    /// Level ground, as it is in a page without a file.
+    /// A page from changes, a file, or the page above. None if nobody has said anything about the
+    /// ground there, on any level.
+    fn known(&self, id: PageId) -> Result<Option<Arc<Page>>> {
+        if let Some(page) = self.changed(id) {
+            return Ok(Some(page));
+        }
+        if let Some(page) = self.stored(id)? {
+            return Ok(Some(Arc::new(page)));
+        }
+        let Some(parent) = id.parent() else {
+            return Ok(None);
+        };
+        let version = self.version();
+        let memory = || self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        let remembered = {
+            let mut memory = memory();
+            if memory.version != version {
+                memory.pages.clear();
+                memory.version = version;
+            }
+            let found = memory.pages.iter().find(|(id, _)| *id == parent);
+            found.map(|(_, page)| page.clone())
+        };
+        let coarse = match remembered {
+            Some(page) => page,
+            None => {
+                let page = self.known(parent)?;
+                let mut memory = memory();
+                if memory.version == version {
+                    memory.pages.push_back((parent, page.clone()));
+                    if memory.pages.len() > MEMORY {
+                        memory.pages.pop_front();
+                    }
+                }
+                page
+            }
+        };
+        Ok(coarse.map(|coarse| Arc::new(finer(id, &coarse, self.scale))))
+    }
+
+    /// A page from its file. None if it is not in there.
+    fn stored(&self, id: PageId) -> Result<Option<Page>> {
+        let (path, place) = self.place(id);
+        let mut file = match File::open(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            file => file?,
+        };
+        let packed = Block::read_one(&mut file, place)?;
+        packed
+            .map(|packed| unpack(&packed, self.scale, id.level))
+            .transpose()
+    }
+
+    /// Whether a page is not made from the one above it.
+    pub(crate) fn has_file(&self, id: PageId) -> Result<bool> {
+        if self.changed(id).is_some() {
+            return Ok(true);
+        }
+        let (path, place) = self.place(id);
+        match File::open(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            file => Ok(Block::read_one(&mut file?, place)?.is_some()),
+        }
+    }
+
+    /// Level ground, as it is where nothing is known.
     fn untouched(&self) -> Page {
         Page::flat(self.scale.number(self.scale.empty))
     }
 
-    /// The path of the file of a page, and how many pages come before it.
-    pub(crate) fn place(&self, page: PageId) -> (PathBuf, u64) {
-        place(&self.folder, page)
-    }
-
-    /// A new file for a page and those that share it.
-    pub(crate) fn level_file(&self, page: PageId) -> Vec<u8> {
-        let count = if page.level > SECTOR_LEVEL { 1 } else { 21 };
-        let mut one = Vec::with_capacity(PAGE_BYTES);
-        encode(&self.untouched(), &mut one);
-        one.repeat(count)
-    }
-
-    /// Writes a page into the bytes of its file.
-    pub(crate) fn put_into(bytes: &mut [u8], place: u64, page: &Page) {
-        let mut own = Vec::with_capacity(PAGE_BYTES);
-        encode(page, &mut own);
-        let from = place as usize * PAGE_BYTES;
-        if let Some(to) = bytes.get_mut(from..from + PAGE_BYTES) {
-            to.copy_from_slice(&own);
+    /// The path of the file of a page, and its place among the pages in there.
+    pub(crate) fn place(&self, page: PageId) -> (PathBuf, usize) {
+        let PageId { level, x, z } = block_of(page);
+        let mut place = 0;
+        // As in a heap: the children of the page at `i` are at `4 i + 1` and after.
+        for up in (0..level - page.level).rev() {
+            let side = |v: i64| (v >> up & 1) as usize;
+            place = place * 4 + 1 + side(page.x) + 2 * side(page.z);
         }
+        let name = format!("{level}_{x}_{z}.land");
+        (self.folder.join(name), place)
     }
 
     /// Reads a page if there is one.
@@ -219,62 +308,44 @@ impl Land {
         self.contains(page).then(|| self.read(page)).transpose()
     }
 
-    /// Writes a page to its place. The others in the same file stay.
-    pub(crate) fn write(&self, id: PageId, page: &Page) -> Result<()> {
-        let (path, place) = place(&self.folder, id);
-        let mut bytes = Vec::with_capacity(PAGE_BYTES);
-        encode(page, &mut bytes);
-        let mut options = File::options();
-        let mut file = options
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
-        file.seek(SeekFrom::Start(place * PAGE_BYTES as u64))?;
-        file.write_all(&bytes)
+    /// Writes pages into the file that they share, whose others stay.
+    pub(crate) fn write<'a>(
+        &self,
+        pages: impl IntoIterator<Item = (PageId, &'a Page)>,
+    ) -> Result<()> {
+        let mut block = Block::default();
+        let mut file = None;
+        for (id, page) in pages {
+            let (path, place) = self.place(id);
+            if file.is_none() {
+                match std::fs::read(&path) {
+                    Ok(bytes) => block = Block::from_bytes(&bytes)?,
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+                file = Some(path);
+            }
+            block.0[place] = pack(page, self.scale, id.level)?;
+        }
+        let Some(path) = file else { return Ok(()) };
+        // A crash in the middle leaves the old one.
+        let new = path.with_extension("new");
+        let mut file = File::create(&new)?;
+        file.write_all(&block.to_bytes())?;
+        file.sync_data()?;
+        drop(file);
+        std::fs::rename(&new, &path)
     }
 }
 
-/// The file of a page, and how many pages come before it.
-fn place(folder: &Path, page: PageId) -> (PathBuf, u64) {
-    let mut place = 0;
-    let mut file = page;
-    // As in a heap: the children of the page at `i` are at `4 i + 1` and after.
-    let mut scale = 1;
-    while file.level < SECTOR_LEVEL {
-        place += scale * (1 + (file.x & 1) as u64 + 2 * (file.z & 1) as u64);
-        scale *= 4;
-        file = file.parent().expect("not the last level");
-    }
-    let PageId { level, x, z } = file;
-    (folder.join(format!("{level}_{x}_{z}.land")), place)
-}
-
-fn encode(page: &Page, bytes: &mut Vec<u8>) {
-    bytes.extend(page.range.iter().flat_map(|v| v.to_le_bytes()));
-    bytes.extend(page.heights.iter().flat_map(|v| v.to_le_bytes()));
-    bytes.extend_from_slice(bytemuck::cast_slice(&page.normals));
-    for weights in &page.weights {
-        bytes.extend_from_slice(weights.as_flattened());
-    }
-}
-
-/// `bytes` has the length of a page.
-fn decode(bytes: &[u8]) -> Page {
-    let heights = HEIGHT_SIDE * HEIGHT_SIDE * 2;
-    let (range, rest) = bytes.split_at(4);
-    let (high, rest) = rest.split_at(heights);
-    let (normals, rest) = rest.split_at(heights);
-    let (first, second) = rest.split_at(rest.len() / 2);
-    let numbers = |bytes: &[u8]| -> Vec<u16> {
-        let pairs = bytes.as_chunks::<2>().0;
-        pairs.iter().map(|&pair| u16::from_le_bytes(pair)).collect()
-    };
-    Page {
-        range: numbers(range).try_into().expect("two numbers"),
-        heights: numbers(high),
-        normals: bytemuck::cast_slice(normals).to_vec(),
-        weights: [first, second].map(|weights| weights.as_chunks::<4>().0.to_vec()),
+/// The page that a file has its name from. Its level may be one that no land has.
+pub(crate) fn block_of(page: PageId) -> PageId {
+    let level = page.level / DEEP * DEEP + DEEP - 1;
+    let up = level - page.level;
+    PageId {
+        level,
+        x: page.x >> up,
+        z: page.z >> up,
     }
 }
 
@@ -290,9 +361,9 @@ mod tests {
             [Sector::new(-3, 7)],
         );
         let ids = (0..=SECTOR_LEVEL).flat_map(|level| land.level(level));
-        let mut places: Vec<u64> = ids.map(|id| place(Path::new(""), id).1).collect();
+        let mut places: Vec<usize> = ids.map(|id| land.place(id).1).collect();
         places.sort_unstable();
-        assert_eq!(places, (0..21).collect::<Vec<u64>>());
+        assert_eq!(places, (0..21).collect::<Vec<_>>());
     }
 
     #[test]

@@ -16,6 +16,9 @@ const TURN: f32 = 3.0;
 /// How often those who surround somebody get new places, in seconds.
 const RING: f32 = 0.5;
 
+/// This much room is between two of a squad at places that they choose, in metres.
+pub(crate) const ROOM: f32 = 1.6;
+
 /// A group that works together: whoever has the same name in it.
 ///
 /// They tell each other whom they see, as far as they hear each other. Scripts ask with

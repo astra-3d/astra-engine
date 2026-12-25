@@ -13,6 +13,7 @@ use ae_world::glam::{Affine3A, Vec3};
 use ae_world::{Sector, Transform, WorldGem};
 
 use crate::builtin::{self, SunPart};
+use crate::coming;
 use crate::family::{self, Child, Follow};
 use crate::pattern::{self, Patterns};
 use crate::{ObjectId, Part, PartKinds, SceneFile, Value};
@@ -40,7 +41,7 @@ pub struct Shown {
 
 /// The parts of an object that an entity has now.
 #[derive(Component, Default)]
-struct Parts(Vec<Part>);
+pub(crate) struct Parts(pub Vec<Part>);
 
 struct Entry {
     entity: Entity,
@@ -53,6 +54,16 @@ impl Shown {
     /// The entity of an object, if the object is on.
     pub fn entity(&self, id: ObjectId) -> Option<Entity> {
         self.entries.get(&id).map(|e| e.entity)
+    }
+
+    /// All objects that are on, and those that the game has taken away since then.
+    pub(crate) fn all(&self) -> impl Iterator<Item = (ObjectId, Entity)> + '_ {
+        self.entries.iter().map(|(id, entry)| (*id, entry.entity))
+    }
+
+    /// Where an object is in the scene, whatever the game has done with it.
+    pub(crate) fn place(&self, id: ObjectId) -> Option<Affine3A> {
+        self.entries.get(&id).map(|e| e.world)
     }
 
     /// The folder in which the paths of files begin.
@@ -81,6 +92,10 @@ impl Shown {
         self.origins.get(&id).copied().unwrap_or(id)
     }
 }
+
+/// The path of the scene that a game has opened last, as far as it is known.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Opened(pub String);
 
 /// Brings the entities of a world in step with a scene: it adds, changes and removes only what
 /// is different from the last time. `folder` is where the paths of files begin.
@@ -271,13 +286,14 @@ pub fn take_part(world: &mut World, entity: Entity, kind: &str) -> Option<Part> 
 
 /// Takes everything of the scene that is shown out of the world, also copies that a game has
 /// made, and shows another one, or the same one from its beginning. Entities that do not come
-/// from a scene stay.
+/// from a scene stay, and so do those that are [kept](crate::keep).
 pub fn open(world: &mut World, file: &SceneFile) {
     let folder = world.get_resource_or_init::<Shown>().folder.clone();
     let mut old = world.query_filtered::<Entity, Or<(With<FromScene>, With<family::Copied>)>>();
     for entity in old.iter(world).collect::<Vec<_>>() {
-        // Children are gone already.
-        if world.get_entity(entity).is_ok() {
+        if family::is_kept(world, entity) {
+            family::part_from_scene(world, entity);
+        } else if world.get_entity(entity).is_ok() {
             family::despawn(world, entity);
         }
     }
@@ -362,13 +378,16 @@ impl Gem for SceneFileGem {
         if let Some(own) = own {
             app.world_mut().resource_mut::<PartKinds>().add_all(own);
         }
-        app.init_resource::<Shown>();
+        app.init_resource::<Shown>().init_resource::<Opened>();
         WorldGem.build(app);
         let follow = || family::follow.run_if(family::is_needed).in_set(Follow);
         app.add_systems(FixedUpdate, follow())
-            .add_systems(Update, follow());
+            .add_systems(Update, follow())
+            .add_systems(FixedUpdate, coming::go_on.run_if(coming::is_coming))
+            .add_systems(Update, coming::go_on.run_if(coming::is_coming));
         let Some(scene) = &self.scene else { return };
         let (path, folder) = (self.folder.join(scene), self.folder.clone());
+        app.insert_resource(Opened(scene.to_string_lossy().replace('\\', "/")));
         app.add_systems(Startup, move |world: &mut World| {
             match SceneFile::read(&path) {
                 Ok(file) => show(world, &file, &folder),

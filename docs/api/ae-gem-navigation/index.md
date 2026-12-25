@@ -82,13 +82,15 @@ Nothing replicates or persists. The server finds the ways, and clients see chara
 | Name | What it is |
 |---|---|
 | [`Area`](area.md) | A box in which one goes less gladly, or not at all: mud, fire, a street, a camp of enemies. |
+| [`Calls`](calls.md) | Which doors and lifts are [`Wanted`](wanted.md) in this tick, for systems. |
+| [`Flyer`](flyer.md) | Flies where a [`Trip`](trip.md) leads, around whatever is in the way. |
 | [`Navigate`](navigate.md) | The part of [`FixedUpdate`](../ae-app/fixedupdate.md) in which ways are found. |
 | [`NavigationGem`](navigationgem.md) | Lets every [`Character`](../ae-gem-physics/character.md) with a [`Trip`](trip.md) find its way. |
 | [`Nearby`](nearby.md) | A place that somebody can walk to. |
 | [`Passage`](passage.md) | A way that is not simply walked. |
 | [`Paths`](paths.md) | What is known about the ground and the ways on it. |
 | [`Traveller`](traveller.md) | What somebody can do on the way. |
-| [`Trip`](trip.md) | Sends a [`Character`](../ae-gem-physics/character.md) somewhere. |
+| [`Trip`](trip.md) | Sends a [`Character`](../ae-gem-physics/character.md) or a [`Flyer`](flyer.md) somewhere. |
 | [`Wanted`](wanted.md) | Said to a door or a lift by somebody who comes, once in a second as long as it waits. |
 | [`Way`](way.md) | Where somebody with a [`Trip`](trip.md) is on the way. |
 
@@ -118,6 +120,14 @@ const AREA: &str = "area";
 ```
 
 The key of the part for a box in which one goes less gladly, or not at all.
+
+### FLYER
+
+```rust
+const FLYER: &str = "flyer";
+```
+
+The key of the part for something that finds its way through the air.
 
 ### PASSAGE
 

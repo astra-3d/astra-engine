@@ -252,6 +252,12 @@ impl Channel for i8 {
 /// 127 long.
 pub(crate) const HOLE: [i8; 2] = [-128; 2];
 
+/// The way out of ground with these slopes along x and z. Every computer gets the same.
+pub(crate) fn slope_normal(x: f32, z: f32) -> [i8; 2] {
+    let long = (x * x + z * z + 1.0).sqrt();
+    [x, z].map(|v| (v / long * 127.0).round() as i8)
+}
+
 /// The same as [`mean`], without holes. A hole stays one where a coarse page has its middle.
 pub(crate) fn mean_normal(at: &dyn Fn(isize, isize) -> Option<[i8; 2]>) -> [i8; 2] {
     if at(0, 0) == Some(HOLE) {

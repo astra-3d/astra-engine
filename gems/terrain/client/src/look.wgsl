@@ -13,6 +13,7 @@ fn from_own(thing: u32, way: vec3f) -> vec3f { return way; }
 
 @fragment
 fn fragment_look(in: VertexOut) -> @location(0) vec4f {
+    if is_hole(in) { discard; }
     var at: Pixel;
     at.near = in.place;
     at.world = view.origin + in.place;
