@@ -521,9 +521,9 @@ impl Regolith {
         Self {
             is_special: false,
             loose: Loose::new(gpu),
-            corners: Growing::new(gpu, "regolith corners", storage),
-            words: Growing::new(gpu, "regolith words", storage),
-            cells: Growing::new(gpu, "regolith cells", storage),
+            corners: Growing::new(gpu, "regolith corners", storage | Usage::COPY_SRC),
+            words: Growing::new(gpu, "regolith words", storage | Usage::COPY_SRC),
+            cells: Growing::new(gpu, "regolith cells", storage | Usage::COPY_SRC),
             materials: Growing::new(gpu, "regolith materials", storage),
             settings: buffer(
                 "regolith settings",
@@ -556,9 +556,11 @@ impl Regolith {
         }
         let new = [
             self.corners
-                .fill(gpu, "regolith corners", &meshes.corners, sent),
-            self.words.fill(gpu, "regolith words", &meshes.words, sent),
-            self.cells.fill(gpu, "regolith cells", &meshes.cells, sent),
+                .extend(gpu, "regolith corners", &meshes.corners, sent),
+            self.words
+                .extend(gpu, "regolith words", &meshes.words, sent),
+            self.cells
+                .extend(gpu, "regolith cells", &meshes.cells, sent),
         ];
         if new.contains(&true) {
             self.work = None;

@@ -158,7 +158,7 @@ fn open(@builtin(global_invocation_id) id: vec3u) {
         if !is_in(view, instance, sector, middle, number(head + 3u)) {
             continue;
         }
-        let triangles = words[head + 10u] & 0xffffu;
+        let triangles = words[head + 10u] & 0x7fffu;
         let material = first + (words[head + 10u] >> 16u);
         let size = max(firstLeadingBit(max(triangles, 1u) * 2u - 1u), 3u) - 3u;
         let to = atomicAdd(&counts.cells, 1u);

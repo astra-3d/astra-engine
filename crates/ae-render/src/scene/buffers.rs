@@ -16,12 +16,18 @@ use crate::{Gpu, SHADE_WGSL, SunShade, Wgsl, wgsl};
 /// A buffer that is replaced by a larger one when needed.
 pub(super) struct Growing {
     pub buffer: wgpu::Buffer,
+    /// How many bytes [`extend`](Self::extend) has sent.
+    there: u64,
 }
+
+/// How much is sent at a time. The driver keeps a copy of it until it has arrived.
+const PIECE: usize = 16 << 20;
 
 impl Growing {
     pub fn new(gpu: &Gpu, label: &'static str, usage: wgpu::BufferUsages) -> Self {
         Self {
             buffer: Self::create(gpu, label, usage, 256),
+            there: 0,
         }
     }
 
@@ -51,6 +57,38 @@ impl Growing {
         gpu.queue.write_buffer(&self.buffer, 0, bytes);
         *sent += bytes.len() as u64;
         new
+    }
+
+    /// Sends what is new in a list that only gets longer. It may be larger than what there is
+    /// memory for twice. The buffer has to have `COPY_SRC`. Returns whether it is new.
+    pub fn extend<T: Pod>(&mut self, gpu: &Gpu, label: &str, data: &[T], sent: &mut u64) -> bool {
+        let bytes: &[u8] = bytemuck::cast_slice(data);
+        let size = bytes.len() as u64;
+        let is_new = size > self.buffer.size();
+        if is_new {
+            // Some more for the next ones, but not as much as double.
+            let most = gpu.device.limits().max_buffer_size.max(size);
+            let room = (size + size / 4).next_multiple_of(1 << 16).min(most);
+            let buffer = Self::create(gpu, label, self.buffer.usage(), room);
+            if self.there > 0 {
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                let before = Some(self.there);
+                encoder.copy_buffer_to_buffer(&self.buffer, 0, &buffer, 0, before);
+                gpu.queue.submit([encoder.finish()]);
+            }
+            self.buffer = buffer;
+        }
+        let new = &bytes[self.there as usize..];
+        for piece in new.chunks(PIECE) {
+            gpu.queue.write_buffer(&self.buffer, self.there, piece);
+            self.there += piece.len() as u64;
+            if new.len() > PIECE {
+                gpu.queue.submit([]);
+                _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            }
+        }
+        *sent += new.len() as u64;
+        is_new
     }
 
     /// Sends a part of the content, or all of it to a new buffer. Returns whether it is new.
@@ -207,6 +245,7 @@ impl SceneBuffers {
     pub fn new(gpu: &Gpu, shade: &SunShade) -> Self {
         use wgpu::BufferUsages as Usage;
         let storage = Usage::STORAGE | Usage::COPY_DST;
+        let copies = Usage::COPY_DST | Usage::COPY_SRC;
         let compute = |label: &str, parts: &[Wgsl]| {
             let module = gpu.shader(label, parts);
             gpu.device
@@ -243,12 +282,12 @@ impl SceneBuffers {
                 usage: Usage::UNIFORM | Usage::COPY_DST,
                 mapped_at_creation: false,
             }),
-            vertices: Growing::new(gpu, "vertices", Usage::VERTEX | Usage::COPY_DST),
+            vertices: Growing::new(gpu, "vertices", Usage::VERTEX | copies),
             skins: Growing::new(gpu, "skins", storage),
             poses: Growing::new(gpu, "poses", storage | Usage::COPY_SRC),
             shapes: Growing::new(gpu, "shapes", storage),
             faces: Growing::new(gpu, "faces", storage),
-            indices: Growing::new(gpu, "indices", Usage::INDEX | Usage::COPY_DST),
+            indices: Growing::new(gpu, "indices", Usage::INDEX | copies),
             materials: Growing::new(gpu, "materials", storage),
             meshes: Growing::new(gpu, "meshes", storage),
             buckets: Growing::new(gpu, "buckets", storage),
@@ -331,7 +370,7 @@ impl SceneBuffers {
         let mut new_textures = false;
         let sent = &mut self.sent;
         if scene.changes.geometry {
-            self.vertices.fill(gpu, "vertices", &scene.vertices, sent);
+            self.vertices.extend(gpu, "vertices", &scene.vertices, sent);
             new |= self.regolith.fill(gpu, &mut scene.regolith, sent);
             if !scene.skins.is_empty() {
                 new |= self.skins.fill(gpu, "skins", &scene.skins, sent);
@@ -339,7 +378,7 @@ impl SceneBuffers {
             if !scene.shapes.is_empty() {
                 new |= self.shapes.fill(gpu, "shapes", &scene.shapes, sent);
             }
-            self.indices.fill(gpu, "indices", &scene.indices, sent);
+            self.indices.extend(gpu, "indices", &scene.indices, sent);
             new |= self.meshes.fill(gpu, "meshes", &scene.meshes, sent);
         } else if scene.changes.order || scene.changes.meshes {
             // Meshes in another dress have no new corners.

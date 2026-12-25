@@ -51,6 +51,10 @@ const HALF_PIXEL: f32 = 0.000_288;
 /// In the count of a rung: it is for two bands, and this is the second of them.
 const LONG: u32 = 1 << 30;
 const SECOND: u32 = 1 << 31;
+/// In the counts of a cell: nothing in it moves in this band, and its corners have half as many
+/// words.
+const STILL: u32 = 1 << 15;
+const STILL_WORDS: usize = CORNER_WORDS / 2;
 /// Close by, a rung stays for two bands if one would leave more than this part of its triangles.
 const MANY: f32 = 0.6;
 /// The area of so many together is about that of everything loose at last.
@@ -99,6 +103,9 @@ struct Grain {
     area: f32,
     /// It may have holes in it, from its picture.
     has_holes: bool,
+    /// It is of something closed that is drawn from both sides, so there is one behind it that is
+    /// hidden now. Once they are on their own both would be seen, so each has half of the area.
+    is_double: bool,
 }
 
 impl Grain {
@@ -137,6 +144,15 @@ impl Grain {
         [one, other]
     }
 
+    /// The same around its middle, with this much more area.
+    fn grown(&self, much: f32) -> Self {
+        let middle = self.middle();
+        Self {
+            at: self.at.map(|p| middle + (p - middle) * much.sqrt()),
+            ..*self
+        }
+    }
+
     /// The same triangle beginning with another corner.
     fn turned(&self, by: usize) -> Self {
         let turn = |i: usize| (i + by) % 3;
@@ -147,6 +163,16 @@ impl Grain {
             ..*self
         }
     }
+}
+
+/// Whether there is no hole at a place of a triangle, given as parts of its corners.
+fn is_there(uv: [Vec2; 3], part: [f32; 3], (image, cut): (&Image, f32)) -> bool {
+    let uv: Vec2 = (0..3).map(|i| uv[i] * part[i]).sum();
+    let [width, height] = image.size;
+    let x = (uv.x * width as f32).floor() as i64;
+    let y = (uv.y * height as f32).floor() as i64;
+    let [x, y] = [x.rem_euclid(width.into()), y.rem_euclid(height.into())];
+    f32::from(image.pixels[y as usize * width as usize + x as usize][3]) >= cut * 255.0
 }
 
 /// How many places in a triangle are looked at for holes.
@@ -345,13 +371,7 @@ struct Joined {
 }
 
 impl Joined {
-    fn new(
-        grains: Vec<Grain>,
-        least: f32,
-        parts: &[Part<'_>],
-        in_pieces: bool,
-        seed: u32,
-    ) -> (Self, Vec<u32>) {
+    fn new(grains: Vec<Grain>, least: f32, parts: &[Part<'_>], seed: u32) -> (Self, Vec<u32>) {
         let mut joined = Self {
             first: grains.len(),
             all: grains,
@@ -386,11 +406,7 @@ impl Joined {
                 let mut best: Option<(f32, u32)> = None;
                 let mut look = |other: u32| {
                     let it = &joined.all[other as usize];
-                    if other == i
-                        || is_gone[other as usize]
-                        || it.part != grain.part
-                        || (in_pieces && it.piece != grain.piece)
-                    {
+                    if other == i || is_gone[other as usize] || it.part != grain.part {
                         return;
                     }
                     let faces = way.dot(it.across().normalize_or_zero());
@@ -426,11 +442,19 @@ impl Joined {
         (joined, left)
     }
 
+    /// Where each of the first ones begins and ends, while they get larger from one part of their
+    /// area to the other.
+    fn ways(&self, roots: &[u32], grown: [f32; 2]) -> impl Iterator<Item = [Grain; 2]> {
+        let ends = self.ends(roots, grown[1]);
+        let from = self.all.iter().map(move |from| from.grown(grown[0]));
+        from.zip(ends).map(|(from, to)| [from, to])
+    }
+
     /// Finds out where each of the first ones ends.
-    fn ends(&self, roots: &[u32]) -> Vec<Grain> {
+    fn ends(&self, roots: &[u32], grown: f32) -> Vec<Grain> {
         let mut ends = self.all[..self.first].to_vec();
         let mut open: Vec<(u32, Grain)> = (roots.iter())
-            .map(|&root| (root, self.all[root as usize]))
+            .map(|&root| (root, self.all[root as usize].grown(grown)))
             .collect();
         while let Some((i, goal)) = open.pop() {
             if let Some(of) = (i as usize).checked_sub(self.first) {
@@ -466,8 +490,80 @@ impl Joined {
     }
 }
 
+/// Pictures of a thing from several sides, that only tell where something is.
+struct Map {
+    center: Vec3,
+    radius: f32,
+    is_there: Vec<bool>,
+}
+
+/// Pixels along each side of a picture, and how many pictures there are.
+const MAP_SIDE: usize = 160;
+const MAP_WAYS: usize = 5;
+
+impl Map {
+    fn new(center: Vec3, radius: f32) -> Self {
+        Self {
+            center,
+            radius,
+            is_there: vec![false; MAP_SIDE * MAP_SIDE * MAP_WAYS],
+        }
+    }
+
+    /// Adds a triangle, but for the places where there is a hole.
+    fn add(&mut self, corners: [Vec3; 3], is_there: impl Fn([f32; 3]) -> bool) {
+        for (i, map) in self
+            .is_there
+            .chunks_exact_mut(MAP_SIDE * MAP_SIDE)
+            .enumerate()
+        {
+            // Most are seen from the side, and some from above.
+            let turn = i as f32 * 1.3;
+            let (sin, cos) = turn.sin_cos();
+            let up = if i % 2 == 0 { 0.15_f32 } else { 0.7 };
+            let right = Vec3::new(cos, 0.0, sin);
+            let ahead = Vec3::new(-sin * up.cos(), up.sin(), cos * up.cos());
+            let above = ahead.cross(right);
+            let scale = MAP_SIDE as f32 * 0.5 / self.radius;
+            let [a, b, c] = corners.map(|p| {
+                let way = (p - self.center) * scale;
+                Vec2::new(way.dot(right), way.dot(above)) + MAP_SIDE as f32 * 0.5
+            });
+            let area = (b - a).perp_dot(c - a);
+            if area == 0.0 {
+                continue;
+            }
+            // Pixels are there if their middles are inside.
+            let last = Vec2::splat(MAP_SIDE as f32);
+            let low = (a.min(b).min(c) - 0.5).ceil().clamp(Vec2::ZERO, last);
+            let high = (a.max(b).max(c) + 0.5).floor().clamp(Vec2::ZERO, last);
+            for y in low.y as usize..high.y as usize {
+                for x in low.x as usize..high.x as usize {
+                    let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let part = [
+                        (c - b).perp_dot(at - b) / area,
+                        (a - c).perp_dot(at - c) / area,
+                        (b - a).perp_dot(at - a) / area,
+                    ];
+                    let seen = &mut map[y * MAP_SIDE + x];
+                    if !*seen && part.iter().all(|p| *p >= 0.0) && is_there(part) {
+                        *seen = true;
+                    }
+                }
+            }
+        }
+    }
+
+    fn covered(&self) -> f32 {
+        let count = self.is_there.iter().filter(|there| **there).count();
+        count as f32 / self.is_there.len() as f32
+    }
+}
+
 /// How wide each triangle's surroundings are, and which component it is in.
 struct Widths {
+    /// Whether there is another side behind it.
+    is_closed: Vec<bool>,
     /// What is allowed when it is let loose.
     looses: Vec<f32>,
     component: Vec<u32>,
@@ -508,6 +604,7 @@ impl Widths {
             })
             .collect();
         let mut all = Self {
+            is_closed: vec![true; triangles.len()],
             looses: vec![0.0; triangles.len()],
             component,
             components: Vec::with_capacity(members.len()),
@@ -550,6 +647,7 @@ impl Widths {
                 let looses = wide / if is_closed { TUBE } else { LEAF };
                 for &i in members {
                     all.looses[i as usize] = looses;
+                    all.is_closed[i as usize] = is_closed;
                 }
             } else {
                 all.measure(at, place_of, triangles, members, radius);
@@ -692,6 +790,20 @@ fn half(value: f32) -> u32 {
     sign | own.min(0x7bff)
 }
 
+/// How many triangles a cell with these counts has.
+fn count_of(counts: u32) -> usize {
+    (counts & (STILL - 1)) as usize
+}
+
+/// How many words each of its corners has.
+fn size_of_corner(counts: u32) -> usize {
+    if counts & STILL == 0 {
+        CORNER_WORDS
+    } else {
+        STILL_WORDS
+    }
+}
+
 impl Grains {
     /// Adds the triangles of a band as cells, by the piece. Returns where the heads of the cells of
     /// each piece are and how many. All of them stand together, so the whole band is a range too.
@@ -709,7 +821,9 @@ impl Grains {
             let middles = triangles.iter().map(|t| {
                 let Moving { corners, part } = moving(*t);
                 let middle = corners.iter().map(|c| c[0].0).sum::<Vec3>() / 3.0;
-                (*t, middle, part)
+                // Those that stay as they are take less room by themselves.
+                let moves = corners.iter().any(|[now, then]| now != then);
+                (*t, middle, (part, moves))
             });
             let mut middles: Vec<_> = middles.collect();
             let (low, high) = middles
@@ -742,6 +856,8 @@ impl Grains {
     }
 
     fn cell(&mut self, head: usize, error: f32, triangles: &[Moving]) {
+        let is_still = (triangles.iter().flat_map(|t| &t.corners)).all(|[now, then]| now == then);
+        let size = if is_still { STILL_WORDS } else { CORNER_WORDS };
         let places = || {
             let corners = triangles.iter().flat_map(|t| t.corners);
             corners.flat_map(|c| [c[0].0, c[1].0])
@@ -770,17 +886,22 @@ impl Grains {
                 };
                 let ([a, b, c], [d, e, f]) = (place(now.0), place(then.0));
                 let uv = |uv: Vec2| half(uv.x) | half(uv.y) << 16;
-                let key = [
-                    a | b << 16,
-                    c | d << 16,
-                    e | f << 16,
-                    pack_normal(now.1) | pack_normal(then.1) << 16,
-                    uv(now.2),
-                    uv(then.2),
-                ];
+                let key = if is_still {
+                    let rest = c | pack_normal(now.1) << 16;
+                    [a | b << 16, rest, uv(now.2), 0, 0, 0]
+                } else {
+                    [
+                        a | b << 16,
+                        c | d << 16,
+                        e | f << 16,
+                        pack_normal(now.1) | pack_normal(then.1) << 16,
+                        uv(now.2),
+                        uv(then.2),
+                    ]
+                };
                 *known.entry(key).or_insert_with(|| {
-                    self.words.extend(key);
-                    ((self.words.len() - data) / CORNER_WORDS) as u32 - 1
+                    self.words.extend(&key[..size]);
+                    ((self.words.len() - data) / size) as u32 - 1
                 })
             });
             // A texture that is far away in the picture cannot be mixed: it is changed on the way.
@@ -791,7 +912,8 @@ impl Grains {
         }
         let indices = self.words.len();
         self.words.extend(&list);
-        let counts = triangles.len() as u32 | triangles[0].part << 16;
+        let still = if is_still { STILL } else { 0 };
+        let counts = triangles.len() as u32 | still | triangles[0].part << 16;
         let words = [
             middle.x.to_bits(),
             middle.y.to_bits(),
@@ -816,10 +938,11 @@ impl Grains {
         let origin = Vec3::new(number(4), number(5), number(6));
         let step = number(7);
         let [data, indices, counts] = [8, 9, 10].map(|i| self.words[head + i]);
-        let list = &self.words[indices as usize..][..(counts & 0xffff) as usize];
+        let list = &self.words[indices as usize..][..count_of(counts)];
+        let size = size_of_corner(counts);
         list.iter().map(move |word| {
             let corners = [0, 10, 20].map(|by| {
-                let at = data as usize + (word >> by & 1023) as usize * CORNER_WORDS;
+                let at = data as usize + (word >> by & 1023) as usize * size;
                 let [a, b] = [self.words[at], self.words[at + 1]];
                 let place = [a & 0xffff, a >> 16, b & 0xffff].map(|v| v as f32);
                 origin + Vec3::from(place) * step
@@ -843,7 +966,13 @@ impl Grains {
 
     /// Puts another mesh behind this one. Returns the address of its head.
     pub fn append(&mut self, other: Self) -> u32 {
+        if self.words.is_empty() {
+            // Large ones do not have to be there twice.
+            *self = other;
+            return 0;
+        }
         let first = self.words.len() as u32;
+        self.words.reserve_exact(other.words.len());
         self.words.extend(other.words);
         for address in &other.addresses {
             self.words[(address + first) as usize] += first;
@@ -864,11 +993,11 @@ impl Grains {
         };
         let cell_is_sound = |head: usize| {
             let [data, indices, counts] = [8, 9, 10].map(|i| words[head + i]);
-            let corners = (indices.wrapping_sub(data)) / CORNER_WORDS as u32;
-            let list = range(indices, counts & 0xffff, 1);
+            let corners = indices.wrapping_sub(data) / size_of_corner(counts) as u32;
+            let list = range(indices, count_of(counts) as u32, 1);
             data <= indices
                 && counts >> 16 < parts
-                && (counts & 0xffff) as usize <= CELL_TRIANGLES
+                && count_of(counts) <= CELL_TRIANGLES
                 && list.is_some_and(|list| {
                     let corner =
                         |word: &u32| [0, 10, 20].iter().all(|by| word >> by & 1023 < corners);
@@ -1022,6 +1151,9 @@ pub(super) fn divide(
         .collect();
     let mut grains: Vec<Grain> = Vec::new();
     let mut next = now.clone();
+    // How much of the picture the whole covers, and how much larger grains are for that.
+    let mut wanted: Option<f32> = None;
+    let mut grown = 1.0_f32;
     let mut k = first_band;
     while k <= last_band {
         let is_last = k == last_band;
@@ -1044,6 +1176,7 @@ pub(super) fn divide(
                 piece: piece_of[i],
                 area: 0.0,
                 has_holes: parts[part as usize].opacity.is_some(),
+                is_double: parts[part as usize].both_sides && widths.is_closed[i],
             };
             grain.area = grain.across().length() * 0.5;
             if grain.area > 0.0 {
@@ -1067,26 +1200,95 @@ pub(super) fn divide(
         let sum: f32 = grains.iter().map(|g| g.area).sum();
         let least = (then * then * LEAST).min(sum / FEWEST);
         let seed = k as u32;
-        // Those with holes lose them first, and are joined from the next band on.
-        let mut closing: Vec<[Grain; 2]> = Vec::new();
-        grains.retain(|grain| {
-            let opacity = parts[grain.part as usize].opacity;
-            let Some(opacity) = opacity.filter(|_| grain.has_holes && grain.area < least) else {
-                return true;
+        // Each piece on its own, as long as there are pieces: that needs less memory at a time.
+        let mut loose: Vec<[Grain; 2]> = Vec::with_capacity(grains.len());
+        let mut after = Vec::new();
+        let mut waiting = Vec::new();
+        let is_far = k + long > far;
+        grains.sort_by_key(|g| if in_pieces { g.piece } else { 0 });
+        for own in grains.chunk_by(|a, b| !in_pieces || a.piece == b.piece) {
+            // Those with holes or another side lose them first, and are joined from the next band on.
+            let mut whole = Vec::with_capacity(own.len());
+            for grain in own {
+                if grain.area >= least || !(grain.has_holes || grain.is_double) {
+                    whole.push(*grain);
+                    continue;
+                }
+                let opacity = parts[grain.part as usize].opacity;
+                let mut left = match opacity.filter(|_| grain.has_holes) {
+                    Some(opacity) => without_holes(grain, opacity),
+                    None => *grain,
+                };
+                if grain.is_double {
+                    left = left.grown(0.5);
+                    left.area *= 0.5;
+                    left.is_double = false;
+                }
+                loose.push([*grain, left]);
+                after.extend((left.area > 0.0).then_some(left));
+            }
+            let (joined, roots) = Joined::new(whole, least, parts, seed);
+            after.extend(roots.iter().map(|i| joined.all[*i as usize]));
+            if is_far {
+                waiting.push((joined, roots));
+            } else {
+                loose.extend(joined.ways(&roots, [1.0; 2]));
+            }
+        }
+        grains = after;
+        if is_far {
+            // The same part of the picture has to be covered as by the plant with all its leaves. A
+            // few large ones hide each other less than many small ones do.
+            let stays = held.iter().filter(|i| steps.ends[**i as usize] > then);
+            let held: Vec<_> = stays
+                .map(|i| {
+                    let (corners, part) = triangles[*i as usize];
+                    (corners.map(|c| next[c as usize] as usize), part)
+                })
+                .collect();
+            let covered = |grown: f32| {
+                let mut map = Map::new(center, radius);
+                for (corners, part) in &held {
+                    let uv = corners.map(|c| Vec2::from(vertices[c].uv));
+                    let opacity = parts[*part as usize].opacity;
+                    map.add(corners.map(|c| at[c]), |part| {
+                        opacity.is_none_or(|opacity| is_there(uv, part, opacity))
+                    });
+                }
+                for grain in &grains {
+                    let opacity = parts[grain.part as usize].opacity;
+                    let opacity = opacity.filter(|_| grain.has_holes);
+                    map.add(grain.grown(grown).at, |part| {
+                        opacity.is_none_or(|opacity| is_there(grain.uv, part, opacity))
+                    });
+                }
+                map.covered()
             };
-            closing.push([*grain, without_holes(grain, opacity)]);
-            false
-        });
-        let (joined, roots) =
-            Joined::new(std::mem::take(&mut grains), least, parts, in_pieces, seed);
-        let ends = joined.ends(&roots);
+            let mut then = grown;
+            match wanted {
+                None => wanted = Some(covered(1.0)),
+                Some(wanted) => {
+                    for _ in 0..3 {
+                        let much = wanted / covered(then).max(1e-9);
+                        // What is hidden behind others does not count, so it takes a few steps.
+                        then = (then * much.powf(1.3)).clamp(0.5, 1.5);
+                    }
+                }
+            }
+            for [from, to] in &mut loose {
+                (*from, *to) = (from.grown(grown), to.grown(then));
+            }
+            for (joined, roots) in waiting {
+                loose.extend(joined.ways(&roots, [grown, then]));
+            }
+            grown = then;
+        }
 
         // All that there is in this band, by the piece, and at last what is thick.
         #[derive(Clone, Copy)]
         enum Item {
             Held(u32),
             Loose(u32),
-            Closing(u32),
         }
         let mut items = vec![Vec::new(); piece_count + 1];
         let place = |piece: u32| {
@@ -1101,16 +1303,9 @@ pub(super) fn divide(
                 items[place(piece_of[i as usize])].push(Item::Held(i));
             }
         }
-        for (i, grain) in (0..).zip(&ends) {
+        for (i, [grain, _]) in (0..).zip(&loose) {
             items[place(grain.piece)].push(Item::Loose(i));
         }
-        for (i, [grain, _]) in (0..).zip(&closing) {
-            items[place(grain.piece)].push(Item::Closing(i));
-        }
-        let loose = |[from, to]: [&Grain; 2]| Moving {
-            corners: [0, 1, 2].map(|i| [from, to].map(|g| (g.at[i], g.normal[i], g.uv[i]))),
-            part: from.part,
-        };
         let moving = |item: Item| {
             let mut moving = match item {
                 Item::Held(i) => {
@@ -1127,8 +1322,12 @@ pub(super) fn divide(
                     });
                     Moving { corners, part }
                 }
-                Item::Loose(i) => loose([&joined.all[i as usize], &ends[i as usize]]),
-                Item::Closing(i) => loose(closing[i as usize].each_ref()),
+                Item::Loose(i) => {
+                    let ways = loose[i as usize];
+                    let corners = [0, 1, 2].map(|i| ways.map(|g| (g.at[i], g.normal[i], g.uv[i])));
+                    let part = ways[0].part;
+                    Moving { corners, part }
+                }
             };
             if is_last {
                 // It is a point in the picture now, and goes together to nothing.
@@ -1178,8 +1377,6 @@ pub(super) fn divide(
                 }
             }
         }
-        grains = roots.iter().map(|i| joined.all[*i as usize]).collect();
-        grains.extend(closing.iter().map(|c| c[1]).filter(|g| g.area > 0.0));
         now.clone_from(&next);
         k += long;
     }
@@ -1268,10 +1465,14 @@ mod tests {
             let number = |i: usize| f32::from_bits(all.words[head + i]);
             let origin = Vec3::new(number(4), number(5), number(6));
             let [data, indices, counts] = [8, 9, 10].map(|i| all.words[head + i] as usize);
-            for word in &all.words[indices..][..counts & 0xffff] {
+            let size = size_of_corner(counts as u32);
+            for word in &all.words[indices..][..count_of(counts as u32)] {
                 let corners = [0, 10, 20].map(|by| {
-                    let at = data + (word >> by & 1023) as usize * CORNER_WORDS;
-                    let [a, b, c] = [0, 1, 2].map(|i| all.words[at + i]);
+                    let at = data + (word >> by & 1023) as usize * size;
+                    let [mut a, mut b, mut c] = [0, 1, 2].map(|i| all.words[at + i]);
+                    if size == STILL_WORDS {
+                        [a, b, c] = [a, b & 0xffff | a << 16, a >> 16 | b << 16];
+                    }
                     let place = |v: [u32; 3]| origin + Vec3::from(v.map(|v| v as f32)) * number(7);
                     [
                         place([a & 0xffff, a >> 16, b & 0xffff]),
@@ -1380,6 +1581,7 @@ mod tests {
                 piece: 0,
                 area: 0.0,
                 has_holes: false,
+                is_double: false,
             };
             grain.area = grain.across().length() * 0.5;
             grain
@@ -1408,6 +1610,7 @@ mod tests {
             piece: 0,
             area: 0.0,
             has_holes: false,
+            is_double: false,
         };
         grain.area = grain.across().length() * 0.5;
         let [a, b] = grain.split(0.3);
@@ -1440,6 +1643,7 @@ mod tests {
             piece: 0,
             area: 0.5,
             has_holes: true,
+            is_double: false,
         };
         let left = without_holes(&card, (&image, 0.5));
         assert!((left.area - 0.125).abs() < 0.01, "{left:?}");

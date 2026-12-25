@@ -221,22 +221,35 @@ fn grain_vertex(@location(0) what: vec4u, @builtin(vertex_index) number: u32) ->
     var out: VertexOut;
     let head = what.y;
     let triangle = number / 3u;
-    if triangle >= (rungs[head + 10u] & 0xffffu) {
+    if triangle >= (rungs[head + 10u] & 0x7fffu) {
         // The rest of the cell is empty. Three corners at one place are nothing.
         out.position = vec4f(0.0, 0.0, 0.0, 1.0);
         return out;
     }
     let list = rungs[rungs[head + 9u] + triangle];
-    let at = rungs[head + 8u] + extractBits(list, (number % 3u) * 10u, 10u) * 6u;
+    // Those of a cell in which nothing moves have half as many words.
+    let is_still = (rungs[head + 10u] & 0x8000u) != 0u;
+    let size = select(6u, 3u, is_still);
+    let at = rungs[head + 8u] + extractBits(list, (number % 3u) * 10u, 10u) * size;
     let how = unpack2x16unorm(what.z);
     let first = vec3(rungs[at], rungs[at + 1u], rungs[at + 2u]);
     let now = vec3f(vec3u(first.x & 0xffffu, first.x >> 16u, first.y & 0xffffu));
-    let then = vec3f(vec3u(first.y >> 16u, first.z & 0xffffu, first.z >> 16u));
+    var then = now;
+    var facing: vec3f;
+    var texture: array<vec2f, 2>;
+    if is_still {
+        facing = unfold(unpack4x8snorm(first.y).zw);
+        texture[0] = unpack2x16float(first.z);
+        texture[1] = texture[0];
+    } else {
+        then = vec3f(vec3u(first.y >> 16u, first.z & 0xffffu, first.z >> 16u));
+        let ways = unpack4x8snorm(rungs[at + 3u]);
+        facing = mix(unfold(ways.xy), unfold(ways.zw), how.x);
+        texture[0] = unpack2x16float(rungs[at + 4u]);
+        texture[1] = unpack2x16float(rungs[at + 5u]);
+    }
     let origin = bitcast<vec3f>(vec3u(rungs[head + 4u], rungs[head + 5u], rungs[head + 6u]));
     let on_mesh = (origin + mix(now, then, how.x) * bitcast<f32>(rungs[head + 7u])) * how.y;
-    let ways = unpack4x8snorm(rungs[at + 3u]);
-    let facing = mix(unfold(ways.xy), unfold(ways.zw), how.x);
-    let texture = array(unpack2x16float(rungs[at + 4u]), unpack2x16float(rungs[at + 5u]));
     if (list & 0x40000000u) != 0u {
         // Not the same place in a texture for all at once.
         let turn = fract(f32(list & 0x3ffu) * 0.618 + f32(triangle) * 0.271);

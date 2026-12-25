@@ -217,7 +217,7 @@ impl Loose {
             sort_cells: pipeline("sort_cells", [true, true, false]),
         };
         let loose = Self {
-            words: Growing::new(gpu, "grains", storage),
+            words: Growing::new(gpu, "grains", storage | Usage::COPY_SRC),
             sent: 0,
             settings: buffer(
                 "grains settings",
@@ -250,8 +250,8 @@ impl Loose {
         if words.len() == self.sent {
             return false;
         }
-        let new = std::mem::replace(&mut self.sent, words.len())..words.len();
-        let is_new = self.words.fill_part(gpu, "grains", words, new, sent);
+        self.sent = words.len();
+        let is_new = self.words.extend(gpu, "grains", words, sent);
         if is_new {
             self.work = None;
         }

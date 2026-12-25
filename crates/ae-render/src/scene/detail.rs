@@ -602,18 +602,57 @@ pub(super) fn levels(vertices: &[Vertex], skins: &[Skin], parts: &[Part<'_>]) ->
 }
 
 /// How many triangles are looked at together, if there are pieces that do not touch.
-const TOGETHER: usize = 100_000;
+const TOGETHER: usize = 30_000;
 
 /// Finds out what becomes of each corner, down to as little as goes. Pieces of the mesh that do not
 /// touch each other, such as leaves, are looked at on all cores.
 pub(super) fn steps(vertices: &[Vertex], parts: &[Part<'_>]) -> Steps {
+    let pieces = pieces(vertices, parts);
+    let mut steps = steps_of_pieces(vertices, parts, &pieces);
+    // What is left at last of each piece cannot be pulled anywhere. It goes together to one of its
+    // corners when it could be hidden behind what is allowed.
+    let all: Vec<&[u32; 3]> = (parts.iter())
+        .flat_map(|p| p.indices.as_chunks::<3>().0)
+        .collect();
+    for piece in &pieces {
+        let of = || piece.iter().flat_map(|t| *all[*t as usize]);
+        let Some(goal) = of().find(|c| steps.errors[*c as usize].is_infinite()) else {
+            continue;
+        };
+        let (mut low, mut high, mut last) = (Vec3::INFINITY, Vec3::NEG_INFINITY, 0.0_f32);
+        for corner in of() {
+            let at = Vec3::from(vertices[corner as usize].position);
+            (low, high) = (low.min(at), high.max(at));
+            let error = steps.errors[corner as usize];
+            last = last.max(if error.is_finite() { error } else { 0.0 });
+        }
+        let error = last.max(low.distance(high) * 0.5);
+        for corner in of() {
+            let corner = corner as usize;
+            if steps.errors[corner].is_infinite() && corner != goal as usize {
+                (steps.errors[corner], steps.parents[corner]) = (error, goal);
+            }
+        }
+        for t in piece {
+            let end = &mut steps.ends[*t as usize];
+            *end = end.min(error);
+        }
+    }
+    steps
+}
+
+fn steps_of_pieces(vertices: &[Vertex], parts: &[Part<'_>], pieces: &[Vec<u32>]) -> Steps {
     let count: usize = parts.iter().map(|p| p.indices.len() / 3).sum();
-    if count <= TOGETHER {
+    if count <= TOGETHER || pieces.len() < 2 {
         return steps_together(vertices, parts);
     }
-    let groups = groups(vertices, parts);
-    if groups.len() < 2 {
-        return steps_together(vertices, parts);
+    // The large ones are first, so that nobody waits for one that has begun at the end.
+    let mut groups: Vec<Vec<u32>> = Vec::new();
+    for piece in pieces {
+        match groups.last_mut() {
+            Some(last) if last.len() + piece.len() <= TOGETHER => last.extend(piece),
+            _ => groups.push(piece.clone()),
+        }
     }
     let mut steps = Steps {
         parents: (0..vertices.len() as u32).collect(),
@@ -651,9 +690,9 @@ pub(super) fn steps(vertices: &[Vertex], parts: &[Part<'_>]) -> Steps {
     steps
 }
 
-/// The triangles of pieces that do not touch, counted through all parts. Small pieces are together
-/// in groups.
-fn groups(vertices: &[Vertex], parts: &[Part<'_>]) -> Vec<Vec<u32>> {
+/// The triangles of each piece that does not touch the others, counted through all parts. The
+/// largest piece is first.
+fn pieces(vertices: &[Vertex], parts: &[Part<'_>]) -> Vec<Vec<u32>> {
     let mut known = HashMap::with_capacity(vertices.len());
     let place_of: Vec<u32> = (vertices.iter())
         .map(|v| {
@@ -680,26 +719,18 @@ fn groups(vertices: &[Vertex], parts: &[Part<'_>]) -> Vec<Vec<u32>> {
             of[a.max(other) as usize] = a.min(other);
         }
     }
-    let mut pieces: HashMap<u32, usize> = HashMap::new();
-    let mut members: Vec<Vec<u32>> = Vec::new();
+    let mut names: HashMap<u32, usize> = HashMap::new();
+    let mut pieces: Vec<Vec<u32>> = Vec::new();
     for (i, corners) in (0..).zip(all()) {
         let root = root(&mut of, place_of[corners[0] as usize]);
-        let piece = *pieces.entry(root).or_insert_with(|| {
-            members.push(Vec::new());
-            members.len() - 1
+        let piece = *names.entry(root).or_insert_with(|| {
+            pieces.push(Vec::new());
+            pieces.len() - 1
         });
-        members[piece].push(i);
+        pieces[piece].push(i);
     }
-    let mut groups: Vec<Vec<u32>> = Vec::new();
-    // The large ones first, so that nobody waits for one that has begun at the end.
-    members.sort_by_key(|m| std::cmp::Reverse(m.len()));
-    for piece in members {
-        match groups.last_mut() {
-            Some(last) if last.len() + piece.len() <= TOGETHER => last.extend(piece),
-            _ => groups.push(piece),
-        }
-    }
-    groups
+    pieces.sort_by_key(|p| std::cmp::Reverse(p.len()));
+    pieces
 }
 
 /// What becomes of some triangles. Returns their corners, the triangles and the steps.
@@ -866,7 +897,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn many_pieces_become_what_each_of_them_becomes_alone() {
+    fn many_pieces_go_to_one_corner_each() {
         let (ball, list) = ball(24);
         let (mut vertices, mut indices) = (Vec::new(), [Vec::new(), Vec::new()]);
         for i in 0..120_u16 {
@@ -887,22 +918,13 @@ mod tests {
         });
         assert!(lists.iter().map(Vec::len).sum::<usize>() / 3 > TOGETHER);
         let all = steps(&vertices, &parts);
-        // Errors only grow, so within a group those of others count too.
         for (i, parent) in all.parents.iter().enumerate() {
             assert_eq!(i / ball.len(), *parent as usize / ball.len());
         }
-        let left = |errors: &[f32]| errors.iter().filter(|e| e.is_infinite()).count();
-        let mut sum = 0;
-        for alone in vertices.chunks(ball.len()) {
-            let part = Part {
-                indices: &list,
-                has_texture: true,
-                both_sides: false,
-                opacity: None,
-            };
-            sum += left(&steps_together(alone, &[part]).errors);
-        }
-        assert_eq!(left(&all.errors), sum);
+        // Each ends with one corner, and nothing is there for ever.
+        let left = all.errors.iter().filter(|e| e.is_infinite()).count();
+        assert_eq!(left, 120);
+        assert!(all.ends.iter().all(|e| e.is_finite()));
     }
 
     /// A ball of squares with corners of its own along one line, as models have them where a
