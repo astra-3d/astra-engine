@@ -11,6 +11,9 @@ use crate::goal::{Ask, BESIDE, Found, Goal, Spot};
 use crate::tile::{LINK, NONE, Size, Tile, TileId};
 use crate::{Destination, GoalKey, Going, Paths, Traveller, Trip, Walkable, Way};
 
+/// Into how many pieces the work of a tick is divided. It is the same on every machine, so that the
+/// same input gives the same result everywhere.
+const SHARES: usize = 10;
 /// How often a walker looks where to go, in ticks.
 const LOOK: u32 = 12;
 /// How often it looks again where there was no way.
@@ -223,14 +226,17 @@ pub(crate) fn think(
             }
             let mut ask = |need| {
                 let mut needs = needs.lock().unwrap_or_else(PoisonError::into_inner);
-                needs.push(need);
+                needs.push((entity.index_u32(), need));
             };
             look(seen, size, way, &mut walk, feet, goal, &mut ask);
         },
     );
     let paths = &mut *paths;
     let tick = paths.tick;
-    for need in needs.into_inner().unwrap_or_else(PoisonError::into_inner) {
+    let mut needs = needs.into_inner().unwrap_or_else(PoisonError::into_inner);
+    // Threads have written it in any order. What one walker needs stays in its own order.
+    needs.sort_by_key(|(who, _)| *who);
+    for (_, need) in needs {
         match need {
             Need::Tile(tile) => paths.want(tile),
             Need::Goal(key, place, ask) => {
@@ -449,18 +455,19 @@ pub(crate) fn search(mut paths: ResMut<Paths>, physics: Res<Physics>) {
     let paths = &mut *paths;
     let pool = ComputeTaskPool::get_or_init(TaskPool::default);
     let tick = paths.tick;
-    let mut busy: Vec<&mut Goal> = (paths.goals.values_mut())
-        .filter(|goal| !goal.asks.is_empty())
+    let mut busy: Vec<(&GoalKey, &mut Goal)> = (paths.goals.iter_mut())
+        .filter(|(_, goal)| !goal.asks.is_empty())
         .collect();
+    busy.sort_unstable_by_key(|(key, _)| **key);
     let mut missing = Vec::new();
     if !busy.is_empty() {
         let tiles = &paths.tiles;
-        let each = busy.len().div_ceil(pool.thread_num().max(1));
+        let each = busy.len().div_ceil(SHARES);
         let found = pool.scope(|scope| {
             for some in busy.chunks_mut(each) {
                 scope.spawn(async move {
                     let (mut missing, mut budget) = (Vec::new(), GATES);
-                    for goal in some {
+                    for (_, goal) in some {
                         goal.work(tiles, &mut budget, &mut missing);
                     }
                     missing
@@ -473,12 +480,14 @@ pub(crate) fn search(mut paths: ResMut<Paths>, physics: Res<Physics>) {
         .asked
         .get_mut()
         .unwrap_or_else(PoisonError::into_inner);
+    // Scripts ask from several threads.
+    asked.sort_unstable();
     missing.append(asked);
     for tile in missing {
         paths.want(tile);
     }
     if !paths.wanted.is_empty() {
-        let count = paths.wanted.len().min(pool.thread_num().max(1));
+        let count = paths.wanted.len().min(SHARES);
         let some: Vec<TileId> = paths.wanted.drain(..count).collect();
         let (physics, seen) = (&*physics, &*paths);
         let made = pool.scope(|scope| {

@@ -369,6 +369,10 @@ impl Step<'_> {
         match self.cross.stage {
             Stage::Begin | Stage::Wait => {
                 self.cross.stage = Stage::Wait;
+                if (self.feet - link.from).y.abs() > 1.0 {
+                    // Somebody has pushed it over the edge.
+                    return Next::Fails;
+                }
                 if is_at(link.from) && is_near {
                     self.cross.turn(Stage::Enter);
                     return Next::Goes;

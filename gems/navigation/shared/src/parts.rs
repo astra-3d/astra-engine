@@ -3,7 +3,7 @@
 use astra_engine::prelude::*;
 use astra_engine::scene::{AddPart, Holds, ObjectId, Objects, PartKind, Property, Settings};
 
-use crate::{Area, How, Passage, Traveller};
+use crate::{Area, Flyer, How, Passage, Traveller};
 
 /// The key of the part for a way that is not simply walked.
 pub const PASSAGE: &str = "passage";
@@ -11,6 +11,28 @@ pub const PASSAGE: &str = "passage";
 pub const AREA: &str = "area";
 /// The key of the part that tells what a character can do on its way.
 pub const TRAVELLER: &str = "traveller";
+
+/// The key of the part for something that finds its way through the air.
+pub const FLYER: &str = "flyer";
+
+const FLYER_PROPERTIES: &[Property] = &[
+    Property::number(
+        "quick",
+        "Quickness",
+        "How quickly it changes its speed.",
+        14.0,
+        (0.1, 1000.0),
+        "m/s²",
+    ),
+    Property::number(
+        "turns",
+        "Turns",
+        "How quickly it turns to where it flies. With 0, scripts turn it.",
+        300.0,
+        (0.0, 3600.0),
+        "° in a second",
+    ),
+];
 
 const JUMP: &str = "Jump";
 const DROP: &str = "Drop";
@@ -275,7 +297,18 @@ pub(crate) fn add(app: &mut App) {
             deep: set.number("deep"),
         },
     );
+    let flyer = PartKind::new(
+        FLYER,
+        "Flyer",
+        "Finds its way through the air, such as a bird or a drone. Scripts and behaviours send it.",
+        FLYER_PROPERTIES,
+        |set| Flyer {
+            quick: set.number("quick"),
+            turns: set.number("turns"),
+        },
+    );
     app.add_part(way.outlined(arrow))
+        .add_part(flyer)
         .add_part(area.outlined(edges))
         .add_part(traveller);
 }

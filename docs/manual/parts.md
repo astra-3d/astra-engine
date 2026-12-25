@@ -23,6 +23,7 @@ What objects are made of, with all their settings. Those of gems are only there 
 - [Collider](#collider)
 - [Joint](#joint)
 - [Passage](#passage)
+- [Flyer](#flyer)
 - [Area](#area)
 - [Traveller](#traveller)
 - [Stress](#stress)
@@ -241,6 +242,15 @@ A way that characters take with a jump, on a ladder, through a door or with a li
 | Both ways | `both` | One can go back too. Only if How is Jump or Climb or Door or Lift. | On or off | On |
 | Open | `open` | Turn it off for something that is locked, so that they find another way. | On or off | On |
 | Longer | `cost` | How much longer it seems than it is. With more, other ways are taken first. | 0 to 100000 m | 0 |
+
+## Flyer
+
+Finds its way through the air, such as a bird or a drone. Scripts and behaviours send it. (`flyer`)
+
+| Setting | Key | What it does | Values | Default |
+|---|---|---|---|---|
+| Quickness | `quick` | How quickly it changes its speed. | 0.1 to 1000 m/s² | 14 |
+| Turns | `turns` | How quickly it turns to where it flies. With 0, scripts turn it. | 0 to 3600 ° in a second | 300 |
 
 ## Area
 

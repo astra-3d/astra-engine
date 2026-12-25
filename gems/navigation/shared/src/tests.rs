@@ -135,6 +135,27 @@ fn it_goes_beside_something_that_stands_on_a_pedestal() {
 }
 
 #[test]
+fn it_goes_around_a_bench_to_the_place_behind_it() {
+    let mut app = app();
+    floor(&mut app);
+    block(&mut app, [2.2, 0.44, 0.5], [-16.0, 0.22, -6.0]);
+    let mut all = Vec::new();
+    for (i, x) in [-16.7, -16.2, -15.8, -15.3].into_iter().enumerate() {
+        // The height of a place is that of the middle of the bench.
+        let to = at(-16.5 + (i % 2) as f32, 0.22, -6.65);
+        let trip = Trip {
+            near: 0.25,
+            ..Trip::to(to, 1.5)
+        };
+        let one = walker(&mut app, [x, -5.0 + i as f32], trip);
+        app.run_ticks(60 * 8).unwrap();
+        all.push(going(&app, one));
+        app.world_mut().despawn(one);
+    }
+    assert_eq!(all, [Going::There; 4]);
+}
+
+#[test]
 fn it_notices_when_a_door_opens_and_closes() {
     let mut app = app();
     floor(&mut app);

@@ -1,6 +1,6 @@
 //! What a level says about its ground: where one can jump or climb, and where it is dangerous.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use ae_gem_physics::Character;
 use astra_engine::prelude::*;
@@ -339,7 +339,8 @@ impl Mark {
     }
 }
 
-type Marks = HashMap<(Entity, bool), Mark>;
+/// In a fixed order, as the ways out of a tile are numbered by it.
+pub(crate) type Marks = BTreeMap<(Entity, bool), Mark>;
 
 impl Paths {
     pub(crate) fn links(&self) -> impl Iterator<Item = &Link> {

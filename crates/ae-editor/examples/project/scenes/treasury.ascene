@@ -567,7 +567,7 @@
         {
           "kind": "shape",
           "settings": {
-            "form": "Sphere",
+            "form": "Ball",
             "color": [
               1,
               0.75,
@@ -1728,6 +1728,197 @@
     },
     {
       "id": 49,
+      "name": "Air rounds",
+      "place": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 50,
+      "name": "Air rounds 1",
+      "parent": 49,
+      "place": {
+        "position": [
+          -11,
+          4.5,
+          -11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 51,
+      "name": "Air rounds 2",
+      "parent": 49,
+      "place": {
+        "position": [
+          11,
+          5,
+          -10
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 52,
+      "name": "Air rounds 3",
+      "parent": 49,
+      "place": {
+        "position": [
+          12,
+          4,
+          8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 53,
+      "name": "Air rounds 4",
+      "parent": 49,
+      "place": {
+        "position": [
+          -10,
+          5,
+          7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "parts": []
+    },
+    {
+      "id": 54,
+      "name": "Drone",
+      "place": {
+        "position": [
+          -11,
+          4.5,
+          -11
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.7,
+          0.35,
+          0.7
+        ]
+      },
+      "parts": [
+        {
+          "kind": "shape",
+          "settings": {
+            "form": "Ball",
+            "color": [
+              0.15,
+              0.16,
+              0.2
+            ],
+            "roughness": 0.3
+          }
+        },
+        {
+          "kind": "flyer"
+        },
+        {
+          "kind": "side",
+          "settings": {
+            "name": "Guards"
+          }
+        },
+        {
+          "kind": "squad",
+          "settings": {
+            "name": "Watch"
+          }
+        },
+        {
+          "kind": "senses",
+          "settings": {
+            "sight": 14,
+            "angle": 140,
+            "eyes": 0.0
+          }
+        },
+        {
+          "kind": "behaviour",
+          "settings": {
+            "file": "behaviours/drone.abehaviour",
+            "values": {
+              "list": [
+                {
+                  "group": {
+                    "name": "route",
+                    "is": "An object",
+                    "object": {
+                      "object": 49
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
       "name": "Stall",
       "place": {
         "position": [
@@ -1796,7 +1987,7 @@
       ]
     },
     {
-      "id": 50,
+      "id": 56,
       "name": "Bench",
       "place": {
         "position": [
@@ -1865,7 +2056,7 @@
       ]
     },
     {
-      "id": 51,
+      "id": 57,
       "name": "Baker",
       "place": {
         "position": [
@@ -1903,9 +2094,9 @@
       ]
     },
     {
-      "id": 52,
+      "id": 58,
       "name": "Body",
-      "parent": 51,
+      "parent": 57,
       "place": {
         "position": [
           0,
@@ -1940,7 +2131,7 @@
       ]
     },
     {
-      "id": 53,
+      "id": 59,
       "name": "Smith",
       "place": {
         "position": [
@@ -1978,9 +2169,9 @@
       ]
     },
     {
-      "id": 54,
+      "id": 60,
       "name": "Body",
-      "parent": 53,
+      "parent": 59,
       "place": {
         "position": [
           0,
@@ -2015,7 +2206,7 @@
       ]
     },
     {
-      "id": 55,
+      "id": 61,
       "name": "Weaver",
       "place": {
         "position": [
@@ -2053,9 +2244,9 @@
       ]
     },
     {
-      "id": 56,
+      "id": 62,
       "name": "Body",
-      "parent": 55,
+      "parent": 61,
       "place": {
         "position": [
           0,
@@ -2090,7 +2281,7 @@
       ]
     },
     {
-      "id": 57,
+      "id": 63,
       "name": "Round",
       "place": {
         "position": [
