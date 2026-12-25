@@ -154,6 +154,8 @@ impl Script for Roller {
 }
 ```
 
+If the body also turns round in the movement, `me.animation_turn()` says by how much in this tick, in radians. Turn the object by it.
+
 A character of the physics gem takes a speed: `me.go(me.animation_travel() / me.delta())`.
 
 ## The world
@@ -249,11 +251,70 @@ A graph says what a character does when, so that a script need not. Choose "What
 
 - **Values** are numbers that scripts set: `me.switch_animation("armed", true)`, `me.set_animation_value("fear", 0.5)`, and `me.fire_animation("hit")` for something that happens once. `speed`, `ahead`, `aside`, `climb` and `turn` are always there: how fast it goes over the ground, to the front, to its right and up in metres per second, and how fast it turns in degrees per second.
 - **States** do nothing, one `motion`, a `line` that mixes two movements by a value, a `plane` that mixes by two, such as walking to all sides, or a `choose` that [finds its movements by itself](#movements-that-choose-themselves). `fits` lets the feet go as fast as the ground. `once` stops at the end.
-- **Ways** lead from one state to another when everything in `when` is so: `above`, `below`, `on`, `off` or `fired`. `after` waits until so much of the movement is done. Without `from` a way begins in every state. The first way that can be gone is taken.
+- **Ways** lead from one state to another when everything in `when` is so, see [Conditions](#conditions). `after` waits until so much of the movement is done. Without `from` a way begins in every state. The first way that can be gone is taken.
 - **Layers** go over those before, for a `joint` and what hangs on it. `much` says how much one counts, as a number or the name of a value. With `added_to` a layer adds how its movement differs from another one, which is good for aiming or for breathing over everything else.
 - **Events** tell scripts when a movement comes to a place, such as a foot that comes down. A script hears them with `me.listen`, as [`Happened`](../api/ae-gem-animation-client/happened.md), also if the model is inside of its object.
 
+- **Mirrored** states show their movement with left and right changed, so one blow is enough for both hands.
+- **Changes in the middle.** When a way is gone while an arm is still striking, the arm swings on a little and is then led to where the next movement wants it. This needs no setting.
+
 `me.animate` goes over what the graph says, and `me.walk_again` ends that. A mistake in a graph is told in the console with the name that is not there. [`Graph`](../api/ae-gem-animation/graph.md) has all of it.
+
+### Conditions
+
+| In the file | It is so when |
+|---|---|
+| `{ "above": ["speed", 3] }`, `{ "below": ["speed", 3] }` | A value is larger or smaller |
+| `{ "on": "armed" }`, `{ "off": "armed" }` | A script has switched it on or off |
+| `{ "fired": "hit" }` | A script has fired it. The way that is gone uses it up |
+| `{ "for": 0.5 }` | It has been in the state for so many seconds |
+| `{ "during": "next" }` | A [moment that goes on](#moments-that-go-on-and-curves) is going on |
+| `{ "in": "Land" }` | It is in this state inside of the one where the way begins |
+| `{ "any": [..] }`, `{ "all": [..] }`, `{ "not": .. }` | One of them, all of them, or the opposite |
+
+### States inside of states
+
+A large graph is easier to read when states that belong together are inside of one. `graphs/fighter.agraph` of the example project has "Air", with jumping, flying and landing inside, and "Combo" with three blows.
+
+```json
+{ "name": "Air", "does": { "inside": {
+  "states": [
+    { "name": "Jump", "once": true, "does": { "motion": "Jump_Start" } },
+    { "name": "Fly", "does": { "motion": "Jump" } }
+  ],
+  "ways": [{ "from": ["Jump"], "to": "Fly", "after": 0.8 }]
+} } }
+```
+
+- A way to "Air" begins in the first state inside. A way from "Air" can be gone from every state inside, and is asked before the ways in there. So "hurt" needs one way, however many blows there are.
+- Scripts see the whole name: `me.is_in_state("Air")` is true in all of them, and `"Air/Fly"` only in that one.
+- A **junction** is a place where ways meet and part again. Nobody stays there: a way to a junction is only gone if one from there can be gone too. With five states that all lead to three others, it saves twelve arrows.
+
+### Moments that go on, and curves
+
+An event with an end goes on for a while:
+
+```json
+"events": [
+  { "motion": "Punch_Cross", "at": 0.22, "until": 0.42, "name": "hurts" },
+  { "motion": "Punch_Cross", "at": 0.4, "until": 0.9, "name": "next" }
+]
+```
+
+While it does, `me.is_during("hurts")` is true, so a script knows when the fist can hit something. Scripts that listen hear its beginning, and its end with `is_over`. A blow that is interrupted ends its moments as well, so nothing stays open. In a graph, "strike again" can be allowed only `during` "next": that is how blows follow each other.
+
+A **curve** sets a value while a movement is seen, for example how much a hand holds on, or how strongly dust flies:
+
+```json
+"curves": [{ "motion": "Punch_Cross", "value": "weight",
+  "keys": [{ "at": 0, "to": 0 }, { "at": 0.3, "to": 1 }, { "at": 0.8, "to": 0 }] }]
+```
+
+Scripts read it with `me.animation_value("weight")`, and mixes, layers and conditions can use it. Without a movement that sets it, it is what scripts have set.
+
+### How much a layer counts for each joint
+
+A layer for the upper body that begins at the hips with all its force looks broken in the waist. `"shares": [["upper body", 0.4], ["chest", 1]]` lets it count a little in the belly and wholly from the chest on. Each share is for a joint and what hangs on it, until the next one.
 
 ### Movements that choose themselves
 
@@ -273,13 +334,15 @@ Starting, stopping, turning round and going backwards would need many states. Wi
 
 ### The panel
 
-It shows the graph in the middle, the movements of the model at the left, and a character that does what the graph says at the right. Everything is saved by itself.
+It shows the graph in the middle, with the timeline below. At the left are all layers and states, and the movements of the model. At the right is a character that does what the graph says, with what is selected below it. Everything is saved by itself, and the lines between the parts can be moved.
 
 - **States.** A right click or a double click on the ground adds one. Drag from the dot at the edge of a card to another card for a way; let go over the ground, and a new state is made there. Drag a card to move it. The green one is the first.
 - **Ways.** Click an arrow to set what has to be so. Two heads mean that there are several ways. "Every state" is where ways begin that can always be gone.
+- **States inside.** "Put inside of a new state" in the menu of a card does that with all that are selected. A double click goes inside, and Escape or a click on the names above the cards goes back.
+- **All states** are at the left below each other. What runs is green there too, with its time, in every layer. A click selects a state wherever it is.
 - **Layers.** The second name in the bar at the top. With nothing selected, the settings of the layer and the values are shown.
 - **Trying it.** Below the character are how fast it goes and turns, and your values. The state that runs is green and fills up as its movement goes on, and an arrow shines when its way is gone.
-- **The timeline.** Click a movement at the left to see it alone, and drag along the line to look at a place in it. The flag adds an event there; drag it, name it above, or remove it with Backspace. A double click on a movement makes a state of it.
+- **The timeline.** Click a movement at the left to see it alone, and drag along the line to look at a place in it. The plus adds a moment there, one that goes on, or a key of a curve. Drag them, also the end of one that goes on; name or set them above, or remove them with Backspace. A double click on a curve adds a key. A double click on a movement makes a state of it.
 - **In the game.** While the game runs, the panel shows the character that is selected, or the first one with this graph. Changes arrive there at once.
 
 ## Many characters

@@ -9,11 +9,12 @@ use std::time::{Duration, Instant, SystemTime};
 use ae_editor::astra::reactive::{Signal, batch, effect, signal, untrack};
 use ae_editor::{Desk, Preview};
 use ae_gem_animation::{
-    Auto, Does, Figure, Graph, GraphValue, Layer, Motions, Much, State, change_graph,
+    Auto, Does, Figure, Graph, GraphValue, Layer, Machine, Motions, Much, State, change_graph,
 };
 use astra_engine_client::prelude::{Entity, World};
 use astra_engine_client::scene::{ObjectId, Value};
 
+use crate::place::Place;
 use crate::wires::{Arrow, Cards};
 use crate::{edit, tried};
 
@@ -32,10 +33,14 @@ type Stamps = Vec<(String, Option<SystemTime>)>;
 /// What runs at the moment.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Live {
-    /// The state of the layer that is shown.
-    pub state: Option<String>,
-    /// How much of its movement is done.
-    pub part: f32,
+    /// The state of each layer, with those that it is inside of: `Air/Land`.
+    pub states: Vec<String>,
+    /// How much of the movement of each layer is done.
+    pub parts: Vec<f32>,
+    /// What each layer mixes: the movement, how much of it is done, and how much it counts.
+    pub mixes: Vec<Vec<(String, f32, f32)>>,
+    /// How many seconds each layer has been in its state.
+    pub stays: Vec<f32>,
     /// The movement that is seen most, and how much of it is done.
     pub motion: Option<(String, f32)>,
     /// It is a character of the game, and not the one in the preview.
@@ -59,13 +64,14 @@ pub struct Open {
     last: Signal<Option<(String, Instant)>>,
     /// The text of the file, as it was read or written last.
     written: Signal<String>,
-    pub layer: Signal<usize>,
+    /// The layer and the states in it that are shown.
+    pub place: Signal<Place>,
     /// The cards that are selected.
     pub chosen: Signal<BTreeSet<u64>>,
     /// The arrow that is selected, if no card is.
     pub arrow: Signal<Option<Arrow>>,
     /// States that were copied.
-    pub copied: Signal<Option<Rc<Layer>>>,
+    pub copied: Signal<Option<Rc<Machine>>>,
     /// The movement that is shown alone, instead of the graph.
     pub motion: Signal<Option<String>>,
     /// The moment that is selected.
@@ -96,7 +102,7 @@ impl Open {
             redo: signal(Vec::new()),
             last: signal(None),
             written: signal(String::new()),
-            layer: signal(0),
+            place: signal(Place::default()),
             chosen: signal(BTreeSet::new()),
             arrow: signal(None),
             copied: signal(None),
@@ -112,8 +118,8 @@ impl Open {
             turn: signal(0.0),
         };
         effect(move || {
-            let layer = open.layer.get();
-            let cards = open.graph.with(|g| g.layers.get(layer).map(Cards::new));
+            let place = open.place.get();
+            let cards = open.graph.with(|g| place.of(g).map(Cards::new));
             open.cards.set(Rc::new(cards.unwrap_or_default()));
         });
         // What runs in the game, once for each of its frames.
@@ -168,7 +174,7 @@ impl Open {
             self.undo.set(Vec::new());
             self.redo.set(Vec::new());
             self.last.set(None);
-            self.layer.set(0);
+            self.place.set(Place::default());
             self.chosen.set(BTreeSet::new());
             self.arrow.set(None);
             self.moment.set(None);
@@ -251,7 +257,10 @@ impl Open {
             ..State::default()
         };
         let layer = Layer {
-            states: vec![first],
+            machine: Machine {
+                states: vec![first],
+                ..Machine::default()
+            },
             ..Layer::default()
         };
         let graph = Graph {
@@ -271,14 +280,34 @@ impl Open {
         self.put(graph, Some(key).filter(|k| !k.is_empty()));
     }
 
-    /// Changes the layer that is shown.
-    pub fn edit_layer(self, key: &str, change: impl FnOnce(&mut Layer)) {
-        let layer = self.layer.get_untracked();
+    /// Changes the states that are shown.
+    pub fn edit_here(self, key: &str, change: impl FnOnce(&mut Machine)) {
+        let place = self.place.get_untracked();
         self.edit(key, |g| {
-            if let Some(layer) = g.layers.get_mut(layer) {
-                change(layer);
+            if let Some(machine) = place.of_mut(g) {
+                change(machine);
             }
         });
+    }
+
+    /// Shows the states of another place.
+    pub fn go_to(self, place: Place) {
+        batch(|| {
+            self.arrow.set_if_changed(None);
+            self.chosen.set_if_changed(BTreeSet::new());
+            self.motion.set_if_changed(None);
+            self.place.set_if_changed(place);
+        });
+    }
+
+    /// Shows the states around those that are shown, with that one selected in which they are.
+    pub fn go_out(self) -> bool {
+        let Some((place, state)) = self.place.get_untracked().out() else {
+            return false;
+        };
+        self.go_to(place);
+        self.choose([state]);
+        true
     }
 
     fn put(self, graph: Graph, key: Option<&str>) {
@@ -306,11 +335,14 @@ impl Open {
     }
 
     fn show(self, graph: Rc<Graph>) {
-        let layers = graph.layers.len();
-        let layer = self.layer.get_untracked().min(layers.saturating_sub(1));
-        let states = graph.layers.get(layer).map_or(0, |l| l.states.len());
-        self.layer.set_if_changed(layer);
-        let chosen = self.chosen.get_untracked();
+        let before = self.place.get_untracked();
+        let place = before.nearest(&graph);
+        let states = place.of(&graph).map_or(0, |m| m.states.len());
+        self.place.set_if_changed(place);
+        let mut chosen = self.chosen.get_untracked();
+        if place != before {
+            chosen.clear();
+        }
         let left = chosen.iter().copied().filter(|c| *c <= states as u64);
         self.chosen.set_if_changed(left.collect());
         let moment = self.moment.get_untracked();
@@ -388,7 +420,17 @@ impl Open {
                 |desk: Desk, id| text(desk, id, "animation", "graph").as_deref() == Some(path);
             let user = self.desk.find(uses);
             let model = user.and_then(|id| text(self.desk, id, "shape", "model"));
-            model.or_else(|| self.models().into_iter().next())
+            // Otherwise the first one that can do all of it.
+            let models = self.models();
+            let graph = self.graph.get_untracked();
+            let fits = |model: &&String| {
+                let motions = Motions::read(self.desk.folder().join(model));
+                motions.is_ok_and(|m| graph.plan(Arc::new(m)).is_ok())
+            };
+            model.or_else(|| {
+                let found = models.iter().find(fits).cloned();
+                found.or_else(|| models.into_iter().next())
+            })
         })
     }
 
@@ -480,18 +522,13 @@ impl Open {
         if is_new {
             self.send();
         }
-        let layer = if is_alone {
-            0
-        } else {
-            self.layer.get_untracked()
-        };
         let live = preview.world(|world| {
             let entity = tried::character(world)?;
             let mut figure = world.get_mut::<Figure>(entity)?;
             for (name, value) in &tries {
                 figure.set(name, *value);
             }
-            Some(live(world, entity, layer, false))
+            Some(live(world, entity, false))
         });
         let is_game = untrack(|| self.game_object()).is_some();
         if let Some(Some(live)) = live
@@ -517,14 +554,13 @@ impl Open {
 
     fn watch_game(self) {
         let object = self.game_object();
-        let layer = self.layer.get_untracked();
         if self.motion.get_untracked().is_some() {
             return;
         }
         let live = object.and_then(|id| {
             let live = self.desk.playing(id, |world, entity| {
                 world.get::<Figure>(entity)?;
-                Some(live(world, entity, layer, true))
+                Some(live(world, entity, true))
             });
             live.flatten()
         });
@@ -606,22 +642,35 @@ fn alone(motion: &str) -> Graph {
             first: 1.0,
         }],
         layers: vec![Layer {
-            states: vec![state],
+            machine: Machine {
+                states: vec![state],
+                ..Machine::default()
+            },
             ..Layer::default()
         }],
-        events: Vec::new(),
+        ..Graph::default()
     }
 }
 
-fn live(world: &World, entity: Entity, layer: usize, is_game: bool) -> Live {
+fn live(world: &World, entity: Entity, is_game: bool) -> Live {
     let Some(figure) = world.get::<Figure>(entity) else {
         return Live::default();
     };
     let motions = figure.plan().motions();
     let names = figure.plan().value_names();
+    let states = (0..).map_while(|layer| figure.state(layer));
+    let states: Vec<String> = states.map(str::to_owned).collect();
+    let layers = 0..states.len();
+    let mixes = layers.clone().map(|layer| {
+        let all = figure.mixes(layer);
+        all.map(|(m, part, share)| (motions.all[m].name.clone(), part, share))
+            .collect()
+    });
     Live {
-        state: figure.state(layer).map(str::to_owned),
-        part: figure.part(layer).unwrap_or(0.0),
+        parts: layers.clone().filter_map(|l| figure.part(l)).collect(),
+        stays: layers.filter_map(|l| figure.stays(l)).collect(),
+        mixes: mixes.collect(),
+        states,
         motion: figure
             .motion()
             .map(|(m, part)| (motions.all[m].name.clone(), part)),

@@ -1,10 +1,10 @@
-//! A layer as cards and arrows.
+//! States as cards and arrows.
 
 use std::collections::VecDeque;
 
 use ae_editor::astra::canvas::{Scene, SpatialIndex};
 use ae_editor::astra::{Point, Rect, Vec2};
-use ae_gem_animation::{Layer, Way};
+use ae_gem_animation::{Does, Machine, Way};
 
 use crate::edit;
 
@@ -29,13 +29,17 @@ pub fn state(card: u64) -> Option<usize> {
 
 /// Where the cards are. Those that nobody has put anywhere come in columns, by how many ways lead
 /// to them from the first state.
-pub fn places(layer: &Layer) -> (Point, Vec<Point>) {
-    let count = layer.states.len();
-    let find = |name: &str| layer.states.iter().position(|s| s.name == name);
+pub fn places(machine: &Machine) -> (Point, Vec<Point>) {
+    let count = machine.states.len();
+    let find = |name: &str| machine.states.iter().position(|s| s.name == name);
     let mut depth: Vec<Option<usize>> = vec![None; count];
     let mut waiting = VecDeque::new();
     let every = |w: &&Way| w.from.is_empty();
-    let begins = layer.ways.iter().filter(every).filter_map(|w| find(&w.to));
+    let begins = machine
+        .ways
+        .iter()
+        .filter(every)
+        .filter_map(|w| find(&w.to));
     for state in [0].into_iter().chain(begins).filter(|s| *s < count) {
         if depth[state].is_none() {
             depth[state] = Some(usize::from(state > 0));
@@ -43,8 +47,8 @@ pub fn places(layer: &Layer) -> (Point, Vec<Point>) {
         }
     }
     while let Some(state) = waiting.pop_front() {
-        let name = &layer.states[state].name;
-        for way in layer.ways.iter().filter(|w| w.from.contains(name)) {
+        let name = &machine.states[state].name;
+        for way in machine.ways.iter().filter(|w| w.from.contains(name)) {
             if let Some(to) = find(&way.to).filter(|to| depth[*to].is_none()) {
                 depth[to] = depth[state].map(|d| d + 1);
                 waiting.push_back(to);
@@ -52,7 +56,7 @@ pub fn places(layer: &Layer) -> (Point, Vec<Point>) {
         }
     }
     let mut rows: Vec<usize> = Vec::new();
-    let states = layer.states.iter().zip(depth).map(|(state, depth)| {
+    let states = machine.states.iter().zip(depth).map(|(state, depth)| {
         let column = depth.unwrap_or(0);
         rows.resize(rows.len().max(column + 1), 0);
         let row = rows[column];
@@ -66,24 +70,36 @@ pub fn places(layer: &Layer) -> (Point, Vec<Point>) {
     let left = states.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
     let top = states.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
     let first = Point::new(left.min(1e6), top.min(1e6) - APART[1]);
-    let every = layer.at.map_or(first, |[x, y]| Point::new(x, y));
+    let every = machine.at.map_or(first, |[x, y]| Point::new(x, y));
     (every, states)
 }
 
 /// Writes down where the cards are, so that a change does not move the others.
-pub fn settle(layer: &mut Layer) {
-    let (every, states) = places(layer);
-    if layer.at.is_none() && layer.ways.iter().any(|w| w.from.is_empty()) {
-        layer.at = Some([every.x, every.y]);
+pub fn settle(machine: &mut Machine) {
+    let (every, states) = places(machine);
+    if machine.at.is_none() && machine.ways.iter().any(|w| w.from.is_empty()) {
+        machine.at = Some([every.x, every.y]);
     }
-    for (state, at) in layer.states.iter_mut().zip(states) {
+    for (state, at) in machine.states.iter_mut().zip(states) {
         state.at = Some([at.x, at.y]);
     }
+}
+
+/// What a card stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Where ways begin that can be gone in every state.
+    Every,
+    State,
+    /// A state with others inside.
+    Inside,
+    Junction,
 }
 
 /// A card.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
+    pub kind: Kind,
     pub rect: Rect,
     pub title: String,
     /// The movements that it shows.
@@ -97,7 +113,7 @@ pub struct Arrow {
     pub to: usize,
 }
 
-/// The cards and arrows of a layer.
+/// The cards and arrows of a machine.
 #[derive(Debug, Default)]
 pub struct Cards {
     /// The first one is [`EVERY`].
@@ -114,24 +130,40 @@ impl Scene for Cards {
 }
 
 impl Cards {
-    pub fn new(layer: &Layer) -> Self {
-        let (every, places) = places(layer);
+    pub fn new(machine: &Machine) -> Self {
+        let (every, places) = places(machine);
         let mut cards = vec![Card {
             rect: Rect::from_xywh(every.x, every.y, WIDE * 0.7, HIGH * 0.66),
             title: "Every state".into(),
             does: String::new(),
+            kind: Kind::Every,
         }];
-        cards.extend(layer.states.iter().zip(places).map(|(state, at)| Card {
-            rect: Rect::from_xywh(at.x, at.y, WIDE, HIGH),
+        cards.extend(machine.states.iter().zip(places).map(|(state, at)| Card {
+            rect: match state.does {
+                Does::Junction => Rect::from_xywh(at.x, at.y, WIDE * 0.7, HIGH * 0.66),
+                _ => Rect::from_xywh(at.x, at.y, WIDE, HIGH),
+            },
             title: state.name.clone(),
-            does: match edit::motions_of(&state.does)[..] {
-                [] => "Nothing".into(),
-                ref all => all.join(", "),
+            does: match &state.does {
+                Does::Junction => String::new(),
+                Does::Inside(inner) => match inner.states.len() {
+                    1 => "1 state inside".into(),
+                    count => format!("{count} states inside"),
+                },
+                does => match edit::motions_of(does)[..] {
+                    [] => "Nothing".into(),
+                    ref all => all.join(", "),
+                },
+            },
+            kind: match state.does {
+                Does::Junction => Kind::Junction,
+                Does::Inside(_) => Kind::Inside,
+                _ => Kind::State,
             },
         }));
         let mut arrows: Vec<(Arrow, usize)> = Vec::new();
-        let find = |name: &str| layer.states.iter().position(|s| s.name == name);
-        for way in &layer.ways {
+        let find = |name: &str| machine.states.iter().position(|s| s.name == name);
+        for way in &machine.ways {
             // What is not there is said by the trouble of the graph.
             let Some(to) = find(&way.to) else { continue };
             let every = way.from.is_empty().then_some(None);
@@ -194,16 +226,16 @@ fn border(card: Rect, inside: Point, way: Vec2) -> Point {
 }
 
 /// Adds a way from a state, or from everywhere, to another one.
-pub fn connect(layer: &mut Layer, arrow: Arrow) {
-    let name = |state: usize| layer.states.get(state).map(|s| s.name.clone());
+pub fn connect(machine: &mut Machine, arrow: Arrow) {
+    let name = |state: usize| machine.states.get(state).map(|s| s.name.clone());
     let from = match arrow.from.map(name) {
         None => Vec::new(),
         Some(Some(from)) => vec![from],
         Some(None) => return,
     };
     let Some(to) = name(arrow.to) else { return };
-    settle(layer);
-    layer.ways.push(Way {
+    settle(machine);
+    machine.ways.push(Way {
         from,
         to,
         ..Way::default()
@@ -215,11 +247,11 @@ mod tests {
     use super::*;
     use ae_gem_animation::Graph;
 
-    fn layer() -> Layer {
+    fn layer() -> Machine {
         let text = r#"{ "layers": [{ "states": [{ "name": "A" }, { "name": "B" }, { "name": "C" }],
             "ways": [{ "from": ["A", "B"], "to": "C" }, { "to": "B" }, { "from": ["C"], "to": "A" },
                 { "from": ["A"], "to": "C" }] }] }"#;
-        Graph::from_text(text).unwrap().layers.remove(0)
+        Graph::from_text(text).unwrap().layers.remove(0).machine
     }
 
     #[test]

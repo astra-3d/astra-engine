@@ -33,10 +33,12 @@ mod graph;
 mod keys;
 mod lend;
 mod limb;
+mod mirror;
 mod motion;
 mod motions;
 mod part;
 mod perform;
+mod plan;
 mod plant;
 mod touch;
 
@@ -54,14 +56,15 @@ pub use fall::{FALLING, Falls};
 pub use figure::{Figure, Play};
 pub use gait::{Gait, Goes};
 pub use graph::{
-    Auto, Does, Graph, GraphError, GraphValue, Layer, MOST_MIXED, Moment, Much, Plan, State, Test,
-    Way,
+    Auto, Course, Does, Graph, GraphError, GraphValue, Layer, MOST_MIXED, Machine, Moment, Much,
+    State, Test, Way,
 };
 pub use keys::{How, Key, Keyed, SAME, at, set};
 pub use motion::{Motion, Track};
 pub use motions::{Joint, Motions, MotionsError, SAMPLES, Spot};
 pub use part::{ANIMATION, Act, Animated, HELD, Happened, change_graph};
 pub use perform::{Performance, leave, leave_face, perform, perform_face};
+pub use plan::Plan;
 pub use touch::{Goal, Held};
 
 /// Lets entities do the movements of their models.

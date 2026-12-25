@@ -61,7 +61,7 @@ enum Part {
 
 /// The words of a name in small letters: `DEF-upper_arm.R` and `mixamorig:RightArm` are cut
 /// where letters end and where a large one begins.
-fn words(name: &str) -> Vec<String> {
+pub(crate) fn words(name: &str) -> Vec<String> {
     let mut words = vec![String::new()];
     let mut was_small = false;
     for c in name.chars() {

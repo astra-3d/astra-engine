@@ -164,6 +164,7 @@ fn main() {
                 fade: 0.1,
                 is_once: false,
                 travels: false,
+                ..Play::default()
             });
             let animator = Animator::new(Arc::clone(&motions), 0.0);
             let strolls = Strolls(0.5 + (i % 40) as f32 * 0.12);

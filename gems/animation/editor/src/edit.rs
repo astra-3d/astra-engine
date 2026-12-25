@@ -1,9 +1,9 @@
-//! Changes to a layer of a graph that keep it whole: names that are used elsewhere change there
+//! Changes to the states of a graph that keep it whole: names that are used elsewhere change there
 //! too, and a way without a beginning never turns into one from everywhere.
 
 use std::collections::BTreeSet;
 
-use ae_gem_animation::{Does, Graph, Layer, Much, State, Test, Way};
+use ae_gem_animation::{Does, Graph, Machine, Much, State, Test, Way};
 
 /// A name that is still free: `Walk`, `Walk 2`, `Walk 3`.
 pub fn free_name(wish: &str, is_taken: impl Fn(&str) -> bool) -> String {
@@ -21,31 +21,31 @@ pub fn free_name(wish: &str, is_taken: impl Fn(&str) -> bool) -> String {
     }
 }
 
-fn is_state(layer: &Layer, name: &str) -> bool {
-    layer.states.iter().any(|s| s.name == name)
+fn is_state(machine: &Machine, name: &str) -> bool {
+    machine.states.iter().any(|s| s.name == name)
 }
 
 /// Adds a state and says which one it is.
-pub fn add_state(layer: &mut Layer, wish: &str, does: Does, at: [f32; 2]) -> usize {
-    layer.states.push(State {
-        name: free_name(wish, |n| is_state(layer, n)),
+pub fn add_state(machine: &mut Machine, wish: &str, does: Does, at: [f32; 2]) -> usize {
+    machine.states.push(State {
+        name: free_name(wish, |n| is_state(machine, n)),
         does,
         at: Some(at),
         ..State::default()
     });
-    layer.states.len() - 1
+    machine.states.len() - 1
 }
 
 /// Renames a state, also in the ways. False if the name cannot be used.
-pub fn rename_state(layer: &mut Layer, state: usize, name: &str) -> bool {
-    if name.trim().is_empty() || is_state(layer, name) {
+pub fn rename_state(machine: &mut Machine, state: usize, name: &str) -> bool {
+    if name.trim().is_empty() || is_state(machine, name) {
         return false;
     }
-    let Some(state) = layer.states.get_mut(state) else {
+    let Some(state) = machine.states.get_mut(state) else {
         return false;
     };
     let old = std::mem::replace(&mut state.name, name.to_owned());
-    for way in &mut layer.ways {
+    for way in &mut machine.ways {
         let from = way.from.iter_mut();
         for used in from.chain([&mut way.to]).filter(|n| **n == old) {
             name.clone_into(used);
@@ -55,19 +55,22 @@ pub fn rename_state(layer: &mut Layer, state: usize, name: &str) -> bool {
 }
 
 /// Takes states away, with the ways that need them. One is always left.
-pub fn remove_states(layer: &mut Layer, gone: &BTreeSet<usize>) {
-    let count = layer.states.len();
+pub fn remove_states(machine: &mut Machine, gone: &BTreeSet<usize>) {
+    let count = machine.states.len();
     let gone: BTreeSet<usize> = gone.iter().copied().filter(|i| *i < count).collect();
     if gone.len() >= count {
         return;
     }
-    let names: BTreeSet<String> = gone.iter().map(|i| layer.states[*i].name.clone()).collect();
+    let names: BTreeSet<String> = gone
+        .iter()
+        .map(|i| machine.states[*i].name.clone())
+        .collect();
     let mut i = 0;
-    layer.states.retain(|_| {
+    machine.states.retain(|_| {
         i += 1;
         !gone.contains(&(i - 1))
     });
-    layer.ways.retain_mut(|way| {
+    machine.ways.retain_mut(|way| {
         let was_everywhere = way.from.is_empty();
         way.from.retain(|n| !names.contains(n));
         !names.contains(&way.to) && (was_everywhere || !way.from.is_empty())
@@ -75,11 +78,11 @@ pub fn remove_states(layer: &mut Layer, gone: &BTreeSet<usize>) {
 }
 
 /// Some states with the ways between them, to copy them.
-pub fn copied(layer: &Layer, which: &BTreeSet<usize>) -> Layer {
-    let states = which.iter().filter_map(|i| layer.states.get(*i).cloned());
+pub fn copied(machine: &Machine, which: &BTreeSet<usize>) -> Machine {
+    let states = which.iter().filter_map(|i| machine.states.get(*i).cloned());
     let states: Vec<State> = states.collect();
     let is_in = |name: &String| states.iter().any(|s| s.name == *name);
-    let ways = layer
+    let ways = machine
         .ways
         .iter()
         .filter(|w| is_in(&w.to))
@@ -91,44 +94,44 @@ pub fn copied(layer: &Layer, which: &BTreeSet<usize>) -> Layer {
             })
         });
     let ways = ways.collect();
-    Layer {
+    Machine {
         states,
         ways,
-        ..Layer::default()
+        at: None,
     }
 }
 
 /// Adds copied states under free names, and says which ones they are.
-pub fn paste(layer: &mut Layer, what: &Layer, by: [f32; 2]) -> Vec<usize> {
-    let first = layer.states.len();
+pub fn paste(machine: &mut Machine, what: &Machine, by: [f32; 2]) -> Vec<usize> {
+    let first = machine.states.len();
     let mut names: Vec<(String, String)> = Vec::new();
     for state in &what.states {
-        let name = free_name(&state.name, |n| is_state(layer, n));
+        let name = free_name(&state.name, |n| is_state(machine, n));
         names.push((state.name.clone(), name.clone()));
-        layer.states.push(State {
+        machine.states.push(State {
             name,
             at: state.at.map(|[x, y]| [x + by[0], y + by[1]]),
             ..state.clone()
         });
     }
     let new = |old: &String| names.iter().find(|(o, _)| o == old).map(|(_, n)| n.clone());
-    layer.ways.extend(what.ways.iter().filter_map(|way| {
+    machine.ways.extend(what.ways.iter().filter_map(|way| {
         Some(Way {
             from: way.from.iter().filter_map(new).collect(),
             to: new(&way.to)?,
             ..way.clone()
         })
     }));
-    (first..layer.states.len()).collect()
+    (first..machine.states.len()).collect()
 }
 
 /// Takes away the ways from one state, or from everywhere, to another one.
-pub fn part(layer: &mut Layer, from: Option<usize>, to: usize) {
-    let name = |state: usize| layer.states.get(state).map(|s| s.name.clone());
+pub fn part(machine: &mut Machine, from: Option<usize>, to: usize) {
+    let name = |state: usize| machine.states.get(state).map(|s| s.name.clone());
     let (begin, Some(to)) = (from.and_then(name), name(to)) else {
         return;
     };
-    layer.ways.retain_mut(|way| {
+    machine.ways.retain_mut(|way| {
         if way.to != to {
             return true;
         }
@@ -142,8 +145,8 @@ pub fn part(layer: &mut Layer, from: Option<usize>, to: usize) {
 }
 
 /// Takes a beginning away from a way, and the way with the last one.
-pub fn cut(layer: &mut Layer, way: usize, from: Option<usize>) {
-    let Some(it) = layer.ways.get_mut(way) else {
+pub fn cut(machine: &mut Machine, way: usize, from: Option<usize>) {
+    let Some(it) = machine.ways.get_mut(way) else {
         return;
     };
     if let Some(from) = from.filter(|f| *f < it.from.len()) {
@@ -152,7 +155,7 @@ pub fn cut(layer: &mut Layer, way: usize, from: Option<usize>) {
             return;
         }
     }
-    layer.ways.remove(way);
+    machine.ways.remove(way);
 }
 
 /// Changes the name of a value everywhere. False if the name cannot be used.
@@ -182,74 +185,59 @@ pub fn is_used(graph: &Graph, name: &str) -> bool {
 }
 
 fn for_values(graph: &mut Graph, mut each: impl FnMut(&mut String)) {
-    let much = |much: &mut Much, each: &mut dyn FnMut(&mut String)| {
-        if let Much::Value(name) = much {
-            each(name);
-        }
-    };
     for layer in &mut graph.layers {
-        much(&mut layer.much, &mut each);
-        for state in &mut layer.states {
-            much(&mut state.speed, &mut each);
-            match &mut state.does {
-                Does::Line { by, .. } => each(by),
-                Does::Plane { by, .. } => by.iter_mut().for_each(&mut each),
-                Does::Nothing | Does::Motion(_) | Does::Choose { .. } => {}
-            }
-        }
-        for test in layer.ways.iter_mut().flat_map(|w| &mut w.when) {
-            each(value_of(test));
-        }
+        in_much(&mut layer.much, &mut each);
+        for_machine(&mut layer.machine, &mut each);
+    }
+    for curve in &mut graph.curves {
+        each(&mut curve.value);
     }
 }
 
-/// The value that a test asks for.
-pub fn value_of(test: &mut Test) -> &mut String {
+fn in_much(much: &mut Much, each: &mut dyn FnMut(&mut String)) {
+    if let Much::Value(name) = much {
+        each(name);
+    }
+}
+
+fn for_machine(machine: &mut Machine, each: &mut dyn FnMut(&mut String)) {
+    for state in &mut machine.states {
+        in_much(&mut state.speed, each);
+        match &mut state.does {
+            Does::Line { by, .. } => each(by),
+            Does::Plane { by, .. } => by.iter_mut().for_each(&mut *each),
+            Does::Inside(inner) => for_machine(inner, each),
+            Does::Nothing | Does::Motion(_) | Does::Choose { .. } | Does::Junction => {}
+        }
+    }
+    for test in machine.ways.iter_mut().flat_map(|w| &mut w.when) {
+        for_test(test, &mut |test| {
+            if let Some(name) = value_of(test) {
+                each(name);
+            }
+        });
+    }
+}
+
+/// Every test, also those inside of others.
+fn for_test(test: &mut Test, each: &mut dyn FnMut(&mut Test)) {
+    each(test);
+    match test {
+        Test::Any(all) | Test::All(all) => all.iter_mut().for_each(|t| for_test(t, each)),
+        Test::Not(inner) => for_test(inner, each),
+        _ => {}
+    }
+}
+
+/// The value that a test asks for, if it asks for one.
+pub fn value_of(test: &mut Test) -> Option<&mut String> {
     match test {
         Test::Above(name, _)
         | Test::Below(name, _)
         | Test::On(name)
         | Test::Off(name)
-        | Test::Fired(name) => name,
-    }
-}
-
-/// What a test can ask, in the order of [`kind`].
-pub const TESTS: &[&str] = &[
-    "is more than",
-    "is less than",
-    "is on",
-    "is off",
-    "is fired",
-];
-
-/// The place of a test in [`TESTS`].
-pub fn kind(test: &Test) -> usize {
-    match test {
-        Test::Above(..) => 0,
-        Test::Below(..) => 1,
-        Test::On(_) => 2,
-        Test::Off(_) => 3,
-        Test::Fired(_) => 4,
-    }
-}
-
-/// The number that a test compares with.
-pub fn limit(test: &Test) -> Option<f32> {
-    match test {
-        Test::Above(_, limit) | Test::Below(_, limit) => Some(*limit),
+        | Test::Fired(name) => Some(name),
         _ => None,
-    }
-}
-
-/// A test of a kind in [`TESTS`].
-pub fn test(kind: usize, name: String, limit: f32) -> Test {
-    match kind {
-        0 => Test::Above(name, limit),
-        1 => Test::Below(name, limit),
-        2 => Test::On(name),
-        3 => Test::Off(name),
-        _ => Test::Fired(name),
     }
 }
 
@@ -266,22 +254,37 @@ pub enum Use {
 
 /// How a value is used in a graph.
 pub fn use_of(graph: &Graph, name: &str) -> Use {
-    let tests = graph.layers.iter().flat_map(|l| &l.ways);
-    let mut tests = tests.flat_map(|w| &w.when).filter_map(|t| {
-        let mut t = t.clone();
-        (value_of(&mut t) == name).then(|| kind(&t))
-    });
-    match tests.next() {
-        Some(4) => Use::Fired,
-        Some(2 | 3) => Use::Switch,
-        _ => Use::Number,
+    fn look(machine: &Machine, name: &str, found: &mut Option<Use>) {
+        for test in machine.ways.iter().flat_map(|w| &w.when) {
+            for_test(&mut test.clone(), &mut |test| {
+                let is = value_of(test).is_some_and(|own| own == name);
+                let of = match test {
+                    Test::Fired(_) => Use::Fired,
+                    Test::On(_) | Test::Off(_) => Use::Switch,
+                    _ => Use::Number,
+                };
+                if is && found.is_none() {
+                    *found = Some(of);
+                }
+            });
+        }
+        for state in &machine.states {
+            if let Does::Inside(inner) = &state.does {
+                look(inner, name, found);
+            }
+        }
     }
+    let mut found = None;
+    for layer in &graph.layers {
+        look(&layer.machine, name, &mut found);
+    }
+    found.unwrap_or(Use::Number)
 }
 
 /// The movements that a state shows.
 pub fn motions_of(does: &Does) -> Vec<&str> {
     match does {
-        Does::Nothing => Vec::new(),
+        Does::Nothing | Does::Inside(_) | Does::Junction => Vec::new(),
         Does::Motion(name) => vec![name],
         Does::Line { motions, .. } => motions.iter().map(|m| m.1.as_str()).collect(),
         Does::Plane { motions, .. } => motions.iter().map(|m| m.1.as_str()).collect(),
@@ -289,11 +292,101 @@ pub fn motions_of(does: &Does) -> Vec<&str> {
     }
 }
 
+/// Puts some states inside of a new one, which gets the ways that led to them and away from them.
+/// Says which one it is.
+///
+/// # Errors
+///
+/// Why it cannot be done.
+pub fn nest(machine: &mut Machine, which: &BTreeSet<usize>) -> Result<usize, &'static str> {
+    let is_in = |state: usize| which.contains(&state);
+    let names: BTreeSet<String> = which
+        .iter()
+        .filter_map(|i| machine.states.get(*i).map(|s| s.name.clone()))
+        .collect();
+    if names.is_empty() {
+        return Err("Select the states first");
+    }
+    let has = |name: &String| names.contains(name);
+    // Where it is entered from outside. It can only begin with one of them.
+    let mut entries: Vec<&String> = Vec::new();
+    let from_outside = |way: &&Way| way.from.is_empty() || way.from.iter().any(|f| !has(f));
+    let outer = machine.ways.iter().filter(|w| has(&w.to));
+    for way in outer.filter(from_outside) {
+        if !entries.contains(&&way.to) {
+            entries.push(&way.to);
+        }
+    }
+    if which.contains(&0) && !entries.contains(&&machine.states[0].name) {
+        entries.push(&machine.states[0].name);
+    }
+    if entries.len() > 1 {
+        return Err("Ways from outside lead to more than one of these states");
+    }
+    let first = entries.first().map(|name| (*name).clone());
+    let name = free_name("Group", |n| is_state(machine, n));
+    let mut inner = copied(machine, which);
+    if let Some(first) = &first
+        && let Some(at) = inner.states.iter().position(|s| s.name == *first)
+    {
+        let first = inner.states.remove(at);
+        inner.states.insert(0, first);
+    }
+    let at = which.iter().find_map(|i| machine.states.get(*i)?.at);
+    let mut ways = Vec::new();
+    for mut way in std::mem::take(&mut machine.ways) {
+        let (inside, outside): (Vec<String>, Vec<String>) =
+            std::mem::take(&mut way.from).into_iter().partition(has);
+        let is_every = inside.is_empty() && outside.is_empty();
+        let leads_in = has(&way.to);
+        if leads_in {
+            name.clone_into(&mut way.to);
+        }
+        if is_every || !outside.is_empty() {
+            ways.push(Way {
+                from: outside,
+                ..way.clone()
+            });
+        }
+        if !leads_in && !inside.is_empty() {
+            // It still begins only in those in which it began.
+            let mut inside: Vec<Test> = inside.into_iter().map(Test::In).collect();
+            if inside.len() < names.len() {
+                let only = if inside.len() == 1 {
+                    inside.remove(0)
+                } else {
+                    Test::Any(inside)
+                };
+                way.when.push(only);
+            }
+            way.from = vec![name.clone()];
+            ways.push(way);
+        }
+    }
+    machine.ways = ways;
+    let place = which.first().copied().unwrap_or(0);
+    let mut i = 0;
+    machine.states.retain(|_| {
+        i += 1;
+        !is_in(i - 1)
+    });
+    let place = place.min(machine.states.len());
+    let state = State {
+        name,
+        does: Does::Inside(inner),
+        at,
+        ..State::default()
+    };
+    machine.states.insert(place, state);
+    Ok(place)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ae_gem_animation::Layer;
 
-    fn layer() -> Layer {
+    fn layer() -> Machine {
         let state = |name: &str| State {
             name: name.into(),
             at: Some([0.0; 2]),
@@ -305,10 +398,10 @@ mod tests {
             when: vec![Test::On("go".into())],
             ..Way::default()
         };
-        Layer {
+        Machine {
             states: ["A", "B", "C"].map(state).into(),
             ways: vec![way(&["A", "B"], "C"), way(&["C"], "A"), way(&[], "B")],
-            ..Layer::default()
+            at: None,
         }
     }
 
@@ -339,8 +432,11 @@ mod tests {
         }];
         let mut graph = Graph {
             values,
-            layers: vec![it],
-            events: Vec::new(),
+            layers: vec![Layer {
+                machine: it,
+                ..Layer::default()
+            }],
+            ..Graph::default()
         };
         assert_eq!(use_of(&graph, "go"), Use::Switch);
         assert!(!rename_value(&mut graph, 0, "speed"));
@@ -369,5 +465,26 @@ mod tests {
         assert_eq!(it.ways.len(), 2);
         part(&mut it, None, 1);
         assert_eq!(it.ways.len(), 1);
+    }
+
+    #[test]
+    fn states_are_put_inside_of_a_new_one() {
+        let text = r#"{ "layers": [{ "states": [{ "name": "Go" }, { "name": "Land" }, { "name": "Fly" }],
+            "ways": [{ "from": ["Go"], "to": "Fly" }, { "from": ["Fly"], "to": "Land" },
+                { "from": ["Land"], "to": "Go" }, { "to": "Go" }] }] }"#;
+        let mut it = Graph::from_text(text).unwrap().layers.remove(0).machine;
+        assert!(nest(&mut it.clone(), &[0, 1, 2].into()).is_ok());
+        assert_eq!(nest(&mut it, &[1, 2].into()), Ok(1));
+        assert_eq!(it.states.len(), 2);
+        let Does::Inside(inner) = &it.states[1].does else {
+            panic!("it has states inside")
+        };
+        assert_eq!((&*inner.states[0].name, inner.ways.len()), ("Fly", 1));
+        assert_eq!((&*it.ways[0].from[0], &*it.ways[0].to), ("Go", "Group"));
+        assert_eq!(it.ways[1].from, ["Group"]);
+        assert_eq!(it.ways[1].when, [Test::In("Land".into())]);
+        assert!(it.ways[2].from.is_empty() && it.ways.len() == 3);
+        // Both are entered from outside.
+        assert!(nest(&mut layer(), &[1, 2].into()).is_err());
     }
 }

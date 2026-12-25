@@ -478,6 +478,7 @@ pub struct Act {
     is_once: bool,
     joint: String,
     travels: bool,
+    mirrored: bool,
 }
 
 impl Act {
@@ -490,6 +491,7 @@ impl Act {
             is_once: false,
             joint: String::new(),
             travels: false,
+            mirrored: false,
         }
     }
 
@@ -531,6 +533,13 @@ impl Act {
         self.travels = true;
         self
     }
+
+    /// Left and right change places: a blow with the right hand is one with the left.
+    #[must_use]
+    pub fn mirrored(mut self) -> Self {
+        self.mirrored = true;
+        self
+    }
 }
 
 impl From<&str> for Act {
@@ -567,6 +576,8 @@ pub struct Happened {
     pub what: Arc<str>,
     /// Whose movement it was.
     pub who: Entity,
+    /// It has ended. Only moments that go on for a while do.
+    pub is_over: bool,
 }
 
 /// Tells scripts what happened in the movements of this tick, and lets those go back to the
@@ -579,7 +590,17 @@ pub(crate) fn after(
 ) {
     for (who, figure) in figures.iter(world) {
         let what = figure.heard().iter().cloned();
-        heard.extend(what.map(|what| Happened { what, who }));
+        heard.extend(what.map(|what| Happened {
+            what,
+            who,
+            is_over: false,
+        }));
+        let what = figure.ended().iter().cloned();
+        heard.extend(what.map(|what| Happened {
+            what,
+            who,
+            is_over: true,
+        }));
         if figure.is_done() {
             done.push(who);
         }
@@ -634,6 +655,15 @@ pub trait Animated {
     /// the world. Ask for it once in each [`fixed_update`](Script::fixed_update), and go so far:
     /// `me.walk(me.animation_travel())`.
     fn animation_travel(&self) -> Vec3;
+    /// How far a movement that [travels](Act::travels) has turned in the last tick, in radians to
+    /// the left: `me.turn(Quat::from_rotation_y(me.animation_turn()))`.
+    fn animation_turn(&self) -> f32;
+    /// Whether the graph is in a state of its first layer, or in one inside of it: `Air` is also
+    /// so in `Air/Land`.
+    fn is_in_state(&self, state: &str) -> bool;
+    /// Whether a [moment](crate::Moment) that has an end goes on, such as the time in which a
+    /// sword can hurt.
+    fn is_during(&self, moment: &str) -> bool;
     /// Puts the feet on steps and slopes, or no longer. An object with a graph does this by
     /// itself. False if the model has no two legs.
     fn set_feet_on_ground(&mut self, is_on: bool) -> bool;
@@ -736,7 +766,7 @@ impl Animated for Me<'_> {
             return false;
         };
         let has_graph = self.get::<Figure>().is_some_and(|f| !f.plan().is_empty());
-        if has_graph || act.travels || !act.joint.is_empty() {
+        if has_graph || act.travels || act.mirrored || !act.joint.is_empty() {
             if self.get::<Figure>().is_none() {
                 self.insert(Figure::over(motions));
             }
@@ -747,6 +777,7 @@ impl Animated for Me<'_> {
                 fade: act.fade,
                 is_once: act.is_once,
                 travels: act.travels,
+                mirrored: act.mirrored,
             };
             let plays = self.get_mut::<Figure>().is_some_and(|mut f| f.play(play));
             if !plays
@@ -849,6 +880,18 @@ impl Animated for Me<'_> {
     fn animation_travel(&self) -> Vec3 {
         let way = self.get::<Figure>().map_or(Vec3::ZERO, Figure::travel);
         self.rotation() * (way * self.scale())
+    }
+
+    fn animation_turn(&self) -> f32 {
+        self.get::<Figure>().map_or(0.0, Figure::turned)
+    }
+
+    fn is_in_state(&self, state: &str) -> bool {
+        self.get::<Figure>().is_some_and(|f| f.is_in(0, state))
+    }
+
+    fn is_during(&self, moment: &str) -> bool {
+        self.get::<Figure>().is_some_and(|f| f.is_during(moment))
     }
 
     fn set_feet_on_ground(&mut self, is_on: bool) -> bool {

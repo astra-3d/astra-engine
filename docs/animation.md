@@ -54,7 +54,9 @@ Each one ends with something to try in the editor, a benchmark, and a look at it
 - **The CPU sends two poses** of each hero, after the last two ticks, each joint seen from the one above. The GPU mixes them for the moment that is shown, and does the rest with the shader of the crowd. So frames between ticks cost the CPU nothing, and somebody can go from the crowd to the heroes and back without a jump.
 - **Nobody has to be a hero for good.** Who only waves with an arm is one for that time.
 
-Left out for now: turns of the root (only its way is told), and graphs inside of graphs.
+- **States inside of states cost nothing.** A nested machine is laid out flat when it is checked: its states get long names such as `Air/Land`, ways from outside are asked first, and junctions become direct ways. So a tick only ever goes through one list. At most 4,096 ways can come out of junctions.
+- **A limb swings on.** A soft change that begins at the pose shown last stops a fist in the air, as the pose has no speed. So the speed of each joint is kept, goes on for some hundredths of a second and dies away while the next movement takes over. It costs one more pose for each layer in memory.
+- **Curves and moments** belong to the movement in the graph, so a mix of movements mixes its curves by the same shares.
 
 ## How a movement gets to another body
 
@@ -190,6 +192,8 @@ With a body that chooses by itself among 10,700 moments of seven movements, 1,00
 | 40 large ones that change | 0.003 | 0.03 | 1.16 |
 | 1,000 far away that change | 0.05 | 0.05 | 0.38 |
 | 5,000 far away that change | 0.20 | 0.15 | 1.54 |
+
+Since limbs swing on (2026-12-25), heroes cost more. Old and new program in turn on the same machine, while it was also building other things, the best of three to six runs: 1,000 heroes took 0.36 ms and not 0.31 ms in a tick, and 5,000 took 1.52 ms and not 1.17 ms.
 
 From 64 heroes on, the work is shared between the cores, and handing it out touches the heap a few times in a tick, however many there are.
 

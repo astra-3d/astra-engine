@@ -45,7 +45,7 @@ impl Ground {
     }
 
     /// What is seen from here as `inner`, seen from outside.
-    fn around(self, inner: Self) -> Self {
+    pub fn around(self, inner: Self) -> Self {
         Self {
             place: self.place + Vec2::from_angle(-self.turn).rotate(inner.place),
             turn: self.turn + inner.turn,

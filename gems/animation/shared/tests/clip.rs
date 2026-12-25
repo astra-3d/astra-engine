@@ -253,6 +253,7 @@ fn a_layer_for_the_face_leaves_the_body_alone() {
         fade: 0.1,
         is_once: true,
         travels: false,
+        ..Play::default()
     };
     let mut figure = app.world_mut().get_mut::<Figure>(entity).unwrap();
     assert!(figure.play(play));

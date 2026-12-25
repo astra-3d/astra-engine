@@ -10,23 +10,27 @@
 //!     .panel(ae_gem_animation_editor::movement());
 //! ```
 
+mod asks;
 mod canvas;
 mod clips;
 mod edit;
 mod fields;
 mod open;
+mod outline;
+mod place;
 mod rig;
 mod side;
 mod timeline;
 mod tried;
 mod tries;
+mod way;
 mod wires;
 
 use std::time::Duration;
 
 use ae_editor::astra::Rect;
 use ae_editor::astra::layout::{Axis, Extent, SizeHint};
-use ae_editor::astra::reactive::{signal, untrack};
+use ae_editor::astra::reactive::{Signal, signal, untrack};
 use ae_editor::astra::ui::{
     ArrangeCx, Element, Event, EventCx, MeasureCx, PaintCx, Propagation, TimerId, Widget,
 };
@@ -34,9 +38,10 @@ use ae_editor::astra::widgets::{Dropdown, MenuEntry, ScrollArea, Splitter, TextC
 use ae_editor::astra::{Key, NamedKey};
 use ae_editor::kit::{self, Pictured, icons};
 use ae_editor::{Desk, Panel};
-use ae_gem_animation::{Layer, State};
+use ae_gem_animation::{Layer, Machine, State};
 
 use crate::open::{ENDING, Open};
+use crate::place::Place;
 
 /// How high the bar at the top is.
 const BAR: f32 = 34.0;
@@ -57,7 +62,7 @@ pub fn movement() -> Panel {
 fn body(desk: Desk) -> Element {
     let open = Open::new(desk);
     let search = signal(String::new());
-    let left = Element::new(Stack(BAR)).children([
+    let clips = Element::new(Stack(BAR)).children([
         kit::search(search, "Search movements", "Search movements"),
         ScrollArea::new().with(clips::Clips::element(open, search)),
     ]);
@@ -65,21 +70,36 @@ fn body(desk: Desk) -> Element {
     let picture = preview.element("Preview", move |preview| open.watch_preview(preview));
     let below = Element::new(Halves)
         .children([ScrollArea::new().with(tries::tries(open)), side::side(open)]);
-    let sizes = [signal(210.0), signal(560.0), signal(400.0), signal(300.0)];
-    let right = Splitter::new(Axis::Vertical, sizes[3])
+    let sizes = Sizes {
+        left: signal(230.0),
+        middle: signal(900.0),
+        outline: signal(300.0),
+        graph: signal(560.0),
+        picture: signal(320.0),
+        known: None,
+    };
+    let left = Splitter::new(Axis::Vertical, sizes.outline)
+        .minimum(80.0, 120.0)
+        .with(
+            Element::new(Ground).child(ScrollArea::new().with(outline::outline(open))),
+            clips,
+        );
+    let right = Splitter::new(Axis::Vertical, sizes.picture)
         .minimum(120.0, 160.0)
         .with(picture, below);
-    let graph = Splitter::new(Axis::Vertical, sizes[2])
+    let states = Element::new(Stack(way::HIGH)).children([way::way(open), canvas::canvas(open)]);
+    let graph = Splitter::new(Axis::Vertical, sizes.graph)
         .minimum(120.0, 110.0)
-        .with(canvas::canvas(open), timeline::timeline(open));
-    let middle = Splitter::new(Axis::Horizontal, sizes[1])
+        .with(states, timeline::timeline(open));
+    let middle = Splitter::new(Axis::Horizontal, sizes.middle)
         .minimum(240.0, 260.0)
         .with(graph, right);
-    let all = Splitter::new(Axis::Horizontal, sizes[0])
+    let all = Splitter::new(Axis::Horizontal, sizes.left)
         .minimum(120.0, 420.0)
         .with(left, middle);
     let whole = Element::new(Whole {
         open,
+        sizes,
         timer: None,
         rounds: 0,
         text: TextCache::default(),
@@ -104,31 +124,32 @@ fn bar(open: Open) -> Element {
         Dropdown::new(entries).open(cx);
     });
     let layers = kit::button(icons::LIST, "Layers", move |cx| {
-        let now = open.layer.get_untracked();
+        let now = open.place.get_untracked().layer;
         let names: Vec<_> = open.graph.with(|g| {
             let all = g.layers.iter().enumerate();
             all.map(|(i, l)| side::layer_name(i, &l.joint)).collect()
         });
         let layers = names.into_iter().enumerate().map(|(i, name)| {
             let pick = move |_: &mut EventCx<'_>| {
-                open.choose([]);
-                open.layer.set(i);
+                open.go_to(Place::layer(i));
             };
             MenuEntry::item(name, None, pick).selected(i == now)
         });
         let new = MenuEntry::item("Add a layer", None, move |_| {
             open.edit("", |g| {
                 g.layers.push(Layer {
-                    states: vec![State {
-                        name: "Free".into(),
-                        ..State::default()
-                    }],
+                    machine: Machine {
+                        states: vec![State {
+                            name: "Free".into(),
+                            ..State::default()
+                        }],
+                        ..Machine::default()
+                    },
                     ..Layer::default()
                 });
             });
-            open.chosen.set(Default::default());
-            open.layer
-                .set(open.graph.with(|g| g.layers.len()).saturating_sub(1));
+            let last = open.graph.with(|g| g.layers.len()).saturating_sub(1);
+            open.go_to(Place::layer(last));
         });
         let entries = layers
             .chain([MenuEntry::separator(), new.icon(icons::PLUS)])
@@ -168,7 +189,7 @@ impl Top {
             let name = path.as_deref().and_then(|p| p.rsplit('/').next());
             name.unwrap_or(none).to_owned()
         };
-        let layer = open.layer.get();
+        let layer = open.place.get().layer;
         let joint = open
             .graph
             .with(|g| g.layers.get(layer).map(|l| l.joint.clone()));
@@ -264,9 +285,63 @@ impl Widget for Halves {
     }
 }
 
+/// Where the parts end. What is at the right and below keeps its size when the window changes.
+struct Sizes {
+    left: Signal<f32>,
+    middle: Signal<f32>,
+    outline: Signal<f32>,
+    graph: Signal<f32>,
+    picture: Signal<f32>,
+    /// The size for which they are right.
+    known: Option<[f32; 2]>,
+}
+impl Sizes {
+    fn fit(&mut self, r: Rect) {
+        let now = [r.width(), r.height()];
+        match self.known.replace(now) {
+            None => {
+                let right = (now[0] * 0.27).clamp(300.0, 460.0);
+                self.left.set((now[0] * 0.15).clamp(180.0, 280.0));
+                self.middle.set(now[0] - self.left.get_untracked() - right);
+                self.outline.set(now[1] * 0.42);
+                self.graph
+                    .set(now[1] - (now[1] * 0.25).clamp(130.0, 230.0) - BAR);
+                self.picture.set(now[1] * 0.42);
+            }
+            Some(was) => {
+                let grow = |size: Signal<f32>, by: f32| {
+                    size.set_if_changed((size.get_untracked() + by).max(120.0));
+                };
+                grow(self.middle, now[0] - was[0]);
+                grow(self.graph, now[1] - was[1]);
+            }
+        }
+    }
+    fn is_right(&self, r: Rect) -> bool {
+        r.is_empty() || self.known == Some([r.width(), r.height()])
+    }
+}
+
+/// The ground below a list.
+struct Ground;
+impl Widget for Ground {
+    fn measure(&mut self, _: &mut MeasureCx<'_>) -> SizeHint {
+        SizeHint::new(Extent::expanding(0.0, 0.0), Extent::expanding(0.0, 0.0))
+    }
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>) {
+        let r = cx.rect();
+        cx.place_child(0, Rect::new(r.x(), r.y() + 6.0, r.max.x, r.max.y));
+    }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        let r = cx.rect();
+        cx.list().fill_rect(r, kit::BAR);
+    }
+}
+
 /// Everything. It opens files when they are asked for and seen, and writes what has changed.
 struct Whole {
     open: Open,
+    sizes: Sizes,
     timer: Option<TimerId>,
     rounds: u32,
     text: TextCache,
@@ -289,7 +364,10 @@ impl Widget for Whole {
         }
     }
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
-        if self.open.desk.file() != self.open.path.get() || self.timer.is_none() {
+        if self.open.desk.file() != self.open.path.get()
+            || self.timer.is_none()
+            || !self.sizes.is_right(cx.rect())
+        {
             cx.request_animation();
         }
         if self.open.path.with(Option::is_none) {
@@ -310,6 +388,9 @@ impl Widget for Whole {
         match event {
             Event::AnimationFrame { .. } => {
                 self.open.follow_desk();
+                if !self.sizes.is_right(cx.rect()) {
+                    self.sizes.fit(cx.rect());
+                }
                 if self.timer.is_none() {
                     self.timer = Some(cx.start_timer(Self::LOOK));
                 }

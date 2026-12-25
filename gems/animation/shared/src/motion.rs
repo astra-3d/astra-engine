@@ -51,6 +51,9 @@ pub struct Motion {
     /// The joint that carries the whole body away, if one does: that of a roll goes ahead with
     /// it, and that of a walk on the spot does not.
     pub root: Option<usize>,
+    /// How far the body has turned to its left when so much of the movement is done, in radians.
+    /// Always 0 if it looks to the same side at the end.
+    pub turns: Curve,
     /// How much of some of [`Motions::shapes`](crate::Motions::shapes) is seen, by their number.
     pub shapes: Vec<(usize, Curve)>,
     steps: usize,
@@ -127,6 +130,7 @@ impl Motion {
             length,
             ground_speed: 0.0,
             root: None,
+            turns: Curve::default(),
             shapes: Vec::new(),
             steps: whole,
             tracks: Vec::new(),

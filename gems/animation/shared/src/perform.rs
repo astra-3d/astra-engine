@@ -79,6 +79,7 @@ pub fn perform(world: &mut World, entity: Entity, does: Performance<'_>) -> bool
                     fade: does.fade,
                     is_once: false,
                     travels: false,
+                    ..Play::default()
                 });
             }
             figure.set_speed(speed);

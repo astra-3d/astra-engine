@@ -91,6 +91,7 @@ fn wave(joint: &str) -> Play<'_> {
         fade: 0.1,
         is_once: true,
         travels: false,
+        ..Play::default()
     }
 }
 
@@ -199,7 +200,8 @@ fn ways_lead_to_other_states() {
     let length = motions().all[motions().find("Hit_Chest").unwrap()].length;
     stage.play(length);
     assert_eq!(stage.figure().state(0), Some("Guard"));
-    // Nothing jumps on the way back.
+    // Nothing jumps on the way back. Limbs that still move would swing on.
+    stage.play(0.5);
     let before = stage.pose();
     stage.figure().set("armed", 0.0);
     stage.play(1.0 / 60.0);
@@ -416,4 +418,282 @@ fn who_is_far_away_does_the_same_with_fewer_poses() {
             assert!(far < 4.0, "{far}");
         }
     }
+}
+
+/// A jump with states of its own, and a junction where it ends.
+const NESTED: &str = r#"{
+    "values": [{ "name": "air" }, { "name": "hit" }, { "name": "tired" }, { "name": "guard", "first": 0.2 }],
+    "layers": [{
+        "states": [
+            { "name": "Go", "does": { "motion": "Idle" } },
+            { "name": "Air", "does": { "inside": {
+                "states": [
+                    { "name": "Start", "once": true, "speed": 4, "does": { "motion": "Jump_Start" } },
+                    { "name": "Fly", "does": { "motion": "Jump" } },
+                    { "name": "Land", "once": true, "does": { "motion": "Jump_Land" } }
+                ],
+                "ways": [
+                    { "from": ["Start"], "to": "Fly", "after": 0.9 },
+                    { "to": "Land", "when": [{ "off": "air" }], "fade": 0.05 }
+                ]
+            } } },
+            { "name": "Ends", "does": "junction" },
+            { "name": "Dance", "does": { "motion": "Dance" } },
+            { "name": "Hurt", "once": true, "does": { "motion": "Hit_Chest" } }
+        ],
+        "ways": [
+            { "from": ["Go"], "to": "Air", "when": [{ "on": "air" }] },
+            { "from": ["Air"], "to": "Ends", "when": [{ "in": "Land" }, { "for": 0.5 }] },
+            { "from": ["Ends"], "to": "Go", "when": [{ "on": "tired" }] },
+            { "from": ["Ends"], "to": "Dance", "when": [{ "not": { "any": [{ "on": "tired" }, { "on": "air" }] } }] },
+            { "to": "Hurt", "when": [{ "fired": "hit" }] }
+        ]
+    }]
+}"#;
+
+#[test]
+fn states_have_states_inside_and_ways_go_through_junctions() {
+    let mut stage = Stage::new(NESTED);
+    let state = |stage: &mut Stage| stage.figure().state(0).unwrap().to_owned();
+    stage.play(0.1);
+    assert_eq!(state(&mut stage), "Go");
+    stage.figure().set("air", 1.0);
+    stage.play(0.05);
+    assert_eq!(state(&mut stage), "Air/Start");
+    stage.play(1.0);
+    assert_eq!(state(&mut stage), "Air/Fly");
+    assert!(stage.figure().is_in(0, "Air") && !stage.figure().is_in(0, "Ai"));
+    stage.figure().set("air", 0.0);
+    stage.play(0.1);
+    assert_eq!(state(&mut stage), "Air/Land");
+    // It has to stay there for a moment, and then the junction says where it goes.
+    stage.play(0.3);
+    assert_eq!(state(&mut stage), "Air/Land");
+    stage.play(0.2);
+    assert_eq!(state(&mut stage), "Dance");
+    // A way from everywhere also begins inside of others.
+    let mut stage = Stage::new(NESTED);
+    stage.figure().set("air", 1.0);
+    stage.play(0.1);
+    stage.figure().fire("hit");
+    stage.play(0.05);
+    assert_eq!(state(&mut stage), "Hurt");
+    // What is written can be read.
+    let graph = Graph::from_text(NESTED).unwrap();
+    assert_eq!(Graph::from_text(&graph.to_text()).unwrap(), graph);
+}
+
+#[test]
+fn a_junction_that_leads_nowhere_is_no_way() {
+    let text = NESTED.replace(r#"{ "in": "Land" }, { "for": 0.5 }"#, r#"{ "in": "Fly" }"#);
+    let mut stage = Stage::new(&text);
+    stage.figure().set("air", 1.0);
+    stage.play(2.0);
+    // Neither of its ways can be gone, so it stays where it is.
+    assert_eq!(stage.figure().state(0), Some("Air/Fly"));
+    // The ways of what is around are asked before those inside.
+    stage.figure().set("tired", 1.0);
+    stage.figure().set("air", 0.0);
+    stage.play(0.05);
+    assert_eq!(stage.figure().state(0), Some("Go"));
+}
+
+const BLOW: &str = r#"{
+    "values": [{ "name": "guard", "first": 0.2 }, { "name": "next" }],
+    "layers": [{
+        "states": [
+            { "name": "Blow", "once": true, "does": { "motion": "Punch_Cross" } },
+            { "name": "Second", "does": { "motion": "Punch_Jab" } }
+        ],
+        "ways": [{ "from": ["Blow"], "to": "Second", "when": [{ "fired": "next" }, { "during": "hurts" }] }]
+    }],
+    "events": [{ "motion": "Punch_Cross", "at": 0.3, "until": 0.5, "name": "hurts" }],
+    "curves": [{ "motion": "Punch_Cross", "value": "guard",
+        "keys": [{ "at": 0, "to": 0, "how": "even" }, { "at": 1, "to": 1 }] }]
+}"#;
+
+#[test]
+fn moments_go_on_for_a_while_and_movements_set_values() {
+    let mut stage = Stage::new(BLOW);
+    let (mut begins, mut ends) = (Vec::new(), Vec::new());
+    for _ in 0..90 {
+        stage.play(1.0 / 60.0);
+        let figure = stage.figure();
+        let part = figure.part(0).unwrap();
+        assert_eq!(figure.is_during("hurts"), (0.3..0.5).contains(&part));
+        assert!((figure.get("guard").unwrap() - part).abs() < 0.02);
+        begins.extend((!figure.heard().is_empty()).then_some(part));
+        ends.extend((!figure.ended().is_empty()).then_some(part));
+    }
+    assert_eq!((begins.len(), ends.len()), (1, 1));
+    assert!((begins[0] - 0.3).abs() < 0.03 && (ends[0] - 0.5).abs() < 0.03);
+    // A way asks for it, and what is left in the middle ends too.
+    let mut stage = Stage::new(BLOW);
+    stage.figure().fire("next");
+    stage.play(0.05);
+    assert_eq!(stage.figure().state(0), Some("Blow"));
+    while !stage.figure().is_during("hurts") {
+        stage.play(1.0 / 60.0);
+    }
+    stage.figure().fire("next");
+    stage.play(1.0 / 60.0);
+    assert_eq!(stage.figure().state(0), Some("Second"));
+    assert_eq!(&*stage.figure().ended()[0], "hurts");
+    // Nothing says anything about the value any more.
+    stage.play(1.0);
+    assert!((stage.figure().get("guard").unwrap() - 0.2).abs() < 1e-3);
+}
+
+#[test]
+fn a_layer_counts_as_much_as_each_joint_says() {
+    let graph = |shares: &str| {
+        format!(
+            r#"{{ "layers": [
+                {{ "states": [{{ "name": "A", "does": {{ "motion": "A_TPose" }} }}] }},
+                {{ "joint": "upper body", "shares": {shares},
+                   "states": [{{ "name": "B", "does": {{ "motion": "Sword_Idle" }} }}] }}
+            ] }}"#
+        )
+    };
+    let pose = |shares: &str| {
+        let mut stage = Stage::new(&graph(shares));
+        stage.play(0.2);
+        stage.pose()
+    };
+    let (whole, part) = (pose("[]"), pose(r#"[["left arm", 0], ["right arm", 0.5]]"#));
+    let still = Stage::new(
+        r#"{ "layers": [{ "states": [{ "name": "A", "does": { "motion": "A_TPose" } }] }] }"#,
+    );
+    let still = {
+        let mut still = still;
+        still.play(0.2);
+        still.pose()
+    };
+    let at = |name: &str| motions().joint(name).unwrap();
+    let turned =
+        |a: &[Spot], b: &[Spot], joint: usize| a[joint].rotation.angle_between(b[joint].rotation);
+    let (left, right, head) = (at("left forearm"), at("right forearm"), at("chest"));
+    assert!(turned(&part, &still, left) < 1e-3);
+    assert!(turned(&part, &whole, head) < 1e-3);
+    let far = turned(&whole, &still, right);
+    let near = turned(&part, &still, right);
+    assert!(
+        far > 0.3 && (near / far - 0.5).abs() < 0.05,
+        "{near} of {far}"
+    );
+}
+
+#[test]
+fn a_mirror_changes_left_and_right() {
+    let state = |more: &str| {
+        let text = format!(
+            r#"{{ "layers": [{{ "states": [{{ "name": "A", "once": true, {more}
+            "does": {{ "motion": "Punch_Cross" }} }}] }}] }}"#
+        );
+        let mut stage = Stage::new(&text);
+        stage.play(0.3);
+        let mut pose = stage.pose();
+        motions().stand(&mut pose);
+        pose
+    };
+    let (own, other) = (state(""), state(r#""mirrored": true,"#));
+    let at = |pose: &[Spot], name: &str| pose[motions().joint(name).unwrap()].translation;
+    for (a, b) in [
+        ("left hand", "right hand"),
+        ("right hand", "left hand"),
+        ("left foot", "right foot"),
+        ("head", "head"),
+        ("right forearm", "left forearm"),
+        ("left toes", "right toes"),
+    ] {
+        let (is, wish) = (at(&other, a), at(&own, b) * Vec3::new(-1.0, 1.0, 1.0));
+        assert!(is.distance(wish) < 0.02, "{a}: {is} and not {wish}");
+    }
+}
+
+#[test]
+fn limbs_swing_on_when_they_begin_something_else() {
+    let text = BLOW.replace("Punch_Jab", "Idle");
+    let text = text.replace(r#", { "during": "hurts" }"#, "");
+    let hand = motions().joint("right hand").unwrap();
+    let place = |stage: &mut Stage| {
+        let mut pose = stage.pose();
+        motions().stand(&mut pose);
+        pose[hand].translation
+    };
+    let text = text.replace(r#""once": true"#, r#""once": true, "speed": 0.5"#);
+    let mut stage = Stage::new(&text);
+    stage.play(0.05);
+    let mut places = vec![place(&mut stage)];
+    let speed = |places: &[Vec3]| {
+        let [.., a, b] = places else {
+            return Vec3::ZERO;
+        };
+        *b - *a
+    };
+    // Until the fist is as fast as it gets.
+    while speed(&places).length() < 0.04 {
+        stage.play(1.0 / 60.0);
+        places.push(place(&mut stage));
+    }
+    let before = speed(&places);
+    stage.figure().fire("next");
+    stage.play(1.0 / 60.0);
+    places.push(place(&mut stage));
+    let after = speed(&places);
+    assert_eq!(stage.figure().state(0), Some("Second"));
+    assert!(
+        after.distance(before) < before.length() * 0.45,
+        "{before} {after}"
+    );
+    // And it comes to where it has to be.
+    stage.play(1.0);
+    let mut still = Stage::new(&text.replace("Punch_Cross", "Idle"));
+    still.play(1.0 / 60.0);
+    assert!(place(&mut stage).distance(place(&mut still)) < 0.05);
+}
+
+#[test]
+fn the_fighter_of_the_example_strikes_three_times() {
+    let file = "../../../crates/ae-editor/examples/project/graphs/fighter.agraph";
+    let text = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+    let text = std::fs::read_to_string(text).unwrap();
+    let mut stage = Stage::new(&text);
+    stage.play(0.2);
+    let mut seen = Vec::new();
+    let mut hurts = 0;
+    for _ in 0..240 {
+        if stage.figure().is_during("next") && seen.len() < 5 || seen.len() < 2 {
+            stage.figure().fire("strike");
+        }
+        stage.play(1.0 / 60.0);
+        let state = stage.figure().state(1).unwrap().to_owned();
+        if seen.last() != Some(&state) {
+            seen.push(state);
+        }
+        hurts += stage
+            .figure()
+            .heard()
+            .iter()
+            .filter(|h| &***h == "hurts")
+            .count();
+    }
+    let all = [
+        "Combo/Jab",
+        "Combo/Cross",
+        "Combo/Hook",
+        "Combo/Jab",
+        "Combo/Cross",
+        "Free",
+    ];
+    assert_eq!((seen.as_slice(), hurts), (&all.map(String::from)[..], 5));
+    // It lands and stands up from there.
+    stage.figure().set("in_air", 1.0);
+    stage.play(1.0);
+    assert_eq!(stage.figure().state(0), Some("Air/Fly"));
+    stage.figure().set("in_air", 0.0);
+    stage.play(0.2);
+    assert_eq!(stage.figure().state(0), Some("Air/Land"));
+    stage.play(0.6);
+    assert_eq!(stage.figure().state(0), Some("Go"));
 }
